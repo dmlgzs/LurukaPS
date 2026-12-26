@@ -5,6 +5,90 @@ import { committedPlayer } from './helpers/committed-player.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { tableExportManifest } from '../src/table-source.js'
 import { Tables } from '../src/player.js'
+import { worldDailyCollectionsDue } from '../src/world-daily-collections.js'
+
+test('daily spawner calendar recovers unlisted trees and visibility-tagged bushes without replaying rewards', () => {
+    const f = petModelFixture('daily-spawner-recovery')
+    const boundary = Date.UTC(2027, 0, 17, 20) / 1000
+    let now = boundary - 60
+    f.game.clock = () => now
+    try {
+        const world = new WorldObjectCatalog(f.tables)
+        const tree = world.object(101, 5900967)
+        assert.equal(tree.spawner.spawnerReborn, '2')
+        assert(
+            !f.tables
+                .get('world_collecting')
+                .some((r) => String(r.spawnerId).split('|').includes(String(tree.spawner.id))),
+        )
+        assert.equal(world.object(100, 7000374).row.commonTag, '10000')
+        const done = (obj_id) => ({
+            obj_id,
+            active: false,
+            complete: true,
+            time: now - 86400,
+            last_reward_step: 2,
+            claims: { complete: true },
+        })
+        const story = done(2200192)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 101
+            s.world.pos = tree.pos
+            s.world.client_loaded = true
+            s.worldDailyCollectionClock = { version: 1, next_time: 0 }
+            s.worldObjects = {
+                '101:5900967': done(5900967),
+                '101:5901046': {
+                    obj_id: 5901046,
+                    time: now - 86400,
+                    complete: false,
+                    state_data: { cur_hp: 3360 },
+                    claims: {},
+                },
+                '100:7000374': done(7000374),
+                '101:2200192': story,
+            }
+        })
+        const before = f.state().player.sbag_infos
+        const refresh = () =>
+            f.game
+                .tick(f.session.id, f.session)
+                .filter((p) => p.id === 9103)
+                .flatMap(
+                    (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).map_info?.default_objs ?? [],
+                )
+        assert.deepEqual(refresh().sort(), [5900967, 5901046])
+        const saved = committedPlayer(f.store, f.session.id).persisted
+        assert.equal(saved.worldObjects['101:5900967'].last_reward_step, 0)
+        assert.equal(saved.worldObjects['101:5901046'].state_data.cur_hp, undefined)
+        assert.equal(saved.worldObjects['100:7000374'].complete, false)
+        assert.deepEqual(saved.worldObjects['101:2200192'], story)
+        assert.deepEqual(saved.player.sbag_infos, before)
+        assert.equal(worldDailyCollectionsDue(saved, now), false)
+        const result = f.call('WorldObjInteract', {
+            objs: [
+                {
+                    obj: { obj_id: tree.row.id, complete: true, state_data: { step: 1 } },
+                    pos: tree.pos,
+                    interact_type: 2,
+                },
+            ],
+        })
+        const packet = result.find((p) => p.id === 9133)
+        const [collected] = f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload).objs
+        assert.deepEqual(collected.drop_ids, [41092])
+        assert.equal(collected.obj.next_time, boundary)
+        assert.equal(collected.obj.across_day, true)
+        const after = f.state().player.sbag_infos
+        now = boundary
+        assert.deepEqual(refresh(), [tree.row.id])
+        assert.deepEqual(f.state().player.sbag_infos, after)
+        assert.equal(worldDailyCollectionsDue(f.state(), now), false)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('daily resources and scene catalogs reuse only the same table index and retain strict keys', () => {
     const tables = new Tables()

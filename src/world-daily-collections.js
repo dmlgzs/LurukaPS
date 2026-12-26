@@ -3,7 +3,6 @@ import { ErrorCode } from './error-codes.js'
 import { worldView, putWorld, hasWorldDraft } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
 import { tableExportManifest } from './table-source.js'
-import { collectingSpawners } from './world-collecting-catalogue.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const day = 86400
@@ -11,6 +10,9 @@ const day = 86400
 // current game table, independently of the player's simulated world clock.
 const zone = 8 * 3600
 const calendar = new WeakMap()
+// StoryConst.StoryAlwaysShowTag is a visibility exception for breakables,
+// independent of their spawner's WORT_DAILY schedule.
+const storyAlwaysShowTag = '10000'
 
 function clock(state) {
     const value = readDraftField(state, 'worldDailyCollectionClock')
@@ -41,14 +43,14 @@ export function nextWorldDailyBoundary(tables, time) {
     return next
 }
 function ordinary(tables, row, spawner, record) {
-    const collecting = collectingSpawners(tables)
+    // world_collecting lists traceable materials. Some daily resources,
+    // including tree variants with real drops, have no entry in that list.
     return (
         !!row &&
         !!spawner &&
         tables.find('world_city', row.cityId)?.type === 1 &&
         spawner.objectType === 12 &&
         String(spawner.spawnerReborn) === '2' &&
-        collecting.has(spawner.id) &&
         row.initStatus === 0 &&
         row.initialCompleteState === 0 &&
         row.isstory === 0 &&
@@ -56,7 +58,7 @@ function ordinary(tables, row, spawner, record) {
         !row.appearCond &&
         !row.disappearCond &&
         !row.statusReward &&
-        !row.commonTag &&
+        (!row.commonTag || String(row.commonTag) === storyAlwaysShowTag) &&
         !row.randomEvtId &&
         !row.fsm &&
         !row.blueprint &&
@@ -89,13 +91,15 @@ function deadline(tables, record, now) {
 }
 function writeClock(state, next) {
     const old = clock(state)
-    if (!old || old.next_time !== next) state.worldDailyCollectionClock = { ...old, version: 1, next_time: next }
+    if (!old?.bySpawner || old.next_time !== next)
+        state.worldDailyCollectionClock = { ...old, version: 1, next_time: next, bySpawner: true }
 }
 
 export function worldDailyCollectionsDue(state, now) {
     if (state.sharedTeamRun) return false
     const value = clock(state)
-    return value === undefined || (value.next_time > 0 && value.next_time <= now)
+    // Rebuild the tracking-only calendar once even if it reported no work.
+    return !value?.bySpawner || (value.next_time > 0 && value.next_time <= now)
 }
 
 export function initializeWorldDailyCollections(tables, state, now) {
@@ -159,6 +163,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
                 complete: false,
                 time: now,
                 next_time: 0,
+                last_reward_step: 0,
                 pos: { x: position[0], y: position[1], z: position[2] },
                 state_data: { step: 0, complete: false },
                 claims: {},
@@ -167,8 +172,8 @@ export function initializeWorldDailyCollections(tables, state, now) {
             resets.push({ map_id: map, obj: fresh })
         } else {
             next = next ? Math.min(next, at) : at
-            if (record.next_time !== at) {
-                const scheduled = { ...record, next_time: at }
+            if (record.next_time !== at || record.across_day !== true) {
+                const scheduled = { ...record, next_time: at, across_day: true }
                 save(key, scheduled)
                 updates.push({ map_id: map, obj: scheduled })
             }
@@ -190,8 +195,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
 
 export function prepareWorldDailyCollections(c) {
     if (c.state.sharedTeamRun) return null
-    const value = clock(c.state)
-    if (value && !worldDailyCollectionsDue(c.state, c.now)) return null
+    if (!worldDailyCollectionsDue(c.state, c.now)) return null
     const changes = initializeWorldDailyCollections(c.tables, c.state, c.now),
         messages = []
     for (const [kind, cmd] of [
@@ -234,6 +238,7 @@ export function scheduleWorldDailyCollection(tables, state, row, spawner, record
     const at = deadline(tables, record, now)
     if (at === null) return
     record.next_time = at
+    record.across_day = true
     const value = clock(state)
     writeClock(state, value?.next_time ? Math.min(value.next_time, at) : at)
 }
