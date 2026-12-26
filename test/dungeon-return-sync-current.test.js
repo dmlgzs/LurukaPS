@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { fixture as cultivationFixture } from './cult-archive-fixture.js'
 import { heroData } from '../src/player.js'
-import { refreshBattleState } from '../src/battle.js'
+import { refreshBattleState, heroSkillSlotBindings } from '../src/battle.js'
+import { grantRewards } from '../src/rewards.js'
 
 function checkReturn(f, frames, expected, retired = []) {
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
@@ -45,8 +46,41 @@ test('9511 solo exit acknowledges departure before releasing the old map and doe
     const f = materialServerFixture('solo-material-quit-current', { layoutVersion: 5 })
     const encode = f.protocol.encode
     try {
+        const account = f.store.db.prepare('SELECT account_id FROM players').get().account_id
+        f.store.transact(account, 0, (s) => grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500024, itemnum: 1 }]))
+        const hero = expectedHero(f).hero,
+            pet = f.state().pets[0]
+        f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
         f.begin(30101)
         f.advance()
+        const logic = new Map(f.tables.get('skillsub_logic').map((s) => [s.skillId, s]))
+        const [id, slots] = [...heroSkillSlotBindings(f.tables, f.state(), hero)].find(
+            ([id]) => logic.get(id)?.coolDownCount === 0 && logic.get(id).coolDown > 5000,
+        )
+        const begin = f.run().battle_start_time * 1000,
+            deadline = String(begin + logic.get(id).coolDown)
+        const verify_info = { source_type: 0, source_id: '0', battle_index: '0', related_index: '0' }
+        f.call('SkillStart', {
+            unit_id: hero.guid,
+            skill: { skill_id: id, slot: [...slots][0], begin_time: String(begin), cd_time_p: deadline, segment: 0 },
+            op_time: String(begin),
+            verify_info,
+        })
+        f.call('SkillStop', { unit_id: hero.guid, skill_id: String(id), op_time: String(begin + 100), verify_info })
+        f.store.transact(account, 0, (s) => {
+            s.combat.petSp = { [pet.guid]: 37 }
+            s.combat.friendlyPets = {
+                [pet.guid]: {
+                    version: 1,
+                    uuid: pet.guid,
+                    hp: 123,
+                    max_hp: 1000,
+                    alive_state: 0,
+                    remaining: 0,
+                    duration: 30,
+                },
+            }
+        })
         f.advanceMs(5000)
         const prior = f.state(),
             run = f.run(),
@@ -82,7 +116,29 @@ test('9511 solo exit acknowledges departure before releasing the old map and doe
         assert.equal(f.state().world.map_id, run.return_world.map_id)
         assert(!f.run())
         assert(!f.state().materialDungeonRecords[30101])
-        checkReturn(f, frames, expected)
+        const departure = frames.findIndex(
+            (p) => p.id === 10009 && decode(p).infos.some((v) => v.uuid === hero.guid && v.reason === 4),
+        )
+        assert(departure > frames.findIndex((p) => p.id === 9513))
+        const vitals = decode(frames[departure]).infos
+        assert.equal(vitals.find((r) => r.uuid === pet.guid).sp, 37)
+        assert.equal(vitals.find((r) => r.uuid === hero.guid).hp, expected.vital.hp)
+        checkReturn(f, frames.slice(departure + 1), expected)
+        const cooldowns = (out) =>
+            out
+                .filter((p) => p.id === 10800)
+                .map(decode)
+                .filter((row) => row.guid === hero.guid)
+                .flatMap((row) => row.skill_info.filter((s) => s.skill_id === id))
+        assert.deepEqual(
+            cooldowns(frames).map((r) => r.cd_time_p),
+            [deadline, deadline],
+        )
+        assert.equal(f.state().combat.petSp[pet.guid], 37)
+        assert.equal(f.state().combat.friendlyPets[pet.guid].hp, 123)
+        assert.equal(f.state().combat.map_id, run.return_world.map_id)
+        assert.deepEqual(f.state().combat.entities, {})
+        assert.equal(cooldowns(f.call('MapLoadFinish'))[0].cd_time_p, deadline)
     } finally {
         f.protocol.encode = encode
         f.close()

@@ -221,6 +221,9 @@ export function reconcileHeroCooldownPause(c) {
         return
     }
     if (saved.paused_at_ms === undefined) return
+    c.state.combat.heroCooldowns = resumeCooldowns(saved, nowMs)
+}
+function resumeCooldowns(saved, nowMs) {
     const delta = BigInt(Math.max(0, nowMs - saved.paused_at_ms)),
         actors = {}
     for (const [guid, skills] of Object.entries(saved.actors)) {
@@ -244,7 +247,7 @@ export function reconcileHeroCooldownPause(c) {
     }
     const next = { ...saved, actors }
     delete next.paused_at_ms
-    c.state.combat.heroCooldowns = next
+    return next
 }
 // Native type1 replenishes one charge at each boundary, up to the table cap.
 // Continue the most recently accepted duration; no guessed stat/CD formula.
@@ -351,6 +354,31 @@ function projectCooldown(current, saved, nowMs) {
 
 export function publishHeroCooldowns(c) {
     return publishCooldowns(c)
+}
+
+// Keep deadlines from the outgoing map only for the returning actors. A
+// live charge window can have time left even when the next cast is ready.
+export function dungeonReturnCooldowns(c, ids) {
+    const saved = ledger(c)
+    if (!saved) return
+    const now = c.arena_now_ms ?? c.now * 1000
+    const active = saved.paused_at_ms === undefined ? saved : resumeCooldowns(saved, now)
+    const actors = {}
+    for (const guid of ids) {
+        const skills = active.actors[guid]
+        if (!skills) continue
+        for (const value of Object.values(skills)) {
+            const current = row(value)
+            if (
+                current.charge_count === undefined
+                    ? BigInt(current.cd_time_p) <= BigInt(now)
+                    : projectCharge(current, BigInt(now)).segment >= current.charge_max
+            )
+                continue
+            ;(actors[guid] ??= {})[current.skill_id] = current
+        }
+    }
+    if (Object.keys(actors).length) return { version: 1, actors }
 }
 
 // Hero11904 and post-initialization attribute watchers are native warm signals.

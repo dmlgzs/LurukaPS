@@ -41,6 +41,7 @@ import { loadCultTrialScene } from '../cult-trial.js'
 import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
 import { restoreDungeonRestartHeroes } from '../actor-revival.js'
+import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
 import {
     getEntrustCatalog,
     entrustInfoSnapshot,
@@ -612,6 +613,7 @@ export function exitEntrust(c, { multiQuit = false } = {}) {
     // Quitting an unfinished challenge is not a timed settlement.
     if (!solo) run.end_time ??= c.now
     syncEntrust(c, run)
+    const restoreParty = solo && multiQuit ? leaveSoloDungeonParty(c) : undefined
     // Older builds also started the unrelated single-player campaign manager.
     // Explicitly quit it; 9513 controls this commission's actual manager.
     c.pushBefore('CSProtoCampaignInfoSync', { status: 1, dungeon_id: run.dungeon_id, cur_scene_id: run.map_id })
@@ -621,6 +623,7 @@ export function exitEntrust(c, { multiQuit = false } = {}) {
     const returning = { ...c, push: c.pushBefore },
         publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true }),
         returnType = c.tables.find('world_city', c.state.world.map_id)?.type
+    restoreParty?.(returning)
     syncDungeonReturnBattle(returning, () => {
         publishWorld()
         pushSceneMode(returning, { multiplayer: returnType === 4 })
