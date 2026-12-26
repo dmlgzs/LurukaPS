@@ -90,8 +90,19 @@ test('current9972 appends only the chosen configured continuation and keeps unre
             }
             state.pamiMail.revision++
         })
-        login()
+        const initialPackets = login()
+        const activityTab = protocol
+            .decode(sync.rsp, initialPackets.find((p) => p.id === sync.id).payload)
+            .mail_tab.find((t) => t.mail_type === 3)
+        assert.deepEqual(
+            activityTab.contents.map((l) => [l.mail_id, l.hero_id]),
+            [
+                [30201, '101010'],
+                [30301, '199008'],
+            ],
+        )
         const initial = saved()
+        assert.equal(initial.hero_id, '0')
         const untouched = f.state()
         assert.throws(
             () => call('PamiMailChoose', { text_id: source.id, reply_id: branches[0].id }),
@@ -116,6 +127,8 @@ test('current9972 appends only the chosen configured continuation and keeps unre
         assert.equal(f.store.pending.get(f.session.id), pending)
         const packets = call('PamiMailChoose', request),
             delivered = wire(packets)
+        assert.equal(delivered.hero_id, '101010')
+        assert.equal(wire(packets, branchLetter.id), undefined)
         assert(packets.findIndex((row) => row.id === 9972) < packets.findIndex((row) => row.id === sync.id))
         assert.equal(delivered.reply.length, 2)
         assert.deepEqual(delivered.reply, [

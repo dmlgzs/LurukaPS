@@ -41,6 +41,7 @@ function catalog(tables) {
             first = texts.get(row.firstId)
         const reasons = []
         if (!group || !category) reasons.push('missing group/category')
+        if (group && !uint(group.heroId)) reasons.push('invalid sender configuration ID')
         if (!first || first.letterId !== row.id) reasons.push('missing/mismatched first text')
         for (const text of texts.values()) {
             if (text.letterId !== row.id || !text.reward) continue
@@ -253,6 +254,7 @@ export function preparePamiMail(tables, state, now, options = {}) {
             reward: [],
             args: [],
         }
+        options.delivered?.add(row.id)
         changed = true
     }
     if (changed) ledger.revision++
@@ -298,16 +300,22 @@ function visible(data, entry, now) {
     )
     return now >= entry.timestamp + row.time && (!row.disappear || now < entry.timestamp + row.disappear)
 }
-export function pamiMailSnapshot(tables, state, now) {
+// MergeData (0601c511) merges complete letters by mail_id. Send all letters
+// at login, but only affected IDs on read, reply, reward and new delivery.
+export function pamiMailSnapshot(tables, state, now, ids) {
     const data = catalog(tables),
         ledger = stateData(state)
-    const buckets = new Map([...data.categories.keys()].map((id) => [id, []]))
-    for (const e of Object.values(ledger.letters)) {
+    const buckets = new Map()
+    const entries = ids ? Array.from(ids, (id) => ledger.letters[id]) : Object.values(ledger.letters)
+    for (const e of entries) {
         const row = data.letters.get(e.mail_id)
         if (!row || (!visible(data, e, now) && now >= e.timestamp + row.time)) continue
-        buckets.get(row.category.id).push({
+        // UI categories determine access. The wire uses letter type and
+        // configured sender, independent of ownership or saved instance GUID.
+        if (!buckets.has(row.type)) buckets.set(row.type, [])
+        buckets.get(row.type).push({
             mail_id: e.mail_id,
-            hero_id: e.hero_id,
+            hero_id: String(row.group.heroId),
             reply: e.reply.map((r) => ({ ...r })),
             latest_read: e.latest_read,
             timestamp: e.timestamp,
@@ -335,10 +343,15 @@ export function pamiLetter(tables, state, id, now) {
     )
     return { row, entry, data }
 }
+function publishLetters(c, push, delivered = new Set()) {
+    const changed = preparePamiMail(c.tables, c.state, c.now, { delivered })
+    if (delivered.size) push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now, delivered))
+    return changed
+}
 export function notifyPamiMail(c, name) {
-    if (!/(?:Task|Hero|PamiMail|GMCommand|ActivityConditionOpen)/.test(name)) return
-    if (preparePamiMail(c.tables, c.state, c.now))
-        c.pushBefore('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
+    // 9971–9973 have already observed both the source and any successors.
+    if (!/(?:Task|Hero|GMCommand|ActivityConditionOpen)/.test(name)) return
+    publishLetters(c, c.pushBefore)
 }
 // Call only AFTER the system delivery plan projects the final public bitmap.
 // Battle reports may borrow pamiMail from a pending/base state, so install a
@@ -352,31 +365,34 @@ export function notifyPamiSystemUnlock(c, ids) {
         if (!ids.some((id) => systems.includes(id))) return false
     }
     if (c.state.pamiMail !== undefined) c.state.pamiMail = structuredClone(c.state.pamiMail)
-    const changed = preparePamiMail(c.tables, c.state, c.now)
-    if (changed) c.push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
-    return changed
+    return publishLetters(c, c.push)
+}
+function openLetter(c, id, delivered) {
+    preparePamiMail(c.tables, c.state, c.now, { delivered })
+    const letter = pamiLetter(c.tables, c.state, id, c.now)
+    delivered.add(id)
+    return letter
 }
 export function registerPamiMail(on) {
     on('PamiMailRead', (c, r) => {
-        preparePamiMail(c.tables, c.state, c.now)
-        const { data, entry } = pamiLetter(c.tables, c.state, r.u32, c.now),
+        const delivered = new Set()
+        const { data, entry } = openLetter(c, r.u32, delivered),
             readyAt = textAvailableAt(data, entry, entry.reply.at(-1))
         if (!entry.latest_read || (c.now >= readyAt && (entry.read_at ?? 0) < readyAt)) {
             entry.latest_read = true
             entry.read_at = c.now
             stateData(c.state).revision++
         }
-        preparePamiMail(c.tables, c.state, c.now)
-        c.pushBefore('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
+        publishLetters(c, c.pushBefore, delivered)
         return {}
     })
     on('PamiMailChoose', (c, r) => {
-        preparePamiMail(c.tables, c.state, c.now)
+        const affected = new Set()
         const data = catalog(c.tables),
             text = data.texts.get(r.text_id),
             choice = data.replies.get(r.reply_id)
         ensure(text, 'Pami source text configuration not found', ErrorCode.PamiLetterTextConfFail)
-        const { row, entry } = pamiLetter(c.tables, c.state, text.letterId, c.now)
+        const { row, entry } = openLetter(c, text.letterId, affected)
         const record = entry.reply.find((t) => t.text_id === text.id)
         ensure(record, 'Pami text is not delivered', ErrorCode.PamiLetterNotFound)
         ensure(c.now >= textAvailableAt(data, entry, record), 'Pami text has not arrived', ErrorCode.PamiLetterNotFound)
@@ -428,18 +444,17 @@ export function registerPamiMail(on) {
             changed = true
         }
         if (changed) stateData(c.state).revision++
-        preparePamiMail(c.tables, c.state, c.now)
         // The current native callback sets the existing text's reply ID.
         // Publish the authoritative timestamps after that success callback.
-        c.push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
+        publishLetters(c, c.push, affected)
         return {}
     })
     on('PamiMailReward', (c, r) => {
-        preparePamiMail(c.tables, c.state, c.now)
+        const delivered = new Set()
         const data = catalog(c.tables),
             text = data.texts.get(r.u32)
         ensure(text, 'Pami reward text configuration not found', ErrorCode.PamiLetterTextConfFail)
-        const { entry } = pamiLetter(c.tables, c.state, text.letterId, c.now),
+        const { entry } = openLetter(c, text.letterId, delivered),
             record = entry.reply.find((t) => t.text_id === text.id)
         ensure(
             record && c.now >= textAvailableAt(data, entry, record),
@@ -448,16 +463,15 @@ export function registerPamiMail(on) {
         )
         ensure(text.reward, 'Pami text has no attachment', ErrorCode.InvalidArgument)
         if (entry.reward.includes(text.id)) {
-            c.push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
+            publishLetters(c, c.push, delivered)
             return { rewards: [] }
         }
         const rewards = grantRewards(c.tables, c.state, parseRewards(text.reward))
         entry.reward.push(text.id)
         entry.reward_at = c.now
         stateData(c.state).revision++
-        preparePamiMail(c.tables, c.state, c.now)
         const source = rewardSource(c.tables, 'pamiMailReward')
-        c.push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
+        publishLetters(c, c.push, delivered)
         return { ...(source === undefined ? {} : { src: source }), rewards }
     })
 }

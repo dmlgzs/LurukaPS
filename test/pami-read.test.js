@@ -6,24 +6,45 @@ import assert from 'node:assert/strict'
 import { setup, tables, protocol, letters, read } from './pami-fixture.js'
 import { pamiCoverage, preparePamiMail } from '../src/pami-mail.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { starterWelcomeMail } from '../src/starter-mail.js'
 test('9971 login initializes table/category-qualified unread letters with a native-readable first text envelope', () => {
     const f = setup()
     try {
         const sync = f.login.find((p) => p.id === 9970)
         assert(sync)
         assert.deepEqual(
-            sync.data.mail_tab.map((t) => t.mail_type),
+            tables
+                .get('pami_letter_category')
+                .map((t) => t.id)
+                .sort(),
             [1, 2, 3],
         )
+        const expectedTypes = new Set(letters(f).map((l) => tables.find('pami_letter_list', l.mail_id).type))
+        assert.deepEqual(
+            sync.data.mail_tab.map((t) => t.mail_type),
+            [...expectedTypes].sort(),
+        )
+        assert(sync.data.mail_tab.every((t) => t.contents.length > 0))
         const entry = letters(f).find((l) => l.mail_id === 10681)
         assert(entry)
         assert.equal(entry.latest_read, false)
-        assert.equal(entry.hero_id, f.state().player.heros_info.heros.find((h) => h.conf_id === 101010).guid)
+        assert.equal(
+            f.state().pamiMail.letters[10681].hero_id,
+            f.state().player.heros_info.heros.find((h) => h.conf_id === 101010).guid,
+        )
+        assert.equal(entry.hero_id, '101010')
+        assert(
+            sync.data.mail_tab
+                .find((t) => t.mail_type === 2)
+                .contents.some((l) => l.mail_id === 10681 && l.hero_id === '101010'),
+        )
         assert.deepEqual(entry.reply, [{ text_id: 1068101, record: 0, timestamp: f.now() }])
         assert(!letters(f).some((l) => l.mail_id === 10682))
         assert(!letters(f).some((l) => l.mail_id >= 20101 && l.mail_id <= 20115))
         assert(!letters(f).some((l) => l.mail_id === 30101))
-        assert.deepEqual(f.state().mail, [])
+        // Only the normal welcome mail belongs to the independent inbox.
+        const { mail } = f.state()
+        assert.deepEqual(mail, [starterWelcomeMail(tables, f.session.id, mail[0].createtm)])
     } finally {
         f.close()
     }

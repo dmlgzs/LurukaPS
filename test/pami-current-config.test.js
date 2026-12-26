@@ -22,13 +22,14 @@ class PamiConsumer {
                 const data = protocol.decode(protocol.byId.get(9970).rsp, packet.payload)
                 for (const tab of data.mail_tab ?? [])
                     for (const letter of tab.contents ?? []) {
-                        // Current PamiLetter.Populate0601c434 reads groupId
-                        // from the list table. MergeData0601c45f then resolves
-                        // that group's category; the wire ID is not a hero ID.
+                        // MergeData 0601c511 resolves the UI category via the
+                        // group. The 9970 envelope uses the letter's type.
                         const row = tables.find('pami_letter_list', letter.mail_id),
                             group = row && tables.find('pami_letter_group', row.groupId)
                         assert(group, 'Pami payload cannot resolve current group')
-                        assert.equal(group.categoryId, tab.mail_type)
+                        assert.equal(tab.mail_type, row.type)
+                        assert.equal(letter.hero_id, String(group.heroId))
+                        assert.equal(group.categoryId, row.type === 2 ? 1 : 3)
                         assert(tables.find('pami_letter_category', group.categoryId))
                         assert.equal(tables.find('pami_letter_text', row.firstId)?.letterId, row.id)
                         for (const reply of letter.reply ?? []) {
@@ -133,6 +134,11 @@ test('actual current128 chain reads and replies through9971/9972, remains native
             .get('pami_letter_list')
             .filter((row) => row.groupId === 128)
             .sort((a, b) => a.id - b.id)
+        const syncedIds = (packets) =>
+            packets
+                .filter((p) => p.id === 9970)
+                .flatMap((p) => protocol.decode(protocol.byId.get(9970).rsp, p.payload).mail_tab)
+                .flatMap((tab) => tab.contents.map((letter) => letter.mail_id))
         for (let index = 0; index < chain.length; index++) {
             const row = chain[index],
                 text = tables.find('pami_letter_text', row.firstId),
@@ -143,13 +149,19 @@ test('actual current128 chain reads and replies through9971/9972, remains native
             assert(!client.letters.has(12385))
             if (chain[index + 1]) assert(!client.letters.has(chain[index + 1].id))
             const read = call('PamiMailRead', { u32: row.id })
+            assert.deepEqual(syncedIds(read), [row.id])
             assert(read.findIndex((packet) => packet.id === 9970) < read.findIndex((packet) => packet.id === 9971))
             assert(client.letters.get(row.id).latest_read)
             const chosen = call('PamiMailChoose', { text_id: text.id, reply_id: reply.id })
+            assert.deepEqual(
+                syncedIds(chosen),
+                chain.slice(index, index + 2).map((r) => r.id),
+            )
             assert(chosen.findIndex((packet) => packet.id === 9972) < chosen.findIndex((packet) => packet.id === 9970))
             assert.equal(client.letters.get(row.id).reply.length, 1)
             assert.equal(client.letters.get(row.id).reply[0].record, reply.id)
-            call('PamiMailChoose', { text_id: text.id, reply_id: reply.id })
+            const retry = call('PamiMailChoose', { text_id: text.id, reply_id: reply.id })
+            assert.deepEqual(syncedIds(retry), [row.id])
             assert.equal(client.letters.get(row.id).reply.length, 1)
         }
         const beforeBad = store.load(session.id)

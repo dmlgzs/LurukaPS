@@ -29,13 +29,14 @@ class PamiConsumer {
                 const data = protocol.decode(protocol.byId.get(9970).rsp, packet.payload)
                 for (const tab of data.mail_tab ?? [])
                     for (const letter of tab.contents ?? []) {
-                        // Current PamiLetter.Populate0601c434 reads groupId
-                        // from the list table. MergeData0601c45f then resolves
-                        // that group's category; the wire ID is not a hero ID.
+                        // MergeData 0601c511 resolves UI category separately
+                        // from the wire type, including on system unlock.
                         const row = tables.find('pami_letter_list', letter.mail_id),
                             group = row && tables.find('pami_letter_group', row.groupId)
                         assert(group, 'Pami payload cannot resolve current group')
-                        assert.equal(group.categoryId, tab.mail_type)
+                        assert.equal(tab.mail_type, row.type)
+                        assert.equal(letter.hero_id, String(group.heroId))
+                        assert.equal(group.categoryId, row.type === 2 ? 1 : 3)
                         assert(tables.find('pami_letter_category', group.categoryId))
                         assert.equal(tables.find('pami_letter_text', row.firstId)?.letterId, row.id)
                         for (const reply of letter.reply ?? []) {
