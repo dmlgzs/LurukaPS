@@ -9,7 +9,15 @@
     "waterCycle": "reopen-within-the-same-fruit-round-after-each-needWaterCycle",
     "waterPenalty": false,
     "starUpgrade": true,
-    "surpriseDrops": false,
+    "surpriseDrops": {
+        "userApproved": true,
+        "chance": "home_dnatree.harvestGold-base-failure-uniform-inclusive-cap",
+        "scope": "owner-and-cycle-seed",
+        "award": "one-uniform-additional-potential-fruit",
+        "roll": "sealed-at-cycle-start",
+        "commit": "successful-harvest-or-worker-storage",
+        "legacy": "no-unsealed-credit"
+    },
     "growthReduction": "shared-cropGrowth-current1048",
     "additionalYieldBonuses": {
         "userApproved": true,
@@ -24,7 +32,7 @@
     "legacy": "archive-old-clock-and-plan-restart-waiting-first-water-no-catchup",
     "todo": [
         "Official watering quantity/duration and dry-tree penalties remain unverified",
-        "Fruit-tree stars use the approved separate LOCAL fruit-tree-star-policy; official formula and surprise rewards remain unverified",
+        "Fruit-tree stars use the approved separate LOCAL fruit-tree-star-policy. Verify official harvestGold interpretation, counter scope and surprise selection. No changes to old sealed plans.",
         "LOCAL: roll 1049 once per distinct ordinary fruit product. Verify official multi-product selection and timing separately; do not change committed cycles.",
         "DNA trees harvestType3 already use the separate approved dna-fruit-trees lifecycle; LOCAL stars are shared with fruit-tree-stars; official formula remains unverified"
     ]

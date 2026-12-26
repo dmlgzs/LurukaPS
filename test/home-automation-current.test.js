@@ -9,6 +9,7 @@ import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
 import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
 import { gridAnchor } from '../src/home-grid.js'
+import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -295,6 +296,106 @@ test('1049 rolls each source fruit product once and preserves the sealed award w
             [6, 4, 1],
         )
     } finally {
+        f.close()
+    }
+})
+
+test('tree surprise progresses at harvest by seed, keeps the ordinary yield, and credits stored fruit only at claim', () => {
+    const f = fixture({
+        fields: 0,
+        builds: [orchardField(100), orchardField(101, 1), orchardField(102, 2)],
+        pets: { harvest: farmers.harvest },
+    })
+    const encode = protocol.encode
+    const pity = () => f.state().home.treeSurprise?.chances
+    const golden = () => farmHarvestProgressValue(tables, f.state(), [15090, 10])
+    const item = (id) => total(f.state().player.sbag_infos.items, id)
+    const harvest = (build_guid, is_pet = false) =>
+        f
+            .call('FieldHarvest', { build_guid, is_pet })
+            .find((p) => p.id === protocol.byName.get('CSProtoFieldHarvest').id).data
+    try {
+        f.edit((s) =>
+            grantRewards(tables, s, [
+                { itemtype: 3, itemid: 311914, itemnum: 2 },
+                { itemtype: 3, itemid: 310975, itemnum: 1 },
+            ]),
+        )
+        f.call('FieldPlant', {
+            plant_info: [100, 101, 102].map((build_guid) => ({
+                build_guid,
+                seed_id: build_guid === 102 ? 310975 : 311914,
+            })),
+        })
+        for (const [build_guid, roll] of [
+            [100, 9999],
+            [101, 238],
+            [102, 0],
+        ]) {
+            f.luck(roll)
+            f.call('FieldWater', { build_guid })
+            f.call('WaterFinish', { build_guid })
+        }
+        const before = structuredClone(f.state().home.cropOutcomes)
+        assert.equal(pity(), undefined)
+        f.luck(9999)
+        f.relogin()
+        assert.deepEqual(f.state().home.cropOutcomes, before)
+        f.wait(before[100].ready - f.now())
+        assert.deepEqual(harvest(100).drop_ids, before[100].drop_ids)
+        assert.deepEqual(pity(), { 88: 523 })
+        assert.equal(golden(), 0)
+        const oldItem = item(1700006)
+        protocol.encode = function (type, ...args) {
+            if (type === protocol.byName.get('CSProtoFieldHarvest').rsp) throw Error('tree-award-encode')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => harvest(101), /tree-award-encode/)
+        protocol.encode = encode
+        assert.deepEqual(pity(), { 88: 523 })
+        assert.equal(item(1700006), oldItem)
+        const won = harvest(101)
+        assert.deepEqual(won.drop_ids, [...before[101].drop_ids, 1310106])
+        assert.deepEqual(
+            won.reward.rewards.map((r) => r.itemnum),
+            [6, 4, 1, 1],
+        )
+        assert.equal(item(1700006), oldItem + 1)
+        assert.deepEqual(pity(), { 88: 238 })
+        assert.equal(golden(), 1)
+        assert.throws(() => harvest(101), /not ready/)
+        f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1003, pet_guid: f.guids.harvest })
+        const stored = harvest(102, true)
+        assert.deepEqual(stored.drop_ids, [...before[102].drop_ids, 1310101])
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+        assert.equal(total(f.build(20).auto_info.crops, 1700001), 1)
+        assert.equal(golden(), 1)
+        f.call('GetAutoWorkCropReward', { u32: 20 })
+        assert.equal(golden(), 2)
+        f.call('FieldUnplant', { u32: 102 })
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+        // Historical cycles sealed before this feature have no private draw.
+        f.edit((s) => {
+            delete s.home.cropOutcomes[100].surprise
+        })
+        f.wait(f.state().home.cropOutcomes[100].ready - f.now())
+        harvest(100)
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+        // A high roll misses just below the maximum. It cannot miss when
+        // the next harvest reaches the per-seed cap, even after login.
+        f.edit((s) => {
+            s.home.treeSurprise.chances[88] = 9999
+        })
+        const round = f.state().home.cropOutcomes[101]
+        assert.equal(round.surprise.roll, 9999)
+        harvest(101)
+        assert.equal(pity()[88], 10000)
+        f.relogin()
+        f.wait(f.state().home.cropOutcomes[101].ready - f.now())
+        assert.equal(harvest(101).drop_ids.at(-1), 1310106)
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+    } finally {
+        protocol.encode = encode
         f.close()
     }
 })

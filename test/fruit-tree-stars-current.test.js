@@ -167,7 +167,12 @@ test('v5 manual and worker harvests grant stars atomically, level changes preser
         assert(planting)
         assert.equal(star(100).exp, 0)
         f.call('FieldWater', { build_guid: 110 })
+        // This check compares the original normal awards before and after
+        // promotion. Keep its independent surprise roll outside the hit range.
+        const initialRng = f.game.rng
+        f.game.rng = (min, max) => (max === undefined && min === 10000 ? 9999 : initialRng(min, max))
         f.call('FieldWater', { build_guid: 111 })
+        f.game.rng = initialRng
         f.call('FieldWater', { build_guid: 100 })
         const first = structuredClone(ordinary())
         edit((s) => {

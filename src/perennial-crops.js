@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { cropGrowth, extraCropYield } from './crop-rewards.js'
 import { cropYield } from './crop-buffs.js'
+import { reserveTreeSurprise } from './fruit-tree-surprise.js'
 import policy from '../configs/perennial-crop-policy.json' with { type: 'json' }
 import { fruitTreeStarsEnabled, initializeFruitTreeStars, recordFruitTreeHarvest } from './fruit-tree-stars.js'
 
@@ -24,7 +25,6 @@ ensure(
         policy.legacy === 'archive-old-clock-and-plan-restart-waiting-first-water-no-catchup' &&
         !policy.waterPenalty &&
         policy.starUpgrade === fruitTreeStarsEnabled &&
-        !policy.surpriseDrops &&
         policy.additionalYieldBonuses?.userApproved === true &&
         policy.additionalYieldBonuses.source === 'home_technology.1049' &&
         policy.additionalYieldBonuses.unit === 'per-distinct-normal-product' &&
@@ -191,6 +191,8 @@ function beginCycle(tables, state, build, now, rng, initial) {
         ...planPerennialHarvest(tables, config, rng, cropYield(tables, state, config)),
     }
     ensure(uint(plan.ready), 'Perennial maturity clock overflow', ErrorCode.GameConfig)
+    const surprise = reserveTreeSurprise(tables, config, (max) => draw(rng, max))
+    if (surprise) plan.surprise = surprise
     state.home.cropOutcomes ??= {}
     ensure(object(state.home.cropOutcomes), 'Malformed sealed crop outcome ledger', ErrorCode.GameConfig)
     state.home.cropOutcomes[build.guid] = plan

@@ -1,5 +1,6 @@
 import { recordSuccessfulTreePlantings } from '../tree-plant-progress.js'
 import { clearFruitTreeStars } from '../fruit-tree-stars.js'
+import { settleTreeSurprise } from '../fruit-tree-surprise.js'
 import {
     dnaTreeDefinition,
     initializeDnaTree,
@@ -107,13 +108,14 @@ export function harvestField(tables, c, home, build, isPet = false, worker = nul
     const perennial = config.harvestType === 2,
         dna = config.harvestType === 3
     ensure(cropRipe(tables, c.state, build, c.now), 'Crop is not ready to harvest', ErrorCode.HomeFieldHarvestTimeLimit)
-    const plan = dna
+    const base = dna
         ? dnaTreeHarvestPlan(tables, c.state, build, c.now)
         : perennial
           ? perennialHarvestPlan(tables, c.state, build, c.now)
           : ensureCropOutcome(tables, c.state, build, c.randomInt)
-    ensure(plan, 'Perennial crops require their dedicated harvest lifecycle', ErrorCode.FunctionClosed)
+    ensure(base, 'Perennial crops require their dedicated harvest lifecycle', ErrorCode.FunctionClosed)
     const house = isPet ? (worker?.house ?? farmWorker(tables, c.state, build, 'harvest_pet')) : null
+    const plan = perennial ? settleTreeSurprise(tables, c.state, base) : base
     let granted = []
     if (house) {
         const pet = (worker ?? findFarmWork(tables, c.state, build, 'harvest_pet')).pet

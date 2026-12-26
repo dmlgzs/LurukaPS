@@ -12,6 +12,7 @@ import { cropGrowth } from '../src/crop-rewards.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import { perennialDefinition, planPerennialHarvest } from '../src/perennial-crops.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 test('ordinary58 seals first/repeat rounds, retains its root and1048 timing, shares manual/worker payouts, and never catches up legacy clocks', () => {
     const cfg = configuration(),
@@ -145,7 +146,7 @@ test('ordinary58 seals first/repeat rounds, retains its root and1048 timing, sha
         assert.equal(crop().state, 1)
         assert.equal(state().home.perennialCrops[100].cycle, 0)
         assert.equal(plan(), undefined)
-        assert.throws(() => call('FieldHarvest', { build_guid: 100 }), { code: ErrorCode.InvalidArgument })
+        assert.throws(() => call('FieldHarvest', { build_guid: 100 }), { code: ErrorCode.HomeFieldHarvestTimeLimit })
         const waiting = structuredClone(crop()),
             d0 = draws
         refresh()
@@ -233,6 +234,11 @@ test('ordinary58 seals first/repeat rounds, retains its root and1048 timing, sha
             false,
         )
         assert.equal(draws, beforeCancel, 'new waiting planting does not seal before first watering')
+        // The test crossed a daily boundary. Resolve portal selection for
+        // this day before measuring the RNG used by crop recovery alone.
+        refresh()
+        assert.equal(crop().state, 1)
+        assert.equal(plan(), undefined)
         // An imported old clock/old-format result is archived verbatim, never paid.
         const legacyCrop = {
                 ...structuredClone(crop()),
@@ -265,7 +271,7 @@ test('ordinary58 seals first/repeat rounds, retains its root and1048 timing, sha
         assert.deepEqual(state().player.sbag_infos, bagLegacy)
         assert.equal(draws, legacyDraws)
         store.flushPending()
-        const saved = JSON.parse(store.db.prepare('SELECT state FROM players WHERE account_id=?').get(session.id).state)
+        const saved = committedPlayer(store, session.id).persisted
         assert.equal(saved.home.perennialCrops[100].cycle, 0)
     } finally {
         store.close()

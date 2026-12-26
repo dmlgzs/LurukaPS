@@ -1,6 +1,7 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { ensure, GameError } from './handlers/common.js'
 import { dnaTreeDefinition } from './dna-fruit-trees.js'
+import { fruitTreeSurpriseModel } from './fruit-tree-surprise.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/farm-harvest-progress-policy.json' with { type: 'json' }
 
@@ -45,13 +46,14 @@ function catalogue(tables) {
         fields.set(build.id, group.type)
         fieldTypes.add(group.type)
     }
+    const byId = new Map()
+    for (const row of tables.get('home_drop')) byId.set(row.id, byId.has(row.id) ? null : row)
     const drops = (values) =>
         values.map((id) => {
-            const matches = tables.get('home_drop').filter((row) => row.id === id),
-                row = matches[0]
+            const row = byId.get(id)
             ensure(
                 positive(id) &&
-                    matches.length === 1 &&
+                    row &&
                     positive(row.itemType) &&
                     /^[1-9]\d*$/.test(String(row.itemId)) &&
                     positive(Number(row.itemId)),
@@ -66,14 +68,17 @@ function catalogue(tables) {
             'Duplicate ordinary crop classification',
             ErrorCode.GameConfig,
         )
-        const crop = new Set(
-                drops(
-                    (seed.harvestType === 2
-                        ? ['homeDropId']
-                        : ['homeDropId', 'harvestUpgrade', 'harvestSurprise']
-                    ).flatMap((name) => ids(seed[name])),
-                ),
+        const surpriseIds =
+            seed.harvestType === 1
+                ? ids(seed.harvestSurprise)
+                : (fruitTreeSurpriseModel(tables, seed)?.drops.map((row) => row.id) ?? [])
+        const regular = drops(
+            (seed.harvestType === 1 ? ['homeDropId', 'harvestUpgrade'] : ['homeDropId']).flatMap((name) =>
+                ids(seed[name]),
             ),
+        )
+        const surprise = drops(surpriseIds)
+        const crop = new Set([...regular, ...surprise]),
             nonCrop = new Set(drops(['homeDropSeedId', 'homeDropNextSeedId'].flatMap((name) => ids(seed[name]))))
         for (const name of ['homeDropId_exp', 'harvestSurprise_exp'])
             if (seed[name]) for (const value of drops([seed[name]])) nonCrop.add(value)
@@ -85,16 +90,9 @@ function catalogue(tables) {
         plants.set(seed.id, { products: crop, ignored: nonCrop })
         // Current homeDropTpl classifies isSurprise products. A future
         // ambiguous product ID closes only this optional progress model.
-        const surpriseIds = seed.harvestType === 1 ? ids(seed.harvestSurprise) : [],
-            surprise = new Set(drops(surpriseIds))
         if (surpriseIds.some((id) => tables.find('home_drop', id)?.isSurprise !== 1)) goldenDefined = false
         for (const value of surprise) golden.add(value)
-        for (const value of drops(
-            (seed.harvestType === 1 ? ['homeDropId', 'harvestUpgrade'] : ['homeDropId']).flatMap((name) =>
-                ids(seed[name]),
-            ),
-        ))
-            ordinary.add(value)
+        for (const value of regular) ordinary.add(value)
         for (const value of crop) products.add(value)
         for (const value of nonCrop) ignored.add(value)
     }
