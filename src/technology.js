@@ -12,26 +12,37 @@ export function technologyState(tables, state) {
     reconcileAutomaticTechnology(tables, state)
     return state.home.technology
 }
-const automaticRows = new WeakMap()
+const catalogs = new WeakMap()
+function technologyCatalog(tables) {
+    if (catalogs.has(tables)) return catalogs.get(tables)
+    const categories = new Map(tables.get('home_technology_type').map((t) => [t.categroy, []])),
+        byId = new Map(),
+        automatic = []
+    for (const tree of tables.get('home_technology_tree')) {
+        const node = { tree, maxSubLevel: 0, first: undefined }
+        categories.get(tree.category)?.push(node)
+        byId.set(tree.id, node)
+        if (tree.isAutoUnlock === 1) automatic.push(node)
+    }
+    for (const row of tables.get('home_technology')) {
+        const node = byId.get(row.type)
+        if (!node) continue
+        if (row.level === 1) node.first ??= row
+        node.maxSubLevel = Math.max(node.maxSubLevel, row.level)
+    }
+    const catalog = { categories, automatic, byId }
+    catalogs.set(tables, catalog)
+    return catalog
+}
 export function reconcileAutomaticTechnology(tables, state) {
     let tech = state.home?.technology
     if (!tech) return false
-    let rows = automaticRows.get(tables)
-    if (!rows) {
-        rows = tables
-            .get('home_technology_tree')
-            .filter((tree) => tree.isAutoUnlock === 1)
-            .map((tree) => ({
-                tree,
-                row: tables.get('home_technology').find((row) => row.type === tree.id && row.level === 1),
-            }))
-        automaticRows.set(tables, rows)
-    }
+    const { automatic } = technologyCatalog(tables)
     let changed = false,
         added
     do {
         added = false
-        for (const { tree, row } of rows) {
+        for (const { tree, first: row } of automatic) {
             if (
                 tech.levels[tree.id]?.level > 0 ||
                 !row ||
@@ -62,39 +73,41 @@ export function technologyParents(tree, tech) {
         .map(Number)
         .every((id) => (tech.levels[id]?.level || 0) > 0)
 }
+function technologyNode({ tree, maxSubLevel }, record) {
+    return {
+        subType: tree.id,
+        subLevel: record?.level || 0,
+        lastTime: record?.lastTime || 0,
+        maxSubLevel,
+        // First-open is a presentation receipt, independent of eligibility.
+        // Preserve the old default for already-owned automatic nodes.
+        isOpened: !!record && (record.isOpened ?? tree.isAutoUnlock === 1),
+    }
+}
 export function technologyType(tables, state, type) {
-    ensure(
-        tables.get('home_technology_type').some((t) => t.categroy === type),
-        'Unknown technology category',
-    )
-    const tech = technologyState(tables, state)
-    const list = tables
-        .get('home_technology_tree')
-        .filter((t) => t.category === type)
-        .map((tree) => {
-            const rows = tables.get('home_technology').filter((r) => r.type === tree.id),
-                record = tech.levels[tree.id]
-            return {
-                subType: tree.id,
-                subLevel: record?.level || 0,
-                lastTime: record?.lastTime || 0,
-                maxSubLevel: Math.max(0, ...rows.map((r) => r.level)),
-                isOpened:
-                    tree.isAutoUnlock === 1
-                        ? !!record && (record.isOpened ?? true)
-                        : !!record ||
-                          (technologyParents(tree, tech) &&
-                              homeCondition(rows.find((r) => r.level === 1)?.unlockCondi1, state)),
-            }
-        })
-    return { type, list }
+    const nodes = technologyCatalog(tables).categories.get(type)
+    ensure(nodes, 'Unknown technology category')
+    const { levels } = technologyState(tables, state)
+    return { type, list: nodes.map((node) => technologyNode(node, levels[node.tree.id])) }
 }
 export function technologyPayload(tables, state) {
     const points = technologyPoints(tables, state)
+    const { levels } = state.home.technology
+    const list = []
+    // 6102 rebuilds from the hot table, filling missing nodes with level 0.
+    // Include manual candidates at their level gate even if parents are locked.
+    for (const [type, nodes] of technologyCatalog(tables).categories) {
+        const group = { type, list: [] }
+        for (const node of nodes) {
+            const record = levels[node.tree.id]
+            if (record || homeCondition(node.first?.unlockCondi1, state)) group.list.push(technologyNode(node, record))
+        }
+        list.push(group)
+    }
     return {
         point: points.available,
         totalPoint: points.total,
         level: state.player.basic_info.lv,
-        list: tables.get('home_technology_type').map((t) => technologyType(tables, state, t.categroy)),
+        list,
     }
 }

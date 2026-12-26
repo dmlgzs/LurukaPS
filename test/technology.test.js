@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { homeCondition } from '../src/home-grid.js'
+import { technologyPayload } from '../src/technology.js'
 const c = configuration(),
     t = new Tables(c.tables),
     p = new Protocol(c.base)
@@ -21,6 +22,32 @@ function setup() {
     call('EnterGame', { open_id: 'tech' })
     return { store, session, call }
 }
+test('6102 projects level-eligible technology without treating prerequisites or study as first open', () => {
+    const state = {
+        player: { basic_info: { lv: 38 }, attr_infos: { attrs: [] } },
+        home: { technology: { levels: { 30118: { level: 1, lastTime: 10000 } }, spent: 1 } },
+    }
+    const snapshot = () => {
+        const wire = p.decode('cs.TechnologyTypeList', p.encode('cs.TechnologyTypeList', technologyPayload(t, state)))
+        return new Map(wire.list.flatMap((group) => group.list).map((row) => [row.subType, row]))
+    }
+    const first = snapshot()
+    assert.equal(first.size, 57)
+    assert.equal(first.get(30118).subLevel, 1)
+    assert.equal(first.get(30118).isOpened, false)
+    assert.equal(first.get(10020).isOpened, false)
+    assert.equal(first.get(11035).subLevel, 1)
+    assert.equal(first.has(11040), false)
+    assert.equal(state.home.technology.levels[10020], undefined)
+    state.home.technology.levels[11035].isOpened = true
+    state.player.basic_info.lv = 40
+    const next = snapshot()
+    assert.equal(next.get(11035).isOpened, true)
+    assert.equal(next.get(11040).isOpened, false)
+    assert.equal(next.get(11040).subLevel, 1)
+    state.player.basic_info.lv = 38
+    assert.equal(snapshot().get(11040).subLevel, 1)
+})
 test('technology query exposes roots; manual study spends shared points and updates its level condition', () => {
     const { store, session, call } = setup()
     try {
