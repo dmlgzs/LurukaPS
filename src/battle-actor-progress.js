@@ -10,19 +10,10 @@ import { heroView, petView, managePets, hasPetDraft, editPet } from './roster-dr
 import { readFormationManager } from './trial-actors.js'
 import { markHeroFavorLevelChange } from './hero-change-sources.js'
 
-const curves = new WeakMap()
-
-// The same level requirements as material upgrades. The ordinary case is
-// below the next threshold, so avoid reconstructing a curve per actor.
+// Battle rewards share the material-upgrade curve but drop overflow at cap.
 function gainExperience(rows, playerLevel, level, exp, amount) {
     if (!amount) return
-    let curve = curves.get(rows)
-    if (!curve) {
-        curve = { caps: new Map(), levels: new Map(rows.map((row) => [row.lv, row])) }
-        curves.set(rows, curve)
-    }
-    if (!curve.caps.has(playerLevel)) curve.caps.set(playerLevel, maximumLevel(rows, playerLevel))
-    const cap = curve.caps.get(playerLevel)
+    const cap = maximumLevel(rows, playerLevel)
     if (level >= cap) return
     const next = exp + amount
     ensure(
@@ -30,7 +21,6 @@ function gainExperience(rows, playerLevel, level, exp, amount) {
         'Invalid battle experience',
         ErrorCode.GameConfig,
     )
-    if (next < curve.levels.get(level)?.exp) return { level, exp: next }
     const result = advanceLevel(rows, level, exp, amount, cap)
     if (result.level === cap) result.exp = 0
     return result

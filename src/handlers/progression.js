@@ -8,14 +8,33 @@ import { editHero, editPet } from '../roster-draft.js'
 import { aggregateCosts, spend } from '../inventory.js'
 import { syncBattle } from '../battle.js'
 import { petGrade } from '../pets.js'
+
+// Each external table array has its own lifetime. Share the same index for
+// material feeds, battle rewards, trips and duels without caching player data.
+const curves = new WeakMap()
+function levelCurve(rows) {
+    let curve = curves.get(rows)
+    if (!curve) {
+        curve = {
+            sorted: rows.slice().sort((a, b) => a.lv - b.lv),
+            byLevel: new Map(rows.map((r) => [r.lv, r])),
+            caps: new Map(),
+        }
+        curves.set(rows, curve)
+    }
+    return curve
+}
 function gameValue(tables, key) {
     const row = tables.get('game').find((r) => r.title === key)
     ensure(row, `Missing game setting ${key}`, ErrorCode.GameConfig)
     return row.value
 }
 export function maximumLevel(rows, playerLevel) {
+    const { sorted, caps } = levelCurve(rows)
+    const saved = caps.get(playerLevel)
+    if (saved !== undefined) return saved
     let max = 1
-    for (const row of rows.slice().sort((a, b) => a.lv - b.lv)) {
+    for (const row of sorted) {
         if (row.lv <= 1) continue
         ensure(row.lv === max + 1, 'Non-contiguous level table', ErrorCode.GameConfig)
         const condition = String(row.condition || '')
@@ -23,11 +42,19 @@ export function maximumLevel(rows, playerLevel) {
             .filter(Boolean)
             .map(Number)
         if (condition.length) {
-            ensure(condition.length === 2 && condition[0] === 2004, 'Unsupported level condition', ErrorCode.GameConfig)
+            ensure(
+                condition.length === 2 &&
+                    condition[0] === 2004 &&
+                    Number.isSafeInteger(condition[1]) &&
+                    condition[1] >= 0,
+                'Unsupported level condition',
+                ErrorCode.GameConfig,
+            )
             if (playerLevel < condition[1]) break
         }
         max = row.lv
     }
+    caps.set(playerLevel, max)
     return max
 }
 export function advanceLevel(rows, level, experience, gain, cap) {
@@ -35,7 +62,7 @@ export function advanceLevel(rows, level, experience, gain, cap) {
     ensure(level < cap, 'Already at level cap')
     let exp = experience + gain
     ensure(Number.isSafeInteger(exp) && exp <= 0xffffffff, 'Experience overflow')
-    const byLevel = new Map(rows.map((r) => [r.lv, r]))
+    const { byLevel } = levelCurve(rows)
     while (level < cap) {
         const need = byLevel.get(level)?.exp
         ensure(Number.isSafeInteger(need) && need > 0, 'Invalid level curve', ErrorCode.GameConfig)

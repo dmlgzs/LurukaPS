@@ -133,4 +133,17 @@ test('level caps follow player-level conditions and experience is conserved', ()
         { lv: 2, exp: 15 },
     ]
     assert.deepEqual(advanceLevel(small, 1, 0, 100, 2), { level: 2, exp: 90 })
+    const gated = [
+        { lv: 2, condition: '2004|20', exp: 20 },
+        { lv: 1, exp: 30 },
+    ]
+    assert.equal(maximumLevel(gated, 19), 1)
+    assert.equal(maximumLevel(gated, 20), 2)
+    assert.equal(maximumLevel(gated, 19), 1)
+    assert.deepEqual(advanceLevel(gated, 1, 0, 100, 2), { level: 2, exp: 70 })
+    assert.deepEqual(
+        gated.map((r) => r.lv),
+        [2, 1],
+    )
+    assert.throws(() => maximumLevel([{ lv: 1 }, { lv: 2, condition: '2004|bad' }], 20), /Unsupported level condition/)
 })
