@@ -1,6 +1,7 @@
 import { ErrorCode } from '../error-codes.js'
 import { productionTables } from '../production-tables.js'
 import { productionMaterials } from '../production-materials.js'
+import { requireProductionCapacity } from '../production-limits.js'
 import { ensure, syncPlayer } from './common.js'
 import { parseRewards, grantRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
@@ -22,7 +23,7 @@ export function registerSimpleProduction(on, tables) {
         ensure(!r.build_guid, 'Quick production must not use a building')
         ensure(homeCondition(recipe.unlockCondition, c.state), 'Production recipe locked')
         ensure(!recipe.isNeedPet, 'Pet-assisted quick production is not implemented', ErrorCode.InvalidProtoID)
-        ensure(Number.isInteger(r.count) && r.count > 0 && r.count <= recipe.numberLimit, 'Invalid production count')
+        requireProductionCapacity(tables, c.state, recipe, r.count)
         ensure(
             Number.isInteger(recipe.time) && recipe.time > 0 && c.now + r.count * recipe.time <= 0xffffffff,
             'Invalid production duration',
@@ -84,6 +85,7 @@ export function registerSimpleProduction(on, tables) {
             rewards,
         })
         syncPlayer(c)
+        if (settled.formula) c.push('CSProtoHomeSync', { formula: settled.formula })
         c.push('CSProtoSimpleProductFinish', {
             ...simpleProductSnapshot(c.state),
             reward: { rewards: settled.rewards },
@@ -116,6 +118,7 @@ export function registerSimpleProduction(on, tables) {
             rememberClosedSimpleProduct(c.state, job.guid)
         }
         syncPlayer(c)
+        if (settled.formula) c.push('CSProtoHomeSync', { formula: settled.formula })
         c.push('CSProtoSimpleProductFinish', {
             ...simpleProductSnapshot(c.state),
             reward: { rewards: [...settled.rewards, ...refund] },

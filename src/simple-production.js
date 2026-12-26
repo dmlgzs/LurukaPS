@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { completed } from './production.js'
+import { productionFormulas } from './production-limits.js'
 import { grantRewards } from './rewards.js'
 
 function multiplied(rows, count) {
@@ -39,7 +40,8 @@ export function settleSimpleProducts(tables, state, now) {
     const rewards = [],
         dels = [],
         kept = []
-    let changed = false
+    let changed = false,
+        limited
     for (const job of state.simpleProducts ?? []) {
         const done = completed(job, now),
             paid = credited(job),
@@ -53,6 +55,7 @@ export function settleSimpleProducts(tables, state, now) {
             const granted = grantRewards(tables, state, multiplied(job.rewards, quantity))
             rewards.push(...granted)
             recordSimpleProducts(state, granted)
+            if (tables.find('products', job.productId)?.maxLimit > 0) (limited ??= new Set()).add(job.productId)
             job.credited = done
             job.reportedDone = done
             changed = true
@@ -64,7 +67,7 @@ export function settleSimpleProducts(tables, state, now) {
         } else kept.push(job)
     }
     if (dels.length) state.simpleProducts = kept
-    return { changed, rewards, dels }
+    return { changed, rewards, dels, ...(limited && { formula: productionFormulas(tables, state, limited) }) }
 }
 export function recordSimpleProducts(state, rewards) {
     const produced = (state.simpleProduced ??= {})

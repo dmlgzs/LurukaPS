@@ -1,4 +1,5 @@
 import { homeWishlistPresentation } from './home-wishlist.js'
+import { productionFormulas } from './production-limits.js'
 import { ErrorCode } from './error-codes.js'
 import { homeHubPayload } from './home-hub.js'
 import { reconcileHomeExperience } from './home-experience.js'
@@ -123,10 +124,7 @@ export function homePayload(tables, state) {
             ),
         })),
         ...homeWishlistPresentation(tables, state),
-        formula: Object.entries(h.craftCounts || {}).map(([id, count]) => ({
-            product_id: Number(id),
-            craft_count: count,
-        })),
+        formula: productionFormulas(tables, state),
         home_hub: homeHubPayload(tables, state, homeBuilds),
         home_level_new_base: { level: h.level, exp: h.exp, option_setting: h.cropOptions || 0 },
     })

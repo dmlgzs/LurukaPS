@@ -1,0 +1,112 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { ErrorCode } from '../src/error-codes.js'
+import { productionWorkGameFixture } from './production-work-game-fixture.js'
+import { bagItems } from './helpers/valid-player-data.js'
+import productionWorkPolicy from '../configs/production-work-policy.json' with { type: 'json' }
+
+function fixture(name) {
+    const f = productionWorkGameFixture(name, { productionWorkPolicy, layoutVersion: 5 })
+    f.call('PetStationInHomeHub', { type: 1, pet_guid: f.workerGuid })
+    f.edit((s) => {
+        s.player.sbag_infos.items.push(
+            ...bagItems([3100012, 317001, 3100013, 3100016].map((itemid) => ({ itemid, itemnum: 20 }))),
+        )
+        s.home.technology.levels[33010] = { level: 1, lastTime: 0 }
+    })
+    const formula = (packets, id) =>
+        packets
+            .filter((p) => p.id === 6102)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).formula ?? [])
+            .filter((r) => r.product_id === id)
+            .at(-1)?.craft_count
+    return { ...f, formula }
+}
+const limit = { code: ErrorCode.ProductNumOverLimit }
+
+test('6110 keeps finished but unclaimed units reserved and releases only canceled work', () => {
+    const f = fixture('production-limited-building')
+    try {
+        const id = 1800008
+        const start = (count) => f.call('ProductStart', { build_guid: 1, product_id: id, count })
+        start(3)
+        const first = f.job()
+        assert.throws(() => start(1), limit)
+        assert.equal(f.bag(3100013), 17)
+        const ready = f.advance(first.seconds)
+        assert.equal(f.formula(ready, id), 1)
+        assert.equal(f.state().home.craftCounts?.[id] ?? 0, 0)
+        const canceled = f.call('ProductCancel', { guid: 1, product_guids: [first.guid] })
+        assert.equal(f.formula(canceled, id), 1)
+        assert.equal(f.bag(3100013), 19)
+        assert.throws(() => start(3), limit)
+        start(2)
+        const done = f.advance(f.job().seconds * 2)
+        assert.equal(f.formula(done, id), 3)
+        assert.throws(() => start(1), limit)
+        f.call('ProductFinish', { guid: 1, is_all: true })
+        assert.equal(f.state().home.craftCounts[id], 3)
+        assert.equal(f.bag(3100009), 3)
+        assert.throws(() => start(1), limit)
+    } finally {
+        f.close()
+    }
+})
+
+test('11010 shares the recipe limit with 6110 and syncs 6102 on payout without double-counting output', () => {
+    const f = fixture('production-limited-quick')
+    try {
+        const id = 1800004
+        const quick = () => f.call('SimpleProductStart', { product_id: id, count: 1 })
+        const build = () => f.call('ProductStart', { build_guid: 1, product_id: id, count: 1 })
+        build()
+        assert.throws(quick, limit)
+        f.call('ProductCancel', { guid: 1, is_all: true })
+        quick()
+        assert.throws(build, limit)
+        assert.throws(quick, limit)
+        f.call('SimpleProductCancel', { u32: f.state().simpleProducts[0].guid })
+        assert.equal(f.bag(3100012), 20)
+        quick()
+        const paid = f.advance(f.tables.find('products', id).time)
+        assert.equal(f.formula(paid, id), 1)
+        assert.equal(f.bag(3100005), 1)
+        assert.equal(f.state().simpleProduced['3:3100005'], 1)
+        assert.equal(f.state().home.craftCounts?.[id] ?? 0, 0)
+        assert.throws(build, limit)
+        assert.throws(quick, limit)
+        assert.equal(f.bag(3100012), 17)
+        const login = f.game.dispatch({}, f.frame('EnterGame', { open_id: 'production-limited-quick' }))
+        assert.equal(f.formula(login, id), 1)
+        assert.equal(f.bag(3100005), 1)
+    } finally {
+        f.close()
+    }
+})
+
+test('6110 reserves one saddle across workbenches without taking the second set of materials', () => {
+    const f = fixture('production-saddle-limit')
+    try {
+        f.edit((state) => {
+            state.home.builds.push({
+                guid: 992952,
+                build_id: 20231,
+                build_type: 2,
+                status: 1,
+                locate: { block_id: 101, anchor: 7536750, direction: 0 },
+            })
+            state.player.sbag_infos.items.find((item) => item.itemid === 317001).itemnum = 40
+        })
+        const start = (build_guid, count = 1) => f.call('ProductStart', { build_guid, product_id: 600000, count })
+        assert.throws(() => start(1, 2), { code: ErrorCode.HomeProductLimit })
+        start(1)
+        assert.throws(() => start(992952), limit)
+        f.advance(f.job().seconds)
+        f.call('ProductFinish', { guid: 1, is_all: true })
+        assert(f.state().mountSaddles.includes(500025))
+        assert.throws(() => start(992952), limit)
+        assert.equal(f.bag(317001), 20)
+    } finally {
+        f.close()
+    }
+})

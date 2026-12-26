@@ -9,6 +9,7 @@ import { parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { refreshProduction } from '../production.js'
 import { productionSeconds } from '../production-time.js'
+import { requireProductionCapacity } from '../production-limits.js'
 import { accessoryProductionPlan } from '../accessory-production.js'
 import {
     multiplyProductionRows as multiplied,
@@ -97,7 +98,7 @@ export function registerProduction(on, tables) {
         ensure(!qualityProductionRecipe(tables, recipe.id), 'Quality production requires CookRequest materials')
         ensure(!recipe.isNeedPet, 'Pet-assisted production is not implemented', ErrorCode.InvalidProtoID)
         ensure(!recipe.notReleased, 'Recipe not released')
-        ensure(Number.isInteger(r.count) && r.count > 0 && r.count <= recipe.numberLimit, 'Invalid production count')
+        requireProductionCapacity(tables, c.state, recipe, r.count)
         ensure(
             Number.isInteger(recipe.time) && recipe.time > 0,
             'Unsupported production duration',

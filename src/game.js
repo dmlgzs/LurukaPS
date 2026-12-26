@@ -3961,6 +3961,7 @@ export class Game {
                 if (simpleDue) {
                     const settled = settleSimpleProducts(this.tables, state, now)
                     if (settled.changed) {
+                        if (settled.formula) packets.push(this.packet('CSProtoHomeSync', { formula: settled.formula }))
                         // Observe actual held stock before a later catch-card
                         // reservation can consume it. This uses the same tick
                         // transaction; unchanged/other-category ticks do not scan.
