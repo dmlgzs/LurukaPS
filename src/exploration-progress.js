@@ -1,4 +1,4 @@
-import { markAchievementSource } from './dirty-rows.js'
+import { markAchievementSource, readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -42,15 +42,17 @@ function catalog(tables) {
 function applyExplorationProgress(tables, state, now, completed, cumulative) {
     valid(uint(now) && Array.isArray(completed), 'Invalid exploration completion input')
     const source = catalog(tables),
-        previous = state.exploration ?? { map_info: [], mission_info: [] }
+        previous = readDraftField(state, 'exploration') ?? { map_info: [], mission_info: [] }
     valid(Array.isArray(previous.map_info) && Array.isArray(previous.mission_info), 'Invalid exploration lists')
-    const exploration = structuredClone(previous),
-        maps = new Map(),
+    // Index positions, not borrowed records. Login can observe several
+    // unchanged families in succession without opening a writable draft.
+    let exploration
+    const maps = new Map(),
         missions = new Map(),
-        changedMaps = new Set(),
+        changedMaps = new Map(),
         changedMissions = [],
         observed = new Set()
-    for (const row of exploration.map_info) {
+    for (const row of previous.map_info) {
         valid(
             uint(row.map_id) &&
                 row.map_id > 0 &&
@@ -61,9 +63,9 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
                 (row.rewards ?? []).every(uint),
             'Invalid saved exploration map',
         )
-        maps.set(row.map_id, row)
+        maps.set(row.map_id, maps.size)
     }
-    for (const row of exploration.mission_info) {
+    for (const row of previous.mission_info) {
         valid(
             uint(row.exploration_id) &&
                 row.exploration_id > 0 &&
@@ -72,7 +74,7 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
                 typeof (row.complete ?? false) === 'boolean',
             'Invalid saved exploration mission',
         )
-        missions.set(row.exploration_id, row)
+        missions.set(row.exploration_id, missions.size)
     }
     for (const { id, num, total } of completed) {
         const goal = source.missions.get(id)
@@ -83,7 +85,8 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
             'Invalid exploration completion fact',
         )
         observed.add(id)
-        const old = missions.get(id),
+        const index = missions.get(id),
+            old = index === undefined ? undefined : previous.mission_info[index],
             previousNum = old?.num ?? 0,
             nextNum = cumulative ? Math.max(previousNum, num) : num,
             complete = cumulative ? nextNum >= total : true
@@ -93,11 +96,13 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
             continue
         const curve = source.curves.get(goal.regionid)
         valid(curve?.length, 'Exploration map curve is unavailable')
-        let map = maps.get(goal.regionid)
+        exploration ??= structuredClone(previous)
+        const mapIndex = maps.get(goal.regionid)
+        let map = mapIndex === undefined ? undefined : exploration.map_info[mapIndex]
         if (!map) {
             map = { map_id: goal.regionid, lv: 0, exp: 0, time: now, rewards: [] }
+            maps.set(goal.regionid, exploration.map_info.length)
             exploration.map_info.push(map)
-            maps.set(goal.regionid, map)
         }
         const delta = goal.exploreexp * (cumulative ? nextNum - previousNum : 1)
         valid(uint(delta) && map.lv <= curve.length && uint(map.exp + delta), 'Invalid exploration experience range')
@@ -107,18 +112,19 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
             map.lv++
         }
         map.time = now
-        const mission = missions.get(id) ?? { exploration_id: id }
-        if (!missions.has(id)) exploration.mission_info.push(mission)
+        // Duplicate facts are rejected above, so a new mission cannot be
+        // referenced again by this batch.
+        const mission = index === undefined ? { exploration_id: id } : exploration.mission_info[index]
+        if (index === undefined) exploration.mission_info.push(mission)
         Object.assign(mission, { num: nextNum, complete })
-        missions.set(id, mission)
         changedMissions.push(mission)
-        changedMaps.add(goal.regionid)
+        changedMaps.set(goal.regionid, map)
     }
     if (!changedMissions.length) return null
     markAchievementSource(state, 'pet-area')
     markAchievementSource(state, 'state-counter')
     state.exploration = exploration
-    return { map_info: [...changedMaps].map((id) => maps.get(id)), mission_info: changedMissions, login: false }
+    return { map_info: [...changedMaps.values()], mission_info: changedMissions, login: false }
 }
 
 export function completeExplorationMissions(tables, state, now, completed) {

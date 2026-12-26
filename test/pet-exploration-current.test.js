@@ -3,6 +3,42 @@ import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { observePetExploration } from '../src/pet-exploration.js'
 import { permanentPetGuid } from '../src/pet-guid.js'
+import { queryDraft } from '../src/query-draft.js'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+import { completeExplorationMissions, updateExplorationCounts } from '../src/exploration-progress.js'
+
+test('unchanged exploration stays borrowed and a later cumulative gain detaches only after validation', () => {
+    const tables = new Tables(configuration().tables)
+    const pet = tables.get('explore').find((r) => r.regionid === 100 && r.condition.startsWith('12040|'))
+    const puzzle = tables.find('explore', 100001701)
+    const state = {
+        exploration: {
+            map_info: [{ map_id: 100, lv: 0, exp: 540, rewards: [] }],
+            mission_info: [
+                { exploration_id: puzzle.id, num: 1, complete: false },
+                { exploration_id: pet.id, num: 1, complete: true },
+            ],
+        },
+    }
+    const old = structuredClone(state)
+    const draft = queryDraft(state, true, true)
+    const update = (num) => ({ id: puzzle.id, num, total: 3 })
+    assert.equal(completeExplorationMissions(tables, draft.state, 1800000000, [{ id: pet.id, num: 1 }]), null)
+    assert(draft.borrowed('exploration'))
+    assert.throws(
+        () => updateExplorationCounts(tables, draft.state, 1800000001, [update(2), update(2)]),
+        /Invalid exploration completion fact/,
+    )
+    assert(draft.borrowed('exploration'))
+    const delta = updateExplorationCounts(tables, draft.state, 1800000002, [update(2)])
+    assert.equal(delta.map_info[0].lv, 1)
+    assert.equal(delta.map_info[0].exp, 0)
+    assert.equal(delta.mission_info[0].num, 2)
+    assert.equal(delta.mission_info[0].complete, false)
+    assert.deepEqual(state, old)
+    assert.equal(updateExplorationCounts(tables, draft.state, 1800000003, [update(2)]), null)
+})
 
 test('current owned-pet exploration credits table25/35 once, follows6517 beforeACK, survives release and recovers owned old saves', () => {
     const f = petModelFixture('pet-exploration-current'),
