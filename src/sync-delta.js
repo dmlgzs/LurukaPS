@@ -462,6 +462,12 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
         const keep =
             force ||
             refreshFormation ||
+            // A new mount entity needs its speed even when the previous ride had the same value.
+            (requestName === 'CSProtoWorldMapPlayerStatus' &&
+                name === 'CSProtoHeroAttrInfoSync' &&
+                input.heros?.length === 1 &&
+                input.heros[0].modules?.length === 1 &&
+                input.heros[0].modules[0].module_type === 6) ||
             (name === 'CSProtoObjBattleInfoSync' && (requestName === 'CSProtoBattleInfoReduce' || restoreBattleCache))
         if (keep) result.push(packet)
         else if (nonempty(output))

@@ -42,7 +42,7 @@ import { recordWorldDiscovery } from '../world-discovery.js'
 import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
-import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
+import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle } from '../battle.js'
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
 import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
@@ -756,7 +756,7 @@ export function registerWorld(on) {
         delete w.lastMountMetadata // Retire the withdrawn client-identity compatibility state.
         if (r.status === 1) {
             delete w.pendingMountExit
-            const { mount } = ownedMount(c.tables, c.state, arg)
+            const { mount, vehicle } = ownedMount(c.tables, c.state, arg)
             const scene = c.tables.find('world_city', w.map_id)
             ensure(scene, 'Mount scene configuration is missing', ErrorCode.NoWorldCityConf)
             ensure(
@@ -768,6 +768,7 @@ export function registerWorld(on) {
             beginMountActionLifecycle(c, mount)
             syncGroupControl(c)
             w.mount = mount.guid
+            if (!vehicle && mount.guid !== previousMount) publishMountSpeed(c, mount)
             // DEFAULT until this ride's client reports its movement mode.
             w.mount_status = 0
             const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)

@@ -735,8 +735,7 @@ function sharedPetSource(c, heroes) {
 }
 // Current owned-pet 10006 separates speed from inherent attributes.
 // Keep food, home and other runtime bonuses out of the template projection.
-function petSpeedModule(tables, pet, attrs) {
-    const base = attrs.get(35)
+function petSpeedModule(tables, pet, base) {
     if (!(base > 0) || pet.type === 2 || pet.trial || pet.trail || pet.is_trial) return
     const mount = tables.find('mount', pet.config_id)
     const speed = Number.isSafeInteger(pet.speed) && pet.speed > 0 ? pet.speed : 10000
@@ -750,8 +749,6 @@ function petSpeedModule(tables, pet, attrs) {
         'Invalid pet movement attributes',
         ErrorCode.GameConfig,
     )
-    attrs.delete(35)
-    attrs.delete(36)
     return {
         module_type: 6,
         sub_modules: [
@@ -768,6 +765,17 @@ function petSpeedModule(tables, pet, attrs) {
         ],
     }
 }
+// 9117 constructs a fresh mount. Only module 6 is needed before its callback.
+export function publishMountSpeed(c, pet) {
+    if (!pet || pet.type !== 1 || pet.abyss || !c.tables.find('mount', pet.config_id)) return
+    const base = pairValue(requireRow(c.tables, 'template_value', pet.config_id).baseAttribute, 35)
+    const growth = pairValue(requireRow(c.tables, 'template_value', 5001000 + pet.lv).baseAttribute, 35)
+    const speed = petSpeedModule(c.tables, pet, base * growth)
+    if (speed)
+        c.pushBefore('CSProtoHeroAttrInfoSync', {
+            heros: [{ hero_guid: pet.guid, hero_conf_id: pet.config_id, type: 2, modules: [speed] }],
+        })
+}
 export function petModules(tables, state, pet, heroes, slot) {
     if (pet.abyss) {
         const data = state.abyssRun?.petAttrs?.[pet.guid]
@@ -778,7 +786,11 @@ export function petModules(tables, state, pet, heroes, slot) {
     const growth = requireRow(tables, 'template_value', 5001000 + pet.lv)
     const factors = parsePairs(growth.baseAttribute, false)
     const attrs = multiplyTemplates(parsePairs(baseRow.baseAttribute, false), factors)
-    const speed = petSpeedModule(tables, pet, attrs)
+    const speed = petSpeedModule(tables, pet, attrs.get(35))
+    if (speed) {
+        attrs.delete(35)
+        attrs.delete(36)
+    }
     const hobby = pairs(requireRow(tables, 'pet_hobby', pet.feature || 1).baseAttribute)
     const { info, groups } = inheritanceCatalog(tables)
     for (const row of tables.get('pet_learningenum')) {
