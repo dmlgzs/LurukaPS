@@ -79,7 +79,13 @@ export class AdminAccounts {
                 overrides: state.taskGoalOverrides,
                 guards: state.taskLiveEditGuards,
             })
-        // A full bag holds thousands of souls, so read their editable fields directly.
+        // A full bag holds thousands of souls or items, so read their editable fields directly.
+        if (operation.kind === 'ornaments')
+            return hash(
+                this.assets
+                    .rows(state, 'ornaments')
+                    .map((row) => [row.guid, row.id, row.lv ?? 0, row.quality ?? 0, row.grade ?? 0, !!row.lock]),
+            )
         if (operation.kind === 'souls')
             return hash(
                 this.assets.rows(state, 'souls').map((row) => [row.guid, row.id, row.lv, row.advance || 1, !!row.lock]),

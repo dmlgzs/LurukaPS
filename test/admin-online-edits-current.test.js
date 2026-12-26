@@ -415,3 +415,102 @@ test('soul edits stay within table limits offline and online, sync one instance 
         await f.close()
     }
 })
+
+test('equipment edits stay within table limits offline and online, sync one instance and refresh only its wearer', async () => {
+    const f = await fixture()
+    try {
+        const { tables } = f.server.game
+        const config = tables.get('accessory').find((row) => row.rarity === 4),
+            recipe = tables.get('accessory_customed').find((row) => row.accessoryId === config.id)
+        const maximum = Math.max(
+            ...tables
+                .get('accessory_level')
+                .filter((row) => row.accessoryId === config.id)
+                .map((row) => row.level),
+        )
+        f.grant(33, recipe.id, 2)
+        f.grant(1, 101003)
+        const heroId = f.state().player.heros_info.heros.find((row) => row.conf_id === 101003).guid
+        const [worn, spare] = f.state().ornaments.map((row) => String(row.guid))
+        const item = (key) => f.state().ornaments.find((row) => String(row.guid) === key)
+        f.server.store.transact(f.id, 0, (state) => {
+            const hero = state.player.heros_info.heros.find((row) => row.guid === heroId)
+            const [first, second] = state.ornaments
+            hero.oguid = [0, 0, 0, 0, 0]
+            hero.oguid[config.type - 1] = first.guid
+            first.wear_hero = hero.guid
+            first.quality = second.quality = 1
+        })
+        const update = (key, changes) => f.assetPreview({ kind: 'ornaments', key, action: 'update', changes })
+        const save = async (key, changes) => {
+            const preview = await update(key, changes)
+            assert.equal(preview.status, 200, JSON.stringify(preview.data))
+            const saved = await f.commit(preview.data.token)
+            assert.equal(saved.status, 200, JSON.stringify(saved.data))
+            return { preview: preview.data, saved: saved.data }
+        }
+        const listed = (await f.player('assets?kind=ornaments')).data
+        assert.match(listed.items.find((row) => row.key === worn).detail, /^Lv\.0 · 新手 · 0 星 · 未锁定 · .+ 装备中$/)
+        const detail = (await f.player(`assets?kind=ornaments&key=${worn}`)).data.item
+        assert.deepEqual(
+            detail.fields.map(({ key, min, max, options }) => [key, min, max, options?.map((row) => row.id)]),
+            [
+                ['level', 0, maximum, undefined],
+                ['quality', undefined, undefined, [1, 2, 3, 4, 5]],
+                ['star', 0, 6, undefined],
+                ['locked', undefined, undefined, undefined],
+            ],
+        )
+        for (const changes of [
+            { level: maximum + 1 },
+            { level: -1 },
+            { quality: 6 },
+            { quality: 0 },
+            { star: 7 },
+            { id: 1 },
+        ])
+            assert.equal((await update(worn, changes)).status, 400, JSON.stringify(changes))
+        assert.equal((await f.assetPreview({ kind: 'ornaments', key: spare, action: 'delete' })).status, 409)
+
+        const { preview } = await save(worn, { level: 5, quality: 3, star: 1 })
+        assert.deepEqual(preview.summary.slice(2), [
+            ['等级', '0 → 5'],
+            ['品质', '新手 → 精良'],
+            ['星级', '0 → 1'],
+        ])
+        assert.deepEqual([item(worn).lv, item(worn).quality, item(worn).grade], [5, 3, 1])
+        assert.deepEqual([item(spare).lv, item(spare).quality, item(spare).grade], [0, 1, 0])
+
+        await f.client.login('online-edit-player')
+        const synced = (start) =>
+            f
+                .frames(start, 'CSProtoUpdateOrnament')
+                .map((packet) =>
+                    packet.ornaments.map((row) => [String(row.guid), row.lv, row.quality, row.grade, row.lock]),
+                )
+        const refreshed = (start) =>
+            f.frames(start, 'CSProtoHeroAttrInfoSync').flatMap((packet) => packet.heros.map((row) => row.hero_guid))
+        let start = f.client.trace.length
+        const saved = await save(worn, { level: maximum, quality: 5, star: 6 })
+        assert.equal(saved.saved.sync, 'enqueued')
+        await f.client.barrier()
+        assert.deepEqual(synced(start), [[[worn, maximum, 5, 6, false]]])
+        assert.deepEqual([...new Set(refreshed(start))], [heroId])
+
+        start = f.client.trace.length
+        await save(spare, { level: 1, locked: true })
+        await f.client.barrier()
+        assert.deepEqual(synced(start), [[[spare, 1, 1, 0, true]]])
+        assert.deepEqual(refreshed(start), [])
+
+        // A row changed after the preview must not be overwritten.
+        const stale = await update(spare, { level: 2 })
+        f.edit((state) => {
+            state.ornaments.find((row) => String(row.guid) === spare).lv = 3
+        })
+        assert.equal((await f.commit(stale.data.token)).status, 409)
+        assert.equal(item(spare).lv, 3)
+    } finally {
+        await f.close()
+    }
+})
