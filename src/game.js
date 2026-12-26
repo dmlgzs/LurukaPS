@@ -3308,6 +3308,22 @@ export class Game {
                         : this.systemUnlocks.observe(state)
                 publishSoloMemberChange(context, memberBefore)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
+                // MountStore merges 6592 by GUID. Wheel edits only change
+                // positions. Acquisitions still need the new actors' attributes.
+                const vehicleSync = []
+                if ((state.vehicleRevision ?? 0) !== vehicleRevision) {
+                    if (context.vehicleWheelEdit && state.vehicleRevision === vehicleRevision + 1)
+                        vehicleSync.push(
+                            this.packet('SCProtoVehicleDataSync', { owned_vehicles: context.vehicleWheelEdit }),
+                        )
+                    else
+                        vehicleSync.push(
+                            this.packet('SCProtoVehicleDataSync', vehicleSnapshot(this.tables, state)),
+                            this.packet('CSProtoHeroAttrInfoSync', {
+                                heros: vehicleBattleAttributes(this.tables, state),
+                            }),
+                        )
+                }
                 // Level gains and full-slot replacements prime attributes
                 // first. Fruit appends and aptitude changes keep profile-first.
                 const systemPackets = [
@@ -3321,14 +3337,7 @@ export class Game {
                     ...((state.petSkinRevision ?? 0) !== petSkinRevision
                         ? [this.packet('CSProtoPetSkinInfoSync', petSkinsSnapshot(this.tables, state))]
                         : []),
-                    ...((state.vehicleRevision ?? 0) !== vehicleRevision
-                        ? [
-                              this.packet('SCProtoVehicleDataSync', vehicleSnapshot(this.tables, state)),
-                              this.packet('CSProtoHeroAttrInfoSync', {
-                                  heros: vehicleBattleAttributes(this.tables, state),
-                              }),
-                          ]
-                        : []),
+                    ...vehicleSync,
                     ...((state.worldPointRewardRevision ?? 0) !== worldPointRewardRevision
                         ? [this.packet('CSProtoWorldMapPointSync', { u32s: state.world.points })]
                         : []),

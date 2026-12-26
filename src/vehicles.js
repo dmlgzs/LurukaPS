@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { repairMountSelection, mountPayload } from './mounts.js'
+import { repairMountSelection, mountSelection, requireWheelSlotEditable } from './mounts.js'
 import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isInteger(n) && n > 0 && n <= 0xffffffff
@@ -113,6 +113,11 @@ export function vehicleBattleAttributes(tables, state) {
 }
 
 export function registerVehicles(on) {
+    function publishWheel(c, changed) {
+        c.state.vehicleRevision = (c.state.vehicleRevision ?? 0) + 1
+        c.vehicleWheelEdit = changed
+        if (repairMountSelection(c.tables, c.state)) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
+    }
     on('SetVehicleRoulettePos', (c, r) => {
         vehicleSnapshot(c.tables, c.state)
         const vehicle = ownedVehicle(c.tables, c.state, r.guid),
@@ -124,16 +129,13 @@ export function registerVehicles(on) {
         )
         // The current edit page sends the selected occupied slot directly;
         // as with the Kibo wheel, assigning a new member replaces its occupant.
-        for (const entry of c.state.vehicles ?? [])
-            if (entry.guid !== vehicle.guid && entry.roulette_pos === pos) entry.roulette_pos = 0
-        if (vehicle.roulette_pos !== pos) {
-            vehicle.roulette_pos = pos
-            c.state.vehicleRevision = (c.state.vehicleRevision ?? 0) + 1
-        }
-        if (repairMountSelection(c.tables, c.state))
-            c.pushBefore('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
-        // Game publishes this revision's ownership and attributes together,
-        // before ACK; do not append a second ownership-only snapshot here.
+        if (vehicle.roulette_pos === pos) return {}
+        const previous = c.state.vehicles.find((entry) => entry.roulette_pos === pos)
+        requireWheelSlotEditable(c.state, previous)
+        if (vehicle.roulette_pos) requireWheelSlotEditable(c.state, vehicle)
+        if (previous) previous.roulette_pos = 0
+        vehicle.roulette_pos = pos
+        publishWheel(c, previous ? [previous, vehicle] : [vehicle])
         return {}
     })
     on('RemoveVehicleRoulettePos', (c, r) => {
@@ -146,10 +148,9 @@ export function registerVehicles(on) {
         )
         const vehicle = (c.state.vehicles ?? []).find((entry) => entry.roulette_pos === pos)
         ensure(vehicle, 'Vehicle roulette slot is empty', ErrorCode.VehicleNotInRoulette)
+        requireWheelSlotEditable(c.state, vehicle)
         vehicle.roulette_pos = 0
-        c.state.vehicleRevision = (c.state.vehicleRevision ?? 0) + 1
-        if (repairMountSelection(c.tables, c.state))
-            c.pushBefore('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
+        publishWheel(c, [vehicle])
         return {}
     })
 }

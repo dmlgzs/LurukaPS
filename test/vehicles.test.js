@@ -78,7 +78,15 @@ test('vehicle acquisition and 6590/6591 roulette synchronize before ACK, survive
         const otherDefinition = tables.get('vehicle').find((entry) => entry.id !== reward.itemid)
         f.call('GMCommand', { command: Buffer.from(`give 41 ${otherDefinition.id} 1`).toString('base64') })
         const other = f.state().vehicles.find((entry) => entry.conf_id === otherDefinition.id)
-        f.call('SetVehicleRoulettePos', { guid: other.guid, pos: 2 })
+        const swapped = f.call('SetVehicleRoulettePos', { guid: other.guid, pos: 2 })
+        assert.deepEqual(
+            f.decode(swapped, 6592).owned_vehicles.map((row) => [row.guid, row.roulette_pos]),
+            [
+                [vehicle.guid, 0],
+                [other.guid, 2],
+            ],
+        )
+        assert(!swapped.some((p) => p.id === 10006))
         assert.equal(f.state().vehicles.find((entry) => entry.guid === vehicle.guid).roulette_pos, 0)
         assert.equal(f.state().vehicles.find((entry) => entry.guid === other.guid).roulette_pos, 2)
         f.call('SetVehicleRoulettePos', { guid: vehicle.guid, pos: 2 })
@@ -106,6 +114,15 @@ test('vehicle acquisition and 6590/6591 roulette synchronize before ACK, survive
         const before = f.state().player.group_mgrs
         f.call('WorldMapPlayerStatus', { status: 1, arg: vehicle.guid })
         assert.equal(f.state().world.mount, vehicle.guid)
+        const mounted = structuredClone(f.state())
+        assert.throws(() => f.call('RemoveVehicleRoulettePos', { u32: 2 }), { code: ErrorCode.IsInMountStatus })
+        assert.throws(() => f.call('SetVehicleRoulettePos', { guid: other.guid, pos: 2 }), {
+            code: ErrorCode.IsInMountStatus,
+        })
+        assert.throws(() => f.call('SetVehicleRoulettePos', { guid: vehicle.guid, pos: 1 }), {
+            code: ErrorCode.IsInMountStatus,
+        })
+        assert.deepEqual(f.state(), mounted)
         f.call('WorldMapPlayerPlayerAction', { action: 1 })
         f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
         assert.deepEqual(f.state().player.group_mgrs, before)
@@ -113,6 +130,8 @@ test('vehicle acquisition and 6590/6591 roulette synchronize before ACK, survive
         const removed = f.call('RemoveVehicleRoulettePos', { u32: 2 })
         assert(removed.findIndex((p) => p.id === 6592) < removed.findIndex((p) => p.id === 6591))
         assert.equal(f.decode(removed, 6592).owned_vehicles[0].roulette_pos, 0)
+        assert.equal(f.decode(removed, 6592).owned_vehicles.length, 1)
+        assert(!removed.some((p) => p.id === 10006))
         assert.notEqual(f.state().mountRideId, vehicle.guid)
         const loggedIn = f.login({})
         assert.equal(f.decode(loggedIn, 6592).owned_vehicles[0].guid, vehicle.guid)
