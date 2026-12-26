@@ -17,13 +17,17 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
+import { bagItems } from './helpers/valid-player-data.js'
+import { committedPlayer } from './helpers/committed-player.js'
 import foodPolicy from '../configs/manual-pet-food-policy.json' with { type: 'json' }
 
 test('current manual pet food preserves fractional work credit, resumes only future work and commits bag/pet/sync together', () => {
     const parent = path.resolve(os.tmpdir()),
         directory = fs.mkdtempSync(path.join(parent, 'manual-pet-food-')),
         f = productionWorkGameFixture('manual-pet-food-current', { file: path.join(directory, 'test.sqlite') }),
-        foodId = 9002901,
+        // One 30-point portion plus the starting 14 must still run out
+        // before the 50 one-point units finish on the current recipe.
+        foodId = 9005601,
         score = f.tables.find('food', foodId).satietyScore
     let guid
     const pet = () => f.state().pets.find((row) => row.guid === guid),
@@ -37,6 +41,7 @@ test('current manual pet food preserves fractional work credit, resumes only fut
         }
     try {
         f.edit((state) => {
+            state.player.sbag_infos.items.push(...bagItems([{ itemid: foodId, itemnum: 10 }]))
             const build = state.home.builds.find((row) => row.guid === 1),
                 station = f.tables.find('home_building_production', build.build_id),
                 labor = String(station.laborType).split('|').map(Number),
@@ -59,7 +64,13 @@ test('current manual pet food preserves fractional work credit, resumes only fut
             )
         })
         f.call('PetStationed', { pet_guid: guid, build_guid: 1, build_type: 1 })
-        f.call('PetSetRoulettePos', { guid, pos: 1 })
+        // Old saves could retain a wheel slot while working. Current 6560
+        // withdraws the worker, so import only the legacy slot for this case.
+        f.edit((state) => {
+            const worker = state.pets.find((p) => p.guid === guid)
+            assert.equal(worker.work_build, 1)
+            worker.roulette_pos = 1
+        })
         f.start(50)
         assert(f.job().seconds > 1)
         f.advance(1)
@@ -133,6 +144,7 @@ test('current manual pet food preserves fractional work credit, resumes only fut
         assert.equal(pet().work_pause, true)
         const done = completed(f.job(), f.now())
         assert(done < 50)
+        assert.equal(done, 14 + score)
         f.call('UseItem', request())
         assert.equal(pet().work_pause, false)
         assert.equal(completed(f.job(), f.now()), done, 'feeding cannot backfill the paused interval')
@@ -175,9 +187,7 @@ test('current manual pet food preserves fractional work credit, resumes only fut
         )
         assert.deepEqual(f.store.load(f.session.id), full)
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = committedPlayer(f.store, f.session.id).persisted
         assert.equal(workCompare(saved.home.productionWork.pets[guid].balance, 100), 0)
         f.restart()
         assert.equal(pet().satiety_val, 100)
