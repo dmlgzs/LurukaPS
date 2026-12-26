@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { invokeResourceHandler } from './currency-spending-context.js'
 import { novicePackObservationDue } from './novice-pack.js'
+import { worldDailyCollectionsDue } from './world-daily-collections.js'
 
 // Audited handler/helper reads, not a name-based classification. Keep writers
 // such as GachaData (initialization/inheritance), GetTrialGroup and technology
@@ -55,6 +56,14 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
     const projection = mailbox && game.store.mailboxSource?.(session.id, entry.name === 'CSProtoSyncMailbox')
     const invoke = (base) => {
         if (needsMallTransaction?.(game.tables, base, now, request)) return null
+        // The client caches 9170 answers. If it wins the race with the daily
+        // tick, run the normal reset transaction before answering this batch.
+        if (
+            entry.name === 'CSProtoClientQueryObjInfo' &&
+            base.worldDailyCollectionClock &&
+            worldDailyCollectionsDue(base, now)
+        )
+            return null
         const state = mailbox ? mailboxDraft(base) : base
         if (!state && !historySource && !basicsOnly) return null
         const before = [],

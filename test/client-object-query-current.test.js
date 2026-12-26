@@ -6,6 +6,60 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { petModelFixture } from './pet-model-fixture.js'
+import { WorldObjectCatalog } from '../src/world-objects.js'
+
+test('9170 first query at daily reset publishes the new life before the reply and resumes read-only polling', () => {
+    const f = petModelFixture('first-query-refresh')
+    try {
+        const obj = new WorldObjectCatalog(f.tables).object(100, 400613)
+        let now = f.game.clock()
+        f.game.clock = () => now
+        f.store.transact(f.session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 100
+            s.world.pos = obj.pos
+            s.world.client_loaded = true
+        })
+        f.call('WorldObjInteract', {
+            objs: [{ obj: { obj_id: 400613, complete: true, state_data: {} }, interact_type: 2, pos: obj.pos }],
+        })
+        const query = () => f.call('ClientQueryObjInfo', { obj_id: [400613] })
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const result = (frames) => decode(frames.find((p) => p.id === 9170)).data_list
+        const closed = f.state()
+        now = closed.worldDailyCollectionClock.next_time - 1
+        assert.deepEqual(result(query()), [{ obj_id: 400613, state: 2 }])
+        now++
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(9170).rsp) throw Error('daily-query-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(query, /daily-query-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), closed)
+        const frames = query()
+        const reset = frames.find((p) => p.id === 9103 && decode(p).map_info?.default_objs?.includes(400613))
+        assert(reset && frames.indexOf(reset) < frames.findIndex((p) => p.id === 9170))
+        assert.deepEqual(result(frames), [{ obj_id: 400613, state: 1 }])
+        assert.deepEqual(f.state().player.sbag_infos, closed.player.sbag_infos)
+        const changes = () => f.store.db.prepare('select total_changes() as n').get().n
+        const writes = changes()
+        const repeated = query()
+        assert.deepEqual(
+            repeated.map((p) => p.id),
+            [9170],
+        )
+        assert.deepEqual(result(repeated), [{ obj_id: 400613, state: 1 }])
+        assert.equal(changes(), writes)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('current9170 returns complete facts for every queried object without creating actors or rewriting an unchanged profile', () => {
     const config = configuration(),
