@@ -1,4 +1,5 @@
 import { newStarterProfile } from './starter-profile.js'
+import cooldownFruitPolicy from '../configs/pet-cooldown-fruit-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { ensureAppearance } from './appearance.js'
@@ -37,7 +38,9 @@ export const heroData = (configId, accountId, type = 0) => ({
     oguid: Array(HERO_ACCESSORY_SLOT_COUNT).fill(0),
 })
 export class Tables {
-    constructor(dir) {
+    constructor(dir, { cooldownFruit = cooldownFruitPolicy.enabled } = {}) {
+        // A single immutable choice for every snapshot from this provider.
+        Object.defineProperty(this, 'cooldownFruit', { value: cooldownFruit === true })
         this.dir = dir
         this.cache = new Map()
         this.indices = new Map()

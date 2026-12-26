@@ -7,9 +7,9 @@ import { petData } from '../src/pets.js'
 
 const text = (value) => Buffer.from(String(value)).toString('base64')
 export const modelCommand = (command, args) => ({ command: text(command), args: args.map(text) })
-export function petModelFixture(name = 'pet-model', file = ':memory:') {
+export function petModelFixture(name = 'pet-model', file = ':memory:', tableOptions) {
     const config = configuration(),
-        tables = new Tables(config.tables),
+        tables = new Tables(config.tables, tableOptions),
         protocol = new Protocol(config.base),
         store = fixtureStore(file),
         session = {},

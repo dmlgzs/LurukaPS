@@ -5,6 +5,7 @@ import { petGrade } from './pets.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
 import { petGeneProjection } from './pet-gene-projection.js'
 import { petGeneSlots } from './pet-gene-slots.js'
+import { cooldownFruitItem } from './pet-cooldown-fruit.js'
 function integerConstant(tables, title) {
     const n = Number(tables.get('game').find((r) => r.title === title)?.value)
     ensure(Number.isInteger(n) && n > 0, 'Invalid ' + title, ErrorCode.GameConfig)
@@ -20,12 +21,11 @@ export function planGeneFruit(tables, state, pet, r) {
     const common = tables.find('common_item', r.item_id),
         dna = tables.find('pet_dna', fruit.dnaParam)
     ensure(common && dna, 'Gene fruit definition unavailable', ErrorCode.GeneConfIsNull)
-    // Current edible genes are type2, but three use native elements rather
-    // than flat attrs. Their live skill add/remove contract remains separate.
     const projection = petGeneProjection(tables, fruit.dnaParam)
     ensure(projection.skillType === 2, 'Effect gene fruit is not supported', ErrorCode.FunctionClosed)
+    const cooldown = projection.mode === 'element' && cooldownFruitItem(tables, pet, fruit.dnaParam) === r.item_id
     ensure(
-        projection.mode === 'numeric',
+        projection.mode === 'numeric' || cooldown,
         'Element-backed gene feeding requires live skill reconciliation',
         ErrorCode.FunctionClosed,
     )
@@ -81,6 +81,15 @@ export function planGeneFruit(tables, state, pet, r) {
             'Marked shining gene replacement requires appearance reconciliation',
             ErrorCode.FunctionClosed,
         )
+        if (cooldown) {
+            const previous = genes[slot - 1]
+            ensure(
+                cooldownFruitItem(tables, pet, previous.gene_id) ||
+                    petGeneProjection(tables, previous.gene_id, previous.gene_lv).mode === 'numeric',
+                'Cannot replace an unrelated live passive with a cooldown fruit',
+                ErrorCode.FunctionClosed,
+            )
+        }
         pos = slot
     }
     ensure(

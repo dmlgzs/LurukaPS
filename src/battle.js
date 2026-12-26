@@ -8,6 +8,7 @@ import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { isQueryDraft } from './query-draft.js'
 import { requestStateWrite } from './request-writes.js'
 import { geneStartupSkills } from './pet-dna-skills.js'
+import { worldGeneSkills } from './pet-cooldown-fruit.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
 import {
@@ -202,7 +203,7 @@ export function petSkillSlotBindings(tables, state, pet) {
             ? (state.abyssRun?.petAttrs?.[pet.guid]?.modules ?? []).flatMap((module) =>
                   module.sub_modules.flatMap((sub) => sub.skills?.skills ?? []),
               )
-            : [...(pet.inherent_skills ?? []), ...geneStartupSkills(tables, pet)],
+            : [...(pet.inherent_skills ?? []), ...worldGeneSkills(tables, pet, geneStartupSkills(tables, pet))],
         bindings = new Map()
     for (const skill of skills) {
         if (!(skill.skill_id > 0)) continue
@@ -850,6 +851,15 @@ export function petModules(tables, state, pet, heroes, slot) {
         }
     }
     const handbook = petHandbookAttributes(tables, state, pet)
+    const geneAttrs = numericGeneAttributes(tables, pet)
+    const geneSkills = worldGeneSkills(
+        tables,
+        pet,
+        geneStartupSkills(tables, pet, {
+            includeNumeric: pet.type !== 2 && !pet.trial && !pet.trail && !pet.is_trial,
+        }),
+        geneAttrs,
+    )
     return {
         hero_guid: pet.guid,
         hero_conf_id: pet.config_id,
@@ -873,20 +883,14 @@ export function petModules(tables, state, pet, heroes, slot) {
                         attrs: {
                             attrs: wireAttributes(
                                 new Map(
-                                    [...numericGeneAttributes(tables, pet)].map(([id, value]) => [
+                                    [...geneAttrs].map(([id, value]) => [
                                         id,
                                         value * (specialAttributes.has(id) ? 10000 : 1),
                                     ]),
                                 ),
                             ),
                         },
-                        // Owned 10006 carries every gene ID alongside the
-                        // aggregated attributes. Keep temporary actors separate.
-                        skills: {
-                            skills: geneStartupSkills(tables, pet, {
-                                includeNumeric: pet.type !== 2 && !pet.trial && !pet.trail && !pet.is_trial,
-                            }),
-                        },
+                        skills: { skills: geneSkills },
                     },
                 ],
             },
