@@ -1,9 +1,11 @@
 import { petView, editPet, editPets, heroView, editHeroes } from '../roster-draft.js'
+import { readDraftBranch, readDraftField } from '../dirty-rows.js'
+import { currentHeroAvailable } from '../hero-compatibility.js'
 import { reconcileMedicineContext } from '../medicine-state.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { registerHeroEquipment } from './hero-equipment.js'
 import { isPreviousTrialActor } from './trial-groups.js'
-import { syncBattle } from '../battle.js'
+import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { mountPayload, repairMountSelection } from '../mounts.js'
 import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syncGroupControl } from './common.js'
@@ -23,9 +25,28 @@ function ownedPet(state, guid) {
     return row
 }
 
+// FormationManager.GetFormationHeroHp reads current HP when present, and
+// only falls back to the attribute maximum for a hero without a vitals row.
+function livingControl(c, ids, preferred, code) {
+    const heroes = heroView(c.state)
+    const vitals = readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'battle_infos')
+    ensure(Array.isArray(vitals), 'Missing formation battle data', ErrorCode.GameConfig)
+    let control
+    for (const id of ids) {
+        const h = heroes.find((row) => row.guid === id)
+        ensure(h && currentHeroAvailable(c.tables, h), 'Formation hero unavailable', ErrorCode.HeroNotExist)
+        const info = vitals.find((row) => row.hero_id === id)
+        const hp = info ? info.hp : heroBattleLimits(heroModules(c.tables, c.state, h, true)).hp
+        ensure(Number.isSafeInteger(hp) && hp >= 0, 'Invalid formation HP', ErrorCode.GameConfig)
+        if (hp > 0 && (!control || id === preferred)) control = id
+    }
+    ensure(control, 'Formation has no living hero', code)
+    return control
+}
+
 // Resolve the complete request before transferring a worker. Both sides
 // then read the same final assignment even when two heroes swap pets.
-function assignPets(c, infos) {
+function assignPets(c, infos, activeGroup) {
     const byHero = new Map(),
         byPet = new Map()
     for (const { hero_guid: h = '0', pet_guid: p = '0' } of infos) {
@@ -44,6 +65,8 @@ function assignPets(c, infos) {
         }
     }
     ensure(byHero.size, 'Empty formation', ErrorCode.SetGroupNotSendHero)
+    if (activeGroup)
+        activeGroup.control = livingControl(c, byHero.keys(), activeGroup.control, ErrorCode.CurGroupAllDead)
     for (const { row } of byPet.values()) prepareFormationPet(c, row)
     const owners = new Set(),
         reassignedPets = new Set()
@@ -117,10 +140,13 @@ export function registerCollection(on) {
         return {}
     })
     on('QuickChangeGroupInfo', (c, r) => {
-        const g = group(c.state, r.type, r.id),
+        const m = manager(c.state, r.type),
+            g = group(c.state, r.type, r.id),
             infos = r.infos ?? []
-        ensure(infos.length <= 3, 'Too many formation slots', ErrorCode.SetGroupSendHeroNumFail)
-        const assignments = assignPets(c, infos)
+        const slots = Number(c.tables.get('game').find((row) => row.title === 'FORMATION_NUMBER')?.value)
+        ensure(Number.isSafeInteger(slots) && slots > 0, 'Invalid formation size configuration', ErrorCode.GameConfig)
+        ensure(infos.length <= slots, 'Too many formation slots', ErrorCode.SetGroupSendHeroNumFail)
+        const assignments = assignPets(c, infos, m.type === 1 && g.id !== 0 && g.id === m.cur_group ? g : null)
         g.heros = infos.map((info) => ({ hero_id: info.hero_guid || '0', pet_id: info.pet_guid || '0' }))
         reconcileMedicineContext(c.state, c.now)
         reconcileFormationPets(c.state)
@@ -149,21 +175,25 @@ export function registerCollection(on) {
         if (normal) {
             // The current enable-team page confirms leaving home work before
             // 5982. Old saved bindings can still retain that work reference.
-            const ids = new Set()
+            const ids = new Set(),
+                owners = new Set()
             for (const slot of target.heros ?? []) {
+                if (!slot.hero_id || slot.hero_id === '0') continue
+                ensure(!owners.has(slot.hero_id), 'Duplicate formation hero', ErrorCode.SetGroupSendSameHero)
+                owners.add(slot.hero_id)
                 const owner = heroView(c.state).find((entry) => entry.guid === slot.hero_id)
                 for (const id of [slot.pet_id, owner?.pet_id]) if (id && id !== '0') ids.add(id)
             }
-            for (const id of ids) prepareFormationPet(c, pet(c.state, id))
+            ensure(owners.size, 'Empty formation', ErrorCode.SetGroupNotSendHero)
+            target.control = livingControl(c, owners, target.control, ErrorCode.GroupAllDead)
+            for (const id of ids) prepareFormationPet(c, ownedPet(c.state, id))
+            c.heroGrowth = { owners, attributesChanged: true, skipHeroProfile: true, reassignedPets: ids }
         }
         settleCombatEnergy(c)
         m.last_group = m.cur_group
         m.cur_group = r.group_id
         reconcileMedicineContext(c.state, c.now)
-        const update = normal ? { ...c, push: c.pushBefore } : c
-        // Deliver role changes before publishing the team that activates pets.
-        if (normal) syncPets(update)
-        syncGroups(update)
+        if (!normal) syncGroups(c)
         return {}
     })
     on('SwitchWorldGroupControl', (c, r) => {

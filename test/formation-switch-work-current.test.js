@@ -2,6 +2,63 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { grantRewards } from '../src/rewards.js'
+import { refreshBattleState } from '../src/battle.js'
+
+test('5981 permits a reserve with no living hero, but 5982 and active edits require a living control', () => {
+    const f = petModelFixture('normal-formation-health')
+    try {
+        f.call('GMCommand', { command: Buffer.from('give 1 107002 1').toString('base64') })
+        const [alive, down] = f.state().player.heros_info.heros
+        f.store.transact(f.session.id, 0, (s) => {
+            grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500126, itemnum: 3 }])
+            refreshBattleState(f.tables, s)
+            Object.assign(
+                s.player.heros_info.battle_infos.find((row) => row.hero_id === down.guid),
+                { hp: 0, alive_state: 1 },
+            )
+        })
+        const [chosen] = f.state().pets
+        const save = (id, heroes) =>
+            f.call('QuickChangeGroupInfo', {
+                type: 1,
+                id,
+                infos: heroes.map((h) => ({ hero_guid: h.guid, pet_guid: h === down ? chosen.guid : '0' })),
+            })
+        const activate = (group_id) => f.call('SwitchWorldGroup', { type: 1, group_id })
+        const manager = () => f.state().player.group_mgrs.find((m) => m.type === 1)
+        save(2, [down])
+        const before = structuredClone(f.state())
+        assert.throws(() => activate(2), { code: ErrorCode.GroupAllDead })
+        assert.throws(() => save(1, [down]), { code: ErrorCode.CurGroupAllDead })
+        assert.throws(() => activate(3), { code: ErrorCode.SetGroupNotSendHero })
+        assert.deepEqual(f.state(), before)
+        save(2, [down, alive])
+        // The preceding quick save has already populated the attribute cache.
+        // Inspect construction before unchanged deltas are filtered out.
+        const attributes = [],
+            publish = f.game.packet
+        f.game.packet = function (name, data, ...args) {
+            if (name === 'CSProtoHeroAttrInfoSync') attributes.push(...data.heros)
+            return publish.call(this, name, data, ...args)
+        }
+        const packets = activate(2)
+        f.game.packet = publish
+        assert.equal(manager().cur_group, 2)
+        assert.equal(manager().groups.find((row) => row.id === 2).control, alive.guid)
+        assert.deepEqual(new Set(attributes.map((row) => row.hero_guid)), new Set([alive.guid, down.guid, chosen.guid]))
+        assert.equal(f.state().player.heros_info.battle_infos.find((row) => row.hero_id === down.guid).hp, 0)
+        const synced = packets.findIndex(
+            (p) =>
+                p.id === 5008 &&
+                f.protocol.decode(f.protocol.byId.get(5008).rsp, p.payload).group_mgrs?.some((m) => m.cur_group === 2),
+        )
+        assert(synced >= 0 && synced < packets.findIndex((p) => p.id === 5982))
+    } finally {
+        f.store.close()
+    }
+})
 
 test('5982 reconciles legacy home work before publishing the activated normal team', () => {
     const f = petModelFixture('solo-current-formation-switch-work')
