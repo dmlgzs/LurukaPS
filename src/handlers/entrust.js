@@ -1,4 +1,5 @@
 import { publishMaterialCampaignClock } from '../material-campaign-clock.js'
+import { requireCrisisOpening } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
@@ -603,6 +604,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     )
     if (kind === 'weekly') requireWeeklySystem(c)
     if (kind === 'crisis') requireCrisisPolicy()
+    const enableEnd = kind === 'crisis' ? requireCrisisOpening(c, config) : undefined
     ensure(
         kind === 'weekly'
             ? weeklyDungeonUnlocked(config.entrust.taskUnlock, c.state)
@@ -642,6 +644,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         if (kind === 'entrust' && entrust.records[id]) delete entrust.records[id].pending_chest
         const run = {
             ...(kind !== 'entrust' ? { kind } : {}),
+            ...(enableEnd ? { enable_end_time: enableEnd } : {}),
             entrust_id: id,
             dungeon_id: config.dungeon.id,
             map_id: config.scene.id,

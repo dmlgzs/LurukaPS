@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import { recordCrisisTrigger } from './crisis-surprise.js'
 import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
 import { compilePeriodCounterSource, readPeriodCounterSource } from './period-counter-condition-source.js'
 import { recordBattlePassProgress } from './battle-pass-tasks.js'
@@ -258,10 +259,14 @@ export const activeCounterSample = (state) => ({
 })
 export function observeActiveCounters(c, before) {
     const after = activeCounterSample(c.state)
-    if (after.captures > before.captures)
+    if (after.captures > before.captures) {
         recordActiveProgress(c.tables, c.state, 13109, after.captures - before.captures, c.now)
-    if (after.stamina > before.stamina)
+        recordCrisisTrigger(c, 13109, after.captures - before.captures)
+    }
+    if (after.stamina > before.stamina) {
         recordActiveProgress(c.tables, c.state, 11006, after.stamina - before.stamina, c.now)
+        recordCrisisTrigger(c, 11006, after.stamina - before.stamina)
+    }
 }
 
 // Call at an authoritative run completion, not on a client success flag or on

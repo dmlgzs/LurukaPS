@@ -548,6 +548,7 @@ export function entrustMultiSnapshot(run, participants = 1) {
     )
     return {
         dungeon_id: run.dungeon_id,
+        ...(run.enable_end_time ? { enable_end_time: run.enable_end_time } : {}),
         dungeon_player_num: participants,
         // One successful opening per current run; paid share multipliers are
         // not additional openings. Explicit0 clears the previous run's cache.

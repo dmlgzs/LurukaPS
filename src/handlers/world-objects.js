@@ -1,4 +1,5 @@
 import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
+import { recordCrisisTrigger } from '../crisis-surprise.js'
 import { worldView, editWorld, putWorld } from '../world-object-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { activateWorldPoint, isWorldPointObject } from '../world-point-activation.js'
@@ -455,6 +456,8 @@ export function registerWorldObjects(on, tables) {
             }
             record.claims = claims
             record = putWorld(c.state, key, record)
+            if (spawner.objectType === 163 && record.complete && !old.complete && !chestClaimedBefore)
+                recordCrisisTrigger(c, 13041)
             const records = worldView(c.state)
             regionalPuzzleChanged =
                 recordRegionalPuzzleCompletion(

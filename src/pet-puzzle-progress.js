@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { recordCrisisTrigger } from './crisis-surprise.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -169,6 +170,7 @@ function record(c, key, origin, context) {
         revision: ledger.revision + 1,
         facts: { ...ledger.facts, [key]: { ...origin, ...actor, time: c.now } },
     }
+    recordCrisisTrigger(c, 13110)
     return true
 }
 

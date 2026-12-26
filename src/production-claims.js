@@ -1,4 +1,5 @@
 import { hatchProductReceipt } from './hatch-effects.js'
+import { recordCrisisTrigger } from './crisis-surprise.js'
 import { ErrorCode } from './error-codes.js'
 import { recordActiveProgress } from './daily-active.js'
 import { ensure } from './handlers/common.js'
@@ -88,6 +89,11 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
             const bonus = takeProductionBonus(job)
             rewards.push(...grantRewards(tables, c.state, bonus.length ? [...output, ...bonus] : output))
             recordProductionOutput(tables, c.state, b, output)
+            recordCrisisTrigger(
+                c,
+                12018,
+                output.reduce((total, row) => total + row.itemnum, 0),
+            )
             recordBattlePassProductionOutput(c.tables, c.state, b, output, c.now)
             recordForgeProgressClaim(tables, c.state, job, output)
             job.claimed += available

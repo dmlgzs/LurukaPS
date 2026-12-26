@@ -1,0 +1,11 @@
+{
+    "origin": "LOCAL",
+    "enabled": true,
+    "requireOpen": true,
+    "probabilityScale": 10000,
+    "strategy": "per-rule-remainder-uniform-inactive-candidate",
+    "todo": [
+        "按当前表逐行累计达标后的真实行为，不补历史，不延长仍开放的副本。等待更多官服样本核对计数、冷却组和抽样。",
+        "NPC奇波对决按自然结算计场次，主动退出不计。家园生产计实际领取的基础产物件数。乌咪按世界物件首次完成。"
+    ]
+}

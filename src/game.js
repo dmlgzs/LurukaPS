@@ -169,6 +169,7 @@ import {
 import { battleProgress, battleNoticeChanged, publishBattleProgress } from './battle-progress.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
+import { recordCrisisTrigger, withCrisisOpenings } from './crisis-surprise.js'
 import { openPageSnapshot } from './open-page-progress.js'
 import { starHealingSnapshot } from './star-healing.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
@@ -1805,8 +1806,8 @@ export class Game {
                 syncBattle({ state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) })
                 //5009 is the gateway-to-GS alias,not an independent player entry.
                 // Main entry packets and the source fact commit in this transaction.
+                const freshLoginDay = e.name === 'CSProtoEnterGame' && recordLoginDay(this.tables, state, now)
                 if (e.name === 'CSProtoEnterGame') {
-                    recordLoginDay(this.tables, state, now)
                     recordActivityLoginDays(this.activities, state, now)
                 }
                 yield
@@ -1822,6 +1823,8 @@ export class Game {
                         pushBefore: (name, value) => entryPushes.push(this.packet(name, value)),
                         pushTo: (recipient, name, value) => entryPushes.push(this.packet(name, value, { recipient })),
                     }
+                if (freshLoginDay)
+                    recordCrisisTrigger({ ...entryContext, randomInt: this.rng }, 12001, 1, { login: true })
                 replayHeroFood(entryContext)
                 settleFriendlyPetLife(entryContext, { enter: true })
                 settlePetHandbookReports(this.tables, state)
@@ -4320,7 +4323,7 @@ export class Game {
                 camp: [
                     ...materialCampaignSnapshot(this.tables, state),
                     ...weeklyDungeonSnapshot(this.tables, state),
-                    ...crisisDungeonSnapshot(this.tables, state).camp,
+                    ...withCrisisOpenings(this.tables, state, crisisDungeonSnapshot(this.tables, state).camp, now),
                 ],
             }),
             this.packet('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(state)),

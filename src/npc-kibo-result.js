@@ -1,4 +1,5 @@
 import { naturalNpcConditionSettlement, recordNpcDuelConditionSettlement } from './npc-duel-condition-progress.js'
+import { recordCrisisTrigger } from './crisis-surprise.js'
 import { recordNpcRosterElementCompletion } from './npc-duel-roster-progress.js'
 import { recordNpcEndAlive } from './npc-end-alive-progress.js'
 import { recordNpcSingleKiboKill } from './npc-single-kibo-kill-progress.js'
@@ -98,6 +99,7 @@ export function settleNpcArena(c, outcome) {
     publishArenaStatistics(c, true)
     const duel = c.tables.find('kibo_duel', run.duel_id)
     const conditionChanged = recordNpcDuelConditionSettlement(c, duel, outcome)
+    if (conditionChanged) recordCrisisTrigger(c, 12050)
     if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(c)
     if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(c, 'npc-end-alive')
     if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(c, 'npc-single-kibo-kill')
