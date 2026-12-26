@@ -1,4 +1,4 @@
-import { captureSpawnScope, sameCaptureSpawnScope } from './pet-capture-scope.js'
+import { captureSpawnScope, sameCaptureSpawnScope, currentCaptureResult } from './pet-capture-scope.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { combatState } from './combat-state.js'
@@ -38,24 +38,44 @@ function count(saved, type) {
     ensure(Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff, 'Invalid catch attempt count', ErrorCode.GameConfig)
     return n
 }
-export function catchAttemptSnapshot(c, id, sparse = false) {
+export function catchAttemptSnapshot(c, id) {
     const saved = row(c, id).saved
-    // 11031 without a lens sends only attempted card colors. The client
-    // defaults missing entries to zero and indexes them by color, not player.
-    if (sparse) {
-        if (!saved) return []
-        const entries = []
-        for (const type of cardTypes(c.tables)) {
-            const attempts = count(saved, type)
-            if (attempts) entries.push({ catch_color: type, catch_times: attempts, player_id: 0 })
-        }
-        return entries
-    }
     return cardTypes(c.tables).map((type) => ({
         catch_color: type,
         catch_times: count(saved, type),
         player_id: c.id,
     }))
+}
+
+// A no-lens scan shows the failures for each color. A final scan can arrive
+// during the successful animation. The receipt ledger still counts that hit.
+export function scanCatchAttempts(c, id, admitted) {
+    const saved = row(c, id).saved
+    if (!saved) return admitted ? [] : null
+    let exclude
+    if (!admitted) {
+        const battle = c.state.combat
+        const life = battle?.map_id === c.state.world.map_id && battle.entities?.[id]
+        if (!life?.captured || !life.catch_finish_pending) return null
+        const success = currentCaptureResult(c.state, id)
+        if (!success) return null
+        const card = c.state.petCatchCards?.[saved.last_key]
+        if (
+            card?.state !== 'used' ||
+            card.target_id !== id ||
+            card.result_guid !== success.guid ||
+            card.item_id !== success.item_id
+        )
+            return null
+        exclude = c.tables.find('common_item', card.item_id)?.subId
+        if (!exclude || !count(saved, exclude)) return null
+    }
+    const entries = []
+    for (const type of cardTypes(c.tables)) {
+        const attempts = count(saved, type) - Number(type === exclude)
+        if (attempts) entries.push({ catch_color: type, catch_times: attempts, player_id: 0 })
+    }
+    return entries
 }
 export function recordCatchAttempt(c, id, type, key) {
     combatState(c.state, c.now)

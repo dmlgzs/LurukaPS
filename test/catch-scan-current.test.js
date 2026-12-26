@@ -11,8 +11,7 @@ test('11031 ordinary scan carries only history and 10714 creates the first profi
         f.store.transact(f.session.id, 0, (s) => qualifyCurrentCombatWorld(f.tables, s))
         f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
         f.call('MapLoadFinish')
-        f.call('GMCommand', modelCommand('give', [3, 1000001, 1]))
-        f.call('GMCommand', modelCommand('catchalways', []))
+        f.call('GMCommand', modelCommand('give', [3, 1000001, 2]))
         // Ordinary world group from the 20261212034611 scan and successful capture.
         const target = '216172782118284057'
         const row = f.tables.find('worldmap_100', 4500249)
@@ -34,7 +33,19 @@ test('11031 ordinary scan carries only history and 10714 creates the first profi
         assert.deepEqual(result.pets, [{ uuid: target, gene_infos: [], comprehension: [], catch_pet_times: [] }])
         assert.deepEqual(read(scan(), 11031), result)
         assert.deepEqual(f.store.load(f.session.id), before)
-        const card = read(f.call('CatchPetCard', { is_create: true, item_id: 1000001, client_param: '1' }), 11223)
+        const first = read(f.call('CatchPetCard', { is_create: true, item_id: 1000001, client_param: '1' }), 11223)
+        f.game.rng = (max) => max - 1
+        const failure = read(
+            f.call('CatchPet', { tar_id: target, item_id: 1000001, catch_key: first.catch_key, day_weather: 4 }),
+            10714,
+        )
+        assert.equal(failure.success, false)
+        const afterFailure = read(scan(), 11031)
+        assert.deepEqual(afterFailure.pets[0].catch_pet_times, [{ catch_color: 1, catch_times: 1, player_id: 0 }])
+        f.call('CatchPetPlayOver', { tar_id: target, day_weather: 4 })
+        f.game.rng = () => 0
+        f.call('GMCommand', modelCommand('catchalways', []))
+        const card = read(f.call('CatchPetCard', { is_create: true, item_id: 1000001, client_param: '2' }), 11223)
         const request = { tar_id: target, item_id: 1000001, catch_key: card.catch_key, day_weather: 4 }
         const caught = f.call('CatchPet', request)
         const rsp = read(caught, 10714)
@@ -48,6 +59,10 @@ test('11031 ordinary scan carries only history and 10714 creates the first profi
             pet.comprehension,
         )
         assert.equal(read(f.call('CatchPet', request), 10714).guid, rsp.guid)
+        assert.deepEqual(read(scan(), 11031), afterFailure)
+        assert.equal(f.state().combat.catchHistory.targets[target].counts[1], 2)
+        f.call('CatchPetPlayOver', { tar_id: target, day_weather: 4 })
+        assert.deepEqual(read(scan(), 11031).pets, [])
         assert.equal(f.state().pets.filter((p) => p.guid === rsp.guid).length, 1)
     } finally {
         f.store.close()

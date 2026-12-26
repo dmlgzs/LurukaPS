@@ -28,7 +28,12 @@ import { observePermanentPetAcquisition, PetAcquisitionSource } from '../pet-acq
 import { randomBytes } from 'node:crypto'
 import { hasSpecialPetCardAppearance, planPetCardAppearance, applyPetCardAppearance } from '../hatch-card-appearance.js'
 import catchPolicy from '../../configs/pet-catch-policy.json' with { type: 'json' }
-import { catchAttemptSnapshot, recordCatchAttempt, hasCurrentCatchAttempt } from '../pet-catch-history.js'
+import {
+    catchAttemptSnapshot,
+    recordCatchAttempt,
+    hasCurrentCatchAttempt,
+    scanCatchAttempts,
+} from '../pet-catch-history.js'
 import { worldDifficultyCatalogue, selectedWorldDifficulty } from '../world-difficulty-catalogue.js'
 import { birthGenePoolIds, compatibleBirthGenes } from '../pet-birth-genes.js'
 import { finalizeFlashBirthGenes, isFlashBirth } from '../pet-flash-birth-genes.js'
@@ -302,13 +307,15 @@ export function registerPetCatch(on, policy = catchPolicy) {
         const rows = []
         for (const id of new Set(ids)) {
             const resolved = target(c, id, true)
-            if (!resolved) continue
             // RealTimePetCatchInstance sends GCPIR_SCAN for all nearby wild
             // targets. No lens means no specimen, even on a repeated scan.
-            if (scan && !resolved.customizedId && BigInt(resolved.id) >> 56n === 3n) {
-                rows.push({ uuid: resolved.id, catch_pet_times: catchAttemptSnapshot(c, resolved.id, true) })
+            if (scan && !resolved?.customizedId && BigInt(id) >> 56n === 3n) {
+                const uuid = String(id),
+                    times = scanCatchAttempts(c, uuid, !!resolved)
+                if (times) rows.push({ uuid, catch_pet_times: times })
                 continue
             }
+            if (!resolved) continue
             // A mixed batch must still seal its detailed rows atomically.
             // No mutation or notification may precede this fallback.
             if (c.readWildScan) return null
