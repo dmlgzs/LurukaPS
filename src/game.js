@@ -31,7 +31,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
-import { heroView, petView } from './roster-draft.js'
+import { heroView, petView, editedPetProfiles } from './roster-draft.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
 import { storyWaveTimeoutDue, expireStoryWaves } from './story-wave-timeout.js'
@@ -4190,17 +4190,33 @@ export class Game {
                         )
                     if (productionChanged || ranchChanged || collectionChanged || automationChanged)
                         packets.push(this.packet('CSProtoHomeSync', homePayload(this.tables, state)))
-                    if ((state.petRevision || 0) !== petRevision)
+                    if ((state.petRevision || 0) !== petRevision) {
+                        // Timer updates edit the workers in place. Do not open
+                        // and encode every boxed pet before delta filtering.
+                        const edited =
+                            this.syncOptimization &&
+                            session?.entered &&
+                            !work?.taskWitnessChanged &&
+                            !hiddenTaskPetGuids(this.tables, state).length
+                                ? editedPetProfiles(state)
+                                : undefined
                         packets.push(
                             this.packet(
                                 'CSProtoPetInfoSync',
-                                petSyncPresentation(this.tables, state, {
-                                    ...releaseFields(state, 'pet', now, this.releaseResetHour),
-                                    record_pets: state.recordPets ?? [],
-                                    pet_infos: { pets: state.pets },
-                                }),
+                                petSyncPresentation(
+                                    this.tables,
+                                    state,
+                                    {
+                                        ...releaseFields(state, 'pet', now, this.releaseResetHour),
+                                        record_pets: state.recordPets ?? [],
+                                        pet_infos: { pets: edited ?? petView(state) },
+                                    },
+                                    this.protocol,
+                                    { profilesOnly: !!edited },
+                                ),
                             ),
                         )
+                    }
                 }
                 if (meals?.size)
                     for (const meal of meals.values()) packets.push(this.packet('CSProtoPetEatingFinishNotify', meal))

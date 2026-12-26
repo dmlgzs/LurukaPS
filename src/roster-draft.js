@@ -23,6 +23,19 @@ export function petProjection(state) {
 export function hasPetDraft(state) {
     return !!current(state)
 }
+// Only valid while all edits went through editRow. Opening/replacing the
+// list, or changing an identity, requires the complete presentation path.
+export function editedPetProfiles(state) {
+    const draft = current(state)
+    if (!draft?.keys.size || draft.rows.length !== draft.base.length) return
+    const profiles = []
+    for (const i of [...draft.keys].sort((a, b) => a - b)) {
+        const pet = draft.rows[i]
+        if (!pet || pet.guid !== draft.base[i]?.guid) return
+        profiles.push(pet)
+    }
+    return profiles
+}
 export function editPet(state, guid, slot) {
     const draft = current(state)
     if (!draft) return state.pets.find((p) => p.guid === guid)

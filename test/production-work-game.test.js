@@ -8,6 +8,37 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { savedRow } from './helpers/committed-player.js'
+import { createPets } from '../src/pets.js'
+
+test('worker tick projects only the changed 6517 profile before encoding and leaves other pets intact', () => {
+    const f = productionWorkGameFixture('worker-tick-profile', { layoutVersion: 5, satiety: 10 })
+    try {
+        f.edit((s) => createPets(f.tables, s, 500001, 5))
+        f.start(3)
+        const others = () => f.state().pets.filter((p) => p.guid !== f.workerGuid)
+        const before = structuredClone(others())
+        assert.equal(before.length, 5)
+        const raw = [],
+            packet = f.game.packet.bind(f.game)
+        f.game.packet = function (name, value, ...args) {
+            if (name === 'CSProtoPetInfoSync') raw.push(value.pet_infos.pets.map((p) => p.guid))
+            return packet(name, value, ...args)
+        }
+        const out = f.advance(f.job().seconds)
+        assert.deepEqual(raw, [[f.workerGuid]])
+        const pets = f.protocol.decode(f.protocol.byId.get(6517).rsp, out.find((p) => p.id === 6517).payload).pet_infos
+            .pets
+        assert.deepEqual(
+            pets.map((p) => p.guid),
+            [f.workerGuid],
+        )
+        assert.equal(pets[0].satiety_val, f.pet().satiety_val)
+        assert.deepEqual(others(), before)
+        assert(!f.tick().some((p) => p.id === 6517))
+    } finally {
+        f.close()
+    }
+})
 
 function otherWorker(f, buildId, satiety) {
     let guid
