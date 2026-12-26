@@ -83,6 +83,16 @@ export function homeBuffValues(tables, state, id, context = {}, pet) {
 export const homeBuffRate = (tables, state, id, context, pet) =>
     homeBuffValues(tables, state, id, context, pet).reduce((sum, [value]) => sum + value, 0)
 
+// GetQualityTimeReduct returns the remaining float32 duration. Both callers
+// reconstruct a ratio from it before composing their own buffs and flooring.
+const f32 = Math.fround
+export function laborTimeReduction(base, raw, tiredMultiplier) {
+    let value = f32(raw)
+    if (tiredMultiplier !== undefined) value = f32(f32(value * f32(tiredMultiplier)) / 10000)
+    const remaining = f32(base - f32(base * f32(Math.max(0, value) / 10000)))
+    return f32(f32(base - remaining) / base)
+}
+
 // home_labor_efficiency in basis points for a pet's ability, reduced while the
 // pet is tired. The client uses the last matching ability in wire order.
 export function laborEfficiency(tables, pet, laborType, column, decrease) {

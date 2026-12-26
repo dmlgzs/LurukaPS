@@ -77,6 +77,39 @@ test('current BuildLocate,6532 worker and6574/6576 cards hatch ordinary20004001 
     }
 })
 
+test('6506 grade 45 incubation reaches 6111 on the exact second shown by the client', () => {
+    const f = setupHatchWorker('hatch-worker-float-boundary', 500064)
+    try {
+        const talent = f.tables.find('pet_home_talent', 500064)
+        assert.equal(talent.laborScoreLimit, '35#50')
+        f.store.transact(f.session.id, 0, (state) => {
+            const helper = state.pets.find((p) => p.guid === f.worker)
+            Object.assign(
+                helper.labor_infos.find((row) => row.labor_id === 9),
+                { labor_grade: 45, upper_labor_grade: 45 },
+            )
+        })
+        f.station()
+        const expected = nativeHatchDuration(f)
+        assert.equal(expected.seconds, 8621 - expected.fixed)
+        const packets = f.start()
+        const buildGuid = f.build().guid
+        const building = packets.find((p) => p.id === 6102).data.home_builds.find((b) => b.guid === buildGuid)
+        const slot = building.hatch.hatch_infos[0]
+        const request = { guid: building.guid, product_guids: [f.jobs()[0].guid] }
+        f.advance(expected.seconds - 1)
+        assert.throws(() => f.call('ProductFinish', request), /No finished production available/)
+        f.advance(1)
+        const result = f.call('ProductFinish', request).find((p) => p.id === 6111).data
+        assert.equal(result.reward.rewards.filter((row) => row.itemtype === 5).length, 1)
+        assert.equal(slot.finish_time, f.now())
+        assert.equal(slot.finish_time - slot.start_time, expected.seconds)
+        assert.equal(f.jobs().length, 0)
+    } finally {
+        f.close()
+    }
+})
+
 test('current helper replacement preserves elapsed work and queue; cancellation retains selected species', () => {
     const f = setupHatchWorker('hatch-worker-current-retime')
     try {

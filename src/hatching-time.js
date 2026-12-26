@@ -1,8 +1,11 @@
 import { petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
+import { laborTimeReduction, homeConstant } from './home-buffs.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 const catalogs = new WeakMap()
+const f32 = Math.fround
 const list = (value) =>
     String(value ?? '')
         .split('|')
@@ -11,9 +14,10 @@ const list = (value) =>
 function catalog(tables) {
     if (!catalogs.has(tables))
         catalogs.set(tables, {
-            constants: new Map(tables.get('game').map((r) => [r.title, Number(r.value)])),
             talents: new Map(tables.get('home_talent').map((r) => [r.talentId, r])),
-            technology: tables.get('home_technology'),
+            technology: tables
+                .get('home_technology')
+                .filter((row) => list(row.buffId).some((id) => id === 4001 || id === 4002)),
         })
     return catalogs.get(tables)
 }
@@ -42,12 +46,12 @@ function value(tables, rows, id, element) {
             if (ids[i] === id) {
                 const raw = Number(params[i])
                 ensure(Number.isFinite(raw) && raw >= 0, 'Invalid hatch time buff value', ErrorCode.GameConfig)
-                result += config.type === 2 ? raw / 10000 : raw
+                result = f32(result + (config.type === 2 ? f32(f32(raw) / 10000) : f32(raw)))
             }
     }
     return result
 }
-// Current PetStore.GetEggIncubationTime0601c526 calls GetQualityTimeReduct
+// PetStore.GetEggIncubationTime0601c5da calls GetQualityTimeReduct
 // with buildType12 for its production/worker quote; the old Lua moved to IL.
 // The similarly named GetPetEggHatchTimeReduct is NOT this consumer's helper.
 export function hatchSeconds(tables, state, build, eggConfig) {
@@ -60,7 +64,7 @@ export function hatchSeconds(tables, state, build, eggConfig) {
     ensure(station, 'Missing hatch station configuration', ErrorCode.BuildProductConfNotFound)
     const data = catalog(tables),
         guid = String(build.station_pet_guid ?? '0')
-    const worker = guid === '0' ? undefined : petView(state)?.find((p) => p.guid === guid)
+    const worker = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
     ensure(guid === '0' || worker, 'Hatch worker is not owned', ErrorCode.PetNotExist)
     ensure(
         !worker || worker.work_build === build.guid,
@@ -74,6 +78,7 @@ export function hatchSeconds(tables, state, build, eggConfig) {
     })
     for (const row of data.technology)
         if (state.home?.technology?.levels?.[row.type]?.level === row.level) rows.push(row)
+    const base = f32(eggConfig.eggTime)
     const fixed = value(tables, rows, 4001, eggConfig.element)
     let reduction = value(tables, rows, 4002, eggConfig.element)
     if (worker) {
@@ -86,14 +91,17 @@ export function hatchSeconds(tables, state, build, eggConfig) {
             'Missing hatch labor grade',
             ErrorCode.GameConfig,
         )
-        let laborReduction = Math.max(0, efficiency.EggTimeReduct) / 10000
-        if (worker.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
-            laborReduction *= data.constants.get('HOME_LABOR_EGG_DECREASE') / 10000
-        reduction += laborReduction
+        const tired = worker.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+        const laborReduction = laborTimeReduction(
+            base,
+            efficiency.EggTimeReduct,
+            tired ? homeConstant(tables, 'HOME_LABOR_EGG_DECREASE') : undefined,
+        )
+        reduction = f32(reduction + laborReduction)
     }
-    const minimum = data.constants.get('HOME_HATCH_BOTTOM_TIME')
+    const minimum = homeConstant(tables, 'HOME_HATCH_BOTTOM_TIME')
     ensure(Number.isSafeInteger(minimum) && minimum > 0, 'Invalid minimum hatch duration', ErrorCode.GameConfig)
-    const seconds = Math.max(minimum, Math.floor(eggConfig.eggTime * (1 - reduction) - fixed))
+    const seconds = Math.max(minimum, Math.floor(f32(f32(base * f32(1 - reduction)) - fixed)))
     ensure(Number.isSafeInteger(seconds) && seconds > 0, 'Invalid effective incubation duration', ErrorCode.GameConfig)
     return seconds
 }

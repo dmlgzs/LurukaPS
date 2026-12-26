@@ -7,7 +7,7 @@ import { grantRewards } from '../src/rewards.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { savedRow } from './helpers/committed-player.js'
 
-export function setupHatchWorker(name) {
+export function setupHatchWorker(name, workerConfig = 500023) {
     const config = configuration(),
         tables = new Tables(config.tables),
         protocol = new Protocol(config.base),
@@ -45,7 +45,7 @@ export function setupHatchWorker(name) {
             s,
             [
                 { itemtype: 13, itemid: 30231, itemnum: 1 },
-                { itemtype: 5, itemid: 500023, itemnum: 1 },
+                { itemtype: 5, itemid: workerConfig, itemnum: 1 },
                 { itemtype: 14, itemid: 20004001, itemnum: 3 },
                 { itemtype: 3, itemid: 1000001, itemnum: 5 },
                 { itemtype: 3, itemid: 1000002, itemnum: 3 },
@@ -109,8 +109,8 @@ export function setupHatchWorker(name) {
     }
 }
 
-// Qualified-worker current IL model: PetStore.GetEggIncubationTime0601c526 and
-// GetQualityTimeReduct0601cd5b. Preserve native float32 operation boundaries.
+// Qualified-worker IL model: PetStore.GetEggIncubationTime0601c5da and
+// GetQualityTimeReduct0601ce13. Preserve float32 operation boundaries.
 export function nativeHatchDuration(f, eggId = 20004001) {
     const state = f.state(),
         egg = f.tables.find('pet_egg', eggId),
@@ -164,7 +164,7 @@ export function nativeHatchDuration(f, eggId = 20004001) {
     return {
         seconds: Math.max(minimum, Math.floor(single(single(base * single(1 - percent)) - fixed))),
         base: egg.eggTime,
-        calculationSource: 'current-native-0601c526',
+        calculationSource: 'current-native-0601c5da',
         fixed,
         percent,
         laborPercent,

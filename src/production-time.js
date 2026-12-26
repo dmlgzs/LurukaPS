@@ -5,6 +5,7 @@ import { findActor } from './roster-index.js'
 import { productionTables } from './production-tables.js'
 import { ensure } from './handlers/common.js'
 import { hatchSeconds } from './hatching-time.js'
+import { homeConstant, laborTimeReduction } from './home-buffs.js'
 
 const catalogs = new WeakMap()
 const f32 = Math.fround
@@ -17,7 +18,6 @@ function catalog(tables) {
     let data = catalogs.get(tables)
     if (!data) {
         data = {
-            constants: new Map(tables.get('game').map((row) => [row.title, Number(row.value)])),
             talents: new Map(tables.get('home_talent').map((row) => [row.talentId, row])),
             technology: tables
                 .get('home_technology')
@@ -102,16 +102,15 @@ export function productionSeconds(tables, state, build, recipe, worker, tired) {
         if (labor) {
             const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
             ensure(efficiency, 'Missing labor efficiency grade', ErrorCode.GameConfig)
-            let value = f32(build.build_type === 8 ? efficiency.AccessoryTimeReduct : efficiency.TimeReduct)
-            if (tired ?? pet.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
-                value = f32(f32(value * data.constants.get('HOME_LABOR_PROCESS_DECREASE')) / 10000)
-            // Match GetQualityTimeReduct then GetProductProduceTime. The
-            // client reconstructs the ratio from a single-precision duration.
-            const adjusted = f32(base - f32(base * f32(Math.max(0, value) / 10000)))
-            laborReduction = f32(f32(base - adjusted) / base)
+            const fatigued = tired ?? pet.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+            laborReduction = laborTimeReduction(
+                base,
+                build.build_type === 8 ? efficiency.AccessoryTimeReduct : efficiency.TimeReduct,
+                fatigued ? homeConstant(tables, 'HOME_LABOR_PROCESS_DECREASE') : undefined,
+            )
         }
     }
-    const minimum = data.constants.get('HOME_PROCESS_PRODUCT_TIME')
+    const minimum = homeConstant(tables, 'HOME_PROCESS_PRODUCT_TIME')
     ensure(Number.isInteger(minimum) && minimum > 0, 'Invalid minimum production duration', ErrorCode.HomeNoProductConf)
     const buffed = f32(base * f32(1 - reduction))
     const seconds = Math.floor(Math.max(minimum, f32(buffed * f32(1 - laborReduction))))
