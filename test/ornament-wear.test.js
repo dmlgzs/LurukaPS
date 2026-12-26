@@ -7,6 +7,7 @@ import { heroModules } from '../src/battle.js'
 test('6020 transfers a single ornament by table slot, clears both old owners and publishes attributes before ACK', () => {
     const f = ornamentFixture('single-ornament')
     try {
+        f.call('GMCommand', { command: Buffer.from('give 1 101010 1').toString('base64') })
         const [a, b] = f.state().player.heros_info.heros
         const item = f.state().ornaments[0],
             replacement = f.state().ornaments.at(-1)
@@ -19,6 +20,10 @@ test('6020 transfers a single ornament by table slot, clears both old owners and
             heroes = data.player.heros_info.heros
         assert.equal(packets.at(-1).id, 6020)
         assert.ok(packets.slice(0, -1).some((packet) => packet.id === 6029))
+        const updates = packets.filter((p) => p.id === 6029)
+        assert.equal(updates.length, 1)
+        const delta = f.protocol.decode('SCUpdateOrnament', updates[0].payload)
+        assert.deepEqual(new Set(delta.ornaments.map((r) => r.guid)), new Set([item.guid, replacement.guid]))
         assert.ok(
             packets.slice(0, -1).some((packet) => packet.id === f.protocol.byName.get('CSProtoSyncPlayerData').id),
         )

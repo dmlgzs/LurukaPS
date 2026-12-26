@@ -15,6 +15,7 @@ test('6022 saves lock and unlock independently of equipment ownership and publis
             assert.equal(packets.at(-1).id, 6022)
             const update = packets.slice(0, -1).find((packet) => packet.id === 6029)
             assert.ok(update)
+            assert.equal(packets.filter((packet) => packet.id === 6029).length, 1)
             const data = f.protocol.decode(f.protocol.byId.get(6029).rsp, update.payload)
             assert.equal(data.ornaments.find((row) => row.guid === item.guid).lock, lock)
             assert.equal(f.state().ornaments.find((row) => row.guid === item.guid).lock, lock)

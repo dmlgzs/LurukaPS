@@ -1,10 +1,10 @@
-import { editHero, editHeroes, heroView } from '../roster-draft.js'
+import { editHero, heroView } from '../roster-draft.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { ownedEntity, patchEntity } from '../request-entities.js'
 import { requestStateWrite } from '../request-writes.js'
 import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
-import { recordSoulWear } from '../open-page-progress.js'
+import { moveHeroOrnaments, removeHeroOrnaments, moveHeroSoul } from '../hero-wear.js'
 import { recordOrnamentEnhancement } from '../ornament-progress.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { recordActiveProgress } from '../daily-active.js'
@@ -39,13 +39,6 @@ function refreshSoulOwners(c, item) {
     const owners = new Set()
     for (const hero of heroView(c.state)) if (hero.wguid === item.guid) owners.add(hero.guid)
     if (owners.size) c.heroGrowth = { owners, attributesChanged: true, skipHeroProfile: true }
-}
-function takeOff(state, ornament) {
-    editHeroes(
-        state,
-        (hero) => hero.oguid?.includes(ornament),
-        (hero) => (hero.oguid = hero.oguid.map((guid) => (guid === ornament ? 0 : guid))),
-    )
 }
 function counts(rows, fields) {
     const result = new Map()
@@ -297,7 +290,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         const smeltNum = c.state.ornamentSmeltNum || 0
         c.pushBefore('CSProtoUpdateOrnament', { ornaments: changed, guid: removed, smelt_num: smeltNum })
         c.ornamentSync = { revision: c.state.ornamentRevision, smeltNum }
-        publish({ ...c, push: c.pushBefore })
+        publish?.({ ...c, push: c.pushBefore })
     }
     on('SmeltOrnament', (c, r) => {
         // The current global bag UI omits build_guid; its manager only sends
@@ -368,101 +361,35 @@ export function registerHeroEquipment(on, publishEquipment) {
     )
     on('MoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)
-        const item = c.state.ornaments?.find((entry) => entry.guid === r.ornament_guid)
-        ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
-        const config = c.tables.find('accessory', item.id)
-        ensure(config, 'Ornament configuration unavailable', ErrorCode.OrnamentConfFail)
-        ensure(
-            Number.isInteger(config.type) && config.type >= 1 && config.type <= 5,
-            'Invalid ornament slot configuration',
-            ErrorCode.GameConfig,
-        )
-        const slot = config.type - 1
-        // Both directions must be changed: HeroInfo.oguid and Ornament.wear_hero.
-        takeOff(c.state, item.guid)
-        hero.oguid ??= Array(5).fill(0)
-        while (hero.oguid.length < 5) hero.oguid.push(0)
-        const previous = c.state.ornaments.find((entry) => entry.guid === hero.oguid[slot])
-        if (previous) previous.wear_hero = '0'
-        hero.oguid[slot] = item.guid
-        item.wear_hero = hero.guid
-        publishOrnaments(c)
+        const owners = new Set([hero.guid])
+        const changed = moveHeroOrnaments(c, hero, [r.ornament_guid], owners)
+        publishOrnaments(c, [], changed, null)
+        c.heroGrowth = { owners, attributesChanged: true }
         return {}
     })
     on('SetLockOrnament', (c, r) => {
         const item = c.state.ornaments?.find((entry) => entry.guid === r.guid)
         ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
         item.lock = r.lock ?? false
-        c.state.ornamentRevision = (c.state.ornamentRevision ?? 0) + 1
-        c.pushBefore('CSProtoUpdateOrnament', { ornaments: [item], guid: [] })
+        publishOrnaments(c, [], [item], null)
         return {}
     })
     on('RemoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)
-        ensure(
-            r.remove_all || (Number.isInteger(r.type) && r.type >= 1 && r.type <= 5),
-            'Invalid ornament removal slot',
-        )
-        const current = hero.oguid ?? Array(5).fill(0)
-        ensure(current.length <= 5, 'Invalid equipped ornament slots', ErrorCode.GameConfig)
-        const slots = r.remove_all ? [0, 1, 2, 3, 4] : [r.type - 1]
-        const removed = slots
-            .filter((slot) => current[slot])
-            .map((slot) => {
-                const item = c.state.ornaments?.find((entry) => entry.guid === current[slot])
-                ensure(item, 'Equipped ornament missing', ErrorCode.OrnamentNotExist)
-                ensure(item.wear_hero === hero.guid, 'Equipped ornament owner mismatch', ErrorCode.GameConfig)
-                return item
-            })
-        hero.oguid = Array.from({ length: 5 }, (_, slot) => (slots.includes(slot) ? 0 : (current[slot] ?? 0)))
-        for (const item of removed) item.wear_hero = '0'
-        publishOrnaments(c)
+        const removed = removeHeroOrnaments(c, hero, r)
+        if (removed.length) {
+            publishOrnaments(c, [], removed, null)
+            c.heroGrowth = { owners: new Set([hero.guid]), attributesChanged: true }
+        }
         return {}
     })
     on('QuickWear', (c, r) => {
-        const h = ownedHero(c.state, r.hero_guid),
-            ids = r.ornament_guids ?? []
-        ensure(ids.length <= 5 && new Set(ids).size === ids.length, 'Invalid quick equipment selection')
-        const selected = ids.map((guid) => {
-            const item = c.state.ornaments?.find((x) => x.guid === guid)
-            ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
-            const cfg = c.tables.find('accessory', item.id)
-            ensure(cfg, 'Ornament configuration unavailable', ErrorCode.OrnamentConfFail)
-            ensure(Number.isInteger(cfg.type), 'Invalid ornament slot configuration', ErrorCode.GameConfig)
-            ensure(cfg.type >= 1 && cfg.type <= 5, 'Invalid ornament slot', ErrorCode.InvalidArgument)
-            return { item, slot: cfg.type - 1 }
-        })
-        ensure(new Set(selected.map((x) => x.slot)).size === selected.length, 'Duplicate ornament slots')
-        const souls = c.state.player.soulessence_infos.soulessences
-        const soul = r.soulessence_guid ? souls.find((x) => x.guid === r.soulessence_guid) : null
-        ensure(!r.soulessence_guid || soul, 'Soul essence not owned', ErrorCode.SoulEssenceNotExist)
-        if (soul) {
-            const cfg = c.tables.find('soulessence', soul.id),
-                hc = c.tables.find('hero', h.conf_id)
-            ensure(cfg, 'Soul essence configuration unavailable', ErrorCode.SoulEssenceConfNotExist)
-            ensure(hc, 'Hero configuration unavailable', ErrorCode.HeroNotExist)
-            // The native quick list sorts by profession; it is not a wear ban.
-            // Keep ownership transfer consistent with MoveSoulEssence.
-            editHeroes(
-                c.state,
-                (other) => other.wguid === soul.guid,
-                (other) => (other.wguid = 0),
-            )
-            for (const old of souls) if (old.wear_hero === h.guid) old.wear_hero = '0'
-            h.wguid = soul.guid
-            soul.wear_hero = h.guid
-            recordSoulWear(c, h.guid)
-        }
-        h.oguid ??= Array(5).fill(0)
-        for (const { item, slot } of selected) {
-            takeOff(c.state, item.guid)
-            const old = c.state.ornaments.find((x) => x.guid === h.oguid[slot])
-            if (old) old.wear_hero = '0'
-            h.oguid[slot] = item.guid
-            item.wear_hero = h.guid
-        }
-        c.pushBefore('CSProtoUpdateOrnament', { ornaments: c.state.ornaments ?? [], guid: [] })
-        publishEquipment({ ...c, push: c.pushBefore })
+        const hero = ownedHero(c.state, r.hero_guid)
+        const owners = new Set([hero.guid])
+        const changed = moveHeroOrnaments(c, hero, r.ornament_guids ?? [], owners)
+        if (r.soulessence_guid) moveHeroSoul(c, hero, r.soulessence_guid, owners)
+        if (changed.length) publishOrnaments(c, [], changed, null)
+        if (changed.length || r.soulessence_guid) c.heroGrowth = { owners, attributesChanged: true }
         return {}
     })
     on('HeroRuneEquip', (c, r) => {

@@ -9,7 +9,7 @@ import { reconcileFormationPets } from '../formation-pets.js'
 import { mountPayload, repairMountSelection } from '../mounts.js'
 import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
-import { recordSoulWear } from '../open-page-progress.js'
+import { moveHeroSoul } from '../hero-wear.js'
 import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
@@ -202,25 +202,8 @@ export function registerCollection(on) {
     })
     on('MoveSoulEssence', (c, r) => {
         const h = hero(c.state, r.hero_id)
-        const es = c.state.player.soulessence_infos.soulessences
-        const e = r.guid ? es.find((e) => e.guid === r.guid) : null
-        ensure(!r.guid || e, 'Soul essence not owned', ErrorCode.SoulEssenceNotExist)
         const owners = new Set([h.guid])
-        for (const x of es) if (x.wear_hero === h.guid) x.wear_hero = '0'
-        editHeroes(
-            c.state,
-            (x) => e && x.wguid === e.guid,
-            (x) => {
-                owners.add(x.guid)
-                x.wguid = 0
-            },
-        )
-        h.wguid = e?.guid || 0
-        if (e) e.wear_hero = h.guid
-        if (e) recordSoulWear(c, h.guid)
-        // Current SoulEssenceManager's successful6046 callback refreshes its
-        // page immediately. Publish both hero ownership and battle attributes
-        // before that callback, as accessory equipment already does.
+        moveHeroSoul(c, h, r.guid, owners)
         c.heroGrowth = { owners, attributesChanged: true }
         return {}
     })

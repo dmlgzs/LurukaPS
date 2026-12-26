@@ -222,6 +222,12 @@ test('QuickWear transfers five distinct equipment slots, rejects duplicate slots
         assert.equal(moved.wear_hero, recipient.guid)
         assert(ornament >= 0 && ornament < ack && player >= 0 && player < ack)
         const cached = p.decode(p.byId.get(changed[ornament].id).rsp, changed[ornament].payload)
+        assert.deepEqual(
+            cached.ornaments.map((row) => row.guid),
+            [moved.guid],
+        )
+        assert.equal(f.state().ornamentRevision, before.ornamentRevision + 1)
+        assert.equal(changed.filter((packet) => packet.id === 6029).length, 1)
         assert.equal(cached.ornaments.find((item) => item.guid === moved.guid).wear_hero, recipient.guid)
     } finally {
         f.store.close()
