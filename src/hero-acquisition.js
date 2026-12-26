@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { markPamiHeroChange } from './pami-sources.js'
+import { markPamiHeroChange } from './hero-change-sources.js'
 import { ensure } from './handlers/common.js'
 
 function countsFor(state) {

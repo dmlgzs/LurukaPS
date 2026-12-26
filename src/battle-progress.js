@@ -1,5 +1,6 @@
 import { crisisRevision } from './crisis-dungeons.js'
-import { notifyWorldBossJourney, notifyCrisisJourney } from './journey.js'
+import { notifyBattleJourney } from './journey.js'
+import { takeHeroFavorLevelChange } from './hero-change-sources.js'
 import {
     notifyConditionAchievements,
     notifyWorldBossAchievements,
@@ -71,17 +72,16 @@ export function publishBattleProgress(game, c, before) {
         if ((s[field]?.[key] ?? 0) !== before.revisions[i]) notifyConditionAchievements(output(), source)
     }
     if (weekly) (packets ??= []).push(...weekly)
-    if (
+    const favorChanged = takeHeroFavorLevelChange(s)
+    const bossChanged =
         (s.worldBossKillProgress?.revision ?? 0) !== before.kills ||
         (s.worldBossNoDamageProgress?.revision ?? 0) !== before.noDamage
-    ) {
-        notifyWorldBossJourney(output())
-        notifyWorldBossAchievements(output())
-    }
-    if (crisisRevision(s) !== before.crisis) {
-        notifyCrisisJourney(output())
-        notifyCrisisAchievements(output())
-    }
+    const crisisChanged = crisisRevision(s) !== before.crisis
+    if (favorChanged || bossChanged || crisisChanged)
+        notifyBattleJourney(output(), { favorChanged, bossChanged, crisisChanged })
+    if (bossChanged) notifyWorldBossAchievements(output())
+    if (favorChanged) notifyConditionAchievements(output(), 'hero-favor')
+    if (crisisChanged) notifyCrisisAchievements(output())
     if ((s.npcDuelWeatherProgress?.revision ?? 0) !== before.weather) notifyNpcWeatherAchievements(output())
     if ((s.cultRankRevision ?? 0) !== before.rank) notifyCultRankAchievements(output())
     return packets

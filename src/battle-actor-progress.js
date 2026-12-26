@@ -8,7 +8,7 @@ import { petFavorConstant, petFavorPlan, applyPetFavorPlan, favorDay } from './p
 import { actorSlot, findActor } from './roster-index.js'
 import { heroView, petView, managePets, hasPetDraft, editPet } from './roster-draft.js'
 import { readFormationManager } from './trial-actors.js'
-import { markPamiHeroChange } from './pami-sources.js'
+import { markHeroFavorLevelChange } from './hero-change-sources.js'
 
 const curves = new WeakMap()
 
@@ -97,7 +97,7 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
                     if (plan.applied) {
                         next = { ...next, ...plan.updates, fight_favorability_exp: used + plan.applied }
                         state.fightFavorDay = favorDay(tables, now)
-                        if (plan.level !== plan.beforeLevel) markPamiHeroChange(state)
+                        if (plan.level !== plan.beforeLevel) markHeroFavorLevelChange(state)
                         markAchievementSource(state, 'hero-favor')
                     }
                 }

@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { markPamiHeroChange } from './pami-sources.js'
+import { markHeroFavorLevelChange } from './hero-change-sources.js'
 import { randomInt } from 'node:crypto'
 import { ensure, hero } from './handlers/common.js'
 import { starterProfileMode } from './starter-profile.js'
@@ -291,7 +291,7 @@ export function addHeroFavorability(tables, actor, amount, state) {
             if (!actor.store_favor_rewards.includes(info.id)) actor.store_favor_rewards.push(info.id)
         }
     }
-    if (state && level !== (actor.favorability_lv ?? 0)) markPamiHeroChange(state)
+    if (state && level !== (actor.favorability_lv ?? 0)) markHeroFavorLevelChange(state)
     actor.favorability_lv = level
     actor.favorability_exp = level === max ? 0 : exp
     return reward

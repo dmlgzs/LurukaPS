@@ -1,5 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
-import { takePamiHeroChange } from './pami-sources.js'
+import { takePamiHeroChange } from './hero-change-sources.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'

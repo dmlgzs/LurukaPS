@@ -48,7 +48,10 @@ export function heroFavorProgressRule(tables, tokens) {
 }
 export function heroFavorProgressValue(tables, state, tokens, facts = new Map()) {
     if (!heroFavorProgressRule(tables, tokens)) return null
-    const key = `hero-favor:${tokens[1]}`
+    return countHeroesAtFavorLevel(tables, state, tokens[1], facts)
+}
+export function countHeroesAtFavorLevel(tables, state, minimum, facts = new Map()) {
+    const key = `hero-favor:${minimum}`
     if (facts.has(key)) return facts.get(key)
     let count = 0
     for (const { actor, config } of permanentHeroFavorRecords(tables, state)) {
@@ -59,7 +62,7 @@ export function heroFavorProgressValue(tables, state, tokens, facts = new Map())
             'Invalid personal hero favorability level',
             ErrorCode.GameConfig,
         )
-        if (level >= tokens[1]) count++
+        if (level >= minimum) count++
     }
     facts.set(key, count)
     return count

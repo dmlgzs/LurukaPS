@@ -167,6 +167,7 @@ import {
     notifyCultRankAchievements,
 } from './achievements.js'
 import { battleProgress, battleNoticeChanged, publishBattleProgress } from './battle-progress.js'
+import { takeHeroFavorLevelChange } from './hero-change-sources.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { recordCrisisTrigger, withCrisisOpenings } from './crisis-surprise.js'
@@ -2891,7 +2892,8 @@ export class Game {
                 // Task triggers can satisfy GetTask (2008) on this very request.
                 // Observe once, after the automatic accept list is final.
                 if (notifySystems) {
-                    if (journeyNamed(e.name)) notifyJourney(context, e.name)
+                    const favorChanged = takeHeroFavorLevelChange(state)
+                    if (favorChanged || journeyNamed(e.name)) notifyJourney(context, e.name, favorChanged)
                     else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
                 }
                 if (readDraftField(state.player, 'basic_info').lv !== playerLevelBefore && state.home?.technology) {

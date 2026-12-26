@@ -54,6 +54,7 @@ import { workerAssignmentProgressRule, workerAssignmentProgressValue } from './w
 import { homeOrderProgressRule, homeOrderProgressValue } from './home-order-progress.js'
 import { farmHarvestProgressRule, farmHarvestProgressValue } from './farm-harvest-progress.js'
 import { heroGiftProgressFacts, heroGiftProgressRule, heroGiftProgressValue } from './hero-gift-progress.js'
+import { countHeroesAtFavorLevel } from './hero-favor-progress.js'
 import { journeyHomeOrderRule, journeyHomeOrderValue } from './journey-home-order.js'
 import {
     journeySoulWearRule,
@@ -431,7 +432,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
             Object.values(readDraftField(state, 'petCaptureResults') ?? {}).filter((r) => r.guid && r.pet_id > 0).length
         )
     if (kind === 12046) return capturedPetVarieties(tables, state)
-    if (kind === 12229) return heroes().filter((h) => h.favorability_lv >= p[0]).length
+    if (kind === 12229) return countHeroesAtFavorLevel(tables, state, p[0], facts)
     if (kind === 12235) return journeySoulWearValue(tables, state, row.tokens)
     if (kind === 15038) return journeyTeamSoulValue(tables, state, row.tokens)
     if (kind === 13104) return readDraftField(state, 'exploration')?.map_info?.find((r) => r.map_id === p[0])?.lv ?? 0
@@ -908,7 +909,7 @@ function publishTraceOnly(c, model, ledger) {
     }
     return true
 }
-export function notifyJourney(c, protocolName) {
+export function notifyJourney(c, protocolName, favorChanged = false) {
     const model = journeyModel(c.tables)
     let changed
     const saved = readDraftField(c.state, 'journey'),
@@ -921,6 +922,7 @@ export function notifyJourney(c, protocolName) {
     if (fresh) observeJourney(c.tables, c.state, undefined, c.now)
     else {
         const kinds = dirtyKinds.filter(([pattern]) => pattern.test(protocolName)).flatMap(([, kinds]) => kinds)
+        if (favorChanged) kinds.push(12229)
         // Rewards and automatic settlements can change a domain under another
         // request name. Observe its real revision, not just the packet's label.
         if (ledger.observedSources?.pet !== revisions.pet)
@@ -994,17 +996,16 @@ export function notifyJourney(c, protocolName) {
     publishJourney(c, facts, changed)
 }
 
-export function notifyWorldBossJourney(c) {
-    // Combat drafts borrow unrelated state. Clone only for a real boss death,
-    // rather than cloning all journey data for every ordinary damage report.
-    const changed = observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [15049], c.now))
+export function notifyBattleJourney(c, { favorChanged, bossChanged, crisisChanged }) {
+    // One combat settlement may advance several targets. Own the borrowed
+    // ledger once and publish the combined delta after observing all of them.
+    const kinds = []
+    if (bossChanged) kinds.push(15049)
+    if (favorChanged) kinds.push(12229)
+    if (crisisChanged) kinds.push(12253)
+    const changed = observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, kinds, c.now))
     if (changed.length) publishJourney(c, undefined, changed)
-}
-export function notifyCrisisJourney(c) {
-    // Only a new committed victory reaches this branch. Combat drafts borrow
-    // the old journey tree; copy it before changing target/reward receipts.
-    const changed = observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, [12253], c.now))
-    if (changed.length) publishJourney(c, undefined, changed)
+    if (!crisisChanged) return
     const ledger = journeyLedger(c.state)
     ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }
