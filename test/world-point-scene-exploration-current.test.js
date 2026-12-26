@@ -51,6 +51,13 @@ test('natural main and secondary point interactions publish9103 scene state plus
         assert.equal(full.mission_info.length, 2)
         assert.equal(f.state().worldObjects['100:200128'].active, true)
         assert.equal(f.state().worldObjects['100:201037'].active, true)
+        const hidden = structuredClone(f.state())
+        hidden.worldObjects['100:200128'].active = false
+        delete hidden.worldObjects['100:201037'].active
+        delete hidden.worldObjects['100:201037'].claims.complete
+        assert.equal(observeWorldPointExploration(f.tables, hidden, 1800000002), null)
+        assert.equal(hidden.worldObjects['100:200128'].active, false)
+        assert.equal(hidden.worldObjects['100:201037'].active, undefined)
         f.login({})
         assert.equal(f.state().exploration.map_info.find((m) => m.map_id === 100).exp, 85)
     } finally {

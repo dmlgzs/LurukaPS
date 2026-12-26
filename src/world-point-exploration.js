@@ -1,5 +1,5 @@
 import { ensure } from './handlers/common.js'
-import { worldView } from './world-object-draft.js'
+import { worldView, putWorld } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { completeExplorationMissions } from './exploration-progress.js'
 
@@ -30,7 +30,14 @@ function catalog(tables) {
             'Invalid point exploration source binding',
         )
         ids.add(row.id)
-        missions.push({ id: row.id, mapId, objectId, pointId: object.expandId })
+        missions.push({
+            id: row.id,
+            key: `${mapId}:${objectId}`,
+            mapId,
+            objectId,
+            pointId: object.expandId,
+            marker: object.filterMark,
+        })
     }
     const result = { missions }
     catalogs.set(tables, result)
@@ -40,15 +47,25 @@ function catalog(tables) {
 // Only current2500 point goals are produced here. Other exploration condition
 // families need their own authoritative event sources, not point/GM guesses.
 export function observeWorldPointExploration(tables, state, now) {
-    const completed = catalog(tables)
-        .missions.filter((goal) => {
-            const receipt = worldView(state)?.[`${goal.mapId}:${goal.objectId}`]
-            return (
-                receipt?.complete === true &&
-                receipt.claims?.complete === true &&
-                state.world.points?.includes(goal.pointId)
-            )
-        })
-        .map((goal) => ({ id: goal.id, num: 1 }))
+    const completed = []
+    const objects = worldView(state)
+    for (const goal of catalog(tables).missions) {
+        const receipt = objects?.[goal.key]
+        if (
+            receipt?.complete !== true ||
+            receipt.claims?.complete !== true ||
+            !state.world.points?.includes(goal.pointId)
+        )
+            continue
+        completed.push({ id: goal.id, num: 1 })
+        // A missing proto2 bool decodes as inactive in ServerMap. Use the
+        // existing verified interaction, never a point grant alone, and
+        // preserve explicit hiding by the current scene.
+        if (receipt.active === undefined && receipt.obj_id === goal.objectId && !receipt.expand_data?.dynamic_obj) {
+            const mark = tables.find('world_filter_mark', goal.marker)
+            if (mark?.worldId === goal.mapId && mark.worldmapId === goal.objectId && mark.posId === goal.pointId)
+                putWorld(state, goal.key, { ...receipt, active: true })
+        }
+    }
     return completeExplorationMissions(tables, state, now, completed)
 }
