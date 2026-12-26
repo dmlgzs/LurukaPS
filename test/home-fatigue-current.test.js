@@ -61,13 +61,13 @@ for (const kind of ['collection', 'ranch', 'production'])
                     eff = tables.find('home_labor_efficiency', labor.labor_grade).GatherTimeReduct / 10000
                 const streams = collectionPlan(tables, s, b).streams
                 assert(streams.some((row) => row.drop.dropTime > constant('HOME_PRODUCT_COLLECTION_BOTTOM_TIME')))
+                assert(streams.some((row) => row.seconds < constant('HOME_PRODUCT_COLLECTION_BOTTOM_TIME')))
                 for (const row of streams)
                     assert.equal(
                         row.seconds,
-                        Math.max(
-                            constant('HOME_PRODUCT_COLLECTION_BOTTOM_TIME'),
-                            row.drop.dropTime * (1 - eff * fatigue),
-                        ),
+                        row.drop.itemType === 10 && row.drop.itemId === '1003'
+                            ? row.drop.dropTime
+                            : Math.floor(row.drop.dropTime * (1 - eff * fatigue)),
                     )
                 values.push(Math.max(...streams.map((r) => r.seconds)))
             } else if (kind === 'ranch') {

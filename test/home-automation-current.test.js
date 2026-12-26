@@ -530,6 +530,54 @@ test('empty timed farm work keeps the true depletion time across login, threshol
     }
 })
 
+test('official lumber cadence preserves separate XP, stock counts and the fraction of an old running clock', () => {
+    const f = fixture({
+        pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
+    })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const job = () => f.state().home.collectionProduction[wood]
+        const clocks = () => Object.fromEntries(job().clocks.map((c) => [c.product, c.seconds]))
+        // Official 20261208022645 lines 1,555,650,728,3680.
+        assert.deepEqual(clocks(), {
+            131000101: 99,
+            131000201: 166,
+            136000101: 531,
+            136000201: 531,
+            136000301: 531,
+            1300511450: 360,
+        })
+        const wire = (packets) =>
+            packets
+                .filter((p) => p.id === 6102)
+                .flatMap((p) => p.data.home_builds ?? [])
+                .find((b) => b.guid === wood).collect_build_data
+        const count = (data, id) => data.product_infos.find((c) => c.product_id === id).collect_num
+        f.wait(531)
+        const stock = wire(f.tick())
+        assert(stock.product_infos.every((c) => c.last_collect_time === 0))
+        assert.equal(count(stock, 131000101), 35)
+        assert.equal(count(stock, 131000201), 12)
+        assert.equal(count(stock, 136000101), 1)
+        assert.equal(count(stock, 1300511450), 6)
+        const claimed = wire(f.call('CollectGetReward', { guid: [wood] }))
+        assert(claimed.product_infos.every((c) => c.collect_num === 0))
+        f.edit((s) => {
+            const old = s.home.collectionProduction[wood].clocks.find((c) => c.product === 131000101)
+            old.seconds = 1000
+            old.next = f.now() + 500
+        })
+        const restored = wire(f.relogin())
+        assert.equal(restored.product_infos.find((c) => c.product_id === 131000101).next_collect_time, f.now() + 50)
+        assert.equal(count(restored, 131000101), 0)
+        f.wait(50)
+        assert.equal(count(wire(f.tick()), 131000101), 7)
+    } finally {
+        f.close()
+    }
+})
+
 test('full gathering storage does not charge idle hours on individual and aggregate collection', () => {
     const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
     try {
@@ -540,6 +588,10 @@ test('full gathering storage does not charge idle hours on individual and aggreg
         const stream = () => job().clocks.find((c) => c.product === 131000101)
         const full = LUMBER.collectionlimit * LUMBER.collectionlatticelimit
         const fill = () => {
+            // Set up the last free unit immediately before the next wood roll,
+            // after any faster intervening non-wood clocks have been settled.
+            f.wait(Math.max(0, Math.ceil(stream().next - f.now()) - 1))
+            f.tick()
             f.edit((s) => {
                 const build = s.home.builds.find((r) => r.guid === wood)
                 build.collect_build_data.items = [

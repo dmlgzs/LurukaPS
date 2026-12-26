@@ -27,11 +27,10 @@ const changed = (state) => {
 }
 const experience = (item) => item.item_type === 10 && item.item_id === 1003
 
-// TODO(collection-world-home-dispatch-and-aggregate-claims): validate the
-// server's full-warehouse/offline policy and satiety consumption in-game.
-// Lua's floating fatigue multiplier is used here; the unreferenced recovered
-// native helper instead performs integer division and cannot establish the
-// official server cadence. See collection-production-20261022.md.
+// 6102 samples give 99/166/531 seconds at the same lumber station, and
+// 360 seconds for its separate home XP stream. The 1000 game constant
+// cannot be a minimum in seconds. TODO verify its unit at extreme boosts.
+const rateScale = 10000
 
 function catalog(tables) {
     if (!catalogs.has(tables))
@@ -162,9 +161,11 @@ export function collectionPlan(tables, state, build) {
             'Missing collection labor grade',
             ErrorCode.GameConfig,
         )
-        speed = Math.max(0, efficiency.GatherTimeReduct) / 10000
-        if (pet.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
-            speed *= data.constants.get('HOME_LABOR_GATHER_DECREASE') / 10000
+        const fatigue =
+            pet.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY')
+                ? data.constants.get('HOME_LABOR_GATHER_DECREASE')
+                : rateScale
+        speed = Math.max(0, efficiency.GatherTimeReduct) * fatigue
     }
     const streams = [...ids].map((id) => {
         const product = data.products.get(id),
@@ -191,13 +192,20 @@ export function collectionPlan(tables, state, build) {
         for (const row of rows) {
             const amounts = values(row, 2001)
             if (!amounts.length || !matches(row, station, id, selected.id)) continue
-            for (const amount of amounts) reduction += amount / 10000
+            for (const amount of amounts) reduction += amount
         }
-        const seconds = Math.max(
-            data.constants.get('HOME_PRODUCT_COLLECTION_BOTTOM_TIME'),
-            drop.dropTime * (1 - reduction) * (1 - speed),
+        // Preserve the fractional labor bonus through the final integer
+        // division. Time reductions add; the XP clock runs at its base rate.
+        const scaled = drop.dropTime * ((rateScale - reduction) * rateScale - speed)
+        const seconds =
+            drop.itemType === 10 && itemIds.length === 1 && itemIds[0] === 1003
+                ? drop.dropTime
+                : Math.floor(scaled / (rateScale * rateScale))
+        ensure(
+            Number.isSafeInteger(scaled) && seconds > 0,
+            'Invalid collection production period',
+            ErrorCode.GameConfig,
         )
-        ensure(Number.isFinite(seconds) && seconds > 0, 'Invalid collection production period', ErrorCode.GameConfig)
         // 2004: every successful gathering may yield twice the amount.
         let doubleChance = 0
         for (const row of rows)
@@ -369,9 +377,20 @@ function publish(build, job) {
     const data = wire(build)
     data.pet_guid = job?.pet ?? '0'
     data.start_time = job?.pet && job.pet !== '0' ? job.started : 0
+    const stock = new Map()
+    for (const item of data.items ?? []) {
+        const total = (stock.get(item.source_product_id) ?? 0) + item.item_num
+        ensure(
+            Number.isSafeInteger(total) && total >= 0 && total <= 0xffffffff,
+            'Invalid collection product stock',
+            ErrorCode.GameConfig,
+        )
+        stock.set(item.source_product_id, total)
+    }
     data.product_infos = (job?.clocks ?? []).map((clock) => ({
         product_id: clock.product,
-        last_collect_time: Math.max(0, Math.floor(clock.next - clock.seconds)),
+        collect_num: stock.get(clock.product) ?? 0,
+        last_collect_time: 0,
         next_collect_time: Math.ceil(clock.next),
     }))
 }
