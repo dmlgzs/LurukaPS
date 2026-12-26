@@ -3,7 +3,7 @@ import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetFeedable } from '../pet-ability-decay.js'
 import { recordActiveProgress } from '../daily-active.js'
-import { ensure, hero, pet, syncPlayer, syncPets } from './common.js'
+import { ensure, hero, pet, syncPlayer } from './common.js'
 import { aggregateCosts, spend } from '../inventory.js'
 import { syncBattle } from '../battle.js'
 import { petGrade } from '../pets.js'
@@ -95,17 +95,19 @@ export function registerProgression(on) {
             }
             if (result.level > previousLevel && !entity.trail && entity.type !== 2)
                 recordActiveProgress(c.tables, c.state, isHero ? 15000 : 15002, 1, c.now)
-            if (isHero) recordLevelUpSuccess(c.state, 'hero', entity, previousLevel, result.level)
-            // Current HeroManager06029b1e and petAction success callbacks run
-            // immediately. Their Store/material/property reads need these
-            // authoritative pushes before the otherwise-empty Rewards ACK.
+            if (!isHero) {
+                // Game settles handbook bonuses and the inventory delta before
+                // publishing 6509. A second, earlier snapshot can be stale.
+                c.petLevelUpdate = { guid: entity.guid, leveled: result.level > previousLevel }
+                return { rewards: [] }
+            }
+            recordLevelUpSuccess(c.state, 'hero', entity, previousLevel, result.level)
             const update = { ...c, push: c.pushBefore }
             syncPlayer(update, {
                 basic_info: c.state.player.basic_info,
                 sbag_infos: { items: changed },
-                ...(isHero ? { heros_info: c.state.player.heros_info } : {}),
+                heros_info: c.state.player.heros_info,
             })
-            if (!isHero) syncPets(update)
             syncBattle(update)
             return { rewards: [] }
         })

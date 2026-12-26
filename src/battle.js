@@ -511,6 +511,7 @@ export function syncBattle(
         publishDungeonScene = null,
         refreshActorIds = null,
         geneReplacement = null,
+        singlePet = null,
     } = {},
 ) {
     // Current10006 updates actors by GUID (BattleParser06014003), not by
@@ -525,8 +526,8 @@ export function syncBattle(
     // The publisher only reads base rows. Reuse the existing immutable
     // template product; actor-specific modules and rune additions remain private.
     const heros = refreshBattleState(c.tables, c.state, true, refreshActorIds)
-    const roster = [...petView(c.state), ...temporaryPets(c.state)],
-        shared = publishDungeonScene || geneReplacement?.isolated ? undefined : sharedPetSource(c, heros),
+    const roster = singlePet ? [singlePet] : [...petView(c.state), ...temporaryPets(c.state)],
+        shared = publishDungeonScene || singlePet ? undefined : sharedPetSource(c, heros),
         pets = []
     for (const [slot, pet] of roster.entries()) {
         if (!selected(pet.guid) || !c.tables.find('template_value', pet.config_id)) continue
@@ -561,6 +562,13 @@ export function syncBattle(
     // A numerical gene replacement alone isn't a vitals refresh. In
     // particular don't overwrite a summoned pet's SP with the default 0.
     if (geneReplacement?.isolated && !petLifeChanged) return
+    if (singlePet) {
+        // The 6509 sample includes an unbound pet. Only publish a life
+        // record we actually have, without synthesizing HP or a zero SP.
+        const info = friendlyPetBattleInfo(c.state, singlePet.guid, petSyncReason)
+        if (info) c.push('CSProtoObjBattleInfoSync', { infos: [info] })
+        return
+    }
     const active = readFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
         heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),

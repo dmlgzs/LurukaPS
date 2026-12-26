@@ -3021,23 +3021,25 @@ export class Game {
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
                     : roster
                 const replacement = context.geneReplacement
-                const replacedPet = replacement && roster.find((pet) => pet.guid === replacement.guid)
-                // A favor level also changes the carrier. Concurrent grants,
-                // hidden task actors and handbook changes need the usual sync.
+                const petUpdate = replacement ?? context.petLevelUpdate
+                const updatedPet = petUpdate && findActor(roster, petUpdate.guid)
+                // A level counter can change 11020 without changing any other
+                // actor. Actual bonus changes, grants and carrier changes need
+                // the usual full sync.
                 const isolated =
-                    !!replacedPet &&
-                    !replacement.favorChanged &&
+                    !!updatedPet &&
+                    !replacement?.favorChanged &&
                     state.petRevision === petRevision + 1 &&
                     (state.homeRevision || 0) === homeRevision &&
                     !context.battleLevelActors &&
                     !mountAcquisition &&
-                    !handbookPayload &&
+                    (!replacement || !handbookPayload) &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
                     petIdsBefore().length === roster.length &&
                     petIdsBefore().every((id, i) => roster[i].guid === id)
-                const profileDelta = isolated ? [replacedPet] : progressOnly ? battlePets.pets : null
+                const profileDelta = isolated ? [updatedPet] : progressOnly ? battlePets.pets : null
                 const petSync = profileDelta
                     ? [
                           this.packet(
@@ -3075,19 +3077,22 @@ export class Game {
                             this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
                         ]
                       : []
-                if (replacedPet && petSync.length) {
-                    syncBattle(
-                        { ...context, push: context.pushBefore },
-                        {
-                            actorIds: isolated ? new Set([replacedPet.guid]) : null,
-                            refreshActorIds: isolated ? new Set([replacedPet.hero_id]) : null,
-                            geneReplacement: {
-                                guid: replacedPet.guid,
-                                isolated,
-                                prime: (value) => before.unshift(statePacket('CSProtoHeroAttrInfoSync', value)),
+                if (updatedPet && petSync.length) {
+                    if (!isolated || replacement || context.petLevelUpdate.leveled)
+                        syncBattle(
+                            { ...context, push: context.pushBefore },
+                            {
+                                singlePet: isolated ? updatedPet : null,
+                                actorIds: isolated ? new Set([updatedPet.guid]) : null,
+                                refreshActorIds: isolated ? new Set([updatedPet.hero_id]) : null,
+                                petSyncReason: context.petLevelUpdate && isolated ? 0 : 1,
+                                geneReplacement: replacement && {
+                                    guid: updatedPet.guid,
+                                    isolated,
+                                    prime: (value) => before.unshift(statePacket('CSProtoHeroAttrInfoSync', value)),
+                                },
                             },
-                        },
-                    )
+                        )
                 } else if (progressOnly || (!petSync.length && context.battleLevelActors)) {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
@@ -3242,8 +3247,8 @@ export class Game {
                         : this.systemUnlocks.observe(state)
                 publishSoloMemberChange(context, memberBefore)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
-                // 6523 replacement: gene module, journey changes (if any),
-                // full attributes, profile, inventory, then the callback.
+                // 6509 and 6523 need settled attributes before the new
+                // profile and inventory are consumed by the success callback.
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -3266,14 +3271,14 @@ export class Game {
                     ...((state.worldPointRewardRevision ?? 0) !== worldPointRewardRevision
                         ? [this.packet('CSProtoWorldMapPointSync', { u32s: state.world.points })]
                         : []),
-                    ...(replacedPet ? before : playerSync),
+                    ...(updatedPet ? before : playerSync),
                     ...bookSync,
                     ...handbookSync,
                     ...reportSync,
                     ...petSync,
                     ...(petExploration ? [this.packet('CSProtoWorldExplorationSync', petExploration)] : []),
                     ...saddleSync,
-                    ...(replacedPet ? playerSync : before),
+                    ...(updatedPet ? playerSync : before),
                     ...eggSync,
                     ...ornamentSync,
                     ...homeSync,

@@ -36,7 +36,8 @@ test('current hero and pet upgrade callbacks see new levels, materials, gold and
                 { itemtype: 3, itemid: 400000, itemnum: 2 },
                 { itemtype: 3, itemid: 402000, itemnum: 2 },
             ])
-            petGuid = createPets(tables, draft, species.id, 1, 1001, (min) => min)[0].guid
+            petGuid = createPets(tables, draft, species.id, 1, 1001, (min, max) => (max === undefined ? 0 : min))[0]
+                .guid
         })
         const initial = state(),
             hero = initial.player.heros_info.heros[0],
