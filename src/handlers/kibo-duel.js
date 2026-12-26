@@ -604,7 +604,7 @@ export function registerKiboDuel(on, tables, protocol) {
     const quit = (c) => {
         if (c.state.sharedTeamRun) return c.sharedTeamRuns.exitScene(c, exitEntrust)
         if (!c.state.entrust?.run && !c.state.multiCampaign && c.sharedTeamRuns?.repeatSceneExit(c)) return {}
-        if (c.state.entrust?.run) return exitEntrust(c)
+        if (c.state.entrust?.run) return exitEntrust(c, { multiQuit: true })
         const info = c.state.multiCampaign
         ensure(info && info.status >= 2, 'No active dungeon')
         const soloNpc = !!c.state.combat?.npcDuel && c.state.combat.npcDuel.map_id === info.map_id

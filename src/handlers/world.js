@@ -87,6 +87,17 @@ import {
 import { readDraftField } from '../dirty-rows.js'
 
 export const WORLD_MAP_CMD_ENTER = 256
+export const WORLD_MAP_CMD_QUIT = 6
+
+export function publishDungeonMapQuit(c) {
+    c.push('CSProtoWorldMapSync', {
+        cmd: WORLD_MAP_CMD_QUIT,
+        creator_id: mapCreator(c),
+        map_id: c.state.world.map_id,
+        player_id: c.id,
+        map_info: { players: [currentWorldPlayer(c.tables, c.state, c.id, c.now)] },
+    })
+}
 
 export function mapCreator(c) {
     if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id) {

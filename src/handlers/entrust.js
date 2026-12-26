@@ -34,7 +34,7 @@ import { syncBattle, syncDungeonEntryBattle, syncDungeonReturnBattle } from '../
 import { grantRewards, parseRewards } from '../rewards.js'
 import { spendCurrency, spend } from '../inventory.js'
 import { WorldObjectCatalog } from '../world-objects.js'
-import { worldSync, mapCreator, WORLD_MAP_CMD_ENTER } from './world.js'
+import { worldSync, mapCreator, WORLD_MAP_CMD_ENTER, publishDungeonMapQuit } from './world.js'
 import { enterStoryCampaignScene, endStoryCampaignScene, exitStoryCampaign } from './story-campaign.js'
 import { enterCultTrialScene, exitCultTrial, endCultTrialScene } from './cult-trial.js'
 import { loadCultTrialScene } from '../cult-trial.js'
@@ -567,7 +567,12 @@ export function syncEntrust(c, run, entering = false) {
             c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
         c.pushBefore(
             'CSProtoCurMultiCampaignInfoSync',
-            currentEntrustMultiSnapshot(run, active ? multi : { ...multi, status: 1 }),
+            currentEntrustMultiSnapshot(
+                run,
+                active
+                    ? multi
+                    : { ...multi, status: 1, ...(!c.state.sharedTeamRun ? { map_id: 0, line_id: 0, star: 0 } : {}) },
+            ),
         )
     }
     if (stars) delete run.over_star_rewards
@@ -590,14 +595,22 @@ export function syncEntrust(c, run, entering = false) {
             c.pushBefore('CSProtoMultiCampaignSetTeamOptionSync', option)
 }
 
-export function exitEntrust(c) {
+export function exitEntrust(c, { multiQuit = false } = {}) {
     const entrust = c.state.entrust,
         run = entrust?.run
     ensure(run, 'No active entrust', ErrorCode.EntrustNotInEntrust)
-    if (soloDungeonMember(c.state)) c.pushBefore('CSProtoMultiCampaignPlayerStatusSync', { player_id: c.id, status: 3 })
+    const solo = soloDungeonMember(c.state)
+    if (solo) c.pushBefore('CSProtoMultiCampaignPlayerStatusSync', { player_id: c.id, status: 3 })
+    if (solo && multiQuit) {
+        // The 9511 callback clears the challenge selection. Only the player
+        // departure (9605) precedes it. Release the old map before 9513.
+        publishDungeonMapQuit(c)
+        c = { ...c, pushBefore: c.push }
+    }
     claimRepeatFirstPass(c)
     run.status = run.status === 3 ? 5 : 1
-    run.end_time ??= c.now
+    // Quitting an unfinished challenge is not a timed settlement.
+    if (!solo) run.end_time ??= c.now
     syncEntrust(c, run)
     // Older builds also started the unrelated single-player campaign manager.
     // Explicitly quit it; 9513 controls this commission's actual manager.

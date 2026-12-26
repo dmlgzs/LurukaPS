@@ -284,7 +284,7 @@ import {
 } from './handlers/trial-groups.js'
 import { prepareTaskScenes } from './task-scenes.js'
 import { beginSceneTransition } from './scene-transition.js'
-import { worldSync } from './handlers/world.js'
+import { worldSync, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
 import { worldMarkPayload } from './world-marks.js'
 import {
     TaskGraphs,
@@ -1362,6 +1362,7 @@ export class Game {
     }
     appendScenePacketContext(session, state, target, value, meta, emit, now) {
         if (
+            value.cmd !== WORLD_MAP_CMD_QUIT &&
             !meta?.worldPoseOnly &&
             !meta?.worldObjectsOnly &&
             !meta?.audience &&

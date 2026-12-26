@@ -41,6 +41,54 @@ function expectedHero(f, id) {
     return { hero, vital: f.state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid) }
 }
 
+test('9511 solo exit acknowledges departure before releasing the old map and does not invent a settlement', () => {
+    const f = materialServerFixture('solo-material-quit-current', { layoutVersion: 5 })
+    const encode = f.protocol.encode
+    try {
+        f.begin(30101)
+        f.advance()
+        f.advanceMs(5000)
+        const prior = f.state(),
+            run = f.run(),
+            expected = expectedHero(f)
+        const quit = () => f.call('MultiCampaignQuit')
+        f.protocol.encode = function (type, data, ...args) {
+            if (type === this.byId.get(9103).rsp && data.cmd === 256) throw Error('solo-exit-map')
+            return encode.call(this, type, data, ...args)
+        }
+        assert.throws(quit, /solo-exit-map/)
+        f.protocol.encode = encode
+        assert.deepEqual(f.state(), prior)
+        const frames = quit()
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const ordered = frames
+            .filter((p) => [9605, 9511, 9513, 9103].includes(p.id))
+            .map((p) => (p.id === 9103 ? decode(p).cmd : p.id))
+        assert.deepEqual(ordered.slice(0, 5), [9605, 9511, 6, 9513, 256])
+        const leave = decode(frames.find((p) => p.id === 9103))
+        assert.equal(leave.map_id, run.map_id)
+        assert.equal(leave.map_info.players[0].player_id, leave.player_id)
+        assert.deepEqual(leave.map_info.players[0].move[0].pos, prior.world.pos)
+        const idle = f.reply('CurMultiCampaignInfoSync', frames)
+        assert.equal(idle.status, 1)
+        assert.equal(idle.stage_id, run.entrust_id)
+        assert.equal(idle.dungeon_scene_id, run.map_id)
+        assert.equal(idle.map_id, 0)
+        assert.equal(idle.line_id, 0)
+        assert.equal(idle.star, 0)
+        assert.equal(idle.end_time, '0')
+        assert.equal(idle.clearance_time, '0')
+        assert.equal(idle.reward_claimed_num, 0)
+        assert.equal(f.state().world.map_id, run.return_world.map_id)
+        assert(!f.run())
+        assert(!f.state().materialDungeonRecords[30101])
+        checkReturn(f, frames, expected)
+    } finally {
+        f.protocol.encode = encode
+        f.close()
+    }
+})
+
 test('9503 solo commission return primes current party profiles and vitals before CutWorld with codec rollback', () => {
     const f = materialServerFixture('dungeon-return-commission-current')
     try {
