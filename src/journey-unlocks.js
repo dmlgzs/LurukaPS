@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { preparedSystemFlags } from './system-access.js'
 import { conditionTimeRule } from './condition-time.js'
+import display from '../configs/journey-display-policy.json' with { type: 'json' }
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const parse = (text) =>
@@ -48,6 +49,21 @@ export function compileJourneyUnlocks(tables, text) {
             )
         return rule
     })
+}
+
+export function journeyRegularStage(tables) {
+    if (!display.recommendBeforeRegularStage) return []
+    const text = tables.get('game').find((row) => row.title === 'JOURNEY_REGULAR_STAGE_UNLOCK_CONDI')?.value
+    // Never default to the beginner page when the optional display selector
+    // disappears or changes shape in a later catalogue.
+    if (
+        typeof text === 'string' &&
+        /^12042#[1-9]\d*$/.test(text) &&
+        tables.find('system_unlock', Number(text.split('#')[1]))
+    )
+        return compileJourneyUnlocks(tables, text)
+    console.warn('[journey] Unsupported regular-stage display condition', text)
+    return []
 }
 
 export function journeySystemFacts(tables, ids, state) {

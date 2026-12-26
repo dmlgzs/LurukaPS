@@ -40,7 +40,12 @@ import { productionProgressRule, productionProgressValue } from './production-pr
 import { forgeProgressRule, forgeProgressValue, forgeProgressRevision } from './forge-progress.js'
 import { worldChestsOpened } from './world-chest-progress.js'
 import { heroRankProgressRule, heroRankProgressValue } from './hero-rank-progress.js'
-import { compileJourneyUnlocks, journeyReputationFacts, journeySystemFacts } from './journey-unlocks.js'
+import {
+    compileJourneyUnlocks,
+    journeyRegularStage,
+    journeyReputationFacts,
+    journeySystemFacts,
+} from './journey-unlocks.js'
 import { petStarSoulProgressRule, petStarSoulProgressValue } from './pet-star-soul-progress.js'
 import { worldCollectionProgressRule, worldCollectionProgressValue } from './world-collection-progress.js'
 import { wildEggProgressRule, wildEggProgressValue, wildEggProgressRevision } from './wild-eggs.js'
@@ -245,6 +250,7 @@ export function journeyModel(tables) {
         ...row,
         unlockRules: compileJourneyUnlocks(tables, row.unlockCondition),
     }))
+    const regularStage = journeyRegularStage(tables)
     const sourceTasks = new Set(),
         sourceNodes = new Map(),
         sourceEntrusts = new Set(),
@@ -266,8 +272,10 @@ export function journeyModel(tables) {
         }
     }
     for (const row of [...compiledTabs, ...byTask.values()]) for (const rule of row.unlockRules) index(rule)
+    for (const rule of regularStage) index(rule)
     for (const row of targets) if (row.supported) index(row.tokens)
     const model = {
+        regularStage,
         targets,
         tasks: [...byTask.values()],
         tabs: compiledTabs,
@@ -510,22 +518,34 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
         tabs = new Map()
     const pendingUnlock = new Set(),
         pendingComplete = new Set()
+    // Keep the configured order and repeated condition IDs on the wire.
+    // A numeric threshold can have nonzero progress before it opens.
+    const value = ([kind, id, node]) => {
+        if (kind === 2004) return facts.level
+        if (kind === 15017) return facts.homeLevel
+        if (kind === 61001) return facts.reputations.get(id) ?? 0
+        if (kind === 12042) return Number(facts.systems.get(id) === true)
+        if (kind === 2007) return Number(facts.completed.has(id))
+        if (kind === 2008) return Number(facts.activeTasks.has(id))
+        if (kind === 16075) return Number(facts.times.get(id) === true)
+        if (kind === 12045) return Number(facts.nodes.has(id + ':' + node))
+        if (kind === 13044) return uint(id) && id > 0 && uint(node) && node > 0 ? (facts.entrusts.get(id) ?? 0) : null
+        if (kind === 12096) return Number(isComplete(id))
+        if (kind === 12098) return Number(!!ledger.tasks[id]?.claimed)
+        return null
+    }
+    const threshold = ([kind, id, node]) =>
+        kind === 2004 || kind === 15017 ? id : kind === 61001 || kind === 13044 ? node : 1
     const rules = (list) =>
-        list.every(([kind, id, node]) => {
-            if (kind === 2004) return facts.level >= id
-            if (kind === 15017) return facts.homeLevel >= id
-            if (kind === 61001) return (facts.reputations.get(id) ?? 0) >= node
-            if (kind === 12042) return facts.systems.get(id) === true
-            if (kind === 2007) return facts.completed.has(id)
-            if (kind === 2008) return facts.activeTasks.has(id)
-            if (kind === 16075) return facts.times.get(id) === true
-            if (kind === 12045) return facts.nodes.has(id + ':' + node)
-            if (kind === 13044)
-                return uint(id) && id > 0 && uint(node) && node > 0 && (facts.entrusts.get(id) ?? 0) >= node
-            if (kind === 12096) return isComplete(id)
-            if (kind === 12098) return !!ledger.tasks[id]?.claimed
-            return false
+        list.every((rule) => {
+            const current = value(rule)
+            return current != null && current >= threshold(rule)
         })
+    const progress = (list) =>
+        list.map((rule) => ({
+            condition_id: rule[0],
+            condition_val: Math.min(value(rule) ?? 0, threshold(rule) ?? 0),
+        }))
     const tabUnlocked = (id) => {
         if (!tabs.has(id)) tabs.set(id, rules(model.tabById.get(id).unlockRules))
         return tabs.get(id)
@@ -590,7 +610,7 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
         completed.set(id, value)
         return value
     }
-    return { facts, tabUnlocked, isUnlocked, isComplete }
+    return { facts, tabUnlocked, isUnlocked, isComplete, progress, rules }
 }
 export function journeyUnlocked(model, state, task, now) {
     return evaluation(model, state, now).isUnlocked(task.id)
@@ -663,6 +683,7 @@ export function journeySnapshot(tables, state, now, facts) {
     const snapshot = {
         journey_group: model.tabs.map((row) => ({
             group_id: row.id,
+            group_progress: resolver.progress(row.unlockRules),
             group_is_unlock: resolver.tabUnlocked(row.id),
         })),
         journey_task: model.tasks.map((row) => {
@@ -670,8 +691,13 @@ export function journeySnapshot(tables, state, now, facts) {
             if (unlocked) visible.push(row.id)
             return {
                 task_id: row.id,
+                task_progress: resolver.progress(row.unlockRules),
                 task_is_unlock: unlocked,
-                task_reward_status: ledger.tasks[row.id]?.claimed ? 2 : resolver.isComplete(row.id) ? 1 : 0,
+                task_reward_status: ledger.tasks[row.id]?.claimed
+                    ? 2
+                    : row.taskReward && resolver.isComplete(row.id)
+                      ? 1
+                      : 0,
             }
         }),
         journey_target: model.referencedTargets.map((row) => ({
@@ -686,6 +712,12 @@ export function journeySnapshot(tables, state, now, facts) {
                   : 0,
         })),
         trace_id: ledger.traceId,
+        ...(model.regularStage.length
+            ? {
+                  proposal_page: !resolver.rules(model.regularStage),
+                  proposal_progress: resolver.progress(model.regularStage),
+              }
+            : {}),
         point_val: journeyPoints(model, state),
         reward_index: ledger.pointMask,
         window_show: ledger.windowShow,
