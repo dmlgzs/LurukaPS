@@ -514,3 +514,66 @@ test('equipment edits stay within table limits offline and online, sync one inst
         await f.close()
     }
 })
+
+test('hero breakthrough and tuning edits keep level and skill requirements and reach the online client', async () => {
+    const f = await fixture()
+    try {
+        f.grant(1, 101003)
+        const hero = () => f.state().player.heros_info.heros.find((row) => row.conf_id === 101003)
+        const key = hero().guid
+        f.server.store.transact(f.id, 0, (state) => {
+            state.player.basic_info.lv = 80
+            const row = state.player.heros_info.heros.find((row) => row.guid === key)
+            row.hero_lv = 60
+            row.rune_ids = [7, 3, 0, 0, 0]
+        })
+        const update = (changes) => f.assetPreview({ kind: 'heroes', key, action: 'update', changes })
+        const save = async (changes) => {
+            const preview = await update(changes)
+            assert.equal(preview.status, 200, JSON.stringify(preview.data))
+            const saved = await f.commit(preview.data.token)
+            assert.equal(saved.status, 200, JSON.stringify(saved.data))
+            return { preview: preview.data, saved: saved.data }
+        }
+        const { fields } = (await f.player(`assets?kind=heroes&key=${key}`)).data.item
+        assert.deepEqual(
+            fields.filter((row) => ['rank', 'grade'].includes(row.key)).map((row) => [row.key, row.min, row.max]),
+            [
+                ['rank', 1, 12],
+                ['grade', 0, 6],
+            ],
+        )
+        for (const changes of [{ rank: 0 }, { rank: 13 }, { grade: 7 }, { grade: -1 }])
+            assert.equal((await update(changes)).status, 400, JSON.stringify(changes))
+        const early = await update({ rank: 6 })
+        assert.deepEqual([early.status, early.data.message], [400, '突破 6 阶需要角色达到 70 级'])
+
+        // Repeating the current stage keeps its gifts; another stage starts without any.
+        await save({ rank: hero().hero_rank, grade: 1 })
+        assert.deepEqual([hero().hero_grade, hero().rune_ids], [1, [7, 3, 0, 0, 0]])
+        const { preview } = await save({ rank: 6, level: 70 })
+        assert.deepEqual(preview.summary.slice(2), [
+            ['等级', '60 → 70'],
+            ['突破阶数', '1 → 6'],
+        ])
+        assert.deepEqual([hero().hero_rank, hero().hero_lv, hero().rune_ids], [6, 70, [0, 0, 0, 0, 0]])
+        assert.equal((await update({ level: 60 })).status, 400, 'the reached stage keeps its level requirement')
+
+        await f.client.login('online-edit-player')
+        const start = f.client.trace.length
+        assert.equal((await save({ rank: 5, grade: 6 })).saved.sync, 'enqueued')
+        await f.client.barrier()
+        const synced = f
+            .frames(start, 'CSProtoSyncPlayerData')
+            .flatMap((packet) => packet.heros_info?.heros ?? [])
+            .find((row) => row.guid === key)
+        assert.deepEqual([synced.hero_rank, synced.hero_grade, synced.rune_ids], [5, 6, [0, 0, 0, 0, 0]])
+        assert(
+            f
+                .frames(start, 'CSProtoHeroAttrInfoSync')
+                .some((packet) => packet.heros.some((row) => row.hero_guid === key)),
+        )
+    } finally {
+        await f.close()
+    }
+})

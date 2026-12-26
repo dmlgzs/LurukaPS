@@ -4,7 +4,8 @@ import { textValue } from './handlers/common.js'
 import { upgradeInventory } from './inventory.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { heroSkillUpgrade } from './hero-skill-upgrades.js'
-import { heroSystemSkillLevels } from './hero-equipment.js'
+import { currentRunes, heroSystemSkillLevels } from './hero-equipment.js'
+import { heroGradeRows } from './hero-grade.js'
 import { syncBattle } from './battle.js'
 import { petGrade } from './pets.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
@@ -294,6 +295,10 @@ export class AdminAssets {
                 kind === 'pets' ? (row.favor_val ?? 0) : (row.favorability_exp ?? 0),
             )
             if (kind === 'heroes') {
+                const ranks = this.heroRanks(row).map((r) => r.rank),
+                    grades = heroGradeRows(row.conf_id).map((r) => r.grade)
+                if (ranks.length) add(numberField('rank', '突破阶数', 1, Math.max(...ranks)), row.hero_rank)
+                if (grades.length) add(numberField('grade', '定弦', 0, Math.max(...grades)), row.hero_grade ?? 0)
                 const skills = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
                     .split('|')
                     .filter(Boolean)
@@ -346,8 +351,29 @@ export class AdminAssets {
                 kind === 'items'
                     ? '数量修正不重放获得或消耗记录；到期时间保持不变。'
                     : kind === 'heroes'
-                      ? '技能设置修改基础等级；最终等级为基础等级加星赐加成。'
+                      ? '技能设置修改基础等级；最终等级为基础等级加星赐加成。修改突破阶数后，新阶的星赐需要重新赋予。修改突破和定弦不消耗材料，也不发放升阶奖励；在线修改定弦后，战斗效果在切换地图或重新登录后完整生效。'
                       : '仅修改列出的属性，实例身份和装备关系保持不变。',
+        }
+    }
+    heroRanks(row) {
+        return this.tables.get('talent_rank').filter((r) => r.heroId === row.conf_id)
+    }
+    // As after a breakthrough in game, the new stage starts without star gifts.
+    heroStage(row, changes) {
+        if (Object.hasOwn(changes, 'rank') && changes.rank !== row.hero_rank) {
+            check(
+                this.heroRanks(row).some((r) => r.rank === changes.rank),
+                '突破阶数不存在',
+            )
+            row.hero_rank = changes.rank
+            row.rune_ids = currentRunes(this.tables, row).map(() => 0)
+        }
+        if (Object.hasOwn(changes, 'grade')) {
+            check(
+                heroGradeRows(row.conf_id).some((r) => r.grade === changes.grade),
+                '定弦等级不存在',
+            )
+            row.hero_grade = changes.grade
         }
     }
     level(state, kind, row, changes) {
@@ -365,17 +391,13 @@ export class AdminAssets {
                 '等级配置不存在',
             )
             if (pet) check(changes.level >= (row.base_lv ?? 1), '等级不能低于该奇波记录的基础等级')
-            else {
-                const rank = this.tables
-                    .get('talent_rank')
-                    .find((r) => r.heroId === row.conf_id && r.rank === row.hero_rank)
-                check(
-                    rank && integer(rank.rankLevelLimit) && changes.level >= rank.rankLevelLimit,
-                    '等级低于当前天赋阶段要求或阶段配置不可用',
-                )
-            }
             row[lvKey] = changes.level
             if (!Object.hasOwn(changes, 'experience')) row[expKey] = 0
+        }
+        if (!pet && ['level', 'rank'].some((key) => Object.hasOwn(changes, key))) {
+            const need = this.heroRanks(row).find((r) => r.rank === row.hero_rank)?.rankLevelLimit
+            check(integer(need), '突破阶数配置不可用')
+            check(row.hero_lv >= need, `突破 ${row.hero_rank} 阶需要角色达到 ${need} 级`)
         }
         if (Object.hasOwn(changes, 'experience')) row[expKey] = changes.experience
         if (Object.hasOwn(changes, 'level') || Object.hasOwn(changes, 'experience')) {
@@ -480,6 +502,7 @@ export class AdminAssets {
             } else if (kind === 'souls') this.soul(state, row, changes)
             else if (kind === 'ornaments') applyOrnamentEdits(this.tables, row, changes, check)
             else {
+                if (kind === 'heroes') this.heroStage(row, changes)
                 this.level(state, kind, row, changes)
                 this.favor(kind, row, changes)
                 if (kind === 'pets') {
@@ -509,7 +532,7 @@ export class AdminAssets {
                             (_, i) => row.system_skill_levels?.[i] ?? 1,
                         )
                     for (const field of before.fields.filter((f) => f.key.startsWith('skill')))
-                        if (Object.hasOwn(changes, field.key) || Object.hasOwn(changes, 'level')) {
+                        if ([field.key, 'level', 'rank'].some((key) => Object.hasOwn(changes, key))) {
                             const target =
                                     changes[field.key] ?? row.system_skill_levels?.[Number(field.key.slice(5))] ?? 1,
                                 slot = Number(field.key.slice(5))
@@ -563,8 +586,10 @@ export class AdminAssets {
                         pushBefore() {},
                     },
                 )
-            if (context && kind === 'heroes')
+            if (context && kind === 'heroes') {
+                if (Object.hasOwn(changes, 'rank')) markAchievementSource(state, 'hero-rank')
                 context.pushBefore('CSProtoSyncPlayerData', { heros_info: state.player.heros_info })
+            }
             if (kind === 'ornaments') {
                 state.ornamentRevision = (state.ornamentRevision ?? 0) + 1
                 if (context) {
