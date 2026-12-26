@@ -164,6 +164,17 @@ const smelter = {
 const total = (items, id) =>
     (items ?? []).filter((item) => item.itemid === id).reduce((sum, item) => sum + item.itemnum, 0)
 const lastHome = (packets) => packets.findLast((p) => p.id === 6102)?.data
+function orchardField(guid, x = 0, z = 0) {
+    const type = tables.find('home_fieldtype', 3)
+    return {
+        guid,
+        build_id: type.homeBuildingId,
+        build_type: 15,
+        status: 1,
+        locate: { block_id: 102, anchor: gridAnchor(-50 + x * 2, 10 + z * 2), direction: 0 },
+        crop_info: { field_type: type.id, water_num: type.waterMax, water_max: type.waterMax },
+    }
+}
 
 test('a swing over mixed crops harvests the ripe ones and ignores the rest', () => {
     const f = fixture({ seeds: 2 })
@@ -209,6 +220,37 @@ test('a finished growth stage is published as the pre-harvest stage while the cr
         f.wait(crop.pre_cost_time)
         f.call('FieldHarvest', { build_guid: 100 })
         assert(!f.build(100).crop_info.seed_id)
+    } finally {
+        f.close()
+    }
+})
+
+test('first fruit growth publishes state 3 and keeps it on subsequent watering deltas without rerolling', () => {
+    const f = fixture({ fields: 0, builds: [orchardField(100)] })
+    try {
+        const item = tables.get('common_item').find((r) => r.type === 310 && r.subId === 88)
+        const wire = (packets) => lastHome(packets)?.home_builds.find((row) => row.guid === 100)?.crop_info
+        const water = () => f.call('FieldWater', { build_guid: 100 })
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: item.id, itemnum: 1 }]))
+        f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: item.id }] })
+        water()
+        f.call('WaterFinish', { build_guid: 100 })
+        const original = structuredClone(f.state().home.cropOutcomes[100])
+        f.wait(original.grow - 1)
+        assert.throws(water, /does not need watering/)
+        f.wait(1)
+        const shown = wire(f.tick())
+        assert.equal(shown.state, 3)
+        assert.equal(shown.state_finish_time, original.ready)
+        const [interval, amount] = tables.find('home_seeds', 88).needWaterCycle.split('|').map(Number)
+        assert.equal(wire(water()).fruit_grow_water_num, amount)
+        f.call('WaterFinish', { build_guid: 100 })
+        f.wait(interval + 1)
+        const reset = wire(f.tick())
+        assert.equal(reset.state, 3)
+        assert.equal(reset.fruit_grow_water_num, 0)
+        assert.equal(reset.state_finish_time, original.ready)
+        assert.deepEqual(f.state().home.cropOutcomes[100], original)
     } finally {
         f.close()
     }

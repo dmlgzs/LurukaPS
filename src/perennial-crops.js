@@ -246,6 +246,11 @@ export function advancePerennialHarvest(tables, state, build, now, rng) {
     recordFruitTreeHarvest(tables, state, build, before.cycle, rng, perennialStarAdapter, before.cycle_seed_id)
     beginCycle(tables, state, build, now, rng, false)
 }
+// The stored first round keeps its original growth and pre-harvest times.
+// HomeSync shows state 3 once the growth part has elapsed.
+function inFruitStage(crop, now) {
+    return crop.state === 3 || (crop.state === 2 && now >= crop.state_finish_time)
+}
 export function waterPerennialCrop(tables, state, build, now, rng) {
     const record = marker(state, build),
         config = tables.find('home_seeds', record.cycle_seed_id ?? record.seed_id),
@@ -257,7 +262,7 @@ export function waterPerennialCrop(tables, state, build, now, rng) {
     } else {
         const plan = currentPlan(state, build)
         ensure(
-            crop.state === 3 &&
+            inFruitStage(crop, now) &&
                 now < plan.ready &&
                 uint(crop.fruit_grow_water_num) &&
                 crop.fruit_grow_water_num < definition.water[1] &&
@@ -381,7 +386,7 @@ export function refreshPerennialWater(tables, state, now) {
             continue
         }
         ensure(
-            crop.state === 3 &&
+            inFruitStage(crop, entry.at) &&
                 uint(crop.fruit_grow_water_num) &&
                 crop.fruit_grow_water_num <= definition.water[1] &&
                 uint(crop.fruit_grow_finish_water_time) &&
@@ -472,7 +477,7 @@ export function preparePerennialCrops(tables, state, now) {
                 definition = perennialDefinition(tables, tables.find('home_seeds', plan.seed_id))
             present(build, plan)
             let resetAt = 0
-            if (crop.state === 3 && crop.fruit_grow_water_num > 0) {
+            if (inFruitStage(crop, crop.fruit_grow_finish_water_time) && crop.fruit_grow_water_num > 0) {
                 ensure(
                     uint(crop.fruit_grow_water_num) &&
                         crop.fruit_grow_water_num <= definition.water[1] &&

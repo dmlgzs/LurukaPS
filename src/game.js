@@ -379,6 +379,7 @@ import { settleProductionWork, reconcileProductionWork, productionWorkDue } from
 import { refreshHomeWorkState } from './home-work-state.js'
 import {
     homeAutomationDue,
+    cropStagePresentation,
     homeClientDriven,
     reconcileHomeAutomation,
     settleHomeAutomation,
@@ -3703,11 +3704,21 @@ export class Game {
                     })
                 if (perennialReady) {
                     const changed = refreshPerennialWater(this.tables, state, now)
-                    if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))
+                    if (changed.length)
+                        packets.push(
+                            this.packet('CSProtoHomeSync', {
+                                home_builds: changed.map((build) => cropStagePresentation(state, build)),
+                            }),
+                        )
                 }
                 if (dnaReady) {
                     const changed = refreshDnaTrees(this.tables, state, now)
-                    if (changed.length) packets.push(this.packet('CSProtoHomeSync', { home_builds: changed }))
+                    if (changed.length)
+                        packets.push(
+                            this.packet('CSProtoHomeSync', {
+                                home_builds: changed.map((build) => cropStagePresentation(state, build)),
+                            }),
+                        )
                 }
                 if (energyReady)
                     settleCombatEnergy({

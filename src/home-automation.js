@@ -130,16 +130,20 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
 // The client shows the pre-harvest model only for state 3 (HomeBuildCropData
 // .GetObjId), so the moment a watered crop finishes growing must be published.
 // Keyed by the growth start, a new crop on the same field starts over.
-function growingUntil(tables, crop) {
+function growingUntil(crop) {
     if (crop?.state !== 2 || !crop.seed_id || !(crop.pre_cost_time > 0)) return null
-    return tables.find('home_seeds', crop.seed_id)?.harvestType === 2 ? null : crop.state_finish_time
+    return crop.state_finish_time
 }
-function advanceCropStages(tables, state, next, now) {
+function advanceCropStages(state, next, now, earlier) {
     const grown = {}
     let changed = false
     for (const build of state.home.builds) {
-        const at = growingUntil(tables, build.crop_info)
-        if (at === null || at > now) continue
+        const at = growingUntil(build.crop_info)
+        if (at === null) continue
+        if (at > now) {
+            earlier(at)
+            continue
+        }
         grown[build.guid] = build.crop_info.state_start_time
         if (next.grown?.[build.guid] !== grown[build.guid]) changed = true
     }
@@ -165,11 +169,7 @@ function publish(tables, state, next, now, policy, clientDriven) {
     const earlier = (value) => {
         if (value !== null && value !== undefined) at = at === null ? value : Math.min(at, value)
     }
-    advanceCropStages(tables, state, next, now)
-    for (const build of state.home.builds) {
-        const until = growingUntil(tables, build.crop_info)
-        if (until !== null && until > now) earlier(until)
-    }
+    advanceCropStages(state, next, now, earlier)
     for (const [guid, worker] of laborWorkers(tables, state)) {
         const record = next.labor[guid]
         if (record?.key !== worker.key) continue
