@@ -304,6 +304,7 @@ import {
 import { registerPetSkill } from './handlers/pet-skill.js'
 import { registerRoulette, roulettePayload } from './handlers/roulette.js'
 import { upgradeInventory, inventoryBefore, inventoryChanged, inventorySync } from './inventory.js'
+import { staminaItemsDue, settleStaminaItems } from './stamina-item-expiry.js'
 import { registerMonthly, monthlyPayload } from './monthly-card.js'
 import { registerPlayableSaves } from './handlers/playable-saves.js'
 import { registerLocalPayments } from './handlers/local-payments.js'
@@ -2748,6 +2749,8 @@ export class Game {
                         handbook: handbookBonusesBefore,
                     }
                 if (!battleReport) {
+                    const expired = settleStaminaItems(this.tables, state, now)
+                    if (expired) context.push('CSProtoItemExpireChangeNtf', expired)
                     prepareStamina(this.tables, state, now)
                     preparePetHandbook(this.tables, state)
                 }
@@ -3714,6 +3717,7 @@ export class Game {
         const timerAt = session?.receivedAtMs ?? arenaNowMs
         const soloExpired = ownsTimer && soloTimeoutDue(this.tables, current, timerAt)
         const waveExpired = ownsTimer && storyWaveTimeoutDue(current, timerAt)
+        const timedItemsReady = ownsTimer && staminaItemsDue(this.tables, current, now)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
             currentTransition = current.world.scene_transition,
@@ -3754,6 +3758,7 @@ export class Game {
                 entrustCorpseReady ||
                 !!soloExpired ||
                 !!waveExpired ||
+                timedItemsReady ||
                 emptyWorkReady ||
                 mountNoFoodReady ||
                 rebornDoorReady ||
@@ -3796,6 +3801,7 @@ export class Game {
             entrustCorpseReady,
             soloExpired,
             waveExpired,
+            timedItemsReady,
             emptyWorkReady,
             mountNoFoodReady,
             rebornDoorReady,
@@ -3860,6 +3866,7 @@ export class Game {
             entrustCorpseReady,
             soloExpired,
             waveExpired,
+            timedItemsReady,
             emptyWorkReady,
             mountNoFoodReady,
             rebornDoorReady,
@@ -3905,6 +3912,19 @@ export class Game {
                         combatSessionId: session.token,
                         push: (name, data) => packets.push(this.packet(name, data)),
                     })
+                if (timedItemsReady) {
+                    const expired = settleStaminaItems(this.tables, state, now)
+                    if (expired) {
+                        prepareStamina(this.tables, state, now)
+                        packets.push(
+                            this.packet('CSProtoSyncPlayerData', {
+                                attr_infos: state.player.attr_infos,
+                                sbag_infos: { items: expired.expire_items.map((item) => ({ ...item, itemnum: 0 })) },
+                            }),
+                            this.packet('CSProtoItemExpireChangeNtf', expired),
+                        )
+                    }
+                }
                 if (waveExpired && expireStoryWaves(state, waveExpired))
                     packets.push(this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state)))
                 if (soloExpired && expireSoloCampaign(this.tables, state, soloExpired))
@@ -4445,6 +4465,7 @@ export class Game {
             randomInt: this.rng,
             pushBefore: (name, value) => repeatRewards.push(this.packet(name, value)),
         })
+        const expiredStaminaItems = settleStaminaItems(this.tables, state, now, true)
         prepareStamina(this.tables, state, now)
         prepareWeeklyQuota(this.tables, state, now)
         prepareCrisisKeys(this.tables, state, now)
@@ -4524,6 +4545,7 @@ export class Game {
         ]
         yield
         packets.push(
+            ...(expiredStaminaItems ? [this.packet('CSProtoItemExpireChangeNtf', expiredStaminaItems)] : []),
             this.packet('CSProtoRedPointSync', redPointSnapshot(state)),
             ...(shopClock.payload.data.length ? [this.packet('SCProtoShopRefreshTimeNtf', shopClock.payload)] : []),
             // PageAbbysMain.OnPreOpen reads mode lists immediately after its

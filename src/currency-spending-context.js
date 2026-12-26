@@ -31,6 +31,11 @@ export function setCurrencySpendingRequest(tables, now) {
         scope.now = now
     }
 }
+// Reward drafts (including mail copies) share the dispatch's server clock.
+export function resourceRequestTime() {
+    const scope = requests.getStore()
+    return scope?.active ? scope.now : undefined
+}
 export function invokeResourceHandler(handler, context, request) {
     bindCurrencySpendingContext(context)
     return handler(context, request)

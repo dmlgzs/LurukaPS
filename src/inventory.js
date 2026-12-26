@@ -181,7 +181,7 @@ export function spendCurrency(state, id, amount) {
     if (id === 3) recordNoviceCounter(state, 'staminaSpent', amount)
     observeCurrencySpend(state, id, amount)
 }
-export function addItems(state, items, grantedStacks) {
+export function addItems(state, items, grantedStacks, deadtime = 0) {
     if (state.inventoryVersion !== 1) upgradeInventory(state)
     editStacks(state, (bag, write) => {
         for (const item of items) {
@@ -189,12 +189,13 @@ export function addItems(state, items, grantedStacks) {
                 Number.isInteger(item.itemid) && item.itemid > 0 && Number.isInteger(item.itemnum) && item.itemnum > 0,
                 'Invalid reward',
             )
-            let current = bag.find((x) => x.itemid === item.itemid && !x.deadtime)
+            let current = bag.find((x) => x.itemid === item.itemid && (x.deadtime ?? 0) === deadtime)
             if (!current) {
                 const guid = BigInt(state.nextItemGuid)
                 ensure(guid <= 0xffffffffffffffffn, 'Item identity space exhausted')
                 state.nextItemGuid = String(guid + 1n)
                 current = { itemid: item.itemid, itemnum: 0, itemtype: 3, guid: String(guid) }
+                if (deadtime) current.deadtime = deadtime
                 bag.push(current)
             }
             ensure(current.itemnum + item.itemnum <= 0xffffffff, 'Item count overflow')

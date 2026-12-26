@@ -4,6 +4,7 @@ import { starterEchoReward } from './starter-pet-choice.js'
 import { ErrorCode } from './error-codes.js'
 import { creditTechnologyPoints, reconcileTechnologyPoints } from './technology-points.js'
 import { grantReputation } from './reputation.js'
+import { staminaItemDeadline } from './stamina-item-lifetime.js'
 import { grantHomeExperience } from './home-experience.js'
 import { grantDuelAreaExperience, grantDuelPetExperience } from './kibo-duel-progress.js'
 import { recordResourceAcquisition } from './item-acquisition.js'
@@ -101,9 +102,16 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             continue
         }
         if (itemtype === 3) {
-            ensure(tables.find('common_item', itemid), 'Unknown reward item', ErrorCode.GameConfig)
+            const item = tables.find('common_item', itemid)
+            ensure(item, 'Unknown reward item', ErrorCode.GameConfig)
             recordResourceAcquisition(state, itemtype, itemid, itemnum)
-            addItems(state, [reward], context.grantedStacks)
+            const deadline =
+                tables.timedStaminaItems && item.type === 100
+                    ? staminaItemDeadline(tables, itemid, context.now)
+                    : undefined
+            addItems(state, [reward], context.grantedStacks, deadline)
+            if (deadline && (!state.nextStaminaItemExpiry || state.nextStaminaItemExpiry > deadline))
+                state.nextStaminaItemExpiry = deadline
             if (state.home) refreshAutoCropShortcut(tables, state, itemid)
         } else if (itemtype === 21) {
             ensure(itemnum === 1, 'World point reward is unique', ErrorCode.GameConfig)

@@ -1,0 +1,7 @@
+{
+    "origin": "LOCAL",
+    "enabled": false,
+    "overflow": "credit-full-replacement",
+    "legacy": "preserve-undated",
+    "todo": "Await the local cap decision before enabling. Verify over-cap expiry conversion and 5106 presentation against a current official settlement."
+}

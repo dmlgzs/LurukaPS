@@ -1,5 +1,6 @@
 import { newStarterProfile } from './starter-profile.js'
 import cooldownFruitPolicy from '../configs/pet-cooldown-fruit-policy.json' with { type: 'json' }
+import staminaItemPolicy from '../configs/stamina-item-expiry-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { ensureAppearance } from './appearance.js'
@@ -38,9 +39,13 @@ export const heroData = (configId, accountId, type = 0) => ({
     oguid: Array(HERO_ACCESSORY_SLOT_COUNT).fill(0),
 })
 export class Tables {
-    constructor(dir, { cooldownFruit = cooldownFruitPolicy.enabled } = {}) {
+    constructor(
+        dir,
+        { cooldownFruit = cooldownFruitPolicy.enabled, timedStaminaItems = staminaItemPolicy.enabled } = {},
+    ) {
         // A single immutable choice for every snapshot from this provider.
         Object.defineProperty(this, 'cooldownFruit', { value: cooldownFruit === true })
+        Object.defineProperty(this, 'timedStaminaItems', { value: timedStaminaItems === true })
         this.dir = dir
         this.cache = new Map()
         this.indices = new Map()
