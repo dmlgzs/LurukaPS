@@ -5,8 +5,7 @@ import {
     validateRanchBonus,
     adoptRanchBonus,
     reconcileRanchBonuses,
-    recordRanchBaseCommit,
-    reserveRanchDropGuid,
+    ranchProductionWriter,
 } from './ranch-bonus.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -418,8 +417,10 @@ function floorLimit(tables, ranch) {
     )
     return config.petProductLimit
 }
+// Callers validate the saved ledger before opening the draft. Newly generated
+// bonuses have already passed the source and quantity checks in creditBase.
 function drainInto(tables, ranch) {
-    const ledger = validateRanchBonus(tables, ranch),
+    const ledger = ranch.bonus,
         moved = []
     if (!ledger) return moved
     while (ledger.pendingBonus.length && ranch.drops.length < floorLimit(tables, ranch)) {
@@ -482,7 +483,8 @@ export function settleRanches(tables, state, now, randomInt) {
             reconcileRanchBonuses(tables, state, ranch)
             if (drainInto(tables, ranch).length) updated = true
         }
-        const room = Math.max(0, floorLimit(tables, ranch) - ranch.drops.length),
+        const limit = floorLimit(tables, ranch),
+            room = Math.max(0, limit - ranch.drops.length),
             pending = []
         for (const slot of ranch.product_pets) {
             const pet = petView(state).find((item) => item.guid === slot.pet_guid)
@@ -492,16 +494,13 @@ export function settleRanches(tables, state, now, randomInt) {
                 ErrorCode.PetWorkingStatusValid,
             )
             ensure(Array.isArray(slot.drop_times), 'Malformed ranch production clocks', ErrorCode.GameConfig)
-            if (
-                prepareRanchSlotClocks(tables, pet, slot, ranchPetDrops(tables, pet), now, (row) =>
-                    ranchSeconds(tables, state, pet, row),
-                )
-            ) {
+            const drops = ranchPetDrops(tables, pet)
+            if (prepareRanchSlotClocks(tables, pet, slot, drops, now, (row) => ranchSeconds(tables, state, pet, row))) {
                 retainRanchClockMigration(ranch, slot)
                 updated = true
             }
             for (const clock of slot.drop_times) {
-                const row = ranchPetDrops(tables, pet).find((item) => item.id === clock.drop_id)
+                const row = drops.find((item) => item.id === clock.drop_id)
                 ensure(
                     row &&
                         Number.isSafeInteger(clock.time) &&
@@ -525,27 +524,18 @@ export function settleRanches(tables, state, now, randomInt) {
             }
         }
         pending.sort((a, b) => a.at - b.at || a.slot.slot - b.slot.slot || a.row.id - b.row.id)
+        const append = pending.length && ranchProductionWriter(tables, ranch)
         for (const { at, slot, row } of pending) {
-            if (ranch.drops.length >= floorLimit(tables, ranch) || ranch.bonus?.pendingBonus.length) break
+            if (ranch.drops.length >= limit || ranch.bonus?.pendingBonus.length) break
             const count = row.minValue + (row.maxValue > row.minValue ? randomInt(row.maxValue - row.minValue + 1) : 0)
-            const drop = {
-                guid: reserveRanchDropGuid(ranch),
-                pet_guid: slot.pet_guid,
-                drop_id: row.id,
-                item: { itemtype: row.itemType, itemid: lists(row.itemId)[0], itemnum: count },
-            }
-            ranch.drops.push(drop)
-            if (managed) {
-                recordRanchBaseCommit(tables, state, ranch, drop, at, randomInt)
-                if (drainInto(tables, ranch).length) updated = true
-            }
+            append(slot.pet_guid, row, count, at, randomInt)
+            if (ranch.bonus?.pendingBonus.length) drainInto(tables, ranch)
         }
         // First close every legacy <=T window above without bonus, then adopt.
         if (enabled && !managed) adoptRanchBonus(tables, state, ranch, now)
         if (managed) validateRanchBonus(tables, ranch)
     }
     if (updated) changed(state)
-    // Explicitly separate: eggs, daily limits, satiety/experience and offline
-    // automatic pickup still lack an approved implemented producer here.
+    // The automation clock owns off-scene harvesting, separately from production.
     return updated
 }

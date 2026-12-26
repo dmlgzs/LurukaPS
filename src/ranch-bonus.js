@@ -345,13 +345,12 @@ export function reconcileRanchBonuses(tables, state, ranch) {
     }
     return changed
 }
-export function reserveRanchDropGuid(ranch) {
+function checkAllocator(ranch) {
     ensure(
         Number.isSafeInteger(ranch.nextDropGuid) && ranch.nextDropGuid > 0 && ranch.nextDropGuid <= 0x100000000,
         'Invalid ranch identity allocator',
         ErrorCode.GameConfig,
     )
-    ensure(ranch.nextDropGuid <= 0xffffffff, 'Ranch drop identity space exhausted', ErrorCode.InvalidLogic)
     const used = [
         ...ranch.drops.map((row) => row.guid),
         ...(ranch.bonus?.pendingBonus ?? []).map((row) => row.guid),
@@ -362,7 +361,30 @@ export function reserveRanchDropGuid(ranch) {
         'Ranch identity allocator would reuse a source',
         ErrorCode.GameConfig,
     )
+}
+function nextGuid(ranch) {
+    ensure(ranch.nextDropGuid <= 0xffffffff, 'Ranch drop identity space exhausted', ErrorCode.InvalidLogic)
     return ranch.nextDropGuid++
+}
+export function reserveRanchDropGuid(ranch) {
+    checkAllocator(ranch)
+    return nextGuid(ranch)
+}
+// Only for a synchronous settlement on one owned draft. The allocator also
+// issues every sealed bonus ID, so no intermediate rescan of the floor is needed.
+export function ranchProductionWriter(tables, ranch) {
+    const ledger = validateRanchBonus(tables, ranch)
+    checkAllocator(ranch)
+    return (petGuid, row, count, at, randomInt) => {
+        const base = {
+            guid: nextGuid(ranch),
+            pet_guid: petGuid,
+            drop_id: row.id,
+            item: { itemtype: row.itemType, itemid: list(row.itemId)[0], itemnum: count },
+        }
+        ranch.drops.push(base)
+        if (ledger) creditBase(tables, ranch, ledger, base, at, randomInt)
+    }
 }
 function roll(randomInt, maximum) {
     const value = randomInt(maximum)
@@ -375,6 +397,10 @@ function roll(randomInt, maximum) {
 }
 export function recordRanchBaseCommit(tables, state, ranch, base, at, randomInt) {
     const ledger = validateRanchBonus(tables, ranch)
+    checkAllocator(ranch)
+    return creditBase(tables, ranch, ledger, base, at, randomInt)
+}
+function creditBase(tables, ranch, ledger, base, at, randomInt) {
     const source = ranchBonusCatalog(tables).baseDrops.get(base?.drop_id)
     ensure(
         ledger &&
@@ -420,7 +446,7 @@ export function recordRanchBaseCommit(tables, state, ranch, base, at, randomInt)
                 ? roll(randomInt, choice.drop.maxValue - choice.drop.minValue + 1)
                 : 0)
         ledger.pendingBonus.push({
-            guid: reserveRanchDropGuid(ranch),
+            guid: nextGuid(ranch),
             pet_guid: base.pet_guid,
             drop_id: choice.dropId,
             item: ranchItem(tables, { itemtype: choice.drop.itemType, itemid, itemnum }),

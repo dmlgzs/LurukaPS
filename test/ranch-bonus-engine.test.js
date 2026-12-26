@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { ranchBonusFixture, ranchProduction, earnRanchPending } from './ranch-bonus-fixture.js'
 import { settleRanches, ranchDue, drainRanchPending } from '../src/ranch.js'
 import { validateRanchBonus } from '../src/ranch-bonus.js'
+import { storeRanchDropsInBackground } from '../src/ranch-claims.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 function engine(name, technologies) {
@@ -141,6 +142,64 @@ test('all nine weighted surprise outputs and original78-position material pool p
         initial.close()
     }
 })
+test('long ranch settlement preserves ordered base and bonus IDs, partial storage and pickup receipts', () => {
+    const f = ranchBonusFixture('ranch-batch-settle')
+    try {
+        f.technologies([2007701, 2008201])
+        f.assign()
+        f.harvestWorker()
+        const state = structuredClone(f.state())
+        const spec = ranchProduction(f)
+        const until = f.now() + 500 * spec.period
+        settleRanches(f.tables, state, until, () => 0)
+        const before = state.home.ranches[201]
+        assert.equal(before.drops.length, spec.capacity)
+        const ids = before.drops.map((d) => d.guid)
+        assert.deepEqual(
+            ids,
+            Array.from({ length: spec.capacity }, (_, i) => i + 1),
+        )
+        const bases = before.drops.filter((d) => !d.bonus_source)
+        assert.equal(bases.length, 979)
+        assert.equal(before.bonus.families[3006].creditUnits, 979 % 60)
+        assert.equal(before.bonus.families[3005].creditUnits, 979 % 200)
+        assert.equal(before.drops[60].bonus_source.triggerBaseGuid, 60)
+        const stacked = f.tables
+            .get('common_item')
+            .find((r) => r.stackNum > 0 && r.id !== bases[0].item.itemid && r.id !== bases[1].item.itemid)
+        const max = f.tables.get('home_ranch')[0].storageLimit
+        before.stores = [{ itemtype: 3, itemid: stacked.id, itemnum: stacked.stackNum * (max - 1) }]
+        const original = structuredClone(before)
+        assert(storeRanchDropsInBackground(f.tables, state, until))
+        assert.deepEqual(before, original)
+        const partial = state.home.ranches[201]
+        assert.deepEqual(partial.claimedRewardGuids, [1])
+        assert.deepEqual(
+            partial.drops.map((d) => d.guid),
+            ids.slice(1),
+        )
+        assert.deepEqual(partial.stores.at(-1), bases[0].item)
+        partial.stores = []
+        const expected = new Map()
+        for (const { item } of partial.drops) {
+            const key = item.itemtype + ':' + item.itemid
+            expected.set(key, (expected.get(key) ?? 0) + item.itemnum)
+        }
+        assert(storeRanchDropsInBackground(f.tables, state, until))
+        const done = state.home.ranches[201]
+        assert.equal(done.drops.length, 0)
+        assert.deepEqual(
+            done.stores.map((r) => [r.itemtype + ':' + r.itemid, r.itemnum]),
+            [...expected],
+        )
+        assert.deepEqual(done.claimedRewardGuids, ids.slice(-256))
+        assert.equal(storeRanchDropsInBackground(f.tables, state, until), false)
+        validateRanchBonus(f.tables, done)
+    } finally {
+        f.close()
+    }
+})
+
 test('last base floor slot seals two complete pending instances; no worker still drains from real table room and shallow base stays unchanged', () => {
     const f = ranchBonusFixture('ranch-two-pending')
     try {

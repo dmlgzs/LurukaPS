@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
@@ -7,6 +8,52 @@ import { ranchItem, ranchStoreItems, ranchItemSlots } from './ranch-items.js'
 
 export function ranchStoredSlots(stores, tables) {
     return ranchStoreItems(tables, stores).reduce((count, item) => count + ranchItemSlots(item), 0)
+}
+// Both a single 6161 and an offline batch must stop at the first drop that
+// does not fit. Only the affected stack can change the number of used cells.
+function transferToStorage(tables, state, ranch, pet, drops) {
+    ensure(
+        pet?.work_status === 6 &&
+            pet.work_build === ranch.block_id &&
+            pet.capacity_id === ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_ATTRIBUTE'),
+        'Ranch has no active harvesting worker',
+        ErrorCode.BuildPetAutoWorkInvalid,
+    )
+    const limit = ranchCatalog(tables).levels.get(ranch.lv)?.storageLimit
+    ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid ranch storage capacity', ErrorCode.GameConfig)
+    const stores = ranchStoreItems(tables, ranch.stores)
+    const byItem = new Map(stores.map((row) => [row.itemtype + ':' + row.itemid, row]))
+    let used = stores.reduce((sum, row) => sum + ranchItemSlots(row), 0)
+    const moved = new Set()
+    for (const drop of drops) {
+        ensure(
+            Number.isSafeInteger(drop.guid) && drop.guid > 0 && drop.guid <= 0xffffffff && !moved.has(drop.guid),
+            'Invalid ranch pickup identity',
+            ErrorCode.GameConfig,
+        )
+        const next = ranchItem(tables, drop.item)
+        const key = next.itemtype + ':' + next.itemid,
+            old = byItem.get(key)
+        if (old) {
+            next.itemnum += old.itemnum
+            ensure(next.itemnum <= 0xffffffff, 'Ranch stored amount overflow', ErrorCode.GameConfig)
+        }
+        const cells = used + ranchItemSlots(next) - (old ? ranchItemSlots(old) : 0)
+        if (cells > limit) break
+        if (old) old.itemnum = next.itemnum
+        else {
+            stores.push(next)
+            byItem.set(key, next)
+        }
+        used = cells
+        moved.add(drop.guid)
+    }
+    if (!moved.size) return 0
+    ranch.stores = stores
+    ranch.drops = ranch.drops.filter((drop) => !moved.has(drop.guid))
+    for (const guid of moved) rememberRanchClaim(ranch, 'reward', guid)
+    state.homeRevision = (state.homeRevision || 0) + moved.size
+    return moved.size
 }
 export function storeRanchDrop(tables, state, ranch, guid) {
     ensure(
@@ -17,23 +64,8 @@ export function storeRanchDrop(tables, state, ranch, guid) {
     const drop = ranch.drops.find((drop) => drop.guid === guid)
     if (!drop && ranch.claimedRewardGuids?.includes(guid)) return false
     ensure(drop, 'Ranch drop is no longer present', ErrorCode.HomeRanchDropNotExist)
-    const pet = petView(state).find((pet) => pet.guid === ranch.harvest_pet)
-    ensure(
-        pet?.work_status === 6 &&
-            pet.work_build === ranch.block_id &&
-            pet.capacity_id === ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_ATTRIBUTE'),
-        'Ranch has no active harvesting worker',
-        ErrorCode.BuildPetAutoWorkInvalid,
-    )
-    const incoming = ranchItem(tables, drop.item),
-        stores = ranchStoreItems(tables, [...ranch.stores, incoming])
-    const limit = ranchCatalog(tables).levels.get(ranch.lv)?.storageLimit
-    ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid ranch storage capacity', ErrorCode.GameConfig)
-    ensure(ranchStoredSlots(stores, tables) <= limit, 'Ranch storage is full', ErrorCode.BagItemFull)
-    ranch.stores = stores
-    ranch.drops = ranch.drops.filter((drop) => drop.guid !== guid)
-    rememberRanchClaim(ranch, 'reward', guid)
-    state.homeRevision = (state.homeRevision || 0) + 1
+    const pet = findActor(petView(state), ranch.harvest_pet)
+    ensure(transferToStorage(tables, state, ranch, pet, [drop]) === 1, 'Ranch storage is full', ErrorCode.BagItemFull)
     return true
 }
 
@@ -41,20 +73,16 @@ export function storeRanchDrop(tables, state, ranch, guid) {
 // the pet's own behaviour tree sends RanchPetAutoGetReward for each drop.
 export function storeRanchDropsInBackground(tables, state, now) {
     let stored = false
-    for (const { block_id, harvest_pet } of Object.values(state.home?.ranches ?? {})) {
-        const pet = petView(state).find((row) => row.guid === harvest_pet)
+    for (const { block_id, harvest_pet, drops } of Object.values(state.home?.ranches ?? {})) {
+        if (!drops.length || harvest_pet === '0') continue
+        const pet = findActor(petView(state), harvest_pet)
         if (pet?.work_status !== 6 || pet.work_build !== block_id || pet.work_pause) continue
         for (;;) {
-            const ranch = state.home.ranches[block_id]
-            if (!ranch.drops.length) break
             const draft = writableRanch(state, block_id)
-            try {
-                for (const drop of ranch.drops) if (storeRanchDrop(tables, state, draft, drop.guid)) stored = true
-            } catch (error) {
-                if (error.code !== ErrorCode.BagItemFull) throw error
-                break
-            }
-            if (!drainRanchPending(tables, state, draft, now).changed) break
+            if (!transferToStorage(tables, state, draft, pet, draft.drops)) break
+            stored = true
+            const full = draft.drops.length > 0
+            if (!drainRanchPending(tables, state, draft, now).changed || full) break
         }
     }
     return stored
