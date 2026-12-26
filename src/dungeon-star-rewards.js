@@ -4,6 +4,13 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { dropRowsFor } from './world-objects.js'
 
+export function grantDungeonStarRow(tables, state, star, items) {
+    return {
+        star,
+        rewards: { rewards: grantRewards(tables, state, items), src: rewardSource(tables, 'dungeonOverStar') },
+    }
+}
+
 // 9518 is indexed by newly earned condition bits. The per-run payload is
 // consumed before the settlement snapshot, independently of 9974 and 9515.
 export function grantDungeonStars(tables, state, run, config, mask) {
@@ -44,15 +51,9 @@ export function grantDungeonStars(tables, state, run, config, mask) {
             ErrorCode.FunctionClosed,
         )
         return [
-            {
-                star: index + 1,
-                rewards: {
-                    rewards: grantRewards(tables, state, [
-                        { itemtype: row.type, itemid: row.itemId, itemnum: row.minValue },
-                    ]),
-                    src: rewardSource(tables, 'dungeonOverStar'),
-                },
-            },
+            grantDungeonStarRow(tables, state, index + 1, [
+                { itemtype: row.type, itemid: row.itemId, itemnum: row.minValue },
+            ]),
         ]
     })
 }

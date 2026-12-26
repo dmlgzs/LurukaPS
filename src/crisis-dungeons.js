@@ -2,8 +2,8 @@ import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { grantRewards, parseRewards } from './rewards.js'
-import { rewardSource } from './reward-source.js'
+import { parseRewards } from './rewards.js'
+import { grantDungeonStarRow } from './dungeon-star-rewards.js'
 
 const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
@@ -260,10 +260,9 @@ function grantStars(tables, state, rows) {
         ...state.player,
         attr_infos: { ...state.player.attr_infos, attrs: state.player.attr_infos.attrs.map((row) => ({ ...row })) },
     }
-    return rows.map((row) => ({
-        star: row.star,
-        rewards: { rewards: grantRewards(tables, state, row.rewards), src: rewardSource(tables, 'crisisChallenge') },
-    }))
+    // Same 9518 first-star grant as commissions. TODO: verify the source
+    // against a crisis-specific capture when one is available.
+    return rows.map((row) => grantDungeonStarRow(tables, state, row.star, row.rewards))
 }
 export function recordCrisisVictory(tables, state, run, mask, now, fresh = false, { singlePlayer = false } = {}) {
     if (!fresh) return false

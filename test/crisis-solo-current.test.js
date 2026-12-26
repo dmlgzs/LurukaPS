@@ -170,6 +170,10 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.equal(state().journey.targets[1320205].value, 1)
         assert.equal(balance(413), stars + 23n, 'three first-star rewards are separate from paid drops')
         assert(victory.findIndex((p) => p.id === 9518) >= 0)
+        assert.deepEqual(
+            decode(victory.find((p) => p.id === 9518)).data.map((r) => r.rewards.src),
+            [107, 107, 107],
+        )
         assert.equal(JSON.parse(sql().state).entrust.run.battle_complete, true, 'fresh victory is durably saved')
         const chest = catalog.chest(10101, 'crisis'),
             completed = state(),
