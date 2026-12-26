@@ -10,6 +10,7 @@ import { mountPayload, repairMountSelection } from '../mounts.js'
 import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { moveHeroSoul } from '../hero-wear.js'
+import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
@@ -201,6 +202,7 @@ export function registerCollection(on) {
         return {}
     })
     on('MoveSoulEssence', (c, r) => {
+        requirePlayerOutOfBattle(c, 1002)
         const h = hero(c.state, r.hero_id)
         const owners = new Set([h.guid])
         moveHeroSoul(c, h, r.guid, owners)

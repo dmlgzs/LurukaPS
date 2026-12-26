@@ -19,6 +19,34 @@ function fixture(name) {
 const inFight = (error) => error.code === ErrorCode.PlayerInFight
 const node = (id, objects = [], players = []) => ({ id, target_obj_ids: objects, player_obj_ids: players })
 
+test('6020/6027/6028/6046 leave bindings unchanged during player combat and resume on reset', () => {
+    const f = ornamentFixture('wear-battle-lock')
+    try {
+        const hero = f.state().player.heros_info.heros[0]
+        const item = f.state().ornaments[0]
+        const wear = { hero_id: hero.guid, ornament_guid: item.guid }
+        const remove = { hero_id: hero.guid, type: f.tables.find('accessory', item.id).type }
+        const quick = { hero_guid: hero.guid, ornament_guids: [item.guid] }
+        const unequipSoul = { hero_id: hero.guid, guid: 0 }
+        f.call('MoveOrnament', wear)
+        f.call('ObjHatredIncSync', { inc: true, info: node(enemy, [], [f.session.id]) })
+        const before = structuredClone(f.state())
+        assert.throws(() => f.call('RemoveOrnament', remove), inFight)
+        assert.throws(() => f.call('MoveOrnament', wear), inFight)
+        assert.throws(() => f.call('QuickWear', quick), inFight)
+        assert.throws(() => f.call('MoveSoulEssence', unequipSoul), inFight)
+        assert.deepEqual(f.state(), before)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
+        f.call('RemoveOrnament', remove)
+        assert.equal(f.state().ornaments[0].wear_hero, '0')
+        f.call('QuickWear', quick)
+        assert.equal(f.state().ornaments[0].wear_hero, hero.guid)
+        f.call('MoveSoulEssence', unequipSoul)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('6021 rejects an incoming10805 player relation before spending or changing the worn instance, then succeeds after the real reset', () => {
     const f = fixture('ornament-incoming-fight')
     try {

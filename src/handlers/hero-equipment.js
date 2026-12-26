@@ -362,6 +362,7 @@ export function registerHeroEquipment(on) {
         { local: true, planSync: true, equipmentAttributes: true, kernel: 'equipment' },
     )
     on('MoveOrnament', (c, r) => {
+        requirePlayerOutOfBattle(c, 1003)
         const hero = ownedHero(c.state, r.hero_id)
         const owners = new Set([hero.guid])
         const changed = moveHeroOrnaments(c, hero, [r.ornament_guid], owners)
@@ -377,6 +378,7 @@ export function registerHeroEquipment(on) {
         return {}
     })
     on('RemoveOrnament', (c, r) => {
+        requirePlayerOutOfBattle(c, 1003)
         const hero = ownedHero(c.state, r.hero_id)
         const removed = removeHeroOrnaments(c, hero, r)
         if (removed.length) {
@@ -386,6 +388,7 @@ export function registerHeroEquipment(on) {
         return {}
     })
     on('QuickWear', (c, r) => {
+        requirePlayerOutOfBattle(c, 1025)
         const hero = ownedHero(c.state, r.hero_guid)
         const owners = new Set([hero.guid])
         const changed = moveHeroOrnaments(c, hero, r.ornament_guids ?? [], owners)
