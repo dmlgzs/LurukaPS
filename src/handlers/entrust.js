@@ -4,6 +4,7 @@ import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
 import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
+import { settleDungeonPetFavor } from '../dungeon-pet-favor.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
 import { claimRepeatChest, claimRepeatFirstPass } from '../repeat-event-rewards.js'
 import { repeatSnapshot, repeatTaskSnapshot } from '../repeat-event.js'
@@ -395,13 +396,15 @@ export function completeEntrustObject(c, objectId, completing) {
     return [...rewards, ...(c.repeatExtraRewards ?? [])]
 }
 
-export function advanceEntrustCombat(c, deadGroups = new Set()) {
+export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
     const context = stageContext(c)
     if (!context || context.run.status !== 2 || materialStoryPending(context.run)) return false
     const { run, stages } = context
     const position = stages.findIndex((entry) => entry.index === run.stage_index)
     const stage = stages[position]
     if (!stage || (stage.type !== 50 && !(run.kind === 'crisis' && [51, 53].includes(stage.type)))) return false
+    if (ownedDeaths && [undefined, 'entrust', 'material', 'weekly'].includes(run.kind))
+        settleDungeonPetFavor(c, ownedDeaths, [stage.row.id])
     const group = c.tables.find('world_enemy_group', stage.row.expandId),
         count = String(group?.enemyList ?? '')
             .split('|')

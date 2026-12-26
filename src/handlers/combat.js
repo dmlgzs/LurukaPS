@@ -1170,9 +1170,9 @@ export function registerCombat(on) {
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
-        if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c)
+        if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths)
         advanceAbyssCombat(c)
-        advanceEntrustCombat(c, deadGroups)
+        advanceEntrustCombat(c, deadGroups, ownedDeaths)
         settleStoryCampaignScene(c)
         if (entrustDamageChanged && entrustRun.last_damage_sync_at !== c.now) {
             entrustRun.last_damage_sync_at = c.now

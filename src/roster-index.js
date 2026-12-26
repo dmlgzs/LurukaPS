@@ -29,6 +29,11 @@ export function findActor(list, guid) {
     const index = indexes.get(list)
     return index ? index.rows.get(guid)?.value : list.find((actor) => actor.guid === guid)
 }
+export function actorSlot(list, guid) {
+    // Persisted ordinals may have gaps after a release.
+    const slot = indexes.get(list)?.rows.get(guid)?.ordinal
+    return Number.isInteger(slot) && list[slot]?.guid === guid ? slot : list.findIndex((row) => row.guid === guid)
+}
 export function linkedPets(list) {
     const index = indexes.get(list)
     if (!index) return list

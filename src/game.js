@@ -2892,8 +2892,15 @@ export class Game {
                         ((state.petRevision ?? 0) !== petRevision &&
                             petView(state).some((pet) => !petIdsBefore().includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
+                // Only a pure battle favor change can skip acquisition, box
+                // and deletion projections. Keep the normal path for mixed grants.
+                const favorSync = context.dungeonFavorSync
+                const favorOnly =
+                    battleReport && favorSync?.beforeRevision === petRevision && state.petRevision === petRevision + 1
                 const petExploration =
-                    (state.petRevision ?? 0) !== petRevision ? observePetExploration(this.tables, state, now) : null
+                    !favorOnly && (state.petRevision ?? 0) !== petRevision
+                        ? observePetExploration(this.tables, state, now)
+                        : null
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
                 if (notifySystems) check('battle-pass', notifyBattlePassTasks, battlePassTime)
@@ -2943,25 +2950,41 @@ export class Game {
                 const notifiedPets = sourceOnlyPets
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
                     : roster
-                const petSync =
-                    (state.petRevision || 0) !== petRevision ||
-                    (!battleReport && petViewBefore !== hiddenTaskPetGuids(this.tables, state).join(','))
-                        ? [
-                              this.packet(
-                                  'CSProtoPetInfoSync',
-                                  petSyncPresentation(this.tables, state, {
-                                      ...releaseFields(state, 'pet', now, this.releaseResetHour),
-                                      record_pets: state.recordPets ?? [],
-                                      pet_infos: {
-                                          pets: notifiedPets,
-                                          guid: petIdsBefore().filter((id) => !roster.some((p) => p.guid === id)),
-                                      },
-                                  }),
+                const petSync = favorOnly
+                    ? [
+                          this.packet(
+                              'CSProtoPetInfoSync',
+                              petSyncPresentation(
+                                  this.tables,
+                                  state,
+                                  { pet_infos: { pets: favorSync.pets } },
+                                  this.protocol,
+                                  { profilesOnly: true },
                               ),
-                              this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
-                          ]
-                        : []
-                if (petSync.length) syncBattle({ ...context, push: context.pushBefore })
+                          ),
+                      ]
+                    : (state.petRevision || 0) !== petRevision ||
+                        (!battleReport && petViewBefore !== hiddenTaskPetGuids(this.tables, state).join(','))
+                      ? [
+                            this.packet(
+                                'CSProtoPetInfoSync',
+                                petSyncPresentation(this.tables, state, {
+                                    ...releaseFields(state, 'pet', now, this.releaseResetHour),
+                                    record_pets: state.recordPets ?? [],
+                                    pet_infos: {
+                                        pets: notifiedPets,
+                                        guid: petIdsBefore().filter((id) => !roster.some((p) => p.guid === id)),
+                                    },
+                                }),
+                            ),
+                            this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
+                        ]
+                      : []
+                if (favorOnly) {
+                    const { actorIds } = favorSync
+                    if (actorIds.size)
+                        syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
+                } else if (petSync.length) syncBattle({ ...context, push: context.pushBefore })
                 else if (!battleReport) syncHandbookAttributes(context, handbookBonusesBefore)
                 const packets = e.rsp ? [reply(response || {})] : []
                 const eggSync =
@@ -3220,6 +3243,7 @@ export class Game {
                                           (base.rebornDoors?.lootRevision ?? 0) ||
                                       (draft.combat?.worldRewardRevision ?? 0) !==
                                           (base.combat?.worldRewardRevision ?? 0) ||
+                                      (draft.petRevision ?? 0) !== (base.petRevision ?? 0) ||
                                       draft.weeklyDungeonRecords !== base.weeklyDungeonRecords ||
                                       (draft.materialClearRevision ?? 0) !== (base.materialClearRevision ?? 0) ||
                                       (draft.mainEntrustClearRevision ?? 0) !== (base.mainEntrustClearRevision ?? 0) ||

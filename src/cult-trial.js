@@ -1,4 +1,5 @@
 import { growupTrialAttributeChanges, growupTrialMoneyReward } from './growup-trial-rewards.js'
+import { settleDungeonPetFavor } from './dungeon-pet-favor.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
@@ -397,13 +398,14 @@ export function startCultTrialBattle(c) {
     syncCultTrialWave(c)
 }
 
-export function advanceCultTrialCombat(c) {
+export function advanceCultTrialCombat(c, ownedDeaths) {
     let run = c.state.cultTrial
     if (!run || run.map_id !== c.state.world.map_id || run.status !== 2 || !run.current_wave || run.battle_complete)
         return false
     const waves = cultTrialWaves(c.tables, run),
         position = waves.findIndex((x) => x.wave_id === run.current_wave),
         wave = waves[position]
+    if (wave && ownedDeaths) settleDungeonPetFavor(c, ownedDeaths, wave.object_ids, { trial: true })
     if (
         !wave ||
         !wave.object_ids.every((id) => completedEnemyGroup(c.tables, c.state, ((3n << 56n) | BigInt(id)).toString()))

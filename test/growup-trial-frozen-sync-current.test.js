@@ -97,6 +97,8 @@ test('10705 final cultivation hit detaches all activity notification state, roll
             state = f.state(),
             sync = packets.find((packet) => packet.id === f.protocol.byName.get('CSProtoActivitySync').id)
         assert(sync)
+        assert.equal(packets.filter((p) => p.id === 10729).length, last.length)
+        assert.deepEqual(state.pets, before.pets, 'trial kill rewards do not credit the permanent roster')
         assert.equal(state.cultTrial.battle_complete, true)
         assert.equal(state.cultTrial.result_published, true)
         assert.equal(state.cultTrial.status, 3)
@@ -107,7 +109,10 @@ test('10705 final cultivation hit detaches all activity notification state, roll
         assert.equal(result[0].trail_id, 111)
         assert.equal(result[0].guid, state.activities[60002].growup.guid)
         const count = publications
-        f.call('BattleInfoReduce', damage)
+        assert.equal(
+            f.call('BattleInfoReduce', damage).some((p) => p.id === 10729),
+            false,
+        )
         assert.equal(publications, count, 'duplicate final hit does not publish or register another result')
         assert.deepEqual(f.state().activities[60002].growup.trails, result)
         f.store.flushPending()

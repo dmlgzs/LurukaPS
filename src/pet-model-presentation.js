@@ -48,7 +48,7 @@ function guid(value) {
 // Retain all saved assets/jobs/history; omit only proven retired identities.
 // Never manufacture tombstones: Lua removePet requires a previously created
 // box index, which these missing definitions could never safely initialize.
-export function petModelPresentation(tables, state, payload) {
+export function petModelPresentation(tables, state, payload, profilesOnly = false) {
     if (payload == null) return payload
     ensure(
         typeof payload === 'object' && !Array.isArray(payload),
@@ -76,8 +76,10 @@ export function petModelPresentation(tables, state, payload) {
         hidden.add(guid(pet.guid))
         return false
     }
-    for (const pet of petView(state)) inspect(pet)
     const bag = payload.pet_infos
+    // A profile-only patch has no GUID-only operations to resolve against
+    // retired pets. Its actual profiles still pass through inspect below.
+    if (!profilesOnly || bag?.guid || bag?.add_guid) for (const pet of petView(state)) inspect(pet)
     ensure(
         bag === undefined || (bag && typeof bag === 'object' && !Array.isArray(bag)),
         'Invalid pet presentation payload',
@@ -106,11 +108,15 @@ export function petModelPresentation(tables, state, payload) {
     }
 }
 
-export function petSyncPresentation(tables, state, payload, protocol) {
+export function petSyncPresentation(tables, state, payload, protocol, { profilesOnly = false } = {}) {
     const result = preciseStationPetPresentation(
         tables,
         state,
-        starterPetSync(tables, state, taskPetPresentation(tables, state, petModelPresentation(tables, state, payload))),
+        starterPetSync(
+            tables,
+            state,
+            taskPetPresentation(tables, state, petModelPresentation(tables, state, payload, profilesOnly)),
+        ),
     )
     const bag = result?.pet_infos
     if (!bag?.pets) return result

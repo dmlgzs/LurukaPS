@@ -42,7 +42,7 @@ function index(tables, state) {
                 ...ranches.map((ranch) => String(ranch?.harvest_pet ?? '0')),
             ])
         candidates.delete('0')
-        for (const pet of petView(state) ?? []) {
+        for (const pet of candidates.size ? (petView(state) ?? []) : []) {
             if (
                 !pet ||
                 !candidates.has(pet.guid) ||
