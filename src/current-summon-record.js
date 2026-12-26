@@ -40,7 +40,7 @@ function identity(battle, id, row) {
 export function currentSummonRecord(c, id) {
     const battle = scope(c),
         row = battle?.summons?.[id]
-    return row && sameCampaign(c, battle, row) && identity(battle, id, row) ? row : null
+    return row && !row.removal_reason && sameCampaign(c, battle, row) && identity(battle, id, row) ? row : null
 }
 
 export function summonPresentationStatus(c, id) {
@@ -49,6 +49,7 @@ export function summonPresentationStatus(c, id) {
     const row = battle.summons?.[id]
     if (row) {
         if (!sameCampaign(c, battle, row)) return 'unavailable'
+        if (row.removal_reason) return 'removed'
         return identity(battle, id, row) ? 'active' : 'damaged'
     }
     // RemoveSummon retires the live record immediately; PresentationService

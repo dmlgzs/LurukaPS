@@ -2284,7 +2284,10 @@ export class Game {
                         id: session.id,
                         editPlayer: transaction?.editPlayer,
                         connectionKey: session.token,
-                        ...(e.name === 'CSProtoReportSKillVector3' || petLifeEvent || mountEvent
+                        ...(e.name === 'CSProtoReportSKillVector3' ||
+                        e.name === 'CSProtoHatredResetToHomeSync' ||
+                        petLifeEvent ||
+                        mountEvent
                             ? { combatSessionId: session.token }
                             : {}),
                         ...(state.sharedTeamRun

@@ -15,6 +15,7 @@ import { completedEnemyGroup } from '../enemy-group-completion.js'
 import { recordBossFirstClear } from '../boss-first-chests.js'
 import { inactiveCampaignEnemyGroup } from '../inactive-campaign-enemies.js'
 import { arenaNativeSummonOwner } from '../npc-kibo-unit-grade.js'
+import { beforeEnemyItemSummon, endEnemyItemSummons } from '../enemy-item-summons.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
@@ -261,6 +262,7 @@ export function finishEnemyGroupRelations(c, id, authoritativeGroup = null) {
     )
     for (const member of group.members) clearHatred(battle, member)
     settleCombatEnergy(c)
+    if (!authoritativeGroup) endEnemyItemSummons(c, group.members)
     c.push('CSProtoHatredResetSync', { is_player: false, obj_id: group.root })
     if (!authoritativeGroup) recordBossFirstClear(c, id)
     return true
@@ -514,6 +516,7 @@ export function registerWorldCombat(on) {
             battle = runtime(c)
         const noDamageBefore = noDamageBossRelationSnapshot(c)
         clearHatred(battle, id)
+        if (BigInt(id) >> 56n === 3n) endEnemyItemSummons(c, [id])
         observeNoDamageBossRelations(c, noDamageBefore)
         return { obj_id: id }
     })
@@ -559,7 +562,8 @@ export function registerWorldCombat(on) {
                     (u64(info.unit_id) === '0' || u64(info.unit_id) === previous.unit_id),
                 'Summon index reused for another object',
             )
-            c.push('SCProtoCreateSummon', { unit_id: previous.removed ? '0' : previous.unit_id, battle_index: index })
+            const retired = previous.removed || battle.summons[previous.unit_id]?.removal_reason
+            c.push('SCProtoCreateSummon', { unit_id: retired ? '0' : previous.unit_id, battle_index: index })
             return
         }
         ensure(Object.keys(battle.summons).length < 256, 'Too many active summons')
@@ -607,6 +611,7 @@ export function registerWorldCombat(on) {
             ensure(obsolete, 'Summon request cache full')
             delete battle.summonRequests[obsolete]
         }
+        beforeEnemyItemSummon(c, record)
         battle.summons[id] = record
         battle.summonRequests[requestKey] = {
             unit_id: id,
@@ -624,7 +629,8 @@ export function registerWorldCombat(on) {
             record = battle.summons[id]
         if (!record) return
         delete battle.summons[id]
-        if (battle.summonRequests[record.request_key]) battle.summonRequests[record.request_key].removed = true
+        const receipt = battle.summonRequests[record.request_key]
+        if (receipt) battle.summonRequests[record.request_key] = { ...receipt, removed: true }
         removeAssociated(battle, id)
         clearHatredWithDeltas(c, battle, id)
         c.push('CSProtoRemoveSummonSync', { unit_id: id, op: r.op ?? 0, op_time: u64(r.op_time) })
