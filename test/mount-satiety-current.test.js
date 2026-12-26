@@ -5,6 +5,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { createPets } from '../src/pets.js'
+import { grantRewards } from '../src/rewards.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import { currentPetSatietyBalance } from '../src/production-work.js'
 import { workFraction as F, workCompare as cmp } from '../src/production-work-fractions.js'
@@ -20,6 +21,9 @@ test('9120 mounted satiety applies learned 5015 before threshold feeding, preser
             s.player.basic_info.lv = 45
             s.home.technology.levels[30091] = { level: 1, lastTime: 0 }
             const [pet] = createPets(f.tables, s, 500022, 1)
+            grantRewards(f.tables, s, [
+                { itemtype: 25, itemid: f.tables.find('mount', pet.config_id).unlock, itemnum: 1 },
+            ])
             pet.satiety_val = 31
             pet.talent_id = []
             return pet.guid
@@ -104,6 +108,9 @@ test('current mount action preserves fractions, consumes slot-order snacks atomi
                 })
             assert(definition, 'current data provides a real mountable worker')
             const p = createPets(f.tables, s, definition.id, 1)[0]
+            grantRewards(f.tables, s, [
+                { itemtype: 25, itemid: f.tables.find('mount', p.config_id).unlock, itemnum: 1 },
+            ])
             guid = p.guid
             Object.assign(p, { satiety_val: 32, talent_id: [] })
             p.labor_infos = p.labor_infos.map((r) => (labor.includes(r.labor_id) ? { ...r, labor_grade: 1 } : r))

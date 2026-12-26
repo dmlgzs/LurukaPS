@@ -5,7 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ownedVehicle } from './vehicles.js'
-import { petModelEligibility } from './pet-model-eligibility.js'
+import { petModelEligibility, requirePetModel } from './pet-model-eligibility.js'
 import { isNormalStarterProfile } from './starter-profile.js'
 
 const config = (tables, mount) => tables.find(mount.conf_id ? 'vehicle' : 'mount', mount.conf_id ?? mount.config_id)
@@ -34,16 +34,30 @@ export function ownedMountSaddles(tables, state) {
     // ownership, and the old all-open contract for unversioned/sandbox saves.
     return state.mountSaddles ?? (isNormalStarterProfile(state) ? [] : tables.get('mount_saddle').map((row) => row.id))
 }
+function permanentMountPet(pet) {
+    return !pet.trail && !pet.trial && !pet.is_trial && !pet.abyss && pet.type !== 2
+}
+// The edit page resolves mount.unlock, not the pet's own configuration ID.
+// Check before transferring workers: a rejected selection must leave the job intact.
+export function requireWheelPet(tables, state, pet) {
+    const row = tables.find('mount', pet.config_id)
+    ensure(row, 'Pet has no mount configuration', ErrorCode.PetIsNotMount)
+    ensure(permanentMountPet(pet), 'Temporary pet cannot enter the permanent wheel', ErrorCode.PetNotMount)
+    requirePetModel(tables, pet)
+    ensure(tables.find('mount_saddle', row.unlock), 'Missing saddle configuration', ErrorCode.MountSaddleConfNotFound)
+    ensure(ownedMountSaddles(tables, state).includes(row.unlock), 'Saddle is not unlocked', ErrorCode.InvalidLogic)
+}
+
+export function requireWheelSlotEditable(state, occupant) {
+    ensure(!occupant || !isRidingPet(state, occupant.guid), 'Cannot remove the current ride', ErrorCode.IsInMountStatus)
+}
 export function availablePetMount(tables, state, pet) {
     const row = tables.find('mount', pet.config_id)
     return !!(
         row &&
         !pet.work_status &&
-        !pet.trail &&
-        !pet.trial &&
-        !pet.is_trial &&
-        !pet.abyss &&
-        pet.type !== 2 &&
+        permanentMountPet(pet) &&
+        tables.find('mount_saddle', row.unlock) &&
         ownedMountSaddles(tables, state).includes(row.unlock) &&
         petModelEligibility(tables, pet.config_id).eligible
     )
@@ -53,7 +67,7 @@ export function availablePetMount(tables, state, pet) {
 // membership (or falls back to another flyable wheel member). Never evict a
 // player's occupied slot or replace a still-valid choice when granting items.
 export function initializeFlightMount(tables, state, newlyUnlocked) {
-    const wheel = mountCandidates(tables, state).filter((pet) => availablePetMount(tables, state, pet))
+    const wheel = mountCandidates(tables, state)
     const vehicles = (state.vehicles ?? []).filter((vehicle) => vehicle.roulette_pos > 0 && config(tables, vehicle))
     const existing = [...wheel, ...vehicles].filter((mount) => mountCanFly(tables, mount))
     if (existing.some((mount) => mount.guid === state.mountLastFlyRideId)) return false
@@ -148,7 +162,7 @@ export function randomMountSpeed(tables, rng = randomInt) {
 }
 export function mountCandidates(tables, state) {
     return petView(state)
-        .filter((p) => p.roulette_pos > 0 && tables.find('mount', p.config_id))
+        .filter((p) => p.roulette_pos > 0 && availablePetMount(tables, state, p))
         .sort((a, b) => a.roulette_pos - b.roulette_pos || a.config_id - b.config_id)
 }
 export function repairMountSelection(tables, state) {
@@ -159,15 +173,8 @@ export function repairMountSelection(tables, state) {
             .sort((a, b) => a.roulette_pos - b.roulette_pos),
     ]
     const fly =
-        candidates.find(
-            (mount) =>
-                mount.guid === state.mountLastFlyRideId &&
-                mountCanFly(tables, mount) &&
-                (mount.conf_id || availablePetMount(tables, state, mount)),
-        ) ??
-        candidates.find(
-            (mount) => mountCanFly(tables, mount) && (mount.conf_id || availablePetMount(tables, state, mount)),
-        )
+        candidates.find((mount) => mount.guid === state.mountLastFlyRideId && mountCanFly(tables, mount)) ??
+        candidates.find((mount) => mountCanFly(tables, mount))
     let changed = false
     if (state.mountLastFlyRideId !== (fly?.guid ?? '0')) {
         state.mountLastFlyRideId = fly?.guid ?? '0'

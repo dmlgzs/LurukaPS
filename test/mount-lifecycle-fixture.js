@@ -23,9 +23,10 @@ export function mountLifecycleFixture(name = 'mount-lifecycle', file = ':memory:
         // Explicit current producer for only these two owned test mounts.
         // Never append old low-ID pets after the login identity marker exists.
         call('GMCommands', {
-            cmds: [500026, 500820].map((id) => ({
-                command: Buffer.from(`give 5 ${id} 1`).toString('base64'),
-            })),
+            cmds: [500026, 500820].flatMap((id) => [
+                { command: Buffer.from(`give 25 ${mountTables.find('mount', id).unlock} 1`).toString('base64') },
+                { command: Buffer.from(`give 5 ${id} 1`).toString('base64') },
+            ]),
         })
         store.transact(session.id, 0, (s) => {
             s.tasks = []

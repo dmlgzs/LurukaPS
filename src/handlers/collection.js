@@ -7,8 +7,8 @@ import { registerHeroEquipment } from './hero-equipment.js'
 import { isPreviousTrialActor } from './trial-groups.js'
 import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
-import { mountPayload, repairMountSelection } from '../mounts.js'
-import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syncGroupControl } from './common.js'
+import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlotEditable } from '../mounts.js'
+import { ensure, textValue, hero, manager, group, syncPlayer, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { moveHeroSoul } from '../hero-wear.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
@@ -263,43 +263,47 @@ export function registerCollection(on) {
         c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: [target] } })
         return {}
     })
+    function wheelOccupant(c, pos) {
+        ensure(Number.isInteger(pos) && pos >= 1 && pos <= 8, 'Invalid roulette position', ErrorCode.PetRoulettePosFail)
+        const entries = petView(c.state).filter((p) => p.roulette_pos === pos)
+        ensure(entries.length <= 1, 'Ambiguous mount wheel slot', ErrorCode.PetRoulettePosLimit)
+        return entries[0]
+    }
+    function publishWheel(c, rows, transfer = false) {
+        // A work transfer already publishes 6517 through petRevision.
+        if (!transfer) c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: rows } })
+        if (repairMountSelection(c.tables, c.state)) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
+    }
     on('PetSetRoulettePos', (c, r) => {
-        ensure(
-            Number.isInteger(r.pos) && r.pos >= 1 && r.pos <= 8,
-            'Invalid roulette position',
-            ErrorCode.PetRoulettePosFail,
-        )
-        const p = pet(c.state, r.guid)
-        ensure(c.tables.find('mount', p.config_id), 'Pet has no mount configuration', ErrorCode.PetIsNotMount)
+        const old = wheelOccupant(c, r.pos)
+        const p = ownedPet(c.state, r.guid)
+        requireWheelPet(c.tables, c.state, p)
+        if (old?.guid !== p.guid) {
+            requireWheelSlotEditable(c.state, old)
+            if (p.roulette_pos) requireWheelSlotEditable(c.state, p)
+        }
         // The confirmed edit is followed by 6552 only after the callback.
         // Independent ranch producers have no hub slot for 6552 to remove.
         const transfer = !!p.work_status
         if (transfer) prepareFormationPet(c, p, ErrorCode.PetWorkingStatusRoulette)
-        editPets(
-            c.state,
-            (x) => x.roulette_pos === r.pos,
-            (x) => (x.roulette_pos = 0),
-        )
+        const rows = []
+        if (old && old.guid !== p.guid) {
+            const displaced = ownedPet(c.state, old.guid)
+            displaced.roulette_pos = 0
+            rows.push(displaced)
+        }
         p.roulette_pos = r.pos
-        // The current edit-page callback queries free slots immediately.
-        const update = { ...c, push: c.pushBefore }
-        // A transfer already publishes 6517 through petRevision before ACK.
-        if (!transfer) syncPets(update)
-        if (repairMountSelection(c.tables, c.state))
-            update.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
+        rows.push(p)
+        publishWheel(c, rows, transfer)
         return {}
     })
     on('PetRemoveRoulettePos', (c, r) => {
-        ensure(r.u32 >= 1 && r.u32 <= 8, 'Invalid roulette position', ErrorCode.PetRoulettePosFail)
-        editPets(
-            c.state,
-            (x) => x.roulette_pos === r.u32,
-            (x) => (x.roulette_pos = 0),
-        )
-        const update = { ...c, push: c.pushBefore }
-        syncPets(update)
-        if (repairMountSelection(c.tables, c.state))
-            update.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
+        const old = wheelOccupant(c, r.u32)
+        ensure(old, 'Mount wheel slot is empty', ErrorCode.MountNotInRoulette)
+        requireWheelSlotEditable(c.state, old)
+        const target = ownedPet(c.state, old.guid)
+        target.roulette_pos = 0
+        publishWheel(c, [target])
         return {}
     })
     on('PetBoxRename', (c, r) => {

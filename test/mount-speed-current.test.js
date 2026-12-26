@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mountLifecycleFixture, mountProtocol as protocol } from './mount-lifecycle-fixture.js'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { createPets } from '../src/pets.js'
+import { grantRewards } from '../src/rewards.js'
 import policy from '../configs/production-work-policy.json' with { type: 'json' }
 
 function speed(packets, guid) {
@@ -53,6 +54,7 @@ test('active mount speed follows satiety, training and feeding without changing 
                 [500022, 30],
                 [500297, 10],
             ].map(([id, satiety]) => {
+                grantRewards(f.tables, s, [{ itemtype: 25, itemid: f.tables.find('mount', id).unlock, itemnum: 1 }])
                 const [pet] = createPets(f.tables, s, id, 1)
                 Object.assign(pet, { speed: 10000, satiety_val: satiety, talent_id: [] })
                 return pet.guid

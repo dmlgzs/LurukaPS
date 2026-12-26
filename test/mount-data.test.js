@@ -102,6 +102,11 @@ test('mount roulette selection supplies short-press ride ID and mount actions ig
     try {
         const wolf = f.state().pets.find((p) => p.config_id === 500022),
             cloud = f.state().pets.find((p) => p.config_id === 500820)
+        f.call('GMCommands', {
+            cmds: [wolf, cloud].map((p) => ({
+                command: Buffer.from(`give 25 ${tables.find('mount', p.config_id).unlock} 1`).toString('base64'),
+            })),
+        })
         assert.equal(f.state().mountRideId, '0')
         const set = f.call('PetSetRoulettePos', { guid: wolf.guid, pos: 1 })
         assert.equal(set.find((x) => x.id === 6565).data.ride_id, wolf.guid)

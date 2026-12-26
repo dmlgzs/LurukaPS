@@ -1,6 +1,54 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('6560 uses the shared saddle key and 6561 protects the actual rider before publishing only edited slots', () => {
+    const f = petModelFixture('saddle-shared-wheel')
+    try {
+        const give = (type, id, n = 1) => f.call('GMCommand', modelCommand('give', [type, id, n]))
+        give(5, 500297, 3)
+        const [first, second, other] = f.state().pets
+        const place = (p, pos) => f.call('PetSetRoulettePos', { guid: p.guid, pos })
+        const remove = (u32) => f.call('PetRemoveRoulettePos', { u32 })
+        const locked = structuredClone(f.state())
+        assert.throws(() => place(first, 1), { code: ErrorCode.InvalidLogic })
+        assert.deepEqual(f.state(), locked)
+        give(25, 500024)
+        assert.equal(f.state().mountLastFlyRideId, first.guid)
+        place(second, 2)
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
+        const ride = (status) =>
+            f.call('WorldMapPlayerStatus', { status, arg: status ? first.guid : '0', doRecord: true })
+        ride(1)
+        const mounted = structuredClone(f.state())
+        assert.throws(() => place(second, 1), { code: ErrorCode.IsInMountStatus })
+        assert.throws(() => place(first, 3), { code: ErrorCode.IsInMountStatus })
+        assert.throws(() => remove(1), { code: ErrorCode.IsInMountStatus })
+        assert.deepEqual(f.state(), mounted)
+        const packets = place(other, 2)
+        const sync = packets.find((p) => p.id === 6517)
+        assert(sync && packets.indexOf(sync) < packets.findIndex((p) => p.id === 6560))
+        const rows = f.protocol.decode('SCPetInfoSync', sync.payload).pet_infos.pets
+        assert.deepEqual(
+            rows.map((row) => [row.guid, row.roulette_pos]),
+            [
+                [second.guid, 0],
+                [other.guid, 2],
+            ],
+        )
+        assert.equal(f.state().world.mount, first.guid)
+        ride(0)
+        const removed = remove(1)
+        assert(removed.findIndex((p) => p.id === 6517) < removed.findIndex((p) => p.id === 6561))
+        assert.equal(f.state().mountRideId, other.guid)
+        assert.equal(f.state().mountLastFlyRideId, other.guid)
+        assert.throws(() => remove(1), { code: ErrorCode.MountNotInRoulette })
+    } finally {
+        f.store.close()
+    }
+})
 
 test('current mount-wheel callbacks see free-slot availability and selection changes before success', () => {
     const f = petModelFixture('solo-current-mount-wheel-callback')

@@ -236,7 +236,10 @@ test('current ordinary wheel pet accepts one oversized meal with empty Rewards a
             guid = pets[0].guid
             other = pets[1].guid
             pets[0].satiety_val = 99
-            grantRewards(tables, saved, [{ itemtype: 3, itemid: food.id, itemnum: 2 }])
+            grantRewards(tables, saved, [
+                { itemtype: 3, itemid: food.id, itemnum: 2 },
+                { itemtype: 25, itemid: mount.unlock, itemnum: 1 },
+            ])
         })
         call('PetSetRoulettePos', { guid, pos: 1 })
         const request = { itemid: food.id, num: 1, args: ['1', guid] },
