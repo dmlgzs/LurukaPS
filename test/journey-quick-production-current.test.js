@@ -175,6 +175,39 @@ test('one real batch5 reports partial2 then final5, drains its queue and does no
     }
 })
 
+test('two simultaneous quick jobs publish only the final card stack before the reward callback', () => {
+    const f = fixture('card-delta')
+    try {
+        const initial = quantity(f.state(), cardId)
+        const first = f.start(2),
+            second = f.start(3)
+        const frames = f.tick(2)
+        assertTick(f, frames, 4)
+        const updates = frames
+            .filter((p) => p.id === 5008)
+            .map((p) => protocol.decode(protocol.byId.get(5008).rsp, p.payload))
+        assert.equal(updates.length, 1)
+        assert.deepEqual(
+            updates[0].sbag_infos.items.map((r) => [r.itemid, r.itemnum]),
+            [[cardId, initial + 4]],
+        )
+        assert(!updates[0].basic_info && !updates[0].attr_infos)
+        const finish = protocol.decode(protocol.byId.get(11014).rsp, frames.find((p) => p.id === 11014).payload)
+        assert.deepEqual(finish.dels, [first])
+        assert.deepEqual(
+            finish.products.map((r) => [r.product_guid, r.total_count]),
+            [[second, 1]],
+        )
+        assert.equal(
+            finish.reward.rewards.reduce((n, r) => n + r.itemnum, 0),
+            4,
+        )
+        assert.equal(f.consumer.stock.get(cardId), initial + 4)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('canceling a partially completed batch refunds only unfinished materials, preserves actual produced progress and allows real trace cancellation', () => {
     const f = fixture('cancel')
     try {

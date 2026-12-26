@@ -103,7 +103,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
         if (itemtype === 3) {
             ensure(tables.find('common_item', itemid), 'Unknown reward item', ErrorCode.GameConfig)
             recordResourceAcquisition(state, itemtype, itemid, itemnum)
-            addItems(state, [reward])
+            addItems(state, [reward], context.grantedStacks)
             if (state.home) refreshAutoCropShortcut(tables, state, itemid)
         } else if (itemtype === 21) {
             ensure(itemnum === 1, 'World point reward is unique', ErrorCode.GameConfig)
@@ -193,6 +193,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             )
             // Type 33 is the generation recipe. The acquired item is an accessory
             // instance (type 15); CBT3 only initializes its card details in that branch.
+            context.grantedOrnaments?.push(...ornaments)
             granted.push(
                 ...ornaments.map((entry) => ({ itemtype: 15, itemid: entry.id, itemnum: 1, guid: String(entry.guid) })),
             )

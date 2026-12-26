@@ -4135,7 +4135,11 @@ export class Game {
                         )
                 }
                 if (simpleDue) {
-                    const settled = settleSimpleProducts(this.tables, state, now)
+                    // A tick has no request inventory snapshot. Capture the
+                    // actual writes, including the last amount of a shared stack.
+                    const grantedStacks = new Map(),
+                        grantedOrnaments = []
+                    const settled = settleSimpleProducts(this.tables, state, now, { grantedStacks, grantedOrnaments })
                     if (settled.changed) {
                         if (settled.formula) packets.push(this.packet('CSProtoHomeSync', { formula: settled.formula }))
                         // Observe actual held stock before a later catch-card
@@ -4148,24 +4152,28 @@ export class Game {
                                 now,
                                 pushBefore: (name, value) => packets.push(this.packet(name, value)),
                             })
-                        const ornamentGuids = new Set(
-                            settled.rewards.filter((item) => item.itemtype === 15).map((item) => String(item.guid)),
-                        )
-                        if (ornamentGuids.size)
+                        if (grantedOrnaments.length)
                             packets.push(
                                 this.packet('CSProtoUpdateOrnament', {
-                                    ornaments: (state.ornaments ?? []).filter((item) =>
-                                        ornamentGuids.has(String(item.guid)),
-                                    ),
+                                    ornaments: grantedOrnaments,
                                     guid: [],
+                                    smelt_num: state.ornamentSmeltNum ?? 0,
                                 }),
                             )
-                        if (settled.rewards.length)
+                        // Current quick recipes yield items or ornaments. Keep
+                        // the previous fallback for other saved reward kinds.
+                        if (settled.rewards.some((row) => row.itemtype !== 3 && row.itemtype !== 15))
                             packets.push(
                                 this.packet('CSProtoSyncPlayerData', {
                                     sbag_infos: state.player.sbag_infos,
                                     basic_info: state.player.basic_info,
                                     attr_infos: state.player.attr_infos,
+                                }),
+                            )
+                        else if (grantedStacks.size)
+                            packets.push(
+                                this.packet('CSProtoSyncPlayerData', {
+                                    sbag_infos: { items: [...grantedStacks.values()] },
                                 }),
                             )
                         notifyJourney(

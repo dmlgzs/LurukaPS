@@ -181,7 +181,7 @@ export function spendCurrency(state, id, amount) {
     if (id === 3) recordNoviceCounter(state, 'staminaSpent', amount)
     observeCurrencySpend(state, id, amount)
 }
-export function addItems(state, items) {
+export function addItems(state, items, grantedStacks) {
     if (state.inventoryVersion !== 1) upgradeInventory(state)
     editStacks(state, (bag, write) => {
         for (const item of items) {
@@ -198,7 +198,9 @@ export function addItems(state, items) {
                 bag.push(current)
             }
             ensure(current.itemnum + item.itemnum <= 0xffffffff, 'Item count overflow')
-            write(current).itemnum += item.itemnum
+            const updated = write(current)
+            updated.itemnum += item.itemnum
+            grantedStacks?.set(updated.guid, updated)
         }
     })
 }

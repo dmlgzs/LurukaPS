@@ -93,6 +93,7 @@ test('current11010 queues actual quick ornaments and synchronizes GUID instances
         assert.equal(state().ornaments.length, 0)
         now = job.start + job.seconds
         const packets = game.tick(session.id)
+        assert(!packets.some((p) => p.id === 5008), 'No stack or currency changed on an ornament-only tick')
         const cacheIndex = packets.findIndex((packet) => packet.id === 6029)
         const finishIndex = packets.findIndex(
             (packet) => packet.id === protocol.byName.get('CSProtoSimpleProductFinish').id,

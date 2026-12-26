@@ -44,7 +44,7 @@ export function simpleProductSnapshot(state, tables, settlement) {
     }
     return snapshot
 }
-export function settleSimpleProducts(tables, state, now) {
+export function settleSimpleProducts(tables, state, now, grantContext) {
     const rewards = [],
         dels = [],
         kept = []
@@ -60,7 +60,7 @@ export function settleSimpleProducts(tables, state, now) {
             ErrorCode.GameConfig,
         )
         if (quantity > 0) {
-            const granted = grantRewards(tables, state, multiplied(job.rewards, quantity))
+            const granted = grantRewards(tables, state, multiplied(job.rewards, quantity), 0, grantContext)
             rewards.push(...granted)
             recordSimpleProducts(state, granted)
             if (tables.find('products', job.productId)?.maxLimit > 0) (limited ??= new Set()).add(job.productId)
