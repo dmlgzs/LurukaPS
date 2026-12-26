@@ -5,6 +5,8 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { homeOrderFixture } from './home-order-progress-fixture.js'
+import { exchangeClock } from '../src/home-exchange.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 function fixture() {
@@ -22,6 +24,43 @@ function fixture() {
     call('EnterGame', { open_id: 'exchange-history' })
     return { protocol, store, game, session, call, state: () => store.load(session.id).state }
 }
+test('6220 and 6228 chart the preceding seven business days and recover an exact early manual sale only once', () => {
+    const f = homeOrderFixture('home-report-early', ':memory:', { now: 1798313318 })
+    const decode = (packets, id) =>
+        f.protocol.decode(f.protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
+    const report = () => decode(f.call('CSHistoryReport'), 6220).info
+    try {
+        const entry = { history_time: 1798315200, profit: 148323, settle_num: 1009, extra_num: 0 }
+        f.edit((s) => {
+            s.home.level = 6
+            s.homeExchange = {
+                history: [entry],
+                box: [],
+                settlementReceipt: { kind: 'manual', day: 20814, time: f.now(), principal: entry.profit, extra: 0 },
+            }
+        })
+        const wallet = () => f.state().player.attr_infos.attrs.find((r) => r.attr_id === 103)?.attr_val
+        const before = wallet()
+        const pre = report()
+        assert.equal(pre.length, 7)
+        assert(pre.every((row) => row.profit === 0))
+        f.setNow(entry.history_time)
+        const tick = f.game.tick(f.session.id, f.session)
+        const info = decode(tick, 6228).history.info
+        assert.equal(info.length, 7)
+        assert.deepEqual(info.at(-1), { ...entry, history_time: 1798214400 })
+        assert.deepEqual(report(), info)
+        assert.equal(wallet(), before)
+        assert.deepEqual(f.state().homeExchange.history, [entry])
+        f.setNow(entry.history_time + 86400)
+        const next = report()
+        assert.equal(next.at(-2).profit, 148323)
+        assert.equal(next.at(-1).profit, 0)
+        assert.equal(wallet(), before)
+    } finally {
+        f.close()
+    }
+})
 test('6220 returns a genuine empty report for an account without exchange activity', () => {
     const f = fixture()
     try {
@@ -50,9 +89,12 @@ test('6220 reads persisted financial values and consumes a display notice once w
         })
         const player = f.state().player
         const first = f.call('CSHistoryReport').find((p) => p.id === 6220).data
+        assert.equal(first.info.length, 7)
         assert.deepEqual(
-            first.info,
-            history.toSorted((a, b) => a.history_time - b.history_time),
+            first.info.filter((row) => row.profit),
+            history
+                .toSorted((a, b) => a.history_time - b.history_time)
+                .map((row) => ({ ...row, history_time: exchangeClock(tables, row.history_time).start })),
         )
         assert.equal(first.extra_info.award.rewards[0].itemnum, 126)
         const second = f.call('CSHistoryReport').find((p) => p.id === 6220).data

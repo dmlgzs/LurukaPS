@@ -80,6 +80,7 @@ function settleShipment(tables, state, now, kind, shipment) {
     ])
     recordHomeSaleIncome(state, config.currency, rewards)
     recordMaxPriceSale(state, box, now, kind, config.currency, rewards)
+    rememberEarlySales(exchange, config.resetHour, kind, now, principal, quantity)
     const dayTime = first.day * 86400 - 8 * 3600 + config.resetHour * 3600
     const history = (exchange.history ??= []),
         old = history.find((row) => row.history_time === dayTime)
@@ -97,7 +98,7 @@ function settleShipment(tables, state, now, kind, shipment) {
     exchange.history = history.sort((a, b) => a.history_time - b.history_time).slice(-90)
     if (kind === 'manual') exchange.box = []
     recordHomeGuidedSale(state)
-    exchange.settlementReceipt = { kind, time: now, day: first.day, principal, extra }
+    exchange.settlementReceipt = { kind, time: now, day: first.day, principal, extra, quantity }
     const award = { rewards, src: rewardSource(tables, 'exchangeSale') }
     if (kind === 'scheduled')
         exchange.pendingNotice = { rewards: [...(exchange.pendingNotice?.rewards ?? []), ...rewards], src: award.src }
@@ -174,9 +175,14 @@ export function prepareHomeExchange(c, { publish = true, historyNotice = true } 
                 attr_infos: c.state.player.attr_infos,
                 sbag_infos: c.state.player.sbag_infos,
             })
-            if (historyNotice)
-                c.pushBefore('CSProtoSCHomeExchangeInfo', { history: exchangeHistorySnapshot(c.state, true) })
         }
+        if (
+            historyNotice &&
+            (due.length || (marketChanged && previousMarket && previousMarket.day !== exchange.market.day))
+        )
+            c.pushBefore('CSProtoSCHomeExchangeInfo', {
+                history: exchangeHistorySnapshot(c.tables, c.state, c.now, true),
+            })
         if (marketChanged && !exchange.marketUnavailable)
             c.pushBefore('CSProtoHomeExchangeNewInfo', exchangeNewsSnapshot(c.state))
         if (due.length || departing.length || marketChanged)
@@ -193,7 +199,10 @@ export function homeExchangeLoginData(tables, state, now, orderBoard) {
         ['CSProtoSCHomeexchanceObj', exchangeBoxSnapshot(tables, state, now)],
         [
             'CSProtoSCHomeExchangeInfo',
-            { history: exchangeHistorySnapshot(state, true), ...(orderBoard ? { order_board: orderBoard } : {}) },
+            {
+                history: exchangeHistorySnapshot(tables, state, now, true),
+                ...(orderBoard ? { order_board: orderBoard } : {}),
+            },
         ],
     ]
 }
@@ -628,23 +637,93 @@ export function exchangeBoxSnapshot(tables, state, now) {
     }
 }
 
-export function exchangeHistorySnapshot(state, consumeNotice = false) {
+// Keep settlement and weekly-quota records on the original shipping dates.
+// Only the financial chart moves manual sales before reset to the previous day.
+const DAY = 86400,
+    ZONE = 8 * 3600
+const localDay = (time) => Math.floor((time + ZONE) / DAY)
+const midnight = (day) => day * DAY - ZONE
+
+function priorEarlySale(exchange, resetHour) {
+    const receipt = exchange.settlementReceipt
+    if (
+        !receipt ||
+        receipt.kind !== 'manual' ||
+        receipt.quantity !== undefined ||
+        !Number.isInteger(receipt.time) ||
+        receipt.day !== localDay(receipt.time) ||
+        receipt.time >= midnight(receipt.day) + resetHour * 3600 ||
+        receipt.extra !== 0 ||
+        !(receipt.principal > 0)
+    )
+        return
+    // A legacy receipt did not record quantity. Only an exact whole-row
+    // match proves the number of units. Do not infer it from inventory.
+    const row = exchange.history?.find((row) => row.history_time === midnight(receipt.day) + resetHour * 3600)
+    if (row && row.profit === receipt.principal && row.extra_num === 0 && row.settle_num > 0)
+        return { day: receipt.day, profit: row.profit, settle_num: row.settle_num }
+}
+
+function rememberEarlySales(exchange, resetHour, kind, now, principal, quantity) {
+    const old = priorEarlySale(exchange, resetHour)
+    const day = localDay(now)
+    const manual = kind === 'manual' && now < midnight(day) + resetHour * 3600
+    if (!old && !manual) return
+    const shifts = (exchange.earlySales ??= {})
+    if (old) shifts[old.day] = { profit: old.profit, settle_num: old.settle_num }
+    if (manual) {
+        const sale = (shifts[day] ??= { profit: 0, settle_num: 0 })
+        sale.profit += principal
+        sale.settle_num += quantity
+    }
+    for (const key of Object.keys(shifts)) if (Number(key) < day - 8) delete shifts[key]
+}
+
+function historyDays(tables, state, now) {
     const exchange = state.homeExchange
-    const info = (exchange?.history ?? [])
-        .map((record) => {
-            const result = {}
-            for (const field of ['history_time', 'profit', 'settle_num', 'extra_num']) {
-                const value = record[field] ?? 0
-                ensure(
-                    Number.isInteger(value) && value >= 0 && value <= 0xffffffff,
-                    'Invalid saved exchange history',
-                    ErrorCode.GameConfig,
-                )
-                result[field] = value
-            }
-            return result
-        })
-        .sort((a, b) => a.history_time - b.history_time)
+    if (!exchange) return []
+    const { businessDay } = exchangeClock(tables, now)
+    const start = businessDay - 7
+    ensure(
+        exchangePolicy.reportPeriod === 'previous-seven-business-days',
+        'Unsupported exchange report period',
+        ErrorCode.GameConfig,
+    )
+    const info = Array.from({ length: 7 }, (_, i) => ({
+        history_time: midnight(start + i),
+        profit: 0,
+        settle_num: 0,
+        extra_num: 0,
+    }))
+    const legacy = priorEarlySale(exchange, exchangeCatalogue(tables).resetHour)
+    const add = (day, profit, quantity, extra) => {
+        const target = info[day - start]
+        if (!target) return
+        target.profit += profit
+        target.settle_num += quantity
+        target.extra_num += extra
+    }
+    for (const row of exchange.history ?? []) {
+        const day = localDay(row.history_time)
+        if (day < start || day > businessDay) continue
+        const early = exchange.earlySales?.[day] ?? (legacy?.day === day ? legacy : null)
+        const profit = early?.profit ?? 0,
+            count = early?.settle_num ?? 0
+        add(day, row.profit - profit, row.settle_num - count, row.extra_num ?? 0)
+        if (early) add(day - 1, profit, count, 0)
+    }
+    for (const row of info)
+        ensure(
+            Object.values(row).every((n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff),
+            'Invalid saved exchange history',
+            ErrorCode.GameConfig,
+        )
+    return info
+}
+
+export function exchangeHistorySnapshot(tables, state, now, consumeNotice = false) {
+    const exchange = state.homeExchange,
+        info = historyDays(tables, state, now)
     const award = structuredClone(exchange?.pendingNotice ?? { rewards: [] })
     // Awards were already delivered by settlement. This is a UI notice only,
     // never a second invocation of grantRewards when reading the report.

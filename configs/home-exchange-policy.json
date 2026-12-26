@@ -7,6 +7,7 @@
     "orderUnlockSource": "current table disjoint level bands, not an official backend capture",
     "noEligibleEvent": "retain-ledger-and-escrow-without-opening-market",
     "tutorialMarket": "first-business-day-only",
+    "reportPeriod": "previous-seven-business-days",
     "orderBoard": {
         "origin": "LOCAL",
         "initialAndMigration": "fill-to-limit",
@@ -14,6 +15,7 @@
         "refresh": "restore-on-configured-weekdays"
     },
     "todo": [
+        "LOCAL: confirm the attribution of manual sales between midnight and daily reset with a nonzero official report",
         "Verify EventUnlock level subject against official server",
         "Verify paired orderUnlock upper-bound semantics against official server",
         "LOCAL: verify the first trading day and preview rollover on a newly unlocked official account",

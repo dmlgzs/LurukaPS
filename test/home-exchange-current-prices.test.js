@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { grantRewards } from '../src/rewards.js'
-import { exchangeCatalogue, exchangeItemConfig, exchangeUnitPrice } from '../src/home-exchange.js'
+import { exchangeCatalogue, exchangeItemConfig, exchangeUnitPrice, exchangeClock } from '../src/home-exchange.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { homeOrderFixture } from './home-order-progress-fixture.js'
 
@@ -134,10 +134,14 @@ test('current6228/6229 market uses actual external ceil quote, debits inventory 
         assert.equal(reply.obj_info.obj_info.length, 0)
         assert.equal(balance() - money, BigInt(quoted * num))
         const info = f.protocol.decode('cs.SCHomeExchangeInfo', settled.find((packet) => packet.id === 6228).payload)
+        assert.equal(info.history.info.length, 7)
+        assert(info.history.info.every((row) => row.profit === 0))
         assert(
-            info.history.info.some(
-                (row) => row.profit === quoted * num && row.settle_num === num && (row.extra_num ?? 0) === 0,
-            ),
+            f
+                .state()
+                .homeExchange.history.some(
+                    (row) => row.profit === quoted * num && row.settle_num === num && row.extra_num === 0,
+                ),
         )
         const history = JSON.stringify(f.state().homeExchange.history),
             paid = balance()
@@ -151,6 +155,13 @@ test('current6228/6229 market uses actual external ceil quote, debits inventory 
         assert.equal(JSON.stringify(f.state().homeExchange.history), history)
         assert.equal(quantity(original.itemId), stock - num)
         assert.equal(JSON.stringify(original), externalBefore)
+        f.setNow(exchangeClock(f.tables, f.now()).settleAt)
+        const report = f.call('CSHistoryReport').find((packet) => packet.id === 6220)
+        const closed = f.protocol.decode(f.protocol.byId.get(6220).rsp, report.payload).info.at(-1)
+        assert.equal(closed.profit, quoted * num)
+        assert.equal(closed.settle_num, num)
+        assert.equal(closed.extra_num, 0)
+        assert.equal(balance(), paid)
         assert.equal(f.tables.find('home_exchange_item', original.id), original)
     } finally {
         f.close()

@@ -16,7 +16,7 @@ import {
 } from '../home-exchange-orders.js'
 export function registerHomeExchange(on, tables) {
     on('CSCancelAllObj', clearExchangeReservations)
-    on('CSHistoryReport', (c) => exchangeHistorySnapshot(c.state, true))
+    on('CSHistoryReport', (c) => exchangeHistorySnapshot(tables, c.state, c.now, true))
     on('CSExchangeObjInfo', (c) => {
         ensureHomeExchange(tables, c.state, c.now, c.randomInt)
         c.pushBefore('CSProtoHomeExchangeNewInfo', exchangeNewsSnapshot(c.state))
@@ -45,7 +45,7 @@ export function registerHomeExchange(on, tables) {
             attr_infos: c.state.player.attr_infos,
             sbag_infos: c.state.player.sbag_infos,
         })
-        c.pushBefore('CSProtoSCHomeExchangeInfo', { history: exchangeHistorySnapshot(c.state) })
+        c.pushBefore('CSProtoSCHomeExchangeInfo', { history: exchangeHistorySnapshot(tables, c.state, c.now) })
         return { award, obj_info: exchangeBoxSnapshot(tables, c.state, c.now) }
     })
     on('CSExchangeOrderBoard', (c) => {
