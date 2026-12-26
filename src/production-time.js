@@ -1,11 +1,13 @@
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { productionTables } from './production-tables.js'
 import { ensure } from './handlers/common.js'
 import { hatchSeconds } from './hatching-time.js'
 
 const catalogs = new WeakMap()
+const f32 = Math.fround
 const list = (value) =>
     String(value ?? '')
         .split('|')
@@ -17,7 +19,9 @@ function catalog(tables) {
         data = {
             constants: new Map(tables.get('game').map((row) => [row.title, Number(row.value)])),
             talents: new Map(tables.get('home_talent').map((row) => [row.talentId, row])),
-            technology: tables.get('home_technology'),
+            technology: tables
+                .get('home_technology')
+                .filter((row) => list(row.buffId).some((id) => id === 5007 || id === 2011)),
         }
         catalogs.set(tables, data)
     }
@@ -45,12 +49,12 @@ function buffValue(tables, rows, id, stationType) {
             if (ids[i] !== id) continue
             const raw = Number(params[i]?.split('#')[0])
             ensure(Number.isFinite(raw), 'Invalid production buff value', ErrorCode.GameConfig)
-            const v = config.type === 2 ? raw / 10000 : raw
+            const v = config.type === 2 ? f32(raw / 10000) : raw
             switch (config.algorithmType) {
                 case 1:
                 case 3:
                 case 4:
-                    value += v
+                    value = f32(value + v)
                     break
                 case 5:
                     value = (1 + value) * (1 + v) - 1
@@ -69,12 +73,15 @@ function buffValue(tables, rows, id, stationType) {
     return value
 }
 
-export function productionSeconds(tables, state, build, recipe) {
+export function productionSeconds(tables, state, build, recipe, worker, tired) {
     ensure(Number.isInteger(recipe.time) && recipe.time > 0, 'Invalid production duration', ErrorCode.HomeNoProductConf)
     const station = tables.find('home_building_production', build.build_id)
     ensure(station, 'Missing production station configuration', ErrorCode.BuildProductConfNotFound)
     const data = catalog(tables)
-    const pet = petView(state)?.find((entry) => entry.guid === String(build.station_pet_guid))
+    const pet =
+        worker === undefined && build.station_pet_guid && build.station_pet_guid !== '0'
+            ? findActor(petView(state) ?? [], String(build.station_pet_guid))
+            : worker
     const rows = (pet?.talent_id ?? []).map((id) => data.talents.get(id)).filter(Boolean)
     // Client GetAllCurTechnologyList uses the current level of each technology,
     // rather than adding every earlier level's effects again.
@@ -85,6 +92,7 @@ export function productionSeconds(tables, state, build, recipe) {
         return fixed
     }
     const reduction = buffValue(tables, rows, 2011, station.type)
+    const base = f32(recipe.time)
     let laborReduction = 0
     if (pet && [2, 8, 10].includes(build.build_type)) {
         const types = list(station.laborType)
@@ -94,16 +102,19 @@ export function productionSeconds(tables, state, build, recipe) {
         if (labor) {
             const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
             ensure(efficiency, 'Missing labor efficiency grade', ErrorCode.GameConfig)
-            laborReduction =
-                Math.max(0, Number(build.build_type === 8 ? efficiency.AccessoryTimeReduct : efficiency.TimeReduct)) /
-                10000
-            if (pet.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
-                laborReduction *= data.constants.get('HOME_LABOR_PROCESS_DECREASE') / 10000
+            let value = f32(build.build_type === 8 ? efficiency.AccessoryTimeReduct : efficiency.TimeReduct)
+            if (tired ?? pet.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
+                value = f32(f32(value * data.constants.get('HOME_LABOR_PROCESS_DECREASE')) / 10000)
+            // Match GetQualityTimeReduct then GetProductProduceTime. The
+            // client reconstructs the ratio from a single-precision duration.
+            const adjusted = f32(base - f32(base * f32(Math.max(0, value) / 10000)))
+            laborReduction = f32(f32(base - adjusted) / base)
         }
     }
     const minimum = data.constants.get('HOME_PROCESS_PRODUCT_TIME')
     ensure(Number.isInteger(minimum) && minimum > 0, 'Invalid minimum production duration', ErrorCode.HomeNoProductConf)
-    const seconds = Math.floor(Math.max(minimum, recipe.time * (1 - reduction) * (1 - laborReduction)))
+    const buffed = f32(base * f32(1 - reduction))
+    const seconds = Math.floor(Math.max(minimum, f32(buffed * f32(1 - laborReduction))))
     ensure(
         Number.isSafeInteger(seconds) && seconds > 0,
         'Invalid effective production duration',

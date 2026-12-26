@@ -6,7 +6,7 @@ import { productionTables } from './production-tables.js'
 import { productionSeconds } from './production-time.js'
 import { planProductionFeeding, applyProductionFeeding } from './production-work-food.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
-import { homeBuffRate } from './home-buffs.js'
+import { homeBuffRate, homeConstant } from './home-buffs.js'
 import {
     workFraction as F,
     workAdd as add,
@@ -457,30 +457,17 @@ function creditPetSatiety(state, guid, gain, cap, source) {
 }
 export const creditManualPetSatiety = (state, guid, gain, cap) => creditPetSatiety(state, guid, gain, cap, 'manual')
 export const creditMountPetSatiety = (state, guid, gain, cap) => creditPetSatiety(state, guid, gain, cap, 'mount')
-function secondsFor(tables, state, build, job, balance, fallback) {
+function secondsFor(tables, state, build, job, pet, balance, fallback) {
     const recipe = recipeOf(tables, job)
     if (!recipe) return fallback
-    const threshold = Number(tables.get('game').find((row) => row.title === 'PET_HOME_TIRED_SATIETY')?.value)
+    const threshold = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
     ensure(uint(threshold), 'Production tired threshold is missing', ErrorCode.GameConfig)
     // Preserve the existing local continuous-fee interval rate: at equality,
     // any positive assisted interval immediately consumes below the threshold.
     // Integer client quotes at equality remain healthy; the integrator needs
     // the right-hand interval rate to retain exact crossing/cadence behavior.
-    const shadow =
-        balance === null
-            ? state
-            : {
-                  ...state,
-                  pets: state.pets.map((pet) =>
-                      pet.guid === String(build.station_pet_guid)
-                          ? {
-                                ...pet,
-                                satiety_val: cmp(balance, threshold) > 0 ? threshold : Math.max(0, threshold - 1),
-                            }
-                          : pet,
-                  ),
-              }
-    return productionSeconds(tables, shadow, build, recipe)
+    const tired = balance === null ? undefined : threshold > 0 && cmp(balance, threshold) <= 0
+    return productionSeconds(tables, state, build, recipe, pet, tired)
 }
 function activeRows(state, ledger, at) {
     const result = []
@@ -530,8 +517,8 @@ function prepare(tables, state, ledger, rows, at) {
         entry.paused = false
         entry.pauseReason = null
         if (id === '0' || entry.budget === null) {
-            entry.seconds = secondsFor(tables, state, build, job, null, entry.seconds)
             const legacyPet = id === '0' ? null : petView(state).find((pet) => pet.guid === id)
+            entry.seconds = secondsFor(tables, state, build, job, legacyPet, null, entry.seconds)
             if (legacyPet?.canteen_id || legacyPet?.work_pause) {
                 stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 entry.paused = true
@@ -595,7 +582,7 @@ function prepare(tables, state, ledger, rows, at) {
             pet.work_pause = false
             record.pauseOwned = false
         }
-        entry.seconds = secondsFor(tables, state, build, job, record.balance, entry.seconds)
+        entry.seconds = secondsFor(tables, state, build, job, pet, record.balance, entry.seconds)
         const type = tables.find('home_building_production', build.build_id)?.type,
             saving = Math.min(9999, Math.floor(homeBuffRate(tables, state, 5001, { 2021: type }, pet)))
         if (saving > 0) entry.saving = saving
@@ -615,7 +602,7 @@ function horizon(tables, row, at) {
         const afterCurrent = sub(record.balance, mul(current, cost))
         ensure(cmp(afterCurrent, 0) >= 0, 'An admitted production unit has insufficient balance', ErrorCode.GameConfig)
         quantity = min(quantity, add(current, F(floor(div(afterCurrent, cost)))))
-        const threshold = Number(tables.get('game').find((item) => item.title === 'PET_HOME_TIRED_SATIETY').value)
+        const threshold = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
         if (cmp(record.balance, threshold) > 0) quantity = min(quantity, div(sub(record.balance, threshold), cost))
     }
     return mul(quantity, entry.seconds)

@@ -5,9 +5,53 @@ import os from 'node:os'
 import path from 'node:path'
 import { productionWorkGameFixture, giveProductionWorker } from './production-work-game-fixture.js'
 import { productionSeconds } from '../src/production-time.js'
+import { createPets } from '../src/pets.js'
 import { savedRow } from './helpers/committed-player.js'
 import { bagItems } from './helpers/valid-player-data.js'
 import runtimePolicy from '../configs/production-work-policy.json' with { type: 'json' }
+
+test('workbench duration matches the float32 client at the grade 55 whole-second boundary', () => {
+    const f = productionWorkGameFixture('workbench-precise-duration', {
+        productionWorkPolicy: runtimePolicy,
+        layoutVersion: 5,
+    })
+    try {
+        let worker
+        f.edit((s) => {
+            s.home.technology.levels[33020] = { level: 1, lastTime: 0 }
+            worker = createPets(f.tables, s, 500129, 1)[0]
+            assert.equal(f.tables.find('pet_home_talent', worker.config_id).laborScoreLimit, '50#70')
+            Object.assign(worker, { satiety_val: 100, talent_id: [], labor_infos: [{ labor_id: 2, labor_grade: 55 }] })
+            s.player.sbag_infos.items.push(
+                ...bagItems([
+                    { itemid: 350000, itemnum: 10 },
+                    { itemid: 353000, itemnum: 6 },
+                ]),
+            )
+        })
+        f.call('PetStationed', { pet_guid: worker.guid, build_guid: 1, build_type: 1 })
+        const station = () => f.state().home.builds.find((b) => b.guid === 1)
+        const recipe = f.recipes.find('products', 180010)
+        assert.equal(recipe.time, 60)
+        assert.equal(f.tables.find('home_labor_efficiency', 55).TimeReduct, 5500)
+        f.call('ProductStart', { build_guid: 1, product_id: recipe.id, count: 2 })
+        assert.equal(f.job().seconds, 27)
+        assert.equal(station().product[0].finish_time, f.now() + 27)
+        assert.equal(station().product[0].total_finish_time, f.now() + 54)
+        f.advance(26)
+        const claim = () => f.call('ProductFinish', { guid: 1, is_all: true })
+        assert.throws(claim, /No finished/)
+        const before = f.bag(1800007)
+        f.advance(1)
+        claim()
+        assert.equal(f.bag(1800007), before + 1)
+        f.advance(27)
+        claim()
+        assert.equal(f.bag(1800007), before + 2)
+    } finally {
+        f.close()
+    }
+})
 
 test('current furnace talent and technology quote matches actual paid production, settlement and cold ownership under the runtime work policy', () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-current-furnace-')), 'private.sqlite'),
