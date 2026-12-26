@@ -179,6 +179,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         const worker = laborWorkers(tables, state).get(first.guid)
         if (!worker) continue
         chargeLabor(state, first.record, worker, first.at)
+        if (worker.until !== null) continue
         // An older ledger settles its old interval under the previous pause
         // policy. Reconciliation starts the new policy at the current time.
         settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at)
@@ -282,8 +283,13 @@ export function reconcileHomeAutomation(tables, state, now, policy, { clientDriv
         source = `${homeRevision}:${petRevision}:${clientDriven}`
     const saved = readDraftField(state.home, 'automation')
     if (saved?.version && saved.source === source && saved.emptyMode === policy.satiety.empty) return false
+    // A full station stops scheduling satiety changes. A claim or capacity
+    // upgrade can resume it hours later without an intervening labor tick.
+    const blocked = Object.values(readDraftField(state.home, 'collectionProduction') ?? {})
+        .filter((job) => job.blocked && job.pet !== '0')
+        .map((job) => job.pet)
     const stationed = reconcileFreeStations(tables, state, now, policy)
-    if (stationed) retimeCollections(tables, state, now)
+    if (stationed || blocked.length) retimeCollections(tables, state, now)
     const next = ledger(state, now),
         workers = laborWorkers(tables, state)
     next.emptyMode = policy.satiety.empty
@@ -300,6 +306,11 @@ export function reconcileHomeAutomation(tables, state, now, policy, { clientDriv
     }
     for (const [guid, worker] of workers) {
         const record = (next.labor[guid] ??= { key: worker.key, from: now, paused: false })
+        if (worker.until !== null) continue
+        if (blocked.includes(guid)) {
+            record.from = now
+            delete record.emptySince
+        }
         if (record.paused || record.emptySince || worker.pet.satiety_val === 0) {
             if (record.paused) record.from = now
             if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now)) petChanged = true

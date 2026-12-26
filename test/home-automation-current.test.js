@@ -530,6 +530,57 @@ test('empty timed farm work keeps the true depletion time across login, threshol
     }
 })
 
+test('full gathering storage does not charge idle hours on individual and aggregate collection', () => {
+    const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const job = () => f.state().home.collectionProduction[wood]
+        const labor = () => f.state().home.automation.labor[f.guids.cutter]
+        const stream = () => job().clocks.find((c) => c.product === 131000101)
+        const full = LUMBER.collectionlimit * LUMBER.collectionlatticelimit
+        const fill = () => {
+            f.edit((s) => {
+                const build = s.home.builds.find((r) => r.guid === wood)
+                build.collect_build_data.items = [
+                    { item_id: 300000, item_type: 3, item_num: full - 1, source_product_id: 131000101 },
+                ]
+            })
+            f.wait(Math.ceil(stream().next - f.now()))
+            f.tick()
+            assert.equal(job().blocked, true)
+            assert.equal(stream().pending, 6)
+            assert.equal(f.pet('cutter').auto_state, 3)
+        }
+        const stock = () => f.build(wood).collect_build_data.items.find((i) => i.item_id === 300000)?.item_num ?? 0
+        const resume = (claim) => {
+            const balance = f.pet('cutter').satiety_val
+            assert.equal(stock(), full)
+            f.wait(8 * 3600)
+            claim()
+            assert.equal(job().blocked, false)
+            assert.equal(f.pet('cutter').auto_state, 1)
+            assert.equal(labor().from, f.now())
+            assert.equal(stock(), 0)
+            f.wait(1)
+            f.tick()
+            assert.equal(f.pet('cutter').satiety_val, balance)
+            assert.equal(stock(), 6)
+            f.tick()
+            assert.equal(stock(), 6)
+            f.wait(576)
+            f.tick()
+            assert.equal(f.pet('cutter').satiety_val, balance - 1)
+        }
+        fill()
+        resume(() => f.call('CollectGetReward', { guid: [wood] }))
+        fill()
+        resume(() => f.call('GetAllBuildReward', { build_guid: [wood] }))
+    } finally {
+        f.close()
+    }
+})
+
 test('empty timed gathering resumes a legacy pause only from now and removes its hub timer on refill', () => {
     const f = fixture({
         legacyPause: true,

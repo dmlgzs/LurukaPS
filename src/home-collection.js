@@ -476,10 +476,10 @@ export function retimeCollections(tables, state, now) {
 export function collectionDue(state, now) {
     return Object.entries(state.home?.collectionProduction || {}).some(
         ([id, job]) =>
-            state.home.builds.some((build) => String(build.guid) === id) &&
             job.pet !== '0' &&
             !job.blocked &&
-            job.clocks.some((clock) => clock.next <= now),
+            job.clocks.some((clock) => clock.next <= now) &&
+            state.home.builds.some((build) => String(build.guid) === id),
     )
 }
 export function settleCollections(tables, state, now, rng = randomInt) {

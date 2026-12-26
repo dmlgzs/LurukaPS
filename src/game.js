@@ -1668,10 +1668,12 @@ export class Game {
                 settleSimpleProducts(this.tables, state, now)
                 // Everything the home did while nobody was connected.
                 rebaseCanteenFoodValues(this.tables, state)
-                settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy)
+                const automatic = settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy)
                 yield
-                settleRanches(this.tables, state, now, this.rng)
-                settleCollections(this.tables, state, now, this.rng)
+                if (!automatic.changed) {
+                    settleRanches(this.tables, state, now, this.rng)
+                    settleCollections(this.tables, state, now, this.rng)
+                }
                 prepareHomeExchange({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
                 recoverStoryCampaignClear({ state, tables: this.tables, now, pushBefore: () => {} })
                 recoverCachedTaskTimeEvent({ state, tables: this.tables, id: session.id, now })
@@ -2699,14 +2701,18 @@ export class Game {
                             : undefined
                 if (household) {
                     if (!calm || householdChecks.verify) {
-                        if (
+                        const settleTogether =
                             farmBoundary ||
                             homeAutomationDue(state, now, automation) ||
-                            (automation && e.name === 'CSProtoEnterHome')
-                        )
-                            settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
-                        settleRanches(this.tables, state, now, this.rng)
-                        settleCollections(this.tables, state, now, this.rng)
+                            (automation && (e.name === 'CSProtoEnterHome' || collectionDue(state, now)))
+                        if (
+                            !settleTogether ||
+                            !settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
+                                .changed
+                        ) {
+                            settleRanches(this.tables, state, now, this.rng)
+                            settleCollections(this.tables, state, now, this.rng)
+                        }
                         prepareHomeExchange(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
                     }
                     if (calm && !householdChecks.verify && productionIdle(state)) {
@@ -3893,8 +3899,10 @@ export class Game {
                         notifyAchievements(context)
                     }
                 }
-                const ranchChanged = ranchReady && settleRanches(this.tables, state, now, this.rng)
-                const collectionChanged = collectionReady && settleCollections(this.tables, state, now, this.rng)
+                const ranchChanged =
+                    ranchReady && !automated?.changed && settleRanches(this.tables, state, now, this.rng)
+                const collectionChanged =
+                    collectionReady && !automated?.changed && settleCollections(this.tables, state, now, this.rng)
                 const workStateChanged =
                     (homeDue || ranchReady || collectionReady || emptyWorkReady || automationReady) &&
                     refreshHomeWorkState(this.tables, state, now, session?.token)
