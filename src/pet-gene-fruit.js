@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { requirePetFeedable } from './pet-ability-decay.js'
 import { petGrade } from './pets.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
 import { petGeneProjection } from './pet-gene-projection.js'
@@ -13,6 +14,7 @@ export function planGeneFruit(tables, state, pet, r) {
     const fruit = tables.find('pet_feed_item', r.item_id)
     ensure(fruit, 'Pet feeding item does not exist', ErrorCode.PetFeedItemNotExist)
     ensure(fruit.type === 3, 'Item is not a gene fruit', ErrorCode.InvalidArgument)
+    requirePetFeedable(tables, state, pet)
     ensure(fruit.isReuse === 0, 'Gene fruit reuse policy is unsupported', ErrorCode.FunctionClosed)
     const common = tables.find('common_item', r.item_id),
         dna = tables.find('pet_dna', fruit.dnaParam),
@@ -98,21 +100,6 @@ export function planGeneFruit(tables, state, pet, r) {
     const next = { pos, gene_id: fruit.dnaParam, gene_lv: 1 }
     if (slot) genes[slot - 1] = next
     else genes.push(next)
-    const suppression = pet.suppress_lv ?? 0,
-        force = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 22)?.attr_val ?? '0')
-    ensure(Number.isInteger(suppression) && suppression >= 0, 'Invalid saved pet suppression', ErrorCode.GameConfig)
-    if (BigInt(suppression) > force) {
-        const row = tables.get('pet_level_decay').find((x) => x.lvDif === Number(BigInt(suppression) - force)),
-            amount =
-                row?.[
-                    pet.original_type === 1
-                        ? 'bossAttriDown'
-                        : pet.original_type === 2
-                          ? 'eliteAttriDown'
-                          : 'normalAttriDown'
-                ] ?? 0
-        ensure(amount === 0, 'Suppressed pet cannot be fed', ErrorCode.InvalidLogic)
-    }
     const favor = String(tables.get('game').find((x) => x.title === 'FRUIT_PET_FAVORABILITY_ONCE')?.value ?? '')
         .split('|')
         .map(Number)[common.rarity]

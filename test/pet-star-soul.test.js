@@ -147,7 +147,8 @@ test('not-owned, player-level, suppression, trial and active NPC roster guards l
         assert.deepEqual(f.state(), before)
         f.edit((s) => {
             s.player.basic_info.lv = 30
-            target(s).suppress_lv = 6
+            target(s).lv = 6
+            target(s).suppress_lv = 1
             const force = s.player.attr_infos.attrs.find((a) => a.attr_id === 22)
             if (force) force.attr_val = '0'
             else s.player.attr_infos.attrs.push({ attr_id: 22, attr_val: '0' })

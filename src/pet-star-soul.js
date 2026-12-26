@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { petAbilityDecay } from './pet-ability-decay.js'
 const caches = new WeakMap()
 function catalog(tables) {
     if (caches.has(tables)) return caches.get(tables)
@@ -129,21 +130,11 @@ export function planPetSoulUpgrade(tables, state, pet) {
     // Current petStarSoulTpl.getUnlockLevel and modulePetStarSoul compare the
     // displayed/current node's unlocklevel with this pet's level, not player LV.
     ensure(pet.lv >= row.unlocklevel, 'Star-soul level requirement not met', ErrorCode.PetSoulLevelCondition)
-    const suppression = pet.suppress_lv ?? 0,
-        force = BigInt(state.player.attr_infos.attrs.find((r) => r.attr_id === 22)?.attr_val ?? '0')
-    ensure(Number.isInteger(suppression) && suppression >= 0, 'Invalid pet suppression', ErrorCode.GameConfig)
-    if (BigInt(suppression) > force) {
-        const decay = tables.get('pet_level_decay').find((r) => r.lvDif === Number(BigInt(suppression) - force))
-        const amount =
-            decay?.[
-                pet.original_type === 1
-                    ? 'bossAttriDown'
-                    : pet.original_type === 2
-                      ? 'eliteAttriDown'
-                      : 'normalAttriDown'
-            ] ?? 0
-        ensure(amount === 0, 'Suppressed pet cannot upgrade star-soul', ErrorCode.PetSoulLevelCondition)
-    }
+    ensure(
+        petAbilityDecay(tables, state, pet) === 0,
+        'Suppressed pet cannot upgrade star-soul',
+        ErrorCode.PetSoulLevelCondition,
+    )
     const costs = [],
         add = (type, id, num) => {
             ensure(

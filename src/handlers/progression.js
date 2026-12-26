@@ -1,6 +1,7 @@
 import { markAchievementSource } from '../dirty-rows.js'
 import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
+import { requirePetFeedable } from '../pet-ability-decay.js'
 import { recordActiveProgress } from '../daily-active.js'
 import { ensure, hero, pet, syncPlayer, syncPets } from './common.js'
 import { aggregateCosts, spend } from '../inventory.js'
@@ -47,6 +48,7 @@ export function registerProgression(on) {
         on(`LvUp${kind}`, (c, r) => {
             const isHero = kind === 'Hero',
                 entity = isHero ? hero(c.state, r.hero_id) : pet(c.state, r.pet_id)
+            if (!isHero) requirePetFeedable(c.tables, c.state, entity)
             const costs = aggregateCosts(r.items),
                 allowed = isHero
                     ? [400000, 400001, 400002, 400003]

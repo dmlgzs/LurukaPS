@@ -243,7 +243,11 @@ test('actual evolution handler preserves shared labor, archives removed labor an
             pets: [pet],
             petCatalogVersion: 2,
             mountSaddles: [],
-            player: { basic_info: { gold: 0 }, sbag_infos: { items: [{ itemid: 499002, itemnum: 1 }] } },
+            player: {
+                basic_info: { gold: 0 },
+                attr_infos: { attrs: [{ attr_id: 22, attr_val: String(pet.lv) }] },
+                sbag_infos: { items: [{ itemid: 499002, itemnum: 1 }] },
+            },
         }
         const context = {
             tables,

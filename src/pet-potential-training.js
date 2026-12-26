@@ -2,6 +2,7 @@ import { preparedSystemAccess } from './system-access.js'
 import policy from '../configs/pet-potential-training-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { petAbilityDecay } from './pet-ability-decay.js'
 import { parseRewards } from './rewards.js'
 import { requirePlayerOutOfBattle } from './player-battle-state.js'
 import { temporaryPets } from './trial-actors.js'
@@ -192,18 +193,6 @@ function currentComprehension(model, pet) {
     }
     return rows
 }
-function requireUnrestricted(tables, state, pet) {
-    const suppression = pet.suppress_lv ?? 0,
-        force = BigInt(state.player.attr_infos.attrs.find((row) => row.attr_id === 22)?.attr_val ?? '0')
-    ensure(uint(suppression) && force >= 0n, 'Malformed pet ability restriction', ErrorCode.GameConfig)
-    if (force >= BigInt(suppression)) return
-    const row = tables.get('pet_level_decay').find((item) => item.lvDif === Number(BigInt(suppression) - force))
-    if (!row) return // Current petItem.getPetAbilityAllAttriDecay exact missing-row behavior.
-    const value =
-        row[pet.original_type === 1 ? 'bossAttriDown' : pet.original_type === 2 ? 'eliteAttriDown' : 'normalAttriDown']
-    ensure(uint(value), 'Malformed pet ability restriction curve', ErrorCode.GameConfig)
-    ensure(value === 0, 'Pet potential training is restricted', ErrorCode.PetPetTrainCantTrainId)
-}
 function requireSystem(c) {
     const system = c.tables.find('system_unlock', 510)
     ensure(
@@ -253,7 +242,11 @@ export function petPotentialTrainingPlan(c, rawRequest) {
         'Potential training partner cannot be consumed',
         ErrorCode.PetTrainCantDel,
     )
-    requireUnrestricted(c.tables, c.state, target)
+    ensure(
+        petAbilityDecay(c.tables, c.state, target) === 0,
+        'Pet potential training is restricted',
+        ErrorCode.PetPetTrainCantTrainId,
+    )
     // Reuse the existing exact instance-removal/reference protection and
     // mutation-source cancellation; rewards and release counters are separate.
     let removePartner

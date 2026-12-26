@@ -1,5 +1,6 @@
 import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
+import { petAbilityDecay } from '../pet-ability-decay.js'
 import { ensure } from './common.js'
 import { planPetEvolution } from '../pet-evolution.js'
 import { spend, spendCurrency } from '../inventory.js'
@@ -11,6 +12,7 @@ export function registerPetEvolution(on) {
     on('RankUpPet', (c, r) => {
         const pet = editPet(c.state, String(r.u64))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
+        ensure(petAbilityDecay(c.tables, c.state, pet) === 0, 'Suppressed pet cannot evolve', ErrorCode.PetRankUpFail)
         const plan = planPetEvolution(c.tables, c.state, pet, c.randomInt),
             bag = new Map()
         for (const cost of plan.costs) {

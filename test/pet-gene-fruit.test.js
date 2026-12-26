@@ -222,14 +222,15 @@ test('6523 rejects unowned/trial/active-NPC pet, wrong item/slot, expired stock 
         f.edit((s) => {
             delete s.multiCampaign
             delete s.combat
-            target(s).suppress_lv = 6
+            target(s).lv = 6
+            target(s).suppress_lv = 1
             const attr = s.player.attr_infos.attrs.find((a) => a.attr_id === 22)
             if (attr) attr.attr_val = '0'
         })
         before = f.state()
         assert.throws(
             () => f.use(available(before).id),
-            (e) => e.code === ErrorCode.InvalidLogic,
+            (e) => e.code === ErrorCode.PetNotReachSuppressLv,
         )
         assert.deepEqual(f.state(), before)
     } finally {

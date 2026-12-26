@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { requirePetFeedable } from '../pet-ability-decay.js'
 import { editPet } from '../roster-draft.js'
 import { ensure, pet } from './common.js'
 import { isRetiredTrialActor, temporaryPets } from '../trial-actors.js'
@@ -25,6 +26,7 @@ export function registerPetSkill(on) {
         const target = editPet(c.state, String(r.pet_id))
         ensure(target, 'Pet is not owned', ErrorCode.PetNotExist)
         ensure(c.tables.find('pet', target.config_id), 'Pet configuration unavailable', ErrorCode.PetConfNotExist)
+        requirePetFeedable(c.tables, c.state, target)
         const training = petComprehensionPlan(c.tables, target, r.items ?? [])
         // Current Lua pet sync uses reason 162 to display fruit favor changes.
         const favor = petFavorPlan(c.tables, c.state, target, training.favor, 162, c.now)
