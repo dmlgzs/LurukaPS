@@ -819,7 +819,7 @@ export function registerCombat(on) {
                                 targetAbyssPet ||
                                 targetDefinition ||
                                 targetTransform) &&
-                            combatHurtIsDuplicate(c, h)
+                            combatHurtIsDuplicate(c, h, r.base_time)
                 if (duplicate) {
                     const hp =
                         targetHero?.hp ??

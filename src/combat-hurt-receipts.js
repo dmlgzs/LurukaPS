@@ -6,6 +6,7 @@ const validIndex = (value) => Number.isInteger(value) && value > 0 && value <= 2
 const sessionScopes = new WeakMap()
 const tokenScopes = new Map()
 const drafts = new WeakMap()
+const resumeLimit = 32
 
 export function combatSessionScope(c) {
     const token = c.combatSessionId ?? c.connectionKey
@@ -60,7 +61,7 @@ export function damageReceipt(previous, hurt) {
     return recordDamage(previous, hurt, false)
 }
 
-function recordDamage(previous, hurt, owned) {
+function recordDamage(previous, hurt, owned, battle, baseTime) {
     const index = hurt.dmg_inc_id ?? 0
     if (index === 0) return { duplicate: false, receipt: previous }
     ensure(validIndex(index), 'Invalid combat damage index')
@@ -77,6 +78,16 @@ function recordDamage(previous, hurt, owned) {
         hurt.tar_sp ?? null,
         hurt.delta_sp ?? null,
     ])
+    // A fresh connection can legitimately restart the damage counter at 1.
+    // Only the same timestamped hit in this combat can cross that boundary.
+    // Do not insert a late duplicate into the new client's index namespace.
+    let stamp
+    if (battle && baseTime && baseTime !== '0') {
+        const digest = createHash('sha256').update(baseTime + ':' + index + ':' + fingerprint)
+        if (hurt.shield_chg?.length) digest.update(JSON.stringify(hurt.shield_chg))
+        stamp = digest.digest('base64')
+        if (battle.resumeHits?.includes(stamp)) return { duplicate: true, receipt: prior }
+    }
     let lo = 0,
         hi = prior.ranges.length
     while (lo < hi) {
@@ -103,10 +114,17 @@ function recordDamage(previous, hurt, owned) {
     recent[index] = fingerprint
     order.push(index)
     if (order.length > 512) delete recent[order.shift()]
+    if (stamp) {
+        // One bounded combat checkpoint, detached at most once per report.
+        // Committed with HP; no independent write or long-lived player cache.
+        if (!owned || !battle.resumeHits) battle.resumeHits = battle.resumeHits?.slice() ?? []
+        battle.resumeHits.push(stamp)
+        if (battle.resumeHits.length > resumeLimit) battle.resumeHits.shift()
+    }
     return { duplicate: false, receipt: owned ? prior : { ranges, recent, order } }
 }
 
-export function combatHurtIsDuplicate(c, hurt) {
+export function combatHurtIsDuplicate(c, hurt, baseTime) {
     if ((hurt.dmg_inc_id ?? 0) === 0) return false
     ensure(
         typeof c.combatSessionId === 'string' && c.combatSessionId.length > 0,
@@ -119,11 +137,12 @@ export function combatHurtIsDuplicate(c, hurt) {
         prior = saved?.scope === scope ? saved.receipt : undefined,
         draft = drafts.get(c),
         owned = draft?.battle === battle && draft.saved === saved && draft.receipt === prior,
-        result = recordDamage(prior, hurt, owned)
+        result = recordDamage(prior, hurt, owned, battle, baseTime)
+    if (result.duplicate) return true
     // Only a successful first insertion detaches the request's working copy.
     if (result.receipt !== prior) {
         battle.hurt_receipts = { scope, receipt: result.receipt }
         drafts.set(c, { battle, saved: battle.hurt_receipts, receipt: result.receipt })
     }
-    return result.duplicate
+    return false
 }
