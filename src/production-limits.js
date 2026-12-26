@@ -1,5 +1,6 @@
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
+import { buildingGroupLimit } from './home-grid.js'
 import { ensure } from './handlers/common.js'
 
 // Portable production records actual output by item, building production
@@ -26,6 +27,45 @@ function quickCounters(tables) {
 }
 
 const ordinary = (job) => !job.kind || job.kind === 'ordinary'
+
+// GetCurNumByBuildingGroupId counts TotalNum (including placed and stored
+// instances) plus totalCount + finishCount across all queues. Moving an
+// instance, or claiming one already reserved, does not free another slot.
+export function requireBuildingOutputCapacity(tables, state, output, count) {
+    if (output?.itemtype !== 13) return
+    const building = tables.find('home_building', output.itemid)
+    ensure(building, 'Missing production building reward', ErrorCode.BuildConfNotFound)
+    const limit = buildingGroupLimit(tables, state, building.groupId)
+    if (!limit) return
+    const home = readDraftBranch(state, 'home')
+    const matches = (id) => tables.find('home_building', id)?.groupId === building.groupId
+    let used = 0
+    for (const row of readDraftField(home, 'inventory') ?? []) {
+        if (!matches(row.build_id)) continue
+        ensure(
+            Number.isSafeInteger(row.total_num) && row.total_num >= 0,
+            'Invalid building inventory quantity',
+            ErrorCode.GameConfig,
+        )
+        used += row.total_num
+    }
+    for (const queue of Object.values(readDraftField(home, 'productionJobs') ?? {}))
+        for (const job of queue) {
+            const reward = job.rewards?.[0]
+            if (!ordinary(job) || reward?.itemtype !== 13 || !matches(reward.itemid)) continue
+            const remaining = job.count - (job.claimed ?? 0)
+            ensure(
+                Number.isSafeInteger(remaining) &&
+                    remaining >= 0 &&
+                    Number.isSafeInteger(reward.itemnum) &&
+                    reward.itemnum > 0,
+                'Invalid queued building quantity',
+                ErrorCode.GameConfig,
+            )
+            used += remaining * reward.itemnum
+        }
+    ensure(used + output.itemnum * count <= limit, 'Building production limit reached', ErrorCode.ProductNumOverLimit)
+}
 
 export function requireProductionCapacity(tables, state, recipe, count) {
     ensure(Number.isInteger(count) && count > 0, 'Invalid production count', ErrorCode.HomeProductNotSendCount)

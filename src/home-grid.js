@@ -34,6 +34,27 @@ export function homeCondition(text, state) {
         return false
     })
 }
+const buildingLimitGroups = new WeakMap()
+// HomeUtil.GetBuildingCount adds successive rows up to the first locked one.
+// Only cache the table order. Eligibility changes with the player's home.
+export function buildingGroupLimit(tables, state, groupId) {
+    let groups = buildingLimitGroups.get(tables)
+    if (!groups) {
+        groups = new Map()
+        for (const row of tables.get('home_building_num').toSorted((a, b) => a.id - b.id)) {
+            if (!groups.has(row.groupId)) groups.set(row.groupId, [])
+            groups.get(row.groupId).push(row)
+        }
+        buildingLimitGroups.set(tables, groups)
+    }
+    let limit = 0
+    for (const row of groups.get(groupId) ?? []) {
+        if (!homeCondition(row.unlockCondition, state)) break
+        ensure(Number.isSafeInteger(row.addNum) && row.addNum >= 0, 'Invalid building limit', ErrorCode.GameConfig)
+        limit += row.addNum
+    }
+    return limit
+}
 export function buildingRect(tables, buildId, locate) {
     const config = tables.find('home_building', buildId),
         object = config && tables.find('home_object', config.objId)
@@ -98,19 +119,10 @@ export function validatePlacement(tables, state, buildId, locate, ignoreGuid = 0
     // Existing owned fields can be upgraded into a type with no newly
     // constructible slots. Moving those instances does not allocate a slot.
     if (!checkLimit) return group
-    const rows = tables
-        .get('home_building_num')
-        .filter((r) => r.groupId === group.groupId)
-        .sort((a, b) => a.id - b.id)
-    let limit = 0
-    for (const row of rows) {
-        if (!homeCondition(row.unlockCondition, state)) break
-        ensure(Number.isInteger(row.addNum) && row.addNum >= 0, 'Invalid building limit', ErrorCode.GameConfig)
-        limit += row.addNum
-    }
+    const limit = buildingGroupLimit(tables, state, group.groupId)
     const used = state.home.builds.filter(
         (b) => b.guid !== ignoreGuid && tables.find('home_building', b.build_id)?.groupId === group.groupId,
     ).length
-    ensure(used < limit, 'Building group limit reached')
+    ensure(used < limit, 'Building group limit reached', ErrorCode.HomeBuildLocateNumMax)
     return group
 }

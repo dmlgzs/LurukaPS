@@ -24,6 +24,38 @@ function fixture(name) {
 }
 const limit = { code: ErrorCode.ProductNumOverLimit }
 
+test('6110 reserves the home-level building allowance through completion and collection', () => {
+    const f = fixture('current-building-allowance')
+    try {
+        const start = () => f.call('ProductStart', { build_guid: 1, product_id: 710000, count: 1 })
+        const inventory = () => f.state().home.inventory.find((row) => row.build_id === 10000)
+        assert.equal(f.state().home.level, 10)
+        assert.equal(inventory().total_num, 1)
+        const initial = f.state()
+        assert.throws(start, limit)
+        assert.deepEqual(f.state(), initial)
+        f.edit((state) => {
+            state.home.level = 15
+        })
+        start()
+        const job = f.job()
+        assert.throws(start, limit)
+        f.call('ProductCancel', { guid: 1, product_guids: [job.guid] })
+        assert.equal(f.bag(300000), 1000)
+        start()
+        f.advance(f.job().seconds)
+        assert.throws(start, limit)
+        f.call('ProductFinish', { guid: 1, is_all: true })
+        assert.equal(inventory().total_num, 2)
+        assert.equal(inventory().used_num, 1)
+        assert.throws(start, limit)
+        assert.equal(f.bag(300000), 985)
+        assert.equal(f.bag(317001), 15)
+    } finally {
+        f.close()
+    }
+})
+
 test('6110 refuses an owned saddle even without craft history and preserves paid work from before the grant', () => {
     const f = fixture('production-owned-saddle')
     try {

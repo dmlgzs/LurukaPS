@@ -9,7 +9,7 @@ import { homeCondition } from '../home-grid.js'
 import { parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { productionSeconds } from '../production-time.js'
-import { requireProductionCapacity } from '../production-limits.js'
+import { requireProductionCapacity, requireBuildingOutputCapacity } from '../production-limits.js'
 import { ownedMountSaddles } from '../mounts.js'
 import { rememberProduction } from '../recent-production.js'
 import { accessoryProductionPlan } from '../accessory-production.js'
@@ -117,6 +117,7 @@ export function registerProduction(on, tables) {
         )
         const rewards = parseRewards(recipe.rewardId)
         ensure(rewards.length > 0, 'Recipe uses unresolved reward logic', ErrorCode.HomeNoProductConf)
+        requireBuildingOutputCapacity(tables, c.state, rewards[0], r.count)
         // HomeUtil.CheckBuildCanProduct checks the saddle reward itself.
         // A chest or GM grant has no corresponding production count.
         for (const reward of rewards) {
