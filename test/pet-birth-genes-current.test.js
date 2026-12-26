@@ -85,7 +85,10 @@ test('actual wild capture seals difficulty genes, upgrades invalid uncaught prev
             return f.protocol.decode(e.rsp, p.payload)
         },
         scan = () =>
-            read('SyncCatchPetInfo', f.call('GetCatchPetInfo', { tar_id: [id], day_weather: 1, reason: 1 })).pets[0],
+            read(
+                'SyncCatchPetInfo',
+                f.call('GetCatchPetInfo', { tar_id: [id], day_weather: 1, reason: 1, pet_len_id: 7 }),
+            ).pets[0],
         snapshot = () => ({
             state: structuredClone(f.state()),
             sql: f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),

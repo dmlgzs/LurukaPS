@@ -38,8 +38,19 @@ function count(saved, type) {
     ensure(Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff, 'Invalid catch attempt count', ErrorCode.GameConfig)
     return n
 }
-export function catchAttemptSnapshot(c, id) {
+export function catchAttemptSnapshot(c, id, sparse = false) {
     const saved = row(c, id).saved
+    // 11031 without a lens sends only attempted card colors. The client
+    // defaults missing entries to zero and indexes them by color, not player.
+    if (sparse) {
+        if (!saved) return []
+        const entries = []
+        for (const type of cardTypes(c.tables)) {
+            const attempts = count(saved, type)
+            if (attempts) entries.push({ catch_color: type, catch_times: attempts, player_id: 0 })
+        }
+        return entries
+    }
     return cardTypes(c.tables).map((type) => ({
         catch_color: type,
         catch_times: count(saved, type),

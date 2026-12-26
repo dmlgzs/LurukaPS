@@ -48,8 +48,9 @@ test('current-client catch probability and real failure share scoped history, im
         id = ((3n << 56n) | BigInt(objectId)).toString(),
         cardId = 1000001
     const query = () => read('KiboCatchProbability', call('KiboCatchProbability', { cardId, objId: id })).probability
-    const scan = () =>
-        read('SyncCatchPetInfo', call('GetCatchPetInfo', { tar_id: [id], day_weather: 1, reason: 1 })).pets[0]
+    const scan = (pet_len_id = 0) =>
+        read('SyncCatchPetInfo', call('GetCatchPetInfo', { tar_id: [id], day_weather: 1, reason: 1, pet_len_id }))
+            .pets[0]
     const reserve = (label) =>
         read('CatchPetCard', call('CatchPetCard', { is_create: true, item_id: cardId, client_param: label })).catch_key
     const catchRequest = (key) => ({ tar_id: id, item_id: cardId, catch_key: key, day_weather: 1 })
@@ -117,7 +118,14 @@ test('current-client catch probability and real failure share scoped history, im
         }
         admit()
         assert(enemyDefinition(tables, state(), id))
-        scan()
+        const bare = scan()
+        assert.equal(bare.uuid, id)
+        assert.equal(bare.grade ?? 0, 0)
+        assert.equal(bare.rank ?? 0, 0)
+        assert.deepEqual(bare.gene_infos, [])
+        assert.deepEqual(bare.comprehension, [])
+        assert.deepEqual(bare.catch_pet_times, [])
+        assert.equal(state().petCatchPreviews?.[id], undefined)
         const base = query()
         assert(base > 0 && base < 10000, `actual target probability ${base}`)
         let randomCalls = 0
@@ -159,7 +167,12 @@ test('current-client catch probability and real failure share scoped history, im
         assert.equal(retried.rand_rate, failed.rand_rate)
         assert.equal(randomCalls, rolls)
         assert.equal(count(), 1)
-        assert.equal(scan().catch_pet_times.find((r) => r.catch_color === 1).catch_times, 1)
+        assert.deepEqual(scan().catch_pet_times, [{ catch_color: 1, catch_times: 1, player_id: 0 }])
+        assert.equal(state().petCatchPreviews?.[id], undefined)
+        const lens = scan(7)
+        assert.equal(lens.comprehension.length, 6)
+        assert.deepEqual(scan().comprehension, [])
+        assert.deepEqual(scan(7), lens)
         assert(query() >= base, 'new query includes current soft pity')
         call('CatchPetPlayOver', { tar_id: id, day_weather: 1 })
         const cancel = (catch_key) =>
@@ -210,7 +223,8 @@ test('current-client catch probability and real failure share scoped history, im
         call('EnterWorldMap', { map_id: 100, point_id: 10045 })
         call('MapLoadFinish')
         admit()
-        scan()
+        assert.deepEqual(scan().catch_pet_times, [])
+        scan(7)
         assert.notDeepEqual(
             state().petCatchPreviews[id].capture_scope,
             oldScope,

@@ -79,8 +79,11 @@ test('new GM flash-star and a confirmed flash catch preview publish protected ge
         gm = (...args) => f.call('GMCommand', modelCommand('give', args)),
         id = ((3n << 56n) | 200940n).toString(),
         scan = () =>
-            decode(f, 'SyncCatchPetInfo', f.call('GetCatchPetInfo', { tar_id: [id], day_weather: 1, reason: 1 }))
-                .pets[0]
+            decode(
+                f,
+                'SyncCatchPetInfo',
+                f.call('GetCatchPetInfo', { tar_id: [id], day_weather: 1, reason: 1, pet_len_id: 7 }),
+            ).pets[0]
     try {
         const before = snapshot(f),
             type = f.protocol.byName.get('CSProtoGMCommandsSync').rsp

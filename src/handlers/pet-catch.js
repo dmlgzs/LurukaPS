@@ -295,10 +295,21 @@ export function registerPetCatch(on, policy = catchPolicy) {
         const ids = r.tar_id ?? []
         ensure(ids.length > 0 && ids.length <= 64, 'Invalid catch target list')
         ensure(Number.isInteger(r.day_weather) && r.day_weather >= 0 && r.day_weather <= 100, 'Invalid catch weather')
-        if (policy.strategy === 'current-client') combatState(c.state, c.now)
+        const current = policy.strategy === 'current-client'
+        const scan = current && r.reason === 1 && !r.pet_len_id
+        let needsRuntime = current
         const rows = [...new Set(ids)].flatMap((id) => {
             const resolved = target(c, id, true)
-            return resolved ? [info(c, resolved, r.pet_len_id ?? 0, policy.strategy === 'current-client')] : []
+            if (!resolved) return []
+            // RealTimePetCatchInstance sends GCPIR_SCAN for all nearby wild
+            // targets. No lens means no specimen, even on a repeated scan.
+            if (scan && !resolved.customizedId && BigInt(resolved.id) >> 56n === 3n)
+                return [{ uuid: resolved.id, catch_pet_times: catchAttemptSnapshot(c, resolved.id, true) }]
+            if (needsRuntime) {
+                combatState(c.state, c.now)
+                needsRuntime = false
+            }
+            return [info(c, resolved, r.pet_len_id ?? 0, current)]
         })
         c.pushBefore('CSProtoSyncCatchPetInfo', { pets: rows, reason: r.reason ?? 0 })
         return {}
