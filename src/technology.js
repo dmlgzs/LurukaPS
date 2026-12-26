@@ -90,6 +90,13 @@ export function technologyType(tables, state, type) {
     const { levels } = technologyState(tables, state)
     return { type, list: nodes.map((node) => technologyNode(node, levels[node.tree.id])) }
 }
+// 6205 updates the client dictionary by subType. First-open changes no
+// currency, so omit the point field and leave the point-change mode off.
+export function technologyFirstOpenSync(tables, state, id) {
+    const node = technologyCatalog(tables).byId.get(id)
+    const record = state.home.technology.levels[id]
+    return { info: { list: [{ type: node.tree.category, list: [technologyNode(node, record)] }] } }
+}
 export function technologyPayload(tables, state) {
     const points = technologyPoints(tables, state)
     const { levels } = state.home.technology

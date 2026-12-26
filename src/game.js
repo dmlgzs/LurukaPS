@@ -409,7 +409,7 @@ import { collectionDue, settleCollections, retimeCollections } from './home-coll
 import { simpleProductionDue, settleSimpleProducts, simpleProductSnapshot } from './simple-production.js'
 import { hasCaptureCardReward } from './capture-card-stock.js'
 import { registerTechnology } from './handlers/technology.js'
-import { technologyPoints } from './technology.js'
+import { technologyFirstOpenSync, technologyPoints } from './technology.js'
 import { registerBuildingPlacement } from './handlers/buildings.js'
 import { registerFarming } from './handlers/farming.js'
 import { registerFarmWorkers } from './handlers/farm-workers.js'
@@ -3270,16 +3270,24 @@ export class Game {
                 // Building this message settles technology and fills defaults in
                 // place. A battle report still shares its home with saved data.
                 if (battleReport && (state.homeRevision || 0) !== homeRevision) state.home = copyData(state.home)
-                const homeSync =
-                    (state.homeRevision || 0) !== homeRevision
-                        ? [
-                              this.packet('CSProtoHomeSync', {
-                                  ...homePayload(this.tables, state),
-                                  del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
-                                  del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
-                              }),
-                          ]
-                        : []
+                const homeSync = []
+                // Any other home change (including newly learned automatic
+                // nodes) still needs the complete 6102 before the reply.
+                if (context.openedTechnologyId && state.homeRevision === homeRevision + 1)
+                    homeSync.push(
+                        this.packet(
+                            'CSProtoHomeTechnologyTypeSync',
+                            technologyFirstOpenSync(this.tables, state, context.openedTechnologyId),
+                        ),
+                    )
+                else if ((state.homeRevision || 0) !== homeRevision)
+                    homeSync.push(
+                        this.packet('CSProtoHomeSync', {
+                            ...homePayload(this.tables, state),
+                            del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
+                            del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
+                        }),
+                    )
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}

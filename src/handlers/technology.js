@@ -13,11 +13,13 @@ export function registerTechnology(on, tables) {
         ensureHome(tables, c.state)
         const tech = technologyState(tables, c.state),
             tree = tables.find('home_technology_tree', r.subType)
-        ensure(tree && tree.category === r.type, 'Technology does not belong to category')
+        ensure(tree, 'Unknown technology node', ErrorCode.HomeTechnologyConfIdNone)
+        ensure(tree.category === r.type, 'Technology does not belong to category', ErrorCode.HomeNotFoundTechnology)
         const record = tech.levels[tree.id]
-        ensure(record?.level > 0, 'Technology is not unlocked')
+        ensure(record?.level > 0, 'Technology is not unlocked', ErrorCode.HomeTechnologyLevelUnlock)
         if (record.isOpened !== true) {
             record.isOpened = true
+            c.openedTechnologyId = tree.id
             c.state.homeRevision = (c.state.homeRevision || 0) + 1
         }
         return {}

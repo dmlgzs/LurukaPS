@@ -4,6 +4,51 @@ import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { playerDataWire } from '../src/player-data-wire.js'
 import { savedRow } from './helpers/committed-player.js'
 
+test('6207 commits a single 6205 before ACK and preserves full 6102 for concurrent unlocks', () => {
+    const f = petModelFixture('current-technology-open')
+    const { protocol, call } = f,
+        encode = protocol.encode
+    const open = () => call('HomeTechnologyFirstOpen', { type: 1, subType: 11005 })
+    const relevant = (packets) => packets.map((p) => p.id).filter((id) => [6102, 6205, 6207].includes(id))
+    try {
+        call('GMCommand', modelCommand('level', [6]))
+        const before = f.state().home.technology
+        assert.equal(before.levels[11005].isOpened, false)
+        protocol.encode = function (type, ...args) {
+            if (type === protocol.byId.get(6205).rsp) throw Error('first-open-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(open, /first-open-codec/)
+        protocol.encode = encode
+        assert.deepEqual(f.state().home.technology, before)
+        const packets = open()
+        assert.deepEqual(relevant(packets), [6205, 6207])
+        const { info, sync_type } = protocol.decode(
+            protocol.byId.get(6205).rsp,
+            packets.find((p) => p.id === 6205).payload,
+        )
+        assert.notEqual(sync_type, 1)
+        assert.equal(info.list.length, 1)
+        assert.equal(info.list[0].type, 1)
+        assert.deepEqual(
+            info.list[0].list.map((n) => [n.subType, n.subLevel, n.maxSubLevel, n.isOpened]),
+            [[11005, 1, 1, true]],
+        )
+        assert.equal(f.state().home.technology.spent, before.spent)
+        assert.deepEqual(relevant(open()), [6207])
+        const login = call('EnterGame', { open_id: f.name }, {})
+        const tech = protocol.decode(protocol.byId.get(6102).rsp, login.find((p) => p.id === 6102).payload).technology
+        assert.equal(tech.list.flatMap((group) => group.list).find((n) => n.subType === 11005).isOpened, true)
+        f.store.transact(f.session.id, 0, (state) => {
+            state.player.basic_info.lv = 10
+        })
+        assert.deepEqual(relevant(call('HomeTechnologyFirstOpen', { type: 2, subType: 22010 })), [6102, 6207])
+    } finally {
+        protocol.encode = encode
+        f.store.close()
+    }
+})
+
 test('current shared technology wallet survives earning study rollback and relog without legacy currency205 publication', () => {
     const f = petModelFixture('technology-currency-wire-current'),
         { protocol } = f,
