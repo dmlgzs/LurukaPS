@@ -42,6 +42,7 @@ test('6554 reconciles the workbenches as one batch and leaves unselected output 
         const result = f.protocol.decode(f.protocol.byId.get(6554).rsp, packets.find((p) => p.id === 6554).payload)
         assert.equal(result.base.length, 1)
         assert.equal(result.base[0].award.rewards.find((r) => r.itemid === 350000).itemnum, 3)
+        assert.equal(result.base[0].award.rewards.find((r) => r.itemid === 350000).display_items[0].itemnum, 3)
         assert.equal(f.bag(350000), before + 3)
         assert.equal(f.state().home.craftCounts[302001], 3)
         assert.equal(homeAggregateClaimCount(f.state()), 1)
@@ -165,6 +166,15 @@ test('current remote6554 claims farm and production in one transaction and credi
             [8, 16],
         )
         assert.equal(response.base.find((row) => row.type === 8).award.rewards.length, 2)
+        const gear = response.base.find((row) => row.type === 8).award.rewards
+        assert.equal(new Set(gear.map((r) => r.guid)).size, 2)
+        for (const r of gear) {
+            assert.equal(r.itemtype, 15)
+            assert.equal(r.display_items.length, 1)
+            assert.equal(r.display_items[0].itemid, r.itemid)
+            assert(!r.display_items[0].guid || r.display_items[0].guid === '0')
+            assert.equal(f.state().ornaments.find((o) => String(o.guid) === r.guid).id, r.itemid)
+        }
         assert.equal(f.state().ornaments.length, (before.ornaments ?? []).length + 2)
         assert.equal(homeAggregateClaimCount(f.state()), 10, 'one multi-building click is one accepted batch')
         assert.equal(target.target_progress[0].condition_val, 10)

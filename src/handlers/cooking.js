@@ -2,7 +2,7 @@ import { ErrorCode } from '../error-codes.js'
 import { ownedProduction, refreshProductionQueues } from '../production-claims.js'
 import { spend } from '../inventory.js'
 import { productionSeconds } from '../production-time.js'
-import { ensure, syncPlayer } from './common.js'
+import { ensure } from './common.js'
 import { cookingRecipe, cookingSelection, cookingOutcomes, cookingRequestReceipt } from '../cooking.js'
 import { homeCondition } from '../home-grid.js'
 import { rememberProduction } from '../recent-production.js'
@@ -99,7 +99,6 @@ export function registerCooking(on, tables) {
         rememberProduction(tables, home, build, product, recipe.id)
         receipt.commit()
         refreshProductionQueues(c)
-        syncPlayer(c, { sbag_infos: c.state.player.sbag_infos })
         return { rewards: [] }
     })
 }

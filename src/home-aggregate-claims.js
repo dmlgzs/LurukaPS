@@ -7,6 +7,7 @@ import { claimFarmStorage } from './farm-storage.js'
 import { collectionClaimTargets, claimCollectionStock, mergeCollectionRewards } from './collection-claims.js'
 import { ensureCollectionData } from './home-collection.js'
 import { rewardSource } from './reward-source.js'
+import { displayRewards } from './reward-display.js'
 import { recordHomeAggregateClaim } from './home-aggregate-progress.js'
 
 function targets(c, guids) {
@@ -96,7 +97,7 @@ export function claimAllBuildRewards(c, request) {
     const base = [...groups].map(([type, group]) => ({
         type,
         award: {
-            rewards: mergeCollectionRewards(group.rewards),
+            rewards: displayRewards(c.tables, mergeCollectionRewards(group.rewards)),
             ...(group.sources.size === 1 && !group.unspecified ? { src: [...group.sources][0] } : {}),
         },
     }))

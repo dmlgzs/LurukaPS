@@ -3,7 +3,8 @@ import { sealForgeProgressSource } from '../forge-progress.js'
 import { productionTables } from '../production-tables.js'
 import { productionMaterials } from '../production-materials.js'
 import { qualityProductionRecipe } from '../cooking.js'
-import { ensure, syncPlayer } from './common.js'
+import { ensure } from './common.js'
+import { displayRewards } from '../reward-display.js'
 import { homeCondition } from '../home-grid.js'
 import { parseRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
@@ -171,17 +172,14 @@ export function registerProduction(on, tables) {
         h.productionJobs[b.guid] = jobs
         rememberProduction(tables, h, b, recipe)
         refreshProductionQueues(c)
-        syncPlayer(c, {
-            basic_info: c.state.player.basic_info,
-            attr_infos: c.state.player.attr_infos,
-            sbag_infos: c.state.player.sbag_infos,
-        })
         return { rewards: [] }
     })
     for (const cancel of [false, true])
         on(cancel ? 'ProductCancel' : 'ProductFinish', (c, r) => {
             const result = claimProductionStock(c, r, { cancel })
-            syncPlayer(c)
+            // Project the final cards only after grants and refunds settle.
+            // Game dispatch publishes inventory and instances before the ACK.
+            result.reward.rewards = displayRewards(c.tables, result.reward.rewards)
             return result
         })
 }

@@ -62,6 +62,7 @@ test('6111 uses table production source for partial and final workbench harvests
         const partial = f.finish()
         assert.equal(partial.reward.src, 37)
         assert.equal(partial.reward.rewards.find((i) => i.itemid === 350000).itemnum, 1)
+        assert.equal(partial.reward.rewards.find((i) => i.itemid === 350000).display_items[0].itemnum, 1)
         assert.equal(stock(f.state(), 350000), 1)
         assert.throws(() => f.finish(), /No finished/)
         f.advance(6)
@@ -190,6 +191,10 @@ test('6112 marks mixed completed output and unfinished refunds with cancellation
         assert.equal(result.reward.src, 38)
         assert.equal(result.reward.rewards.find((i) => i.itemid === 350000).itemnum, 1)
         assert.equal(result.reward.rewards.find((i) => i.itemid === 300000).itemnum, 6)
+        for (const row of result.reward.rewards) {
+            assert.equal(row.display_items[0].itemnum, row.itemnum)
+            assert.equal(row.sort_arg1, tables.find('common_item', row.itemid).rarity)
+        }
         assert.equal(stock(f.state(), 350000), 1)
         assert.equal(stock(f.state(), 300000), 27)
         assert.equal(f.state().home.craftCounts[302001], 1)
