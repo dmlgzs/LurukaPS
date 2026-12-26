@@ -8,6 +8,7 @@ import { readDraftField } from './query-draft.js'
 import { preparedSystemAccess } from './system-access.js'
 
 const policy = JSON.parse(fs.readFileSync(new URL('../configs/activity-policy.json', import.meta.url)))
+export const ACTIVITY_SYSTEM_ID = 34
 
 // Shared with condition 32005. These windows retain the user's explicit offline
 // scheduling policy; they are not recovered official server calendar values.
@@ -34,7 +35,7 @@ export function activityConditionUnlocked(condition, state) {
 }
 
 export function activitySystemUnlocked(tables, state) {
-    const system = tables.find('system_unlock', 34)
+    const system = tables.find('system_unlock', ACTIVITY_SYSTEM_ID)
     ensure(system, 'Activity system unlock configuration unavailable', ErrorCode.GameConfig)
     const prepared = preparedSystemAccess(tables, state, system.id)
     return prepared === undefined ? homeCondition(system.unlockCondi, state) : prepared
@@ -53,13 +54,13 @@ export function activityUnlocked(row, state, tables, systemGate) {
 
 // GameEventData.IsValid (current IL0601b946) checks unlock and time;
 // IsGuideTaskFinished is a separate gate and must not replace this condition.
-export function activityValid(tables, row, state, now) {
+export function activityValid(tables, row, state, now, systemGate) {
     if (!row) return false
     // OnSocket_10400 creates the event store solely from published confs. An
     // unavailable guide is omitted there, so ActivityOpenCond.TryGet also fails.
     if (activityGuideIssues(tables, row).length) return false
     const window = activityWindow(tables, row, now)
-    return now >= window.start_time && now <= window.end_time && activityUnlocked(row, state, tables)
+    return now >= window.start_time && now <= window.end_time && activityUnlocked(row, state, tables, systemGate)
 }
 
 export function cultivationGuideDungeon(tables, groupId) {

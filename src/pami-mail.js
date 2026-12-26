@@ -6,8 +6,9 @@ import { homeCondition } from './home-grid.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import policy from '../configs/pami-mail-policy.json' with { type: 'json' }
-import { activityValid } from './activity-access.js'
-import { preparedSystemAccess } from './system-access.js'
+import { ACTIVITY_SYSTEM_ID, activityValid } from './activity-access.js'
+import { preparedSystemAccess, preparedSystemFlags } from './system-access.js'
+import { heroView } from './roster-draft.js'
 const catalogs = new WeakMap()
 const warned = new Set()
 function warnRejected(row, reasons) {
@@ -77,7 +78,33 @@ function catalog(tables) {
         ensure(systems.has(category.systemId), 'Pami category unlock configuration missing', ErrorCode.GameConfig)
         letters.set(row.id, { ...row, group, category, first, rules })
     }
-    const result = { tables, letters, groups, categories, texts, replies, systems, rejected, events }
+    const taskIds = new Set(),
+        activityIds = new Set(),
+        heroIds = new Set()
+    for (const row of letters.values()) {
+        for (const [kind, id] of row.rules) {
+            if (kind === 2007) taskIds.add(id)
+            if (kind === 32005) activityIds.add(id)
+            if (kind === 13000) heroIds.add(id)
+        }
+    }
+    const systemIds = [...new Set([...categories.values()].map((category) => category.systemId))]
+    if (activityIds.size && !systemIds.includes(ACTIVITY_SYSTEM_ID)) systemIds.push(ACTIVITY_SYSTEM_ID)
+    const result = {
+        tables,
+        letters,
+        groups,
+        categories,
+        texts,
+        replies,
+        systems,
+        rejected,
+        events,
+        systemIds,
+        taskIds: [...taskIds],
+        activityIds: [...activityIds],
+        heroIds: [...heroIds],
+    }
     catalogs.set(tables, result)
     return result
 }
@@ -99,9 +126,6 @@ function stateData(state) {
     )
     return data
 }
-function permanentHero(state, id) {
-    return state.player.heros_info.heros.find((h) => h.conf_id === id && !h.trail)
-}
 function categoryUnlocked(data, state, category) {
     const system = data.systems.get(category.systemId)
     ensure(system, 'Pami category system configuration missing', ErrorCode.GameConfig)
@@ -111,8 +135,8 @@ function categoryUnlocked(data, state, category) {
 function unlocked(data, state, row) {
     return categoryUnlocked(data, state, row.category)
 }
-function eligible(data, state, row, now, completionPolicy) {
-    if (!unlocked(data, state, row)) return false
+function eligible(facts, ledger, row, now, completionPolicy) {
+    if (!facts.access.get(row.category.systemId)) return false
     return row.rules.every(([kind, ...p]) => {
         if (kind === 13000) {
             ensure(
@@ -120,49 +144,43 @@ function eligible(data, state, row, now, completionPolicy) {
                 'Invalid Pami favorability condition',
                 ErrorCode.PamiLetterTextConfFail,
             )
-            const h = permanentHero(state, p[0])
+            const h = facts.heroes.get(p[0])
             return !!h && h.favorability_lv >= p[1]
         }
         if (kind === 2007) {
             ensure(p.length === 1 && p[0] > 0, 'Invalid Pami task condition', ErrorCode.PamiLetterTextConfFail)
-            return (state.taskRecords ?? []).some((r) => r.task_id === p[0] && r.count > 0)
+            return facts.tasks.has(p[0])
         }
-        if (kind === 32005) return activityValid(data.tables, data.tables.find('game_events', p[0]), state, now)
+        if (kind === 32005) return facts.activities.has(p[0])
         ensure(p.length === 1 && p[0] > 0, 'Invalid Pami predecessor condition', ErrorCode.PamiLetterTextConfFail)
         if (completionPolicy === 'closed') return false
-        const previous = stateData(state).letters[p[0]]
+        const previous = ledger.letters[p[0]]
         return previous?.completed_at !== undefined && previous.completed_at <= now
     })
 }
-function signature(data, state, now) {
-    const heroes = new Map(
-        readDraftField(state.player, 'heros_info')
-            .heros.filter((h) => !h.trail)
-            .map((h) => [h.conf_id, h]),
-    )
-    const gates = [...data.categories.values()].map((c) => (categoryUnlocked(data, state, c) ? 1 : 0))
-    const favor = [...data.groups.values()]
-        .filter((g) => g.heroId > 0)
-        .map((g) => heroes.get(g.heroId)?.favorability_lv ?? 0)
-    const taskIds = [
-        ...new Set([...data.letters.values()].flatMap((r) => r.rules.filter((t) => t[0] === 2007).map((t) => t[1]))),
-    ]
-    const activityIds = [
-        ...new Set([...data.letters.values()].flatMap((r) => r.rules.filter((t) => t[0] === 32005).map((t) => t[1]))),
-    ]
-    return (
-        gates.join(',') +
-        '/' +
-        favor.join(',') +
-        '/' +
-        taskIds
-            .map((id) => ((state.taskRecords ?? []).some((r) => r.task_id === id && r.count > 0) ? 1 : 0))
-            .join(',') +
-        '/' +
-        activityIds
-            .map((id) => Number(activityValid(data.tables, data.tables.find('game_events', id), state, now)))
-            .join(',')
-    )
+// Resolve dependencies once per observation. Never cache a player's mutable
+// unlock projection or a live activity window across requests.
+function deliveryFacts(data, state, now) {
+    const { tables, systemIds, heroIds, taskIds, activityIds } = data
+    const access =
+        preparedSystemFlags(tables, state, systemIds) ??
+        new Map(systemIds.map((id) => [id, homeCondition(data.systems.get(id).unlockCondi, state)]))
+    const heroes = new Map()
+    for (const h of heroView(state)) if (!h.trail && !h.trial && !h.is_trial && !h.abyss) heroes.set(h.conf_id, h)
+    const tasks = new Set(),
+        activities = new Set()
+    if (taskIds.length)
+        for (const row of readDraftField(state, 'taskRecords') ?? []) if (row.count > 0) tasks.add(row.task_id)
+    const gate = () => access.get(ACTIVITY_SYSTEM_ID) === true
+    for (const id of activityIds)
+        if (activityValid(tables, tables.find('game_events', id), state, now, gate)) activities.add(id)
+    const key = [
+        systemIds.map((id) => Number(access.get(id))).join(','),
+        heroIds.map((id) => heroes.get(id)?.favorability_lv ?? 0).join(','),
+        taskIds.map((id) => Number(tasks.has(id))).join(','),
+        activityIds.map((id) => Number(activities.has(id))).join(','),
+    ].join('/')
+    return { access, heroes, tasks, activities, key }
 }
 // TODO(pami-12082-official-completion): conservative local compatibility policy.
 // The local condition evaluator was not recovered. Reading alone never finishes
@@ -209,7 +227,8 @@ export function preparePamiMail(tables, state, now, options = {}) {
     const data = catalog(tables),
         ledger = stateData(state),
         mode = completionMode(options),
-        sig = signature(data, state, now) + '/' + ledger.revision + '/' + mode
+        facts = deliveryFacts(data, state, now),
+        sig = facts.key + '/' + ledger.revision + '/' + mode
     if (ledger.observed === sig) return false
     let changed = false
     if (mode !== 'closed')
@@ -222,9 +241,9 @@ export function preparePamiMail(tables, state, now, options = {}) {
             }
         }
     for (const row of data.letters.values()) {
-        if (ledger.letters[row.id] || !eligible(data, state, row, now, mode)) continue
+        if (ledger.letters[row.id] || !eligible(facts, ledger, row, now, mode)) continue
         ensure(now + row.time <= 0xffffffff, 'Pami delivery time exhausted', ErrorCode.GameConfig)
-        const hero = permanentHero(state, row.group.heroId)
+        const hero = facts.heroes.get(row.group.heroId)
         ledger.letters[row.id] = {
             mail_id: row.id,
             hero_id: hero?.guid ?? '0',
@@ -237,7 +256,7 @@ export function preparePamiMail(tables, state, now, options = {}) {
         changed = true
     }
     if (changed) ledger.revision++
-    ledger.observed = signature(data, state, now) + '/' + ledger.revision + '/' + mode
+    ledger.observed = changed ? facts.key + '/' + ledger.revision + '/' + mode : sig
     return changed
 }
 function visible(data, entry, now) {
@@ -282,28 +301,26 @@ function visible(data, entry, now) {
 export function pamiMailSnapshot(tables, state, now) {
     const data = catalog(tables),
         ledger = stateData(state)
+    const buckets = new Map([...data.categories.keys()].map((id) => [id, []]))
+    for (const e of Object.values(ledger.letters)) {
+        const row = data.letters.get(e.mail_id)
+        if (!row || (!visible(data, e, now) && now >= e.timestamp + row.time)) continue
+        buckets.get(row.category.id).push({
+            mail_id: e.mail_id,
+            hero_id: e.hero_id,
+            reply: e.reply.map((r) => ({ ...r })),
+            latest_read: e.latest_read,
+            timestamp: e.timestamp,
+            reward: [...e.reward],
+            args: e.args ?? [],
+        })
+    }
     return {
-        mail_tab: [...data.categories.keys()]
-            .sort((a, b) => a - b)
-            .map((mail_type) => ({
+        mail_tab: [...buckets]
+            .sort(([a], [b]) => a - b)
+            .map(([mail_type, contents]) => ({
                 mail_type,
-                contents: Object.values(ledger.letters)
-                    .filter(
-                        (e) =>
-                            data.letters.has(e.mail_id) &&
-                            (visible(data, e, now) || now < e.timestamp + data.letters.get(e.mail_id).time) &&
-                            data.letters.get(e.mail_id).category.id === mail_type,
-                    )
-                    .sort((a, b) => a.mail_id - b.mail_id)
-                    .map((e) => ({
-                        mail_id: e.mail_id,
-                        hero_id: e.hero_id,
-                        reply: e.reply.map((r) => ({ ...r })),
-                        latest_read: e.latest_read,
-                        timestamp: e.timestamp,
-                        reward: [...e.reward],
-                        args: e.args ?? [],
-                    })),
+                contents: contents.sort((a, b) => a.mail_id - b.mail_id),
             })),
     }
 }
@@ -331,8 +348,8 @@ export function notifyPamiSystemUnlock(c, ids) {
     const changedHero = takePamiHeroChange(c.state)
     if (!changedHero && !ids.length) return false
     if (!changedHero) {
-        const systems = new Set([...catalog(c.tables).categories.values()].map((row) => row.systemId))
-        if (!ids.some((id) => systems.has(id))) return false
+        const systems = catalog(c.tables).systemIds
+        if (!ids.some((id) => systems.includes(id))) return false
     }
     if (c.state.pamiMail !== undefined) c.state.pamiMail = structuredClone(c.state.pamiMail)
     const changed = preparePamiMail(c.tables, c.state, c.now)
