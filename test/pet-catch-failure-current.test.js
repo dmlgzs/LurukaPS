@@ -12,10 +12,35 @@ import { Game } from '../src/game.js'
 import { modelCommand } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { calculatePetCatchRate, currentPetCatchInputs } from '../src/pet-catch-rate.js'
+import { catchRollPercent } from '../src/pet-catch-roll.js'
 import { catchAttemptCount } from '../src/pet-catch-history.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { activeHeroFoodElements } from '../src/hero-food.js'
 import { createHash } from 'node:crypto'
+
+test('11914 quotes and 10714 draw percentages remain distinct on the two observed leaf camel hits', () => {
+    const tables = new Tables(configuration().tables)
+    const card = tables.get('pet_catchitem').find((row) => row.type === 1)
+    const pet = tables.find('pet', 500035)
+    // 20261212034611, 11914 lines 20/110, 10714 lines 46/148, 6517 line 142.
+    // Full HP, capped power and survey 1 reconstruct the quote, not a claim
+    // about the precise balance of this account.
+    const input = {
+        level: 9,
+        hp: 1,
+        maxHp: 1,
+        modulus: pet.catchModulus,
+        radian: pet.catchRadianModulus,
+        power: 22,
+        survey: 1,
+        difficulty: 1,
+        monsterType: 3,
+    }
+    const first = calculatePetCatchRate(tables, card, { ...input, used: 0 })
+    const second = calculatePetCatchRate(tables, card, { ...input, used: 1 })
+    assert.deepEqual([first, second], [9180, 9639])
+    assert.deepEqual([catchRollPercent(first, 9763), catchRollPercent(second, 5357)], [97.63, 53.57])
+})
 
 test('current-client catch probability and real failure share scoped history, immutable receipts and atomic rollback', () => {
     const settings = { ...policy, strategy: 'current-client', currentModel: { ...policy.currentModel, approved: true } }
@@ -150,6 +175,8 @@ test('current-client catch probability and real failure share scoped history, im
         protocol.encode = encode
         const failed = catchPet(key)
         assert.equal(failed.success, false)
+        assert.equal(failed.rand_rate, Math.fround(99.99))
+        assert.equal(state().petCatchCards[key].result.probability, base)
         assert.equal(failed.guid, '0')
         assert.deepEqual(failed.rewards.rewards, [])
         assert.equal(state().pets.length, before.state.pets.length)
@@ -236,6 +263,7 @@ test('current-client catch probability and real failure share scoped history, im
         game.rng = () => 0
         const success = catchPet(successKey)
         assert.equal(success.success, true)
+        assert.equal(success.rand_rate, 0)
         assert(state().pets.some((p) => p.guid === success.guid))
         assert.equal(count(), 1)
         assert.equal(catchPet(successKey).guid, success.guid)

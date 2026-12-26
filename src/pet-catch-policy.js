@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { calculatePetCatchRate, currentPetCatchInputs } from './pet-catch-rate.js'
 import { catchAttemptCount } from './pet-catch-history.js'
+import { catchRollPercent } from './pet-catch-roll.js'
 import { gmCatchGuaranteed } from './gm-session-battle.js'
 import { homeBuffValues } from './home-buffs.js'
 const realtime = new WeakMap()
@@ -66,7 +67,7 @@ export function petCatchOutcome(value = policy, context = undefined) {
             value.currentModel?.approved === true &&
                 value.currentModel.roll === 'integer-basis-points' &&
                 value.currentModel.history === 'current-admitted-spawn' &&
-                value.currentModel.randRate === 'probability-ratio-realtime-only',
+                value.currentModel.randRate === 'draw-percent-realtime',
             'Current catch local model is not approved',
             ErrorCode.FunctionClosed,
         )
@@ -98,7 +99,7 @@ export function petCatchOutcome(value = policy, context = undefined) {
             'Invalid catch random result',
             ErrorCode.GameConfig,
         )
-        return { probability, success: roll < probability, randRate: probability / 10000, roll }
+        return { probability, success: roll < probability, randRate: catchRollPercent(probability, roll), roll }
     }
     ensure(
         value.strategy === 'guaranteed-success' && value.probability === 10000,

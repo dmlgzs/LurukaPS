@@ -1,6 +1,7 @@
 import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/capture-probability-progress-policy.json' with { type: 'json' }
 import { finishConditionLeaves } from './finish-condition-engine.js'
+import { catchRollPercent } from './pet-catch-roll.js'
 
 const maximum = 0xffffffffffffffffn,
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
@@ -130,7 +131,6 @@ export function recordCaptureProbability(c, cardKey) {
         !uint(result.probability) ||
         result.probability > 10000 ||
         typeof result.success !== 'boolean' ||
-        result.randRate !== result.probability / 10000 ||
         (result.success ? card.state !== 'used' : card.state !== 'failed') ||
         typeof card.target_id !== 'string' ||
         !/^[1-9]\d{0,19}$/.test(card.target_id) ||
@@ -144,7 +144,8 @@ export function recordCaptureProbability(c, cardKey) {
               result.roll < 0 ||
               result.roll > 10000 ||
               (result.roll === 10000 && result.probability !== 0) ||
-              result.success !== result.roll < result.probability)
+              result.success !== result.roll < result.probability) ||
+        result.randRate !== catchRollPercent(result.probability, result.roll)
     ) {
         diagnose('invalid-settled-card-source')
         return false
