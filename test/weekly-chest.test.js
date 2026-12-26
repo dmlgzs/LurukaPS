@@ -161,7 +161,11 @@ const itemCount = (state, id) =>
     state.player.sbag_infos.items.filter((r) => r.itemid === id).reduce((n, r) => n + r.itemnum, 0)
 function expected(box) {
     const drop = new WorldObjectCatalog(tables),
-        all = drop.drops(box.drop, () => 0)
+        all = [
+            ...drop.drops(box.drop, () => 0),
+            { itemtype: 10, itemid: 10, itemnum: 400 },
+            { itemtype: 10, itemid: 11, itemnum: 200 },
+        ]
     const merged = new Map()
     for (const r of all) {
         const key = `${r.itemtype}:${r.itemid}`

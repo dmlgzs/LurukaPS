@@ -20,7 +20,7 @@ import {
 import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
-import { staminaChestExperience } from '../stamina-chest-experience.js'
+import { grantStaminaChest, staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
 import { weeklyDungeonUnlocked, prepareWeeklyQuota, requireWeeklySystem } from '../weekly-dungeons.js'
 import { claimWeeklyChest } from '../weekly-chest.js'
@@ -153,16 +153,7 @@ function claimEntrustChest(c, times = 1) {
         }
     }
     const rewards = [...merged.values()]
-    // All current124 commission/material base pools and material challenge
-    // pools omit player XP. The current preview/cost quote is separate from
-    // dungeon.userExp (generic scene-clear metadata). Never count both.
-    ensure(
-        !rewards.some((reward) => reward.itemtype === 10 && reward.itemid === 10),
-        'Stamina chest player experience is also present in the drop pool',
-        ErrorCode.GameConfig,
-    )
-    rewards.push(experience)
-    run.rewards = grantRewards(c.tables, c.state, rewards, 0, { personalFavor })
+    run.rewards = grantStaminaChest(c, rewards, quotedCosts, personalFavor, experience)
     run.chest_claimed = true
     run.claim_times = times
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1

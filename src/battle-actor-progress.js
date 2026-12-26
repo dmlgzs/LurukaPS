@@ -53,6 +53,23 @@ export function refreshFightFavor(tables, state, now) {
     return reset
 }
 
+export function heroWithExperience(tables, state, hero, amount, actorIds) {
+    const earned = gainExperience(
+        tables.get('hero_level'),
+        state.player.basic_info.lv,
+        hero.hero_lv,
+        hero.hero_exp ?? 0,
+        amount,
+    )
+    if (!earned) return hero
+    if (earned.level !== hero.hero_lv) {
+        actorIds.add(hero.guid)
+        markAchievementSource(state, 'shared-counter')
+        markAchievementSource(state, 'hero-roster')
+    }
+    return { ...hero, hero_lv: earned.level, hero_exp: earned.exp }
+}
+
 export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, heroFavor = 0 }) {
     const { tables, state, now } = c
     const manager = readFormationManager(state)
@@ -69,19 +86,7 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
         const hero = findActor(heroes, hero_id)
         if (!hero || hero.trail || hero.trial || hero.abyss || hero.is_trial || hero.type === 2) continue
         if (heroExp || heroFavor) {
-            const experience = gainExperience(
-                tables.get('hero_level'),
-                playerLevel,
-                hero.hero_lv,
-                hero.hero_exp ?? 0,
-                heroExp,
-            )
-            let next = experience ? { ...hero, hero_lv: experience.level, hero_exp: experience.exp } : hero
-            if (next.hero_lv !== hero.hero_lv) {
-                actorIds.add(hero_id)
-                markAchievementSource(state, 'shared-counter')
-                markAchievementSource(state, 'hero-roster')
-            }
+            let next = heroWithExperience(tables, state, hero, heroExp, actorIds)
             if (heroFavor && tables.find('hero', hero.conf_id)?.favor === 1) {
                 const used = hero.fight_favorability_exp ?? 0
                 ensure(Number.isSafeInteger(used) && used >= 0, 'Invalid combat favor allowance', ErrorCode.GameConfig)

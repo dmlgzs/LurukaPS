@@ -96,6 +96,7 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
             'fixed table XP is not removed by the fee waiver',
         )
         assert(rewards.length > 1)
+        assert.equal(rewards.find((r) => r.itemtype === 10 && r.itemid === 11).itemnum, 150)
         assert.equal(instance(free).first_reward, true)
         assert.equal(f.state().entrust.records[4].first_reward_claimed, true)
         const paidOnce = structuredClone(f.state().player)
@@ -114,6 +115,7 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
         const repeat = f.reply('StaminaBoxGet', f.call('StaminaBoxGet', { box_id: box.id, times: 2 }))
         assert.equal(balance(), 0, 'a later double claim pays the configured30 per share')
         assert.equal(repeat.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 10).itemnum, 600)
+        assert.equal(repeat.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 11).itemnum, 300)
         const legacy = structuredClone(f.state())
         delete legacy.entrust.records[4].first_reward_claimed
         assert.equal(firstEntrustChestFree(legacy, f.run(), box), false, 'unproven legacy history is not reset to free')

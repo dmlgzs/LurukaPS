@@ -107,7 +107,18 @@ test('missing/bad rules,ambiguous preview,fee disagreement and numeric overflow 
 test('real material victory pays no XP until9974;two40-stamina shares award800 once with codec rollback and login idempotence', () => {
     const f = materialServerFixture('material-fee-xp-current')
     try {
+        f.store.transact(f.state().player.basic_info.id, 0, (state) => {
+            const manager = state.player.group_mgrs.find((m) => m.type === 1)
+            const control = manager.groups.find((g) => g.id === manager.cur_group).control
+            Object.assign(
+                state.player.heros_info.heros.find((h) => h.guid === control),
+                { hero_lv: 50, hero_exp: 1050 },
+            )
+        })
         f.begin(30101)
+        const member = f.run().favor_entry.members.find((row) => row.owned && !row.favor_eligible)
+        const xp = () => f.state().player.heros_info.heros.find((h) => h.guid === member.hero_guid).hero_exp
+        assert.equal(xp(), 1050)
         const beforeVictory = totalExperience(f)
         f.win()
         assert.equal(totalExperience(f), beforeVictory)
@@ -135,6 +146,12 @@ test('real material victory pays no XP until9974;two40-stamina shares award800 o
             [{ itemtype: 10, itemid: 10, itemnum: 800 }],
         )
         assert.equal(totalExperience(f), beforeVictory + 800)
+        assert.equal(value.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 11).itemnum, 400)
+        assert.equal(xp(), 1450, 'the entry protagonist receives XP even without favor')
+        assert.deepEqual(
+            f.state().player.attr_infos.attrs.find((a) => a.attr_id === 11),
+            before.player.attr_infos.attrs.find((a) => a.attr_id === 11),
+        )
         assert.equal(f.stamina(), stamina - 80)
         const earned = totalExperience(f)
         assert.deepEqual(
@@ -147,6 +164,7 @@ test('real material victory pays no XP until9974;two40-stamina shares award800 o
             [],
         )
         assert.equal(totalExperience(f), earned)
+        assert.equal(xp(), 1450)
         assert.equal(f.stamina(), stamina - 80)
     } finally {
         f.close()

@@ -3,7 +3,8 @@ import { ensure } from './handlers/common.js'
 import { getEntrustCatalog, entrustChestGivenUp } from './entrust.js'
 import { prepareWeeklyQuota, weeklyQuotaView } from './weekly-dungeons.js'
 import { WorldObjectCatalog } from './world-objects.js'
-import { parseRewards, grantRewards } from './rewards.js'
+import { parseRewards } from './rewards.js'
+import { grantStaminaChest } from './stamina-chest-experience.js'
 import { spendCurrency } from './inventory.js'
 import { dungeonFavorRewardContext } from './hero-favor-rewards.js'
 
@@ -105,9 +106,10 @@ export function claimWeeklyChest(c, request) {
     const rewards = [...combined.values()]
     // Do not fabricate favor or userExp. Only an actual currency4 drop uses
     // the user's already selected eligible-entry-hero-each LOCAL policy.
-    const personalFavor = rewards.some((r) => r.itemtype === 10 && r.itemid === 4)
-        ? dungeonFavorRewardContext(c.tables, c.state, 'weekly-chest')
-        : undefined
+    const personalFavor =
+        !c.state.sharedTeamRun || rewards.some((r) => r.itemtype === 10 && r.itemid === 4)
+            ? dungeonFavorRewardContext(c.tables, c.state, 'weekly-chest')
+            : undefined
     const mutationSource = c.mutationSourceRuntime?.prepare(c, {
         kind: 'weekly',
         run,
@@ -119,7 +121,7 @@ export function claimWeeklyChest(c, request) {
         spendCurrency(c.state, cost.itemid, cost.itemnum)
         if (cost.itemnum > 0) c.mutationSourceRuntime?.paid(c, mutationSource, index, cost)
     }
-    run.rewards = grantRewards(c.tables, c.state, rewards, 0, { personalFavor })
+    run.rewards = grantStaminaChest(c, rewards, costs, personalFavor)
     run.chest_claimed = true
     run.claim_times = 1
     run.stage_index = catalog.stages(run.entrust_id, 'weekly').at(-1).index + 1
