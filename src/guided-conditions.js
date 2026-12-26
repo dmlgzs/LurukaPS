@@ -74,8 +74,12 @@ export function guidedWorkFoodRule(id) {
     const parts = String(row?.condition ?? '')
         .split('|')
         .map(Number)
-    if (parts.length !== 2 || parts[0] !== 12211 || !Number.isSafeInteger(parts[1]) || parts[1] <= 0) return null
-    return { definition: structuredClone(row), target: guidedRequirement(id) }
+    const categories = parts.length === 2 && parts[0] === 12211
+    const dishes = parts.length === 3 && parts[0] === 15013 && Number.isSafeInteger(parts[1]) && parts[1] > 0
+    if (!categories && !dishes) return null
+    const target = parts.at(-1)
+    if (!Number.isSafeInteger(target) || target <= 0 || target !== guidedRequirement(id)) return null
+    return { definition: structuredClone(row), target }
 }
 
 export function guidedCultivatedLandRule(id) {
@@ -269,7 +273,7 @@ export function guidedConditionValue(id, state, context, providedRow) {
         return (state.home?.builds ?? []).reduce(
             (total, build) =>
                 total +
-                (build.build_type === 6
+                (build.build_type === 6 && build.locate
                     ? (build.pet_canteen?.foods ?? [])
                           .filter((food) => food.itemid === parts[1])
                           .reduce((sum, food) => sum + food.itemnum, 0)

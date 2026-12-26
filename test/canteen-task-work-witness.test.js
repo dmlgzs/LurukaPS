@@ -12,6 +12,57 @@ import policy from '../configs/production-work-policy.json' with { type: 'json' 
 const taskId = 106015,
     nodeId = 69,
     guidedId = 10048
+
+test('106010 retains four specific dishes across immediate worker feeding without restoring consumed stock', () => {
+    const f = productionWorkGameFixture('canteen-106010-current', {
+        productionWorkPolicy: policy,
+        layoutVersion: 5,
+        satiety: 0,
+    })
+    try {
+        const taskId = 106010,
+            nodeId = 195,
+            graph = new TaskGraphs(f.tables).get(taskId)
+        f.edit((s) => {
+            s.tasks = [
+                {
+                    task_id: taskId,
+                    nodes: [makeNode(graph, nodeId, s)],
+                    finish_nodes: [194],
+                    reward_nodes: [],
+                    client_trace: true,
+                    start_time: f.now(),
+                },
+            ]
+            s.taskRecords = s.taskRecords.filter((r) => r.task_id !== taskId)
+            s.taskEpochs[taskId] = 1
+        })
+        const request = { task_id: taskId, node_id: nodeId }
+        const task = () => f.state().tasks.find((t) => t.task_id === taskId)
+        f.call('TaskClientBefore', request)
+        f.start(2)
+        const packets = f.addFood(4)
+        assert.equal(f.bag(9002901), 96)
+        assert.equal(f.canteen().foods[0].itemnum, 3)
+        assert.equal(guidedConditionValue(1060116, f.state()), 3)
+        assert.equal(task().nodes[0].node_values[0], 4)
+        const sync = packets
+            .filter((p) => p.id === 9853)
+            .flatMap((p) => f.protocol.decode('SCTaskSync', p.payload).tasks ?? [])
+        assert(
+            sync.some(
+                (t) => t.task_id === taskId && t.nodes.some((n) => n.node_id === nodeId && n.node_values[0] === 4),
+            ),
+        )
+        assert.throws(() => f.call('TaskClientAfter', request), /not complete/)
+        f.call('TaskClientCondAfter', { ...request, indexes: [0] })
+        f.call('TaskClientAfter', request)
+        assert(task().finish_nodes.includes(nodeId))
+        assert.equal(f.state().taskWorkFoodWitnesses, undefined)
+    } finally {
+        f.close()
+    }
+})
 function fixture(name, { satiety = 0, active = true, before = true } = {}) {
     const f = productionWorkGameFixture(name, { satiety })
     const game = new Game(f.protocol, f.store, f.tables, {
