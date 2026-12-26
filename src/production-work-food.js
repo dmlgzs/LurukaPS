@@ -207,7 +207,7 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
 
 // Plans are immediate synchronous-transaction values, not persisted authorization.
 // Validate every physical preimage before assigning any copy-on-write branch.
-export function applyProductionFeeding(state, plan) {
+export function applyProductionFeeding(state, plan, meals, petGuid) {
     ensure(
         plan?.version === 1 &&
             typeof plan.satisfied === 'boolean' &&
@@ -321,5 +321,10 @@ export function applyProductionFeeding(state, plan) {
         })
     }
     state.home = { ...state.home, builds: state.home.builds.map((build) => replacements.get(build.guid) ?? build) }
+    // 6551 has no count field. Within a single online update, show each
+    // consumed food type once per pet, even if drawn from several tables.
+    if (meals)
+        for (const { itemId } of plan.transfers)
+            meals.set(petGuid + ':' + itemId, { pet_guid: petGuid, food_id: itemId })
     return true
 }

@@ -51,7 +51,17 @@ test('real Game work pauses without food, consumes a whole deposited dish and re
         assert.equal(completed(f.job(), f.now()), 2)
         assert.deepEqual(f.state().home.productionWork, paused)
         const foodScore = f.tables.find('food', 9002901).satietyScore
-        f.addFood()
+        const fed = f.addFood()
+        const notices = fed.filter((p) => p.id === 6551)
+        assert.equal(notices.length, 1)
+        assert.deepEqual(f.protocol.decode('cs.SCPetEatFinish', notices[0].payload), {
+            pet_guid: f.pet().guid,
+            food_id: 9002901,
+        })
+        for (const id of [6102, 6517])
+            assert(
+                fed.findIndex((p) => p.id === id) >= 0 && fed.findIndex((p) => p.id === id) < fed.indexOf(notices[0]),
+            )
         assert.equal(f.pet().work_pause, false)
         assert.equal(completed(f.job(), f.now()), 2)
         assert.equal(f.pet().satiety_val, foodScore)
@@ -90,7 +100,7 @@ test('Game food recovery, fee/progress and inventory stay atomic with pending st
             sql = () => savedRow(f.store, f.session.id),
             saved = sql(),
             encode = f.protocol.encode.bind(f.protocol)
-        for (const type of ['SCHomeSync', 'SCPetInfoSync', 'ProtoNullRsp']) {
+        for (const type of ['SCHomeSync', 'SCPetInfoSync', 'SCPetEatFinish', 'ProtoNullRsp']) {
             f.protocol.encode = (name, value) => {
                 if (name.split('.').at(-1) === type) throw Error('work-candidate-codec-' + type)
                 return encode(name, value)

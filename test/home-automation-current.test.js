@@ -517,6 +517,11 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
         const food = lastHome(out).home_builds.find((b) => b.guid === 30).pet_canteen
         assert.equal(food.food_value, 150)
         assert.equal(food.foods[0].itemnum, 3)
+        const notices = out.filter((p) => p.id === 6551)
+        assert.equal(notices.length, 3)
+        assert.deepEqual(notices.map((p) => p.data.pet_guid).sort(), Object.values(f.guids).sort())
+        assert(notices.every((p) => p.data.food_id === 9002901))
+        for (const id of [6102, 6517]) assert(out.findIndex((p) => p.id === id) < out.indexOf(notices[0]))
         const wire = out.filter((p) => p.id === 6517).flatMap((p) => p.data.pet_infos.pets)
         for (const guid of Object.values(f.guids)) {
             const pet = wire.find((p) => p.guid === guid)
@@ -524,11 +529,14 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
             assert(!pet.work_hungry && !pet.work_pause)
             assert(!f.state().home.automation.labor[guid].emptySince)
         }
-        f.tick()
-        f.relogin()
+        assert(!f.tick().some((p) => p.id === 6551))
+        assert(!f.relogin().some((p) => p.id === 6551))
         assert.equal(f.build(30).pet_canteen.food_value, 150)
         f.wait(50 * 720)
-        f.relogin()
+        assert(
+            !f.relogin().some((p) => p.id === 6551),
+            'offline catch-up consumes meals without replaying notifications',
+        )
         assert.equal(f.build(30).pet_canteen.food_value, 0)
         assert.equal(f.pet('water').satiety_val, 60)
     } finally {

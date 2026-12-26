@@ -502,7 +502,7 @@ function activeRows(state, ledger, at) {
         )
     })
 }
-function prepare(tables, state, ledger, rows, at) {
+function prepare(tables, state, ledger, rows, at, meals) {
     const occupied = new Set()
     for (const row of rows) {
         if (!row.entry) continue
@@ -568,7 +568,7 @@ function prepare(tables, state, ledger, rows, at) {
                     continue
                 }
                 stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
-                applyProductionFeeding(state, plan)
+                applyProductionFeeding(state, plan, meals, id)
                 record.balance = serial(plan.balance)
                 ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
                 ledger.stats.waste = serial(add(ledger.stats.waste, plan.waste))
@@ -740,7 +740,7 @@ function changedWorkers(before, after) {
     }
     return changed
 }
-function run(tables, state, now, policy, reconcile) {
+function run(tables, state, now, policy, reconcile, meals) {
     if (
         !enabled(policy) ||
         !state.home ||
@@ -765,7 +765,7 @@ function run(tables, state, now, policy, reconcile) {
         cursor = F(now)
         ledger.settledAt = serial(cursor)
     }
-    let rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor)
+    let rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor, meals)
     while (!first && !reconcile && cmp(cursor, now) < 0) {
         let duration = sub(now, cursor),
             moving = false
@@ -782,7 +782,7 @@ function run(tables, state, now, policy, reconcile) {
         advance(ledger, rows, duration, end)
         cursor = end
         ledger.settledAt = serial(cursor)
-        rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor)
+        rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor, meals)
     }
     project(draft, ledger, cursor)
     ledger.nextAt = nextEvent(tables, draft, ledger, cursor)
@@ -811,11 +811,11 @@ function run(tables, state, now, policy, reconcile) {
     return { changed, homeChanged, petChanged, nextAt: ledger.nextAt }
 }
 
-export function settleProductionWork(tables, state, now, policy) {
-    return run(tables, state, now, policy, false)
+export function settleProductionWork(tables, state, now, policy, meals) {
+    return run(tables, state, now, policy, false, meals)
 }
-export function reconcileProductionWork(tables, state, now, policy) {
-    return run(tables, state, now, policy, true)
+export function reconcileProductionWork(tables, state, now, policy, meals) {
+    return run(tables, state, now, policy, true, meals)
 }
 export function productionWorkDue(tables, state, now, policy) {
     if (!enabled(policy) || !state.home) return false

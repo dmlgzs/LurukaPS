@@ -93,7 +93,7 @@ function capacityOf(tables, pet) {
     return cap
 }
 // Eats at the refill boundary. Returns false when no table has food.
-function feed(tables, state, pet, balance) {
+function feed(tables, state, pet, balance, meals) {
     const cap = capacityOf(tables, pet)
     const room = cap - number(F(ceil(balance)))
     if (room <= 0) return false
@@ -101,7 +101,7 @@ function feed(tables, state, pet, balance) {
     if (!budget) return false
     const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
     if (!plan.satisfied) return false
-    applyProductionFeeding(state, plan)
+    applyProductionFeeding(state, plan, meals, pet.guid)
     creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
     state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
@@ -154,12 +154,13 @@ export function settleLaborHunger(
     mode,
     at,
     refillAt = 'HOME_PET_SATIETY_RESTORE_BOUNDARY',
+    meals,
 ) {
     const pet = current(state, worker.pet.guid),
         boundary = homeConstant(tables, 'HOME_PET_SATIETY_RESTORE_BOUNDARY')
     const balance = currentPetSatietyBalance(state, pet)
     const empty = cmp(balance, boundary) <= 0
-    const fed = (empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) && feed(tables, state, pet, balance)
+    const fed = (empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) && feed(tables, state, pet, balance, meals)
     const continued = mode === 'tired-farm-and-collection' && worker.continuesEmpty
     if (record.emptySince && (!continued || !empty || fed || worker.until !== null || pet.work_pause)) {
         stopHomeEmptyWork(tables, state, pet.guid, worker.until ?? at)

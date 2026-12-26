@@ -1047,7 +1047,7 @@ function complete(steps) {
     return step.value
 }
 export class Game {
-    reviewProduction(state, now, phase = 'settle', revisionBase) {
+    reviewProduction(state, now, phase = 'settle', revisionBase, meals) {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
         const captured = captureWorkFoodTaskSnapshot(
                 state,
@@ -1060,6 +1060,7 @@ export class Game {
                 state,
                 now,
                 this.productionWorkPolicy,
+                meals,
             ),
             // Before a free worker can be released from a finished queue.
             sealed = sealProductionBonuses(this.tables, state, now, this.rng),
@@ -2524,6 +2525,9 @@ export class Game {
                         : undefined
                 const homeRevision = state.homeRevision || 0
                 const petRevision = state.petRevision || 0
+                // Transaction-local presentation only. A retry, failed encode
+                // or login catch-up cannot carry these notices to another pass.
+                let meals
                 const statePacket = (name, value, meta = {}) => {
                     if (name === 'CSProtoOnlineModeChange' && this.protocol.retiredNames.has(name)) {
                         const mode = sceneModePayload(this.tables, state, { multiplayer: [2, 4].includes(value.mode) })
@@ -2630,7 +2634,14 @@ export class Game {
                         combatSnapshotStream: pushes,
                     }),
                     reconcileProductionWork: this.productionWorkPolicy
-                        ? () => this.reviewProduction(state, now, 'reconcile', { home: homeRevision, pet: petRevision })
+                        ? () =>
+                              this.reviewProduction(
+                                  state,
+                                  now,
+                                  'reconcile',
+                                  { home: homeRevision, pet: petRevision },
+                                  (meals ??= new Map()),
+                              )
                         : undefined,
                 }
                 bindCurrencySpendingContext(context)
@@ -2761,7 +2772,10 @@ export class Game {
                                     (!clientDriven && ranchDue(this.tables, state, now))))
                         const automated =
                             settleTogether &&
-                            settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
+                            settleHomeAutomation(this.tables, state, now, this.rng, automation, {
+                                clientDriven,
+                                meals: (meals ??= new Map()),
+                            })
                         laborDisplayChanged = !!automated?.displayChanged
                         if (!automated?.changed) {
                             settleRanches(this.tables, state, now, this.rng)
@@ -2774,7 +2788,13 @@ export class Game {
                         if (work && workCompare(work.settledAt, now) < 0)
                             state.home.productionWork.settledAt = workSerialize(now)
                     } else if (this.productionWorkPolicy)
-                        this.reviewProduction(state, now, 'settle', { home: homeRevision, pet: petRevision })
+                        this.reviewProduction(
+                            state,
+                            now,
+                            'settle',
+                            { home: homeRevision, pet: petRevision },
+                            (meals ??= new Map()),
+                        )
                     else {
                         retimeProduction(this.tables, state, now)
                         refreshProduction(state, now)
@@ -2870,6 +2890,7 @@ export class Game {
                     if (!skip || householdChecks.verify) {
                         reconcileHomeAutomation(this.tables, state, now, automation, {
                             clientDriven: driven,
+                            meals: (meals ??= new Map()),
                             stationEdit: e.name === 'CSProtoPetStationed' && r.build_type === 1,
                         })
                         if (this.productionWorkPolicy) context.reconcileProductionWork()
@@ -3387,6 +3408,11 @@ export class Game {
                     ...eggSync,
                     ...ornamentSync,
                     ...homeSync,
+                    ...(meals?.size
+                        ? Array.from(meals.values(), (meal) =>
+                              this.packet('CSProtoPetEatingFinishNotify', meal, { pushSeq: frame.pushSeq }),
+                          )
+                        : []),
                     ...(collectionExploration
                         ? [this.packet('CSProtoWorldExplorationSync', collectionExploration)]
                         : []),
@@ -4074,7 +4100,14 @@ export class Game {
                 // A late tick can contain both depletion and the actual
                 // warehouse stop. Observe their receipt before settling either.
                 const emptyWorkRevision = state.homeEmptyWorkProgress?.revision ?? 0
-                const work = homeDue && this.productionWorkPolicy ? this.reviewProduction(state, now) : null,
+                const meals =
+                    session?.entered && (automationReady || homeDue || collectionReady || ranchReady)
+                        ? new Map()
+                        : undefined
+                const work =
+                        homeDue && this.productionWorkPolicy
+                            ? this.reviewProduction(state, now, 'settle', undefined, meals)
+                            : null,
                     productionChanged = work ? work.homeChanged : homeDue && refreshProduction(state, now),
                     productionPetChanged = !!work?.petChanged
                 if (work?.taskWitnessChanged) {
@@ -4096,14 +4129,17 @@ export class Game {
                         automation &&
                         settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
                             clientDriven: homeClientDriven(this.tables, state, session),
+                            meals,
                         }),
                     dispatched =
                         automation &&
                         reconcileHomeAutomation(this.tables, state, now, this.homeAutomationPolicy, {
                             clientDriven: homeClientDriven(this.tables, state, session),
+                            meals,
                         }),
                     automationChanged = dispatched || !!automated?.homeChanged || !!automated?.petChanged
-                if (dispatched && this.productionWorkPolicy) this.reviewProduction(state, now, 'reconcile')
+                if (dispatched && this.productionWorkPolicy)
+                    this.reviewProduction(state, now, 'reconcile', undefined, meals)
                 if (exchangeReady) {
                     const receiptBefore = state.homeExchange?.settlementReceipt,
                         context = {
@@ -4166,6 +4202,8 @@ export class Game {
                             ),
                         )
                 }
+                if (meals?.size)
+                    for (const meal of meals.values()) packets.push(this.packet('CSProtoPetEatingFinishNotify', meal))
                 if (simpleDue) {
                     // A tick has no request inventory snapshot. Capture the
                     // actual writes, including the last amount of a shared stack.

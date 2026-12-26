@@ -156,7 +156,7 @@ function satietySignature(state, guids) {
 // Plays all timed home work forward to `now`: satiety events in time order, with
 // collections, ranches and background farming settled up to each of them, so a
 // worker changes speed or stops at the actual boundary.
-export function settleHomeAutomation(tables, state, now, rng, policy, { clientDriven = false } = {}) {
+export function settleHomeAutomation(tables, state, now, rng, policy, { clientDriven = false, meals } = {}) {
     if (!policy || !state.home?.builds) return { changed: false, homeChanged: false, petChanged: false }
     const next = ledger(state, now),
         homeRevision = state.homeRevision ?? 0,
@@ -207,7 +207,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         if (worker.until !== null) continue
         // An older ledger settles its old interval under the previous pause
         // policy. Reconciliation starts the new policy at the current time.
-        settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at, next.refillAt)
+        settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at, next.refillAt, meals)
         retimeRanches(tables, state, first.at)
         retimeCollections(tables, state, first.at)
     }
@@ -327,7 +327,7 @@ export function reconcileHomeAutomation(
     state,
     now,
     policy,
-    { clientDriven = false, stationEdit = false } = {},
+    { clientDriven = false, stationEdit = false, meals } = {},
 ) {
     if (!policy || !readDraftField(state.home, 'builds')) return false
     const homeRevision = state.homeRevision ?? 0,
@@ -377,7 +377,8 @@ export function reconcileHomeAutomation(
         }
         if (record.paused || record.emptySince || worker.pet.satiety_val <= refillAt) {
             if (record.paused) record.from = now
-            if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now, next.refillAt)) petChanged = true
+            if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now, next.refillAt, meals))
+                petChanged = true
         }
     }
     if (petChanged) {
