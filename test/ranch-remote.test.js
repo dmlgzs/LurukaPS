@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ranchFixture } from './ranch-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { currentPetSatietyBalance } from '../src/production-work.js'
+import { workFraction } from '../src/production-work-fractions.js'
 
 function remote(f) {
     f.store.transact(f.session.id, 0, (state) => {
@@ -80,6 +82,52 @@ test('remote ranch stores a due drop before the next satiety event and settles 6
         assert.equal(ranch().stores.length, 0)
         assert.equal(ranch().drops.length, 0)
         assert.throws(claim, { code: ErrorCode.HomeRanchStoreIsNull })
+    } finally {
+        f.close()
+    }
+})
+
+test('6162 settles fractional labor before withdrawal and 6011 formation transfer without billing the idle gap', () => {
+    const f = ranchFixture('ranch-fraction-boundaries', { automation: true, layoutVersion: 5 })
+    const pet = () => f.state().pets.find((row) => row.guid === f.pets[1])
+    const balance = () => currentPetSatietyBalance(f.state(), pet())
+    const remove = () =>
+        f.call('RanchSetPetOption', { block_id: 201, slot: 0, work_type: 2, pet_guid: '0', out_hub: true })
+    try {
+        remote(f)
+        f.store.transact(f.session.id, 0, (s) => {
+            Object.assign(
+                s.pets.find((p) => p.guid === f.pets[1]),
+                { labor_infos: [{ labor_id: 9, labor_grade: 1 }], satiety_val: 100 },
+            )
+        })
+        f.assign(f.pets[1], 0, 2)
+        f.elapse(1)
+        f.game.tick(f.session.id, f.session)
+        f.elapse(299)
+        const encode = f.protocol.encode
+        const before = structuredClone(f.state())
+        try {
+            f.protocol.encode = function (name, ...args) {
+                if (name === this.byId.get(6102).rsp) throw Error('withdraw-codec')
+                return encode.call(this, name, ...args)
+            }
+            assert.throws(remove, /withdraw-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        remove()
+        assert.deepEqual(balance(), workFraction(100 * 576 - 300, 576))
+        f.elapse(100)
+        f.assign(f.pets[1], 0, 2)
+        f.elapse(277)
+        const hero = f.state().player.heros_info.heros[0]
+        f.call('WearPet', { hero_guid: hero.guid, pet_guid: f.pets[1] })
+        assert.equal(f.state().home.ranches[201].harvest_pet, '0')
+        assert.equal(pet().hero_id, hero.guid)
+        assert.equal(pet().satiety_val, 98)
+        assert.deepEqual(balance(), workFraction(100 * 576 - 577, 576))
     } finally {
         f.close()
     }

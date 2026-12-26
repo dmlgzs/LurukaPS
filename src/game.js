@@ -391,7 +391,7 @@ import { refreshHomeWorkState } from './home-work-state.js'
 import {
     homeAutomationDue,
     cropStagePresentation,
-    remoteFarmBoundary,
+    homeAutomationBoundary,
     farmDepartureDue,
     checkpointFarmDeparture,
     homeClientDriven,
@@ -2692,17 +2692,17 @@ export class Game {
                 }
                 const automation = household && this.homeAutomationPolicy,
                     clientDriven = automation && homeClientDriven(this.tables, state, session),
-                    farmBoundary = automation && !clientDriven && remoteFarmBoundary(e.name, state, now)
+                    workBoundary = automation && homeAutomationBoundary(e.name, state, now, clientDriven)
                 // An unchanged household is settled again only when something is due.
                 const homeBefore = household && this.store.layoutVersion === 5 ? householdInputs(state) : undefined,
                     calm =
-                        homeBefore && !farmBoundary && e.name !== 'CSProtoEnterHome'
+                        homeBefore && !workBoundary && e.name !== 'CSProtoEnterHome'
                             ? householdCalm(this, session, homeBefore, now)
                             : undefined
                 if (household) {
                     if (!calm || householdChecks.verify) {
                         const settleTogether =
-                            farmBoundary ||
+                            workBoundary ||
                             homeAutomationDue(state, now, automation) ||
                             (automation &&
                                 (e.name === 'CSProtoEnterHome' ||

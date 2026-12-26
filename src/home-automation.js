@@ -56,10 +56,25 @@ const farmBoundaries = new Set([
     'CSProtoAddPetFood',
     'CSProtoGetAutoWorkCropReward',
 ])
-export function remoteFarmBoundary(name, state, now) {
-    if (!farmBoundaries.has(name)) return false
-    const farm = readDraftField(readDraftBranch(state, 'home'), 'automation')?.farm
-    return !farm || farm.from < now
+// The visible integer can stay unchanged for minutes. Settle the exact work
+// fraction before a handler detaches a worker or changes the cost of that work.
+const laborBoundaries = new Set([
+    'CSProtoRanchSetPetOption',
+    'CSProtoChoseAutoWorkPet',
+    'CSProtoPetStationed',
+    'CSProtoPetStationInHomeHub',
+    'CSProtoQuickChangeGroupInfo',
+    'CSProtoSwitchWorldGroup',
+    'CSProtoWearPet',
+    'CSProtoHomeTechnologyLevelUp',
+])
+export function homeAutomationBoundary(name, state, now, clientDriven) {
+    const farmEdit = !clientDriven && farmBoundaries.has(name)
+    const laborEdit = laborBoundaries.has(name)
+    if (!farmEdit && !laborEdit) return false
+    const saved = readDraftField(readDraftBranch(state, 'home'), 'automation')
+    if (farmEdit && (!saved?.farm || saved.farm.from < now)) return true
+    return laborEdit && Object.values(saved?.labor ?? {}).some((worker) => !worker.paused && worker.from < now)
 }
 
 export function farmDepartureDue(tables, state, now, policy) {
