@@ -157,15 +157,13 @@ export function elementGeneSkills(tables, pet) {
     }
     return [...result.values()]
 }
-// Default world startup keeps direct number genes as flat attributes. Arena
-// rosters additionally expose their descriptors in the current module5 list.
+// The active-effect view is also used for cooldowns and mutation transitions.
+// Owned world and arena profiles additionally list direct numeric genes.
 export function geneStartupSkills(tables, pet, { includeNumeric = false } = {}) {
     const result = [...effectGeneSkills(tables, pet), ...elementGeneSkills(tables, pet)]
     if (!includeNumeric) return result
     const config = data(tables),
         seen = new Set(result.map((row) => row.skill_id))
-    // Current arena module5 publishes number-gene descriptors as well as their
-    // flat attributes. Normal-world startup retains its existing default.
     for (const gene of pet.gene_infos ?? []) {
         if (!gene || !config.numeric.has(gene.gene_id) || config.skills.get(gene.gene_id)?.skillType !== 2) continue
         if (
@@ -175,7 +173,7 @@ export function geneStartupSkills(tables, pet, { includeNumeric = false } = {}) 
             !config.dna.has(gene.gene_id) ||
             !config.levelOne.has(gene.gene_id)
         ) {
-            diagnose(tables, pet, gene, 'unproven-arena-number-descriptor')
+            diagnose(tables, pet, gene, 'unproven-number-descriptor')
             continue
         }
         if ((pet.lv ?? 1) < (config.unlock.get(gene.pos) ?? 0) || seen.has(gene.gene_id)) continue

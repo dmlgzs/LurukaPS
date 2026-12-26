@@ -194,8 +194,8 @@ export function heroSkillSlotBindings(tables, state, hero) {
     }
     return bindings
 }
-// Read the same skill-bearing sources as petModules without rebuilding its
-// numeric attributes for each cast. Abyss actors retain their frozen modules.
+// Numeric attribute IDs in the module 5 profile are not cast bindings.
+// Abyss actors retain their frozen modules.
 export function petSkillSlotBindings(tables, state, pet) {
     const skills = pet.abyss
             ? (state.abyssRun?.petAttrs?.[pet.guid]?.modules ?? []).flatMap((module) =>
@@ -802,9 +802,13 @@ export function petModules(tables, state, pet, heroes, slot) {
                                 ),
                             ),
                         },
-                        // Current element-backed numbers also need native slot0
-                        // startup; direct attribute genes keep their flat path.
-                        skills: { skills: geneStartupSkills(tables, pet) },
+                        // Owned 10006 carries every gene ID alongside the
+                        // aggregated attributes. Keep temporary actors separate.
+                        skills: {
+                            skills: geneStartupSkills(tables, pet, {
+                                includeNumeric: pet.type !== 2 && !pet.trial && !pet.trail && !pet.is_trial,
+                            }),
+                        },
                     },
                 ],
             },

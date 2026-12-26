@@ -49,7 +49,7 @@ test('11801 uses arena intrinsic slots plus owned numeric/effect gene modules wh
                 original.find((p) => p.guid === guid),
             ).map((s) => s.skill_id),
             [532040],
-            'normal world startup does not gain a second numeric application',
+            'active-effect view does not register flat attribute IDs as extra passive effects',
         )
         // Current official11801, config500156: no other-mode501..604 slots.
         assert.deepEqual(

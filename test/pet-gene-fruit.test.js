@@ -110,13 +110,19 @@ test('6523 one gene fruit appends at next position, consumes one, preserves lock
             module = petModules(tables, after, p, []).modules.find((m) => m.module_type === 5)
         assert.ok(attrs.size)
         assert.ok(module.sub_modules[0].attrs.attrs.length)
-        // The new fruit remains numeric-only; an existing innate effect now
-        // has its independent, validated startup descriptor in the same module.
+        // Current module 5 carries numeric IDs as well as the existing
+        // innate effect. The numeric value is included exactly once.
         assert.deepEqual(
-            module.sub_modules[0].skills.skills.map((skill) => skill.skill_id),
-            p.gene_infos
-                .filter((gene) => tables.find('skill', gene.gene_id)?.skillType === 1)
-                .map((gene) => gene.gene_id),
+            module.sub_modules[0].skills.skills.map((skill) => skill.skill_id).sort((a, b) => a - b),
+            p.gene_infos.map((gene) => gene.gene_id).sort((a, b) => a - b),
+        )
+        const wire = packets
+            .filter((p) => p.id === 10006)
+            .flatMap((p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload).heros)
+            .find((actor) => actor.hero_guid === f.guid)
+        assert.deepEqual(
+            wire.modules.find((m) => m.module_type === 5).sub_modules[0].skills.skills,
+            module.sub_modules[0].skills.skills,
         )
         const effect = tables
             .find('skillsub_attrup', fruit.dnaParam)

@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
-import { initialPetGenes } from '../src/pets.js'
+import { createPets, initialPetGenes, petGrade } from '../src/pets.js'
 import { petModules } from '../src/battle.js'
 import { effectGeneSkills } from '../src/pet-dna-skills.js'
 import { Protocol } from '../src/protocol.js'
@@ -100,13 +100,43 @@ test('real 5001 produces owned effect skills on 10006 without changing raw genes
     let expected
     try {
         f.call('Login', { open_id: 'dna-entry-owned' })
+        // Matched 6517 and 10006 for 500072, 20261215214826 lines 62–63.
+        // The normal starter profile no longer grants a full roster.
+        const ids = [532049, 533008, 533076, 533029, 533079, 533062, 533014, 533089]
+        const guid = f.store.transact(f.session.id, 0, (state) => {
+            const [pet] = createPets(tables, state, 500072, 1, 1001, () => 0)
+            pet.lv = 50
+            pet.gene_infos = ids.map((gene_id, i) => ({ pos: i + 1, gene_id, gene_lv: 1 }))
+            pet.gene_state = 4
+            pet.grade = petGrade(tables, pet)
+            return pet.guid
+        })
         const packets = f.call('EnterGame', { open_id: 'dna-entry-owned' })
         const state = f.state()
-        const pet = state.pets.find((row) => effectGeneSkills(tables, row).length > 0)
+        const pet = state.pets.find((row) => row.guid === guid)
         assert.ok(pet)
         const wire = decode10006(packets).find((row) => row.hero_guid === pet.guid)
         assert.ok(wire)
-        assert.deepEqual(module5(wire).skills.skills, effectGeneSkills(tables, pet))
+        const descriptors = module5(wire).skills.skills
+        assert.deepEqual(
+            descriptors.filter((s) => tables.find('skill', s.skill_id).skillType === 1),
+            effectGeneSkills(tables, pet),
+        )
+        assert.deepEqual(
+            descriptors.map((s) => s.skill_id).sort((a, b) => a - b),
+            [...ids].sort((a, b) => a - b),
+        )
+        assert(descriptors.every((s) => s.skill_slot === 0 && s.skill_lv === 1 && s.type === 0))
+        assert.deepEqual(Object.fromEntries(module5(wire).attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)])), {
+            7: 300,
+            8: 1710,
+            1001: 300,
+            2005: 750,
+            2003: 75,
+            105: 1860,
+            56: 1500,
+            1005: 170,
+        })
         assert.deepEqual(module5(wire).attrs, module5(petModules(tables, state, pet, [])).attrs)
         assert.deepEqual(
             wire.modules.find((row) => row.module_type === 4).sub_modules[0].skills.skills,
