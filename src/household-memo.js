@@ -45,12 +45,24 @@ export function sameHousehold(a, b) {
         if (value !== b.get(key) && !(b.has(key) && equalData(value, b.get(key)))) return false
     return true
 }
-// Queued work advances with time and is always settled in full.
+// Only called for an unchanged household before nextHomeAt. A hatch job has
+// no continuous production ledger: its next change is the start or finish
+// already scheduled by queueDeadline. Paid production always settles in full.
 export function productionIdle(state) {
     const home = readDraftBranch(state, 'home'),
         work = readDraftField(home, 'productionWork')
     if (work && (work.nextAt !== null || Object.keys(work.jobs ?? {}).length)) return false
-    return !Object.values(readDraftField(home, 'productionJobs') ?? {}).some((jobs) => jobs.length)
+    for (const jobs of Object.values(readDraftField(home, 'productionJobs') ?? {}))
+        for (const job of jobs)
+            if (
+                job.kind !== 'hatch' ||
+                job.workEpoch !== undefined ||
+                job.count !== 1 ||
+                ![1, 2, 3].includes(job.reportedPhase) ||
+                job.reportedDone !== (job.reportedPhase === 3 ? 1 : 0)
+            )
+                return false
+    return true
 }
 export function householdCalm(game, session, inputs, now) {
     const memo = memos.get(session)

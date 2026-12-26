@@ -37,7 +37,13 @@ export function refreshProduction(state, now) {
         let jobs = readDraftField(state.home, 'productionJobs')?.[build.guid]
         if (!jobs) continue
         // Open the jobs only when this pass records something in them.
-        if (jobs.some((j) => j.kind === 'hatch' || j.reportedDone !== completed(j, now)))
+        if (
+            jobs.some(
+                (j) =>
+                    j.reportedDone !== completed(j, now) ||
+                    (j.kind === 'hatch' && j.reportedPhase !== hatchPhase(j, now)),
+            )
+        )
             jobs = state.home.productionJobs[build.guid]
         const wire = jobs.map((j) => {
             const done = completed(j, now)
@@ -81,10 +87,11 @@ export function refreshProduction(state, now) {
         if (eggs.length || build.hatch) {
             const infos = eggs.map((j, i) => {
                 const phase = hatchPhase(j, now)
-                j.reportedPhase = phase
-                const egg = (state.petEggs || []).find((e) => e.guid === j.eggGuid)
-                if (egg && egg.hatch_state !== phase) {
-                    egg.hatch_state = phase
+                if (j.reportedPhase !== phase) j.reportedPhase = phase
+                const inventory = readDraftField(state, 'petEggs') ?? []
+                const index = inventory.findIndex((e) => e.guid === j.eggGuid)
+                if (index >= 0 && inventory[index].hatch_state !== phase) {
+                    state.petEggs[index].hatch_state = phase
                     state.eggRevision = (state.eggRevision || 0) + 1
                 }
                 return {

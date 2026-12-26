@@ -110,6 +110,59 @@ test('6506 grade 45 incubation reaches 6111 on the exact second shown by the cli
     }
 })
 
+test('unchanged incubation skips production reviews but wakes for the next egg and a worker change', async () => {
+    const f = setupHatchWorker('hatch-worker-stable-queue')
+    const { configuration } = await import('../src/config.js')
+    const { householdChecks } = await import('../src/household-memo.js')
+    const { productionWorkPolicy, homeAutomationPolicy } = configuration()
+    const review = f.game.reviewProduction.bind(f.game)
+    let passes = 0
+    f.game.productionWorkPolicy = productionWorkPolicy
+    f.game.homeAutomationPolicy = homeAutomationPolicy
+    f.game.reviewProduction = (...args) => {
+        passes++
+        return review(...args)
+    }
+    const send = (operate) => f.call('GamePause', { operate, game_time: String(f.now()) })
+    try {
+        f.station()
+        f.start()
+        f.start(f.eggIds[1])
+        const seconds = f.jobs()[0].seconds
+        send(true)
+        send(false)
+        assert(passes > 0)
+        passes = 0
+        f.advance(1)
+        send(true)
+        assert.equal(passes, 0)
+        householdChecks.verify = true
+        send(false)
+        assert(passes > 0)
+        householdChecks.verify = false
+        const packets = f.advance(seconds - 1)
+        assert(packets.some((p) => p.id === 6518))
+        assert.deepEqual(
+            f.build().hatch.hatch_infos.map((slot) => slot.state),
+            [3, 2],
+        )
+        f.station('0')
+        // Unpinning keeps an eligible helper in the hub. Free dispatch can
+        // immediately use it again while the second egg is running.
+        assert.equal(f.state().home.automation.free[f.build().guid], f.worker)
+        assert.equal(f.jobs()[1].seconds, seconds)
+        f.call('PetStationInHomeHub', { type: 1, pet_guid: f.worker })
+        assert.equal(f.build().station_pet_guid, '0')
+        assert.deepEqual(
+            f.jobs().map((job) => job.seconds),
+            [seconds, 18000],
+        )
+    } finally {
+        householdChecks.verify = false
+        f.close()
+    }
+})
+
 test('current helper replacement preserves elapsed work and queue; cancellation retains selected species', () => {
     const f = setupHatchWorker('hatch-worker-current-retime')
     try {

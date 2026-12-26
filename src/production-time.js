@@ -131,7 +131,7 @@ export function retimeProduction(tables, state, now) {
             if (job.workEpoch !== undefined) return job.seconds
             if (now >= job.start + job.count * job.seconds) return job.seconds
             if (job.kind === 'hatch') {
-                const egg = state.petEggs?.find((e) => e.guid === job.eggGuid)
+                const egg = readDraftField(state, 'petEggs')?.find((e) => e.guid === job.eggGuid)
                 ensure(egg, 'Hatch egg missing', ErrorCode.EggNotExist)
                 return hatchSeconds(tables, state, build, tables.find('pet_egg', egg.configid))
             }
