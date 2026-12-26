@@ -12,6 +12,18 @@ const clientDefaults = new Map([
     [100, 1],
 ])
 
+// The map is a scene, not the dungeon catalogue key. Do not borrow a
+// completed/returning run's settings while another map is active.
+export function activeSceneRun(state) {
+    const map = state.world.map_id
+    const entrust = readDraftField(state, 'entrust')?.run
+    if (entrust?.map_id === map) return entrust
+    if (state.storyCampaign?.map_id === map) return state.storyCampaign
+    if (state.multiCampaign?.map_id === map) return state.multiCampaign
+    if (state.cultTrial?.map_id === map) return state.cultTrial
+    if (state.abyssRun?.map_id === map) return state.abyssRun
+}
+
 export function sceneModePayload(tables, state, { multiplayer } = {}) {
     if (!catalogues.has(tables)) {
         const rows = tables.get('scene_mode')
@@ -39,13 +51,7 @@ export function sceneModePayload(tables, state, { multiplayer } = {}) {
     const rows = catalogues.get(tables),
         city = tables.find('world_city', state.world.map_id)
     ensure(city, 'Scene mode map configuration unavailable', ErrorCode.GameConfig)
-    const active = [
-        readDraftField(state, 'entrust')?.run,
-        state.storyCampaign,
-        state.multiCampaign,
-        state.cultTrial,
-        state.abyssRun,
-    ].find((run) => run?.map_id === city.id)
+    const active = activeSceneRun(state)
     const dungeon = active?.dungeon_id ? tables.find('dungeon', active.dungeon_id) : undefined
     // MultipleDungeonManager also serves solo material/weekly scenes. The
     // official weekly35751 uses the same single-player distinction as materials.

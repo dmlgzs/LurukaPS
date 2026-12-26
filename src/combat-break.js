@@ -14,6 +14,7 @@ import {
 } from './combat-joint-strike.js'
 import { pairs, specialAttributes } from './battle.js'
 import { enemyDefinition } from './enemy-state.js'
+import { activeSceneRun } from './scene-mode.js'
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
 import { boundedSet } from './combat-state.js'
 import { observeArtifactSources } from './source-diagnostics.js'
@@ -386,6 +387,26 @@ export function canBreakTarget(c, id) {
     }
     return !rows.some((row) => row.tar_id === id && row.op !== 7 && configFor(row.buff?.cfg_id)?.canBreak === false)
 }
+// CombatNumericalCalculation_ExternalServices.ignoreiDungeonLevelPressure
+// (0600e565). A missing dungeon definition is not an exemption. The separate
+// rogue-room route requires an active rogue manager, absent from this server.
+function ignoresLevelPressure(c) {
+    const type = c.tables.find('world_city', c.state.world.map_id)?.type
+    if (type !== 2 && type !== 12 && type !== 26 && type !== 27) return false
+    const id = activeSceneRun(c.state)?.dungeon_id
+    const dungeon = id && c.tables.find('dungeon', id)
+    return !!dungeon && dungeon.levelSuppressionEnabled !== 1
+}
+
+export function breakLevelPressure(c, attacker, target) {
+    if (!attacker.player || attacker.camp !== 2 || target?.camp !== 1 || target.level <= attacker.level) return 1
+    // The 1.0 provider looks up TDEnemyPack by ICombatNumericalUnit.configId,
+    // populated from enemyId, even when enemyPackId differs.
+    if (c.tables.find('enemy_pack', target.enemy.config_id)?.levelpressureType !== 1) return 1
+    if ((c.ignoreBreakPressure ??= ignoresLevelPressure(c))) return 1
+    return F(c.tables.find('template_levelpressure', 1000 + target.level - attacker.level)?.break_levelpressure ?? 1)
+}
+
 export function observeServerBreakHurt(c, hurt) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
     // Compute native WeaknessPointChange inputs; HP loss is not a Break amount.
@@ -398,6 +419,8 @@ export function observeServerBreakHurt(c, hurt) {
     if ([5, 11].includes(config.damageType) || [1, 2, 3, 4].includes(points.weak_state)) return
     const attacker = breakActor(c, record.attacker)
     if (!attacker) return diagnostic('unavailable-break-attacker', record.attacker)
+    const defender = breakActor(c, id)
+    if (!defender?.enemy) return
     const target = (property, normalized = true) => breakProperty(c, id, property, normalized, config.types),
         min = target(215, false),
         max = target(216, false),
@@ -433,14 +456,7 @@ export function observeServerBreakHurt(c, hurt) {
                 0,
                 config.snapshot ? record.snapshot : null,
             ),
-            pressure =
-                attacker.player &&
-                points.pack_id &&
-                c.tables.find('enemy_pack', breakActor(c, id)?.enemy?.config_id)?.levelpressureType === 1 &&
-                (breakActor(c, id)?.level ?? 0) > attacker.level
-                    ? (c.tables.find('template_levelpressure', 1000 + breakActor(c, id).level - attacker.level)
-                          ?.break_levelpressure ?? 1)
-                    : 1
+            pressure = breakLevelPressure(c, attacker, defender)
         if (ability === null) return diagnostic('unavailable-break-ability', record.attacker)
         if (skillFactor === null) return diagnostic('unavailable-break-skill-efficiency', record.attacker)
         amount = F(F(F(F(F(ability * coefficient) * skillFactor) * physical) * element) * pressure)
@@ -453,7 +469,7 @@ export function observeServerBreakHurt(c, hurt) {
         ErrorCode.GameConfig,
     )
     const oneBreak = !!config.useOneBreak,
-        definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
+        definition = defender.enemy,
         threshold = F(points.max * F((c.tables.find('enemy', definition.config_id)?.breakPoint ?? 0) / 10000)),
         canBreak = canBreakTarget(c, id),
         force = oneBreak && canBreak && points.value < threshold

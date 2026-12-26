@@ -1,7 +1,7 @@
 import { readDraftField } from './dirty-rows.js'
 import { heroModules, petModules, templateProducts, specialAttributes } from './battle.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
-import { enemyDefinition } from './enemy-state.js'
+import { enemyCamp, enemyDefinition } from './enemy-state.js'
 import { findActor } from './roster-index.js'
 import { petView } from './roster-draft.js'
 import { combatBases } from './combat-base-properties.js'
@@ -61,7 +61,7 @@ export function breakActor(c, uuid) {
         if (!base || !growth) return null
         bases = enemyBreakBases(base, growth)
         level = enemy.level
-        camp = pack?.ECampType ?? 2
+        camp = enemyCamp(enemy, pack)
     } else return null
     const result = { bases, level, camp, enemy, skills: {}, grade: 0, player: false }
     c.breakActors.set(uuid, result)

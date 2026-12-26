@@ -24,6 +24,12 @@ import { enemyHpPhases } from './enemy-hp-phases.js'
 import { rebornDoorEnemySource } from './reborn-door-source.js'
 import { enemyDifficultyLevel, defaultMonsterLevel } from './enemy-level-lookups.js'
 const catalogs = new WeakMap()
+// EnemyUnit.GetMonsterCreateData uses the group's camp. Keep exceptions
+// on the resolved definition only, outside persisted entity snapshots.
+const groupCamps = new WeakMap()
+export function enemyCamp(definition, pack) {
+    return groupCamps.get(definition) ?? pack?.ECampType ?? 1
+}
 export function enemyBaseHpValue(tables, definition) {
     const pack = tables.find('enemy_pack', definition.pack_id),
         enemy =
@@ -118,6 +124,7 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
         catalogs.set(tables, cached)
     }
     let packId,
+        camp,
         worldRow,
         taskConfig,
         groupSize,
@@ -273,6 +280,7 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
                 }
             }
             const group = tables.find('world_enemy_group', groupId)
+            camp = group?.campType
             const packs = taskGroup
                 ? taskEnemyPacks(tables, taskGroup)
                 : String(group?.enemyList ?? '')
@@ -379,6 +387,7 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
         group_size: groupSize,
         ...(activationSource ? { activation_source: activationSource } : {}),
     }
+    if (camp !== undefined && camp !== pack?.ECampType) groupCamps.set(definition, camp)
     if (reusable && fixedSpawn)
         report.set(uuid, {
             tables,

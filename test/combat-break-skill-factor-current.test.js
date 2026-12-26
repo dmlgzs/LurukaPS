@@ -3,9 +3,10 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
 import { ensureStoryCampaignScene } from '../src/story-campaign.js'
-import { breakProperty } from '../src/combat-break-properties.js'
+import { breakActor, breakProperty } from '../src/combat-break-properties.js'
+import { breakLevelPressure } from '../src/combat-break.js'
 
-test('current ordinary Break resolves skillId and uses the attacker efficiency rather than the target', () => {
+test('current story Break follows the active dungeon suppression switch and attacker efficiency', () => {
     const f = achievementFixture('break-skill-factor-current', ':memory:', { storeOptions: { layoutVersion: 5 } }),
         { tables } = f,
         boss = ((3n << 56n) | 600001n).toString(),
@@ -92,10 +93,25 @@ test('current ordinary Break resolves skillId and uses the attacker efficiency r
         const before = f.state(),
             c = { state: before, tables },
             ability = breakProperty(c, hero, 230, false),
-            pressure = tables.find('template_levelpressure', 1029).break_levelpressure,
-            raw = Math.fround(Math.fround(Math.fround(ability * Math.fround(1666 / 10000)) * 2) * pressure),
-            floor = Math.floor(raw),
-            expected = raw - floor < 0.5 ? floor : raw - floor > 0.5 ? floor + 1 : floor % 2 ? floor + 1 : floor
+            pressure = Math.fround(tables.find('template_levelpressure', 1029).break_levelpressure),
+            raw = Math.fround(Math.fround(ability * Math.fround(1666 / 10000)) * 2),
+            rounded = (amount) => {
+                const floor = Math.floor(amount)
+                return amount - floor < 0.5 ? floor : amount - floor > 0.5 ? floor + 1 : floor % 2 ? floor + 1 : floor
+            },
+            expected = rounded(raw),
+            reduced = rounded(Math.fround(raw * pressure))
+        assert.equal(tables.find('dungeon', before.storyCampaign.dungeon_id).levelSuppressionEnabled, 0)
+        assert(reduced > 0 && reduced < expected)
+        const attacker = breakActor(c, hero),
+            target = breakActor(c, boss)
+        assert.equal(target.level - attacker.level, 29)
+        const outside = { tables, state: { world: { map_id: 100 }, storyCampaign: before.storyCampaign } }
+        assert.equal(breakLevelPressure(outside, attacker, target), pressure)
+        assert.equal(breakLevelPressure(outside, attacker, { ...target, camp: 2 }), 1)
+        // 60002 official sample: scene 6570 is a trial, while its dungeon is 32410.
+        const trial = { tables, state: { world: { map_id: 6570 }, cultTrial: { map_id: 6570, dungeon_id: 32410 } } }
+        assert.equal(breakLevelPressure(trial, attacker, target), 1)
         assert.equal(breakProperty(c, hero, 222), 2)
         assert.equal(breakProperty(c, boss, 222), 0.5)
         assert(expected > 0 && expected < 7000)
@@ -120,6 +136,19 @@ test('current ordinary Break resolves skillId and uses the attacker efficiency r
         assert.equal(f.state().combat.entities[boss].hp, before.combat.entities[boss].hp - 1)
         assert.deepEqual(f.state().tasks, before.tasks)
         assert.equal(sync(f.call('BattleInfoReduce', hurt)).length, 0)
+        // Change only the fixture's table view. Keep the actual 29-level gap
+        // and check the original level-pressure calculation on a new hit.
+        const find = tables.find.bind(tables)
+        tables.find = (name, id) => {
+            const row = find(name, id)
+            return name === 'dungeon' && id === before.storyCampaign.dungeon_id
+                ? { ...row, levelSuppressionEnabled: 1 }
+                : row
+        }
+        hurt.battle_info[0].hurt_info.dmg_inc_id++
+        hurt.battle_info[0].hurt_info.verify_info.battle_index = '902'
+        assert.equal(sync(f.call('BattleInfoReduce', hurt))[0].val.val, 7000 - expected - reduced)
+        assert.equal(f.state().combat.entities[boss].hp, before.combat.entities[boss].hp - 2)
     } finally {
         f.store.close()
     }
