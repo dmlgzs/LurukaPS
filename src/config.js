@@ -83,7 +83,7 @@ export function loadProductionWorkPolicy(file, { optional = false } = {}) {
         throw Error('Production work runtime policy has not been approved; review drafts are not activated')
     return policy
 }
-export function configuration({ adminByDefault = false } = {}) {
+export function configuration({ adminByDefault = false, recordSlowRequests = false } = {}) {
     const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt',
         tables = tableDirectory()
     const discovery = discoverySettings(discoveryProfile, tables)
@@ -108,6 +108,8 @@ export function configuration({ adminByDefault = false } = {}) {
         ...(productionWorkPolicy ? { productionWorkPolicy } : {}),
         homeAutomationPolicy,
         diagnosticsFile: environment('AZUR_DIAGNOSTICS_FILE') ?? path.join(base, 'data/protocol-errors.jsonl'),
+        slowRequestFile: environment('AZUR_SLOW_REQUEST_FILE'),
+        slowRequestMs: integer('AZUR_SLOW_REQUEST_MS', recordSlowRequests ? 50 : 0),
         offlinePayments: environment('AZUR_OFFLINE_PAYMENTS') !== '0',
         gmEnabled: environment('AZUR_ENABLE_GM') !== '0',
         adminEnabled,

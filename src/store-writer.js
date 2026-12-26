@@ -21,6 +21,7 @@ function open() {
     return batchWriter(db, writeSections, current)
 }
 parentPort.on('message', ({ rows, status, seq, batchId, direct, shutdown }) => {
+    const started = performance.now()
     let error,
         success = false
     try {
@@ -35,6 +36,8 @@ parentPort.on('message', ({ rows, status, seq, batchId, direct, shutdown }) => {
         if (e.failedMember >= 0 && status.length > 1) Atomics.store(status, 1, e.failedMember + 1)
         close()
     } finally {
+        // Microseconds, for the slow request log. Written before the result is published.
+        if (status.length > 2) Atomics.store(status, 2, Math.min((performance.now() - started) * 1000, 0x7fffffff))
         Atomics.store(status, 0, success ? 1 : -1)
         Atomics.notify(status, 0)
         if (!shutdown) parentPort.postMessage({ seq, error })

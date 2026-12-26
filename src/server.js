@@ -11,6 +11,7 @@ import { chatRoutingInfo, audienceAllows } from './chat-shields.js'
 import { sceneRoutingInfo, sceneAudienceAllows } from './scene-routing.js'
 import { announcementHttpData, announcementBody } from './announcements.js'
 import { ProtocolDiagnostics } from './diagnostics.js'
+import { SlowRequests } from './slow-requests.js'
 import { sourceRevision } from './build-info.js'
 import { AccountBans } from './account-bans.js'
 import { DelayedCrc } from './wire-crc.js'
@@ -18,6 +19,7 @@ import { randomBytes } from 'node:crypto'
 import { ReplayWindow } from './replay.js'
 import net from 'node:net'
 import http from 'node:http'
+import path from 'node:path'
 import { once } from 'node:events'
 import { setImmediate as yieldTurn } from 'node:timers/promises'
 import { Protocol } from './protocol.js'
@@ -142,6 +144,15 @@ export async function startServer(config, logger = console) {
         config.database === ':memory:' && !config.diagnosticsForTests ? null : config.diagnosticsFile,
         logger,
     )
+    // Beside the database, so a test or second server never shares the log.
+    const slow = new SlowRequests(
+        config.database === ':memory:'
+            ? null
+            : (config.slowRequestFile ?? path.join(path.dirname(config.database), 'slow-requests.jsonl')),
+        logger,
+        { thresholdMs: config.slowRequestMs ?? 0 },
+    )
+    if (slow.enabled) store.onSaved = (ms, accounts) => slow.save(ms, accounts)
     const borrowedWrites = new Set()
     store.onBorrowedWrite = (id, messageId, error) => {
         const place = String(error.stack ?? error.message).slice(0, 2048)
@@ -417,6 +428,8 @@ export async function startServer(config, logger = console) {
         }
         socket.on('data', async (chunk) => {
             if (session.expelled) return
+            const received = performance.now(),
+                { count, writing } = store.saves
             let activeFrame
             let paused = false
             session.recentFrames ??= []
@@ -475,6 +488,9 @@ export async function startServer(config, logger = console) {
                     }
                     let packets
                     let pendingGate
+                    const started = performance.now(),
+                        blocked = store.saves.blocked
+                    let waiting
                     try {
                         const hello = readGateHello(protocol, session, frame)
                         if (hello) {
@@ -500,6 +516,7 @@ export async function startServer(config, logger = console) {
                                 socket.pause()
                                 paused = true
                             }
+                            waiting = performance.now()
                             packets = await packets
                             if (closing || !commitOwner()) return
                         }
@@ -596,6 +613,7 @@ export async function startServer(config, logger = console) {
                     } finally {
                         pendingGate?.material.fill(0)
                     }
+                    const answered = performance.now()
                     const encoded = []
                     for (const packet of packets) {
                         if (routePeerPacket(session.id, packet)) continue
@@ -634,6 +652,21 @@ export async function startServer(config, logger = console) {
                     if (encoded.length > 1) socket.cork()
                     for (const buffer of encoded) socket.write(buffer)
                     if (encoded.length > 1) socket.uncork()
+                    const sent = performance.now()
+                    if (sent - received >= slow.thresholdMs)
+                        slow.request({
+                            name: protocol.byId.get(frame.id)?.name ?? frame.id,
+                            accountId: session.id,
+                            received,
+                            started,
+                            waiting,
+                            answered,
+                            sent,
+                            saves: store.saves.count - count,
+                            saving: store.saves.writing - writing,
+                            blocked: store.saves.blocked - blocked,
+                            replyBytes: encoded.reduce((bytes, buffer) => bytes + buffer.length, 0),
+                        })
                     if (session.expelled) break
                     if (session.close) {
                         closeReasons.set(socket, 'server-requested')
@@ -981,6 +1014,7 @@ export async function startServer(config, logger = console) {
         }
         return setInterval(poll, 1000).unref()
     }
+    slow.watch(() => owners.size > 0)
     let ticking = false
     const productionTimer = maintenanceTimer(async () => {
         if (ticking) return
@@ -1066,6 +1100,7 @@ export async function startServer(config, logger = console) {
             finalSessions.delete(session)
         }
         await store.closeAsync()
+        await slow.close()
     }
     return {
         tcp,

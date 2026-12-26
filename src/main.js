@@ -17,7 +17,7 @@ if (process.argv.includes('--version')) {
     ])
     let config
     try {
-        config = configuration({ adminByDefault: true })
+        config = configuration({ adminByDefault: true, recordSlowRequests: true })
         requireTableDirectory(config.tables)
         const { startServer } = await import('./server.js')
         const server = await startServer(config)

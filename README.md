@@ -134,6 +134,8 @@ The default `api_url=http://127.0.0.1:20001` is suitable when the server and gam
 | `LURUKAPS_TABLES` | `Tables/Tables`, then `../Tables/Tables` | External game table directory; overrides automatic selection |
 | `LURUKAPS_DB` | `data/azur.sqlite` | SQLite file; the existing path preserves saved state |
 | `LURUKAPS_DIAGNOSTICS_FILE` | `data/protocol-errors.jsonl` | Protocol diagnostics; an empty string disables logging |
+| `LURUKAPS_SLOW_REQUEST_MS` | `50` for normal startup | Record requests that took at least this many milliseconds, with the time spent queued, computing and saving; `0` disables the log |
+| `LURUKAPS_SLOW_REQUEST_FILE` | `slow-requests.jsonl` beside the database | Slow request log; at 4 MB it is renamed to `.old`, replacing the previous one |
 | `LURUKAPS_SERVER_NAME` | `ob1.0_LurukaPS` | Server name; derived from the discovery channel |
 | `LURUKAPS_SERVER_DESC` | `LurukaPS server` | Server description |
 | `LURUKAPS_ENABLE_GM` | Enabled | Set to `0` to disable GM commands |

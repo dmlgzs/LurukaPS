@@ -917,13 +917,16 @@ export class Store {
             // The caller has waited for the writer and does not yield any more.
             commit: (messageId, within) => {
                 if (this.#flight || !snap || !current()) return false
+                let written
                 this.db
                     .transaction(() => {
                         within()
                         this.#sql.save(id, draft.revision, snap)
                         this.#sql.audit(id, pending?.logs, messageId)
+                        written = performance.now()
                     })
                     .immediate()
+                this.#blocked(written)
                 this.#publish(id, draft.revision + 1, snap.journal, snap.index)
                 this.pending.delete(id)
                 this.savedReadTokens.delete(id)
@@ -1478,12 +1481,15 @@ export class Store {
                             this.#flight = job
                             return job.promise.then(() => true)
                         }
+                        let written
                         this.db
                             .transaction(() => {
                                 this.#sql.save(id, row.revision, snap)
                                 this.#sql.audit(id, pending?.logs, context.messageId)
+                                written = performance.now()
                             })
                             .immediate()
+                        this.#blocked(written)
                         return false
                     },
                     publish: (alreadyPublished) => {
@@ -1616,6 +1622,7 @@ export class Store {
                 // it before waking queued readers; never rerun the handler.
                 const commit = () => {
                     const previousLogs = this.pending.get(id)?.logs ?? []
+                    let written
                     const committed = this.db
                         .transaction(() => {
                             const snap = this.#snapshot(
@@ -1625,9 +1632,11 @@ export class Store {
                             )
                             this.#sql.save(id, pending?.revision ?? revision, snap)
                             this.#sql.audit(id, previousLogs, messageId)
+                            written = performance.now()
                             return snap
                         })
                         .immediate()
+                    this.#blocked(written)
                     this.pending.delete(id)
                     this.savedReadTokens.delete(id)
                     this.#flushed.delete(id)
@@ -1713,7 +1722,8 @@ export class Store {
             checkedState,
             committed,
             accepted,
-            waiting
+            waiting,
+            written
         const result = this.db
             .transaction(() => {
                 const writes = background && this.#totalChanges.get()
@@ -1855,9 +1865,11 @@ export class Store {
                     if (++this.commitHook.calls !== 1) throw Error('Multiple administrative commits are forbidden')
                     this.commitHook.hook(result)
                 }
+                written = performance.now()
                 return result
             })
             [background ? 'deferred' : 'immediate']()
+        this.#blocked(written)
         if (waiting) {
             if (!commitOwner())
                 throw Object.assign(Error('Player connection replaced before commit'), {
@@ -2058,6 +2070,9 @@ export class Store {
     // Only one batch may be outstanding. Keep the live drafts readable;
     // subsequent deferred requests fork them without waiting for SQLite.
     #writer
+    // Running totals for the slow request log: saves the writer finished, their
+    // time there, and the time this thread itself spent waiting for the disk.
+    saves = { count: 0, writing: 0, blocked: 0 }
     #flight
     #sequence = 0
     #failureOrder = 0
@@ -2226,7 +2241,7 @@ export class Store {
         return this.#writer
     }
     #sendFlush(job) {
-        const status = new Int32Array(new SharedArrayBuffer(8))
+        const status = new Int32Array(new SharedArrayBuffer(12))
         const writer = this.#writerThread()
         const seq = ++this.#sequence,
             batchId = randomUUID()
@@ -2248,13 +2263,24 @@ export class Store {
         }
         if (!Atomics.load(job.status, 0)) {
             if (this.db.inTransaction) throw Error('Cannot wait for a player flush inside a transaction')
+            const since = performance.now()
             if (Atomics.wait(job.status, 0, 0, 10000) === 'timed-out') throw Error('Player flush did not finish')
+            this.#blocked(since)
         }
         this.#writer?.unref()
         this.#completeFlush(job, error)
     }
+    #blocked(since) {
+        if (since !== undefined) this.saves.blocked += performance.now() - since
+    }
     #completeFlush(job, error) {
         this.#flight = undefined
+        if (job.status) {
+            const ms = Atomics.load(job.status, 2) / 1000
+            this.saves.count++
+            this.saves.writing += ms
+            this.onSaved?.(ms, job.rows.length)
+        }
         const failure = job.status ? this.#acknowledge(job, error) : error
         if (job.commits) for (const commit of job.commits.values()) commit()
         if (failure) job.reject(failure)
@@ -2322,6 +2348,7 @@ export class Store {
         const queued = account === undefined ? this.pending : [[account, this.pending.get(account)]]
         const flushed = new Map(),
             published = new Map()
+        let written
         this.db
             .transaction(() => {
                 const ordered =
@@ -2334,8 +2361,10 @@ export class Store {
                     published.set(id, [revision + 1, snap.journal, snap.index])
                 }
                 for (const [id, { logs }] of queued) this.#sql.audit(id, logs)
+                written = performance.now()
             })
             .immediate()
+        this.#blocked(written)
         this.#flushed = flushed
         for (const [id, detail] of published) {
             const state = this.#savedStates.get(detail[2]) ?? this.pending.get(id).state
