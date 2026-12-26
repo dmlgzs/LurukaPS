@@ -502,7 +502,8 @@ export function registerWorldCombat(on) {
         const id = actor(c, r.obj_id),
             battle = runtime(c)
         const noDamageBefore = noDamageBossRelationSnapshot(c)
-        clearHatred(battle, id, !!r.is_player)
+        if (battle.energyRecoverActive) settleCombatEnergy(c)
+        if (clearHatred(battle, id, !!r.is_player)) settleCombatEnergy(c)
         observeNoDamageBossRelations(c, noDamageBefore)
         const response = { is_player: !!r.is_player, obj_id: id }
         // RequestExitBattleWithAllForTaskStory060092de is the current
@@ -515,7 +516,8 @@ export function registerWorldCombat(on) {
         const id = actor(c, r.obj_id),
             battle = runtime(c)
         const noDamageBefore = noDamageBossRelationSnapshot(c)
-        clearHatred(battle, id)
+        if (battle.energyRecoverActive) settleCombatEnergy(c)
+        if (clearHatred(battle, id)) settleCombatEnergy(c)
         if (BigInt(id) >> 56n === 3n) endEnemyItemSummons(c, [id])
         observeNoDamageBossRelations(c, noDamageBefore)
         return { obj_id: id }

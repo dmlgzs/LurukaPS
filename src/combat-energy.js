@@ -4,6 +4,7 @@ import { activeFormationManager, temporaryHeroes, temporaryPets, readFormationMa
 import { linkedPets, energySnapshot } from './roster-index.js'
 import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
 import { playerIsInBattle } from './player-battle-state.js'
+import { observeStarHealing, tickStarHealing } from './star-healing.js'
 import { sceneModePayload } from './scene-mode.js'
 import { combatBases } from './combat-base-properties.js'
 import { combatFloatPropertyValue } from './npc-kibo-properties.js'
@@ -69,7 +70,8 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
         paused =
             readDraftField(c.state.world, 'pause')?.operate &&
             c.tables.find('scene_mode', mode?.mode)?.isTimeStop === 1,
-        active = !battle.npcDuel && battleDerived(c, 'in-battle', playerIsInBattle) && !paused,
+        inBattle = !battle.npcDuel && battleDerived(c, 'in-battle', playerIsInBattle),
+        active = inBattle && !paused,
         anchor = battle.energyUpdatedAtMs ?? nowMs,
         seconds = active && battle.energyRecoverActive === true ? Math.max(0, nowMs - anchor) / 1000 : 0,
         manager = readFormationManager(c.state),
@@ -86,6 +88,7 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
         battle.energyLocalTimeMs = (battle.energyLocalTimeMs ?? 0) + Math.max(0, nowMs - anchor)
     battle.energyLocalRunning = !paused
     battle.energyUpdatedAtMs = nowMs
+    observeStarHealing(c, battle, inBattle)
     battle.energyRecoverActive = active
     let infoList
     const heroInfos = new Map(),
@@ -201,15 +204,20 @@ export function settleCombatEnergy(c, excludeId) {
     return infos.length
 }
 
+export function tickCombatRecovery(c) {
+    settleCombatEnergy(c)
+    if (c.state.combat?.starHealAt !== undefined) tickStarHealing(c)
+}
 // Login preserves balances, not an online clock belonging to the old client.
 export function resetCombatEnergyClock(state) {
     if (!state.combat) return
     delete state.combat.energyUpdatedAtMs
+    delete state.combat.starHealAt
     state.combat.energyRecoverActive = false
     state.combat.energyLocalRunning = false
 }
 
-// The existing scheduler only opens a draft when a whole SP point is due.
+// The existing scheduler only opens a draft for a due SP point or HP pulse.
 // No per-frame source reconstruction, new timer or sub-point database writes.
 export function combatEnergyDue(tables, state, nowMs) {
     const at = nextCombatEnergyAt(tables, state, nowMs)
@@ -223,12 +231,14 @@ export function nextCombatEnergyAt(tables, state, nowMs) {
         battle.map_id !== state.world.map_id ||
         battle.npcDuel ||
         state.sharedTeamRun ||
-        !battle.energyRecoverActive ||
+        (!battle.energyRecoverActive && battle.starHealAt === undefined) ||
         !Number.isSafeInteger(battle.energyUpdatedAtMs)
     )
         return 0
     const mode = sceneModePayload(tables, state)
     if (state.world.pause?.operate && tables.find('scene_mode', mode?.mode)?.isTimeStop === 1) return 0
+    if (!battle.energyRecoverActive)
+        return battle.energyUpdatedAtMs + Math.max(0, battle.starHealAt - (battle.energyLocalTimeMs ?? 0))
     if (battle.energyModel !== 3 || !battle.energySpecs) return nowMs
     const manager = activeFormationManager(state),
         control = manager?.groups.find((g) => g.id === manager.cur_group)?.control,

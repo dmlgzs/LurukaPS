@@ -1,0 +1,7 @@
+{
+    "origin": "LOCAL",
+    "enabled": true,
+    "initialScale": 100,
+    "worldOnly": true,
+    "todo": "按当前饱腹提示和表格计算。缺大伤口和饱腹扣减样本，初值暂不消耗，不自动用食物。脱战后按在线时钟，单次向下取整、至少1点，重新登录不补旧周期。"
+}

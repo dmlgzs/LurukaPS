@@ -23,7 +23,7 @@ import { createRebornDoorRuntime } from './reborn-door-runtime.js'
 import {
     combatEnergyDue,
     nextCombatEnergyAt,
-    settleCombatEnergy,
+    tickCombatRecovery,
     resetCombatEnergyClock,
     forkCombatEnergyState,
 } from './combat-energy.js'
@@ -170,6 +170,7 @@ import { battleProgress, battleNoticeChanged, publishBattleProgress } from './ba
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
 import { openPageSnapshot } from './open-page-progress.js'
+import { starHealingSnapshot } from './star-healing.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
@@ -660,6 +661,7 @@ const summonRuntimeKeys = [
     'energyUpdatedAtMs',
     'energyUpdatedAt',
     'energyRecoverActive',
+    'starHealAt',
     'energyActorKey',
     'energyModel',
     'energySpecs',
@@ -3373,7 +3375,7 @@ export class Game {
             0,
             (state) => {
                 const output = []
-                settleCombatEnergy({
+                tickCombatRecovery({
                     state,
                     tables: this.tables,
                     now,
@@ -3752,7 +3754,7 @@ export class Game {
                         )
                 }
                 if (energyReady)
-                    settleCombatEnergy({
+                    tickCombatRecovery({
                         state,
                         tables: this.tables,
                         now,
@@ -4170,6 +4172,7 @@ export class Game {
         // the first ordinary request; no work is moved into another request.
         const achievementSlot = Symbol('achievement')
         const opened = openPageSnapshot(this.tables, state)
+        const charge = starHealingSnapshot(this.tables)
         const globalLevel = worldLevelLogin(this.tables, state)
         const shopClock = this.shops.catalog.refreshCalendar(now)
         const ecologyPackets = []
@@ -4288,6 +4291,7 @@ export class Game {
             achievementSlot,
             this.packet('CSProtoOpenPageSync', { u32s: opened.pages }),
             ...(opened.conditions.length ? [this.packet('SCProtoConditionRecord', { u32s: opened.conditions })] : []),
+            ...(charge ? [this.packet('CSProtoChargeSync', charge)] : []),
             this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now, undefined, { entry: true })),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),
