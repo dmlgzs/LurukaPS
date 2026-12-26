@@ -217,6 +217,7 @@ export function weeklyDungeonSnapshot(tables, state) {
         const r = weeklyRecord(tables, key, value)
         return {
             dungeon_id: r.dungeon_id,
+            stage_id: r.weekly_id,
             star: r.star,
             status: 6,
             map_id: r.map_id,

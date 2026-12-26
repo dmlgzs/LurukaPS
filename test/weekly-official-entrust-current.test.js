@@ -138,6 +138,13 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             current = f.packet(claimed, 'CSProtoCurMultiCampaignInfoSync'),
             history = f.packet(claimed, 'CSProtoMultiCampaignInfoSync').camp[0]
         assert.equal(current.status, 4, 'claiming keeps the current native settlement; idle would enter Exit')
+        assert.equal(current.stage_id, 102)
+        assert.equal(history.stage_id, 102)
+        assert.deepEqual(
+            claimed.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
+            [9609, 9606, 9974],
+        )
+        assert.equal(f.packet(claimed, 'SCProtoMultiCampaignRewardClaimedNtf').player_id, f.session().id)
         assert.equal(current.star, 7)
         assert.equal(current.reward_claimed_num, 1, 'native IsChestOpened reads this field')
         assert.equal(f.packet(claimed, 'SCProtoMultiCampaignFinishInfoSync').reward_claimed_num, 1)
@@ -163,16 +170,16 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(f.balance(3), stamina - 40n)
         assert.equal(f.balance(104), quota - 1n)
         const paid = f.assets()
-        assert.deepEqual(
-            f.reply('StaminaBoxGet', f.call('StaminaBoxGet', { box_id: box.id, times: 1 })).reward.rewards,
-            [],
-        )
+        const retry = f.call('StaminaBoxGet', { box_id: box.id, times: 1 })
+        assert(!retry.some((p) => p.id === 9609 || p.id === 9606))
+        assert.deepEqual(f.reply('StaminaBoxGet', retry).reward.rewards, [])
         assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
         const reconnect = [...f.login(), ...f.ready()]
         const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
         assert.equal(restored.status, 4, 'a paid-run reconnect must still initialize the current dungeon data')
         assert.equal(restored.star, 7)
         assert.equal(restored.reward_claimed_num, 1)
+        assert.equal(restored.stage_id, 102)
         const restarted = f.call('MultiCampaignRestart'),
             fresh = f.packet(restarted, 'CSProtoCurMultiCampaignInfoSync')
         assert.equal(fresh.reward_claimed_num, 0, 'explicit0 clears an opened flag from the previous run')

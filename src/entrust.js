@@ -550,6 +550,10 @@ export function entrustMultiSnapshot(run, participants = 1) {
         dungeon_id: run.dungeon_id,
         ...(run.enable_end_time ? { enable_end_time: run.enable_end_time } : {}),
         dungeon_player_num: participants,
+        // 9512/9513 use the material or weekly row ID, not the dungeon ID.
+        ...(participants === 1 && (run.kind === 'material' || run.kind === 'weekly')
+            ? { stage_id: run.entrust_id }
+            : {}),
         // One successful opening per current run; paid share multipliers are
         // not additional openings. Explicit0 clears the previous run's cache.
         reward_claimed_num: run.chest_claimed ? 1 : 0,

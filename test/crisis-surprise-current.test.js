@@ -114,9 +114,15 @@ test('NPC settlement publishes 9555 and 9512 once, admitting the timed solo cris
         const fee = () => BigInt(f.state().player.attr_infos.attrs.find((row) => row.attr_id === 412)?.attr_val ?? 0)
         const before = fee()
         const claim = () => f.call('StaminaBoxGet', { box_id: route.chest.id, times: 1 })
-        claim()
+        const paid = claim()
+        assert.deepEqual(
+            paid.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
+            [9609, 9606, 9974],
+        )
+        assert.deepEqual(read(paid, 9609), [{ reward_claimed_num: 1 }])
+        assert.deepEqual(read(paid, 9606), [{ player_id: f.session.id }])
         assert.equal(fee(), before - 1n)
-        claim()
+        assert(!claim().some((p) => p.id === 9609 || p.id === 9606))
         assert.equal(fee(), before - 1n)
         f.call('MultiCampaignQuit')
         assert.throws(enter, { code: ErrorCode.InstanceIdOutTime })

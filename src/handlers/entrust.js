@@ -76,14 +76,24 @@ function unlocked(rule, state) {
         })
 }
 
+// The solo type-12 client reads the count before handling the paid reward.
+// One opening may consume several shares. Never replay the first-open event.
+function notifySoloChestOpening(c, wasClaimed) {
+    if (c.state.sharedTeamRun || wasClaimed || !c.state.entrust.run.chest_claimed) return
+    c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
+    c.pushBefore('SCProtoMultiCampaignRewardClaimedNtf', { player_id: c.id })
+}
+
 function claimEntrustChest(c, times = 1) {
     ensure(Number.isSafeInteger(times) && times > 0 && times <= 0xffffffff, 'Invalid entrust claim multiplier')
     const run = c.state.entrust?.run
     if (run?.kind === 'crisis') {
+        const wasClaimed = run.chest_claimed
         const rewards = claimCrisisChest(c, {
             box_id: getEntrustCatalog(c.tables).chest(run.entrust_id, 'crisis').id,
             times,
         })
+        notifySoloChestOpening(c, wasClaimed)
         run.stage_index = getEntrustCatalog(c.tables).stages(run.entrust_id, 'crisis').at(-1).index + 1
         syncPlayer({ ...c, push: c.pushBefore })
         syncEntrustStage(c)
@@ -158,7 +168,8 @@ function claimEntrustChest(c, times = 1) {
     run.chest_claimed = true
     run.claim_times = times
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
-    if (run.kind !== 'material') {
+    if (run.kind === 'material') notifySoloChestOpening(c, false)
+    else {
         c.state.entrust.records[run.entrust_id].first_reward_claimed = true
         c.pushBefore('CSProtoInstanceInfoSync', entrustInstanceSnapshot(c.tables, c.state, run.entrust_id))
     }
@@ -1033,8 +1044,10 @@ export function registerEntrust(on, tables) {
             c.sharedTeamRuns.requirePersonalVictory(c)
         }
         if (run?.kind === 'weekly') {
+            const wasClaimed = run.chest_claimed
             const rewards = claimWeeklyChest(c, r)
-            c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
+            if (c.state.sharedTeamRun) c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
+            else notifySoloChestOpening(c, wasClaimed)
             syncPlayer({ ...c, push: c.pushBefore })
             syncEntrustStage(c)
             return { reward: { rewards, src: rewardSource(c.tables, 'staminaChest') }, extra_reward: { rewards: [] } }

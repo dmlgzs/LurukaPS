@@ -90,11 +90,31 @@ test('new material stars grant once before settlement, notify auto battle once, 
         } finally {
             chest.drop = originalDrop
         }
-        const paid = f.call('StaminaBoxGet', { box_id: f.chest().id, times: 3 })
+        const claim = () => f.call('StaminaBoxGet', { box_id: f.chest().id, times: 3 })
+        try {
+            f.protocol.encode = function (name, ...args) {
+                if (name === f.protocol.byId.get(9606).rsp) throw Error('chest-notice-codec')
+                return encode.call(this, name, ...args)
+            }
+            assert.throws(claim, /chest-notice-codec/)
+            assert.deepEqual(f.state(), beforeClaim)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const paid = claim()
+        assert.deepEqual(
+            paid.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
+            [9609, 9606, 9974],
+        )
+        assert.deepEqual(read(paid, 'SCProtoMultiCampaignFinishInfoSync'), [{ reward_claimed_num: 1 }])
+        assert.deepEqual(read(paid, 'SCProtoMultiCampaignRewardClaimedNtf'), [
+            { player_id: f.state().player.basic_info.id },
+        ])
+        assert.equal(read(paid, 'CSProtoCurMultiCampaignInfoSync')[0].stage_id, material.id)
         assert.equal(f.reply('StaminaBoxGet', paid).reward.rewards.find((r) => r.itemid === 400001).itemnum, 36)
         assert.equal(amount(f.state()), beforeAmount + 45)
         const stable = amount(f.state())
-        f.call('StaminaBoxGet', { box_id: f.chest().id, times: 3 })
+        assert(!claim().some((p) => p.id === 9609 || p.id === 9606))
         assert.equal(amount(f.state()), stable)
         assert.equal(read(f.login(), 'CSProtoAutoFKSync').length, 0)
         f.call('MultiCampaignRestart')
