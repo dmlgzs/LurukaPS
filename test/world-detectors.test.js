@@ -8,6 +8,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { detectorTarget } from '../src/world-detectors.js'
 import { assertSyncBefore } from './exchange-sync-assertions.js'
 const result = (out) => out.find((p) => p.id === 11075).data.obj_id
 function unchanged(f, fn, code) {
@@ -33,6 +34,37 @@ test('all six current detector items follow their actual map/filter definitions 
         } finally {
             f.close()
         }
+    }
+})
+
+test('11075 searches Wumi and puzzle marks on the same small detector track without replacing a local 6030 target', () => {
+    const f = fixture(1800007)
+    try {
+        const wumi = world.object(f.map, 300044)
+        assert.equal(wumi.spawner.objectType, 163)
+        f.edit((state) => {
+            state.world.pos = { ...wumi.pos }
+            state.worldObjects['100:300044'].active = true
+        })
+        const local = () => detectorTarget(tables, f.state(), f.itemId, f.game.clock(), { localTarget: true })
+        const initial = count(f.state(), f.itemId)
+        const puzzle = local()
+        assert(f.usable.some((row) => row.id === puzzle))
+        assert.equal(result(f.search()), wumi.row.id)
+        assert.equal(local(), puzzle)
+        assert.equal(count(f.state(), f.itemId), initial - 1)
+        assert.equal(f.state().worldObjects['100:300044'].complete, false)
+        f.edit((state) => {
+            state.worldObjects['100:300044'].complete = true
+        })
+        assert.equal(result(f.search()), puzzle)
+        f.edit((state) => {
+            for (const row of f.usable) state.worldObjects['100:' + row.id].active = false
+        })
+        assert.equal(result(f.search()), 0)
+        assert.equal(count(f.state(), f.itemId), initial - 2)
+    } finally {
+        f.close()
     }
 })
 

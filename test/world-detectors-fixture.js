@@ -4,6 +4,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { initializeWorldDailyCollections } from '../src/world-daily-collections.js'
 import { grantRewards } from '../src/rewards.js'
 export const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -62,6 +63,7 @@ export function fixture(itemId = 1800007, file = ':memory:', source = tables) {
         s.playableFinishes = {}
         for (const row of usable.slice(0, 2)) s.worldObjects[map + ':' + row.id].active = true
         if (usable.length) s.world.pos = { ...world.object(map, usable[0].id).pos }
+        initializeWorldDailyCollections(source, s, game.clock())
     })
     return {
         p,

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { initializeWorldDailyCollections } from '../src/world-daily-collections.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
@@ -53,6 +54,9 @@ test('current11075 distinguishes include-task0 and exclude-task1 without leaking
             state.worldObjects[map + ':' + story.id].active = true
             state.worldObjects[map + ':' + ordinary.id].active = true
             state.playableFinishes = {}
+            // Schedule the synthetic inactive gathering rows before taking
+            // the snapshot, just as a login would for an existing world.
+            initializeWorldDailyCollections(f.tables, state, f.game.clock())
         })
         const originalWorld = structuredClone(f.state().worldObjects)
         assert.equal(decode(search(1)).obj_id, ordinary.id, 'exclude mode must populate its own cache first')

@@ -143,7 +143,10 @@ export function registerItems(on, store) {
         // Local MapObjectDetect caches the target then sends6030 without its
         // includeTaskObjects flag. Admit either native-legal search mode; the
         // callback still uses its local target, not a server-selected object.
-        const target = detectorTarget(c.tables, c.state, r.itemid, c.now, { includeTaskObjects: true })
+        const target = detectorTarget(c.tables, c.state, r.itemid, c.now, {
+            includeTaskObjects: true,
+            localTarget: true,
+        })
         ensure(target > 0, 'No incomplete detector target is available', ErrorCode.ParamError)
         consumeDetector(c, r.itemid)
         // Local MapObjectDetect already knows its target. Its UseItem callback

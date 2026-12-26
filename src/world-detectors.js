@@ -3,9 +3,11 @@ import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { spend } from './inventory.js'
+import { readBag, readDraftField } from './dirty-rows.js'
+import { worldView } from './world-object-draft.js'
 
 const models = new WeakMap()
-// Current WorldFilterMarkByTypeMarkTypes::.cctor06024a59. Filter membership
+// Current WorldFilterMarkByTypeMarkTypes.ByTypeSet. Filter membership
 // selects playable_track object types; item IDs do not define that mapping.
 const byType = new Set([22, 23, 25, 5, 26, 28, 90, 91])
 class WorldDetectors {
@@ -25,22 +27,28 @@ class WorldDetectors {
             this.types.get(row.markType).add(row.playableType)
         }
     }
-    candidates(map, track, includeTaskObjects) {
-        const key = map + ':' + track + ':' + (includeTaskObjects ? 1 : 0)
+    candidates(map, track, includeTaskObjects, localTarget) {
+        const key = map + ':' + track + ':' + Number(includeTaskObjects) + ':' + Number(localTarget)
         if (this.cache.has(key)) return this.cache.get(key)
-        // The client examines the current scene before the global scene zero,
-        // and takes the first matching no-showIf template, preserving table order.
-        const template = [map, 0]
+        // 6030 already has a client target from the first scene/global template.
+        // 11075 searches by item track; the client resolves the returned object's
+        // actual mark. Track 1 includes both puzzle and Wumi templates.
+        const templates = [map, 0]
             .flatMap((id) => this.marks.filter((r) => r.worldId === id))
-            .find((r) => r.trackType === track && r.showIf === 0)
+            .filter((r) => r.trackType === track && r.showIf === 0)
         let rows = []
-        if (template && byType.has(template.markType)) {
-            ensure(
-                ![5, 26].includes(template.markType),
-                'Detector NPC-interaction or reborn-object filter is not implemented',
-                ErrorCode.FunctionClosed,
-            )
-            const types = this.types.get(template.markType) ?? new Set()
+        if (byType.has(templates[0]?.markType)) {
+            const types = new Set()
+            for (const { markType } of templates) {
+                if (!byType.has(markType)) continue
+                ensure(
+                    ![5, 26].includes(markType),
+                    'Detector NPC-interaction or reborn-object filter is not implemented',
+                    ErrorCode.FunctionClosed,
+                )
+                for (const type of this.types.get(markType) ?? []) types.add(type)
+                if (localTarget) break
+            }
             rows = this.world
                 .get('worldmap_' + map)
                 .filter(
@@ -88,12 +96,14 @@ export function detectorDefinition(tables, itemId) {
     )
     return { item, map, track }
 }
-export function detectorTarget(tables, state, itemId, now, { includeTaskObjects = false } = {}) {
+export function detectorTarget(tables, state, itemId, now, { includeTaskObjects = false, localTarget = false } = {}) {
     const definition = detectorDefinition(tables, itemId),
         map = state.world.map_id
     ensure(map === definition.map, 'Detector cannot be used in this map', ErrorCode.UseItemLimitInMap)
-    const stacks = state.player.sbag_infos.items.filter((i) => i.itemid === itemId && (!i.deadtime || i.deadtime > now))
-    ensure(stacks.reduce((sum, i) => sum + i.itemnum, 0) > 0, 'Detector item is not owned', ErrorCode.ItemNotEnough)
+    const owned = readBag(state.player).items.some(
+        (i) => i.itemid === itemId && i.itemnum > 0 && (!i.deadtime || i.deadtime > now),
+    )
+    ensure(owned, 'Detector item is not owned', ErrorCode.ItemNotEnough)
     ensure(
         ['x', 'y', 'z'].every((axis) => Number.isFinite(state.world.pos?.[axis])),
         'Invalid saved detector origin',
@@ -101,12 +111,14 @@ export function detectorTarget(tables, state, itemId, now, { includeTaskObjects 
     )
     let nearest = null,
         best = Infinity
-    for (const candidate of model(tables).candidates(map, definition.track, includeTaskObjects)) {
+    const objects = worldView(state)
+    const finishes = readDraftField(state, 'playableFinishes')
+    for (const candidate of model(tables).candidates(map, definition.track, includeTaskObjects, localTarget)) {
         const { row, spawner, pos } = candidate,
-            record = state.worldObjects?.[map + ':' + row.id]
+            record = objects?.[map + ':' + row.id]
         const playable = spawner.objectType === 101
         if (!worldSearchVisible(row, record, state, { ignoreCompletion: playable, tables })) continue
-        if (playable && (!row.expandId || state.playableFinishes?.[row.expandId]?.map_id === map)) continue
+        if (playable && (!row.expandId || finishes?.[row.expandId]?.map_id === map)) continue
         // Native MapObjectDetect uses configured positions, not moved runtime
         // entity positions, and has no maximum range for this item operation.
         const distance = ['x', 'y', 'z'].reduce((n, axis) => n + (state.world.pos[axis] - pos[axis]) ** 2, 0)
@@ -123,7 +135,7 @@ export function consumeDetector(c, itemId) {
     c.pushBefore('CSProtoSyncPlayerData', { sbag_infos: { items } })
 }
 export function findUncompletedWorldObject(c, request) {
-    // MapObjectDetect06028877 writes !includeTaskObjects into filter. Missing
+    // MapObjectDetect.FindNearestUncompletedWorldObject writes !includeTaskObjects into filter. Missing
     // proto2 filter is0, so it has the same include semantics as explicit0.
     const filter = request.filter ?? 0
     ensure([0, 1].includes(filter), 'Invalid detector task-object filter', ErrorCode.ParamError)
