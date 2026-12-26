@@ -113,7 +113,8 @@ export function registerHome(on, tables) {
             station.push(p.guid)
         } else {
             const index = station.indexOf(p.guid)
-            if (index < 0 && p.work_status !== 7) return {}
+            const harvest = p.work_status === 6 && home.ranches?.[p.work_build]?.harvest_pet === p.guid
+            if (index < 0 && p.work_status !== 7 && !harvest) return {}
             if (p.work_status === 5) clearFarmPetSlots(c.state, p.guid)
             if (p.work_status === 6) clearRanchPetSlots(c.state, p.guid)
             if ([1, 2].includes(p.work_status)) clearProductionPetSlots(c.state, p.guid, c.now)

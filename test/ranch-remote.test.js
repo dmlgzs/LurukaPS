@@ -133,6 +133,65 @@ test('6162 settles fractional labor before withdrawal and 6011 formation transfe
     }
 })
 
+test('6517 distinguishes the ranch producer slot from the 6552 harvester withdrawal after relogin', () => {
+    const name = 'ranch-role-time'
+    const f = ranchFixture(name, { automation: true, layoutVersion: 5 })
+    const [producer, harvester] = f.pets
+    const profile = (packets, guid) =>
+        packets
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(6517).rsp, p.payload).pet_infos?.pets ?? [])
+            .findLast((row) => row.guid === guid)
+    try {
+        remote(f)
+        f.store.transact(f.session.id, 0, (state) => {
+            const pet = state.pets.find((p) => p.guid === harvester)
+            pet.labor_infos = [{ labor_id: 9, labor_grade: 1 }]
+            pet.satiety_val = 100
+        })
+        assert.equal(profile(f.assign(), producer).work_start_time, 0)
+        assert.equal(profile(f.assign(harvester, 0, 2), harvester).work_start_time, f.now())
+        const clock = structuredClone(f.state().home.ranches[201].product_pets[0])
+        f.store.transact(f.session.id, 0, (s) => {
+            // Old assignments could retain the last crafting time and omit
+            // the harvester time and the redundant hub membership.
+            s.pets.find((p) => p.guid === producer).work_start_time = f.now() - 300
+            delete s.pets.find((p) => p.guid === harvester).work_start_time
+            s.home.stationPets = s.home.stationPets.filter((id) => id !== harvester)
+        })
+        const session = {}
+        const login = f.call('EnterGame', { open_id: name, reconnect: true }, session)
+        const ranch = () => f.state().home.ranches[201]
+        const assigned = profile(login, harvester)
+        assert.equal(assigned.work_status, 6)
+        assert(assigned.work_start_time > 0)
+        assert.equal(profile(login, producer).work_start_time, 0)
+        assert.deepEqual(ranch().product_pets, [clock])
+        assert.equal(ranch().harvest_pet, harvester)
+        const withdraw = () => f.call('PetStationInHomeHub', { type: 1, pet_guid: harvester }, session)
+        const before = structuredClone(f.state())
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (kind, ...args) {
+                if (kind === this.byId.get(6517).rsp) throw Error('withdraw-profile')
+                return encode.call(this, kind, ...args)
+            }
+            assert.throws(withdraw, /withdraw-profile/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const result = withdraw()
+        assert(result.some((p) => p.id === 6552))
+        assert.equal(profile(result, harvester).work_start_time, 0)
+        assert.equal(profile(result, harvester).work_status, 0)
+        assert.equal(ranch().harvest_pet, '0')
+        assert.deepEqual(ranch().product_pets, [clock])
+    } finally {
+        f.close()
+    }
+})
+
 test('6162 remotely assigns, keeps existing products and clocks, switches roles and removes from map101', () => {
     const f = ranchFixture('ranch-remote-lifecycle')
     try {

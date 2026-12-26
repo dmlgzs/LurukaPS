@@ -220,7 +220,10 @@ export function clearRanchPetSlots(state, guid) {
     }
     if (cleared) {
         const chosen = editPet(state, guid)
-        if (chosen) chosen.station_lock = false
+        if (chosen) {
+            chosen.station_lock = false
+            chosen.work_start_time = 0
+        }
         changed(state)
     }
     return cleared

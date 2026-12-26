@@ -195,10 +195,11 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
                 )
             )
                 continue
-            offer(pet, states.work)
+            offer(pet, states.work, { ranchStart: 0 })
         }
         const pet = owned.get(ranch.harvest_pet)
-        if (pet?.work_status === 6 && pet.work_build === ranch.block_id) offer(pet, states.normal)
+        if (pet?.work_status === 6 && pet.work_build === ranch.block_id)
+            offer(pet, states.normal, { ranchStart: positive(pet.work_start_time) ? pet.work_start_time : now })
     }
     const workers = [],
         trackedRoster = hasPetDraft(state)
@@ -232,12 +233,18 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
                 ...interval,
             })
         }
-        if (pet.auto_state === next) continue
-        if (trackedRoster) editPet(state, pet.guid, index).auto_state = next
+        // Older saves can have an empty harvest time or a crafting timestamp
+        // left on a producer. Only an unambiguous current binding owns it.
+        const ranchStart = keep && pet.work_status === 6 ? intervals.get(pet.guid)?.ranchStart : undefined
+        if (pet.auto_state === next && (ranchStart === undefined || ranchStart === pet.work_start_time)) continue
+        let draft
+        if (trackedRoster) draft = editPet(state, pet.guid, index)
         else {
             if (!changed) pets = [...pets]
-            pets[index] = { ...pet, auto_state: next }
+            draft = pets[index] = { ...pet }
         }
+        draft.auto_state = next
+        if (ranchStart !== undefined) draft.work_start_time = ranchStart
         changed = true
     }
     const ledgerChanged =

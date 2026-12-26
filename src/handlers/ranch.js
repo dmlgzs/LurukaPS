@@ -268,6 +268,9 @@ export function registerRanch(on, tables) {
             chosen.work_status = 6
             chosen.work_build = ranch.block_id
             chosen.capacity_id = capacity
+            // clearAllKiboLimitState uses an empty time to select a producer
+            // slot. Harvesters are removed via the home hub instead.
+            chosen.work_start_time = producer ? 0 : c.now
             if (producer) ranch.product_pets.push(newRanchProductionSlot(tables, c.state, chosen, slot, c.now))
             else ranch.harvest_pet = chosen.guid
             if (repairMountSelection(tables, c.state))
