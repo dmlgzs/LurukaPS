@@ -48,6 +48,10 @@ test('9120 mounted satiety applies learned 5015 before threshold feeding, preser
         assert.equal(cmp(balance(), F(3012, 100)), 0)
         const fed = act(3)
         assert.equal(fed.filter((p) => p.id === 6570).length, 1)
+        assert(
+            !fed.some((p) => p.id === 10006),
+            'auto-feeding within the same action never exposes a transient speed band',
+        )
         assert.equal(f.state().snackBags[1].items[0].item_num, 0)
         const gain = f.tables.find('food', 9002901).satietyScore
         assert.equal(cmp(balance(), F(29985 + gain * 1000, 1000)), 0)

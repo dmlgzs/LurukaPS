@@ -4,6 +4,10 @@ import { ensureHome } from '../home.js'
 import { homeCondition } from '../home-grid.js'
 import { technologyState, technologyParents, technologyType } from '../technology.js'
 import { ensure } from './common.js'
+import { affectsMountSpeed } from '../mount-speed.js'
+import { publishMountSpeed } from '../battle.js'
+import { findActor } from '../roster-index.js'
+import { petView } from '../roster-draft.js'
 export function registerTechnology(on, tables) {
     on('HomeTechnologyFirstOpen', (c, r) => {
         ensureHome(tables, c.state)
@@ -43,6 +47,8 @@ export function registerTechnology(on, tables) {
         ensure(Number.isInteger(row.point) && row.point >= 0, 'Invalid technology cost', ErrorCode.GameConfig)
         spendTechnologyPoints(tables, c.state, row.point)
         tech.levels[tree.id] = { level: level + 1, lastTime: c.now }
+        if (c.state.world.status === 1 && affectsMountSpeed(row))
+            publishMountSpeed(c, findActor(petView(c.state), c.state.world.mount))
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return { errorCode: 0 }
     })

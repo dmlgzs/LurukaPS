@@ -3,6 +3,7 @@ import { numericGeneAttributes } from './pet-gene-numeric.js'
 import { equalData } from './plain-data.js'
 import { petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
+import { mountSpeedRates } from './mount-speed.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { isQueryDraft } from './query-draft.js'
 import { requestStateWrite } from './request-writes.js'
@@ -714,14 +715,15 @@ function sharedAttributes(protocol, actor) {
 function sharedPetSource(c, heroes) {
     const { tables, state, protocol } = c
     if (!protocol || gmBattleBoosted(tables, readDraftField(state.player, 'basic_info').id)) return
-    const owners = new Set(heroes.map((hero) => hero.hero_guid)),
+    const mounted = readDraftBranch(state, 'world')?.mount,
+        owners = new Set(heroes.map((hero) => hero.hero_guid)),
         friendly = readDraftField(state.combat, 'friendlyPets') ?? {},
         sources = JSON.stringify([
             readDraftField(state, 'petHandbookBonuses') ?? null,
             [...homeTotemAttributes(tables, state)],
         ])
     return (pet, slot) => {
-        if (pet.abyss || owners.has(pet.hero_id) || friendly[pet.guid]) return
+        if (pet.guid === mounted || pet.abyss || owners.has(pet.hero_id) || friendly[pet.guid]) return
         const totem = isHomeTotemRecipient(state, pet, 'pet', slot)
         return sharedRow(
             protocol,
@@ -734,16 +736,18 @@ function sharedPetSource(c, heroes) {
     }
 }
 // Current owned-pet 10006 separates speed from inherent attributes.
-// Keep food, home and other runtime bonuses out of the template projection.
-function petSpeedModule(tables, pet, base) {
+// Riding bonuses are transient and never change the saved individual speed.
+function petSpeedModule(tables, pet, base, rates) {
     if (!(base > 0) || pet.type === 2 || pet.trial || pet.trail || pet.is_trial) return
     const mount = tables.find('mount', pet.config_id)
     const speed = Number.isSafeInteger(pet.speed) && pet.speed > 0 ? pet.speed : 10000
     // LOCAL wire precision inferred from 500072 and 500297. Compute sprint
     // from the unrounded product, never from the truncated walking speed.
     const product = base * speed
-    const walk = mount ? Math.trunc(product * Math.fround(1 / 10000)) : base
-    const sprint = mount ? Math.trunc((product * mount.fast_move_speed) / 100000000) : base
+    const walk = mount ? Math.trunc(product * Math.fround(1 / 10000) * (rates ? rates.walk / 100000000 : 1)) : base
+    const sprint = mount
+        ? Math.trunc(((product * mount.fast_move_speed) / 100000000) * (rates ? rates.sprint / 100000000 : 1))
+        : base
     ensure(
         Number.isSafeInteger(walk) && walk > 0 && Number.isSafeInteger(sprint) && sprint > 0,
         'Invalid pet movement attributes',
@@ -766,11 +770,13 @@ function petSpeedModule(tables, pet, base) {
     }
 }
 // 9117 constructs a fresh mount. Only module 6 is needed before its callback.
-export function publishMountSpeed(c, pet) {
+export function publishMountSpeed(c, pet, restore = false) {
     if (!pet || pet.type !== 1 || pet.abyss || !c.tables.find('mount', pet.config_id)) return
+    const rates = mountSpeedRates(c.tables, c.state, pet)
+    if (restore && !rates) return
     const base = pairValue(requireRow(c.tables, 'template_value', pet.config_id).baseAttribute, 35)
     const growth = pairValue(requireRow(c.tables, 'template_value', 5001000 + pet.lv).baseAttribute, 35)
-    const speed = petSpeedModule(c.tables, pet, base * growth)
+    const speed = petSpeedModule(c.tables, pet, base * growth, restore ? undefined : rates)
     if (speed)
         c.pushBefore('CSProtoHeroAttrInfoSync', {
             heros: [{ hero_guid: pet.guid, hero_conf_id: pet.config_id, type: 2, modules: [speed] }],
@@ -786,7 +792,9 @@ export function petModules(tables, state, pet, heroes, slot) {
     const growth = requireRow(tables, 'template_value', 5001000 + pet.lv)
     const factors = parsePairs(growth.baseAttribute, false)
     const attrs = multiplyTemplates(parsePairs(baseRow.baseAttribute, false), factors)
-    const speed = petSpeedModule(tables, pet, attrs.get(35))
+    const world = readDraftBranch(state, 'world')
+    const rates = world?.status === 1 && world.mount === pet.guid ? mountSpeedRates(tables, state, pet) : undefined
+    const speed = petSpeedModule(tables, pet, attrs.get(35), rates)
     if (speed) {
         attrs.delete(35)
         attrs.delete(36)

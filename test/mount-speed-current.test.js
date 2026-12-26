@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mountLifecycleFixture, mountProtocol as protocol } from './mount-lifecycle-fixture.js'
+import { productionWorkGameFixture } from './production-work-game-fixture.js'
+import { createPets } from '../src/pets.js'
+import policy from '../configs/production-work-policy.json' with { type: 'json' }
 
 function speed(packets, guid) {
     const packet = packets.find((p) => p.id === 10006)
@@ -37,5 +40,60 @@ test('9117 publishes only the current mount speed before each fresh ride, includ
         assert.deepEqual(speed(f.mount(guid), guid), expected)
     } finally {
         f.store.close()
+    }
+})
+
+test('active mount speed follows satiety, training and feeding without changing the permanent actor', () => {
+    const f = productionWorkGameFixture('mount-speed-bands', { productionWorkPolicy: policy })
+    try {
+        const [wolf, chick] = f.edit((s) => {
+            s.player.basic_info.lv = 60
+            for (const parent of [30116, 30068]) s.home.technology.levels[parent] = { level: 1, lastTime: 0 }
+            return [
+                [500022, 30],
+                [500297, 10],
+            ].map(([id, satiety]) => {
+                const [pet] = createPets(f.tables, s, id, 1)
+                Object.assign(pet, { speed: 10000, satiety_val: satiety, talent_id: [] })
+                return pet.guid
+            })
+        })
+        const read = (packets, guid) => {
+            const rows = packets
+                .filter((p) => p.id === 10006)
+                .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10006).rsp, p.payload).heros)
+            const mods = rows
+                .filter((r) => r.hero_guid === guid)
+                .flatMap((r) => r.modules)
+                .filter((m) => m.module_type === 6)
+            assert.equal(mods.length, 1)
+            return Object.fromEntries(mods[0].sub_modules[0].attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)]))
+        }
+        const ride = (arg) => f.call('WorldMapPlayerStatus', { status: 1, arg })
+        const dash = () => f.call('WorldMapPlayerPlayerAction', { action: 2 })
+        const learn = (subType) => f.call('HomeTechnologyLevelUp', { type: 3, subType })
+        f.call('PetSetRoulettePos', { guid: wolf, pos: 1 })
+        f.call('PetSetRoulettePos', { guid: chick, pos: 2 })
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        assert.deepEqual(read(ride(wolf), wolf), { 35: 79999, 36: 96000 })
+        assert.deepEqual(read(dash(), wolf), { 35: 63999, 36: 76800 })
+        assert(!dash().some((p) => p.id === 10006), 'no redundant update within a band')
+        assert.deepEqual(read(learn(30091), wolf), { 35: 67199, 36: 80640 })
+        assert.deepEqual(read(learn(30075), wolf), { 35: 70399, 36: 84480 })
+        const swap = ride(chick)
+        assert.deepEqual(read(swap, wolf), { 35: 79999, 36: 96000 })
+        assert.deepEqual(read(swap, chick), { 35: 30799, 36: 36960 })
+        assert.deepEqual(read(dash(), chick), { 35: 19249, 36: 23100 })
+        const feed = f.call('UseItem', { itemid: 9002901, num: 1, args: ['1', chick] })
+        assert.deepEqual(read(feed, chick), { 35: 38499, 36: 46200 })
+        const leave = f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
+        assert.deepEqual(read(leave, chick), { 35: 34999, 36: 42000 })
+        assert.equal(f.state().pets.find((p) => p.guid === chick).speed, 10000)
+        ride(wolf)
+        const login = f.game.dispatch({}, f.frame('EnterGame', { open_id: 'mount-speed-bands' }))
+        assert.deepEqual(read(login, wolf), { 35: 70399, 36: 84480 })
+        assert.deepEqual(read(login, chick), { 35: 34999, 36: 42000 })
+    } finally {
+        f.close()
     }
 })

@@ -8,6 +8,8 @@ import { petModelEligibility } from './pet-model-eligibility.js'
 import { debitMountPetSatiety } from './production-work.js'
 import { workFraction } from './production-work-fractions.js'
 import { homeBuffRate } from './home-buffs.js'
+import { mountSpeedBand } from './mount-speed.js'
+import { findActor } from './roster-index.js'
 import { consumeMountSnacks, snackBagsSnapshot } from './snack-bags.js'
 
 export function settleMountActionSatiety(c, pet, action) {
@@ -67,7 +69,13 @@ export function settleMountActionSatiety(c, pet, action) {
         : workFraction(cost, policy.costScale)
     debitMountPetSatiety(c.state, pet.guid, debit)
     const food = consumeMountSnacks(c, pet.guid),
-        after = petView(c.state).find((p) => p.guid === pet.guid).satiety_val
+        updated = findActor(petView(c.state), pet.guid),
+        after = updated.satiety_val
+    if (
+        before !== after &&
+        mountSpeedBand(c.tables, pet.config_id, before) !== mountSpeedBand(c.tables, pet.config_id, after)
+    )
+        c.mountSpeedChanged = updated
     if (before !== after || food) c.state.petRevision = (c.state.petRevision ?? 0) + 1
     if (food) {
         c.pushBefore('CSProtoAllSnackBagInfoSync', snackBagsSnapshot(c.tables, c.state, c.now))

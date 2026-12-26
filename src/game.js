@@ -438,7 +438,8 @@ import { playerWithSoulStoryRecords } from './soul-story-records.js'
 import { registerStory } from './handlers/story.js'
 import { registerTasks } from './handlers/tasks.js'
 import { registerProgression } from './handlers/progression.js'
-import { syncBattle } from './battle.js'
+import { publishMountSpeed, syncBattle } from './battle.js'
+import { findActor } from './roster-index.js'
 import { upgradeSkillState } from './skills.js'
 import { randomBytes, randomInt } from 'node:crypto'
 import { seedPlayer } from './player.js'
@@ -2349,7 +2350,8 @@ export class Game {
                         if ((state.mountNoFoodProgress?.revision ?? 0) !== hungryRevision)
                             notifyConditionAchievements(context, 'mount-no-food')
                         if ((state.petRevision ?? 0) !== petRevision) {
-                            const pet = petView(state).find((p) => p.guid === state.world.mount)
+                            const pet = context.mountSpeedChanged ?? findActor(petView(state), state.world.mount)
+                            if (context.mountSpeedChanged) publishMountSpeed(context, pet)
                             if (pet)
                                 before.unshift(
                                     this.packet(
@@ -2472,6 +2474,7 @@ export class Game {
                         ? new SyncPlan(this.protocol, session)
                         : null
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
+                const previousMount = !battleReport && readDraftBranch(state, 'world')?.mount
                 const priorJourney = journeyVisibility(state)
                 const resident =
                     battleReport && published && this.store.layoutVersion === 5
@@ -3091,6 +3094,18 @@ export class Game {
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
                 } else if (petSync.length) syncBattle({ ...context, push: context.pushBefore })
                 else if (!battleReport) syncHandbookAttributes(context, handbookBonusesBefore)
+                // Full pet refreshes already include unmodified speeds. A
+                // plain leave, direct swap or scene cleanup may have no such refresh.
+                if (previousMount && previousMount !== '0' && previousMount !== state.world.mount && !petSync.length) {
+                    publishMountSpeed(
+                        {
+                            ...context,
+                            pushBefore: (name, value) => before.unshift(statePacket(name, value)),
+                        },
+                        findActor(petView(state), previousMount),
+                        true,
+                    )
+                }
                 const packets = e.rsp ? [reply(response || {})] : []
                 const eggSync =
                     (state.eggRevision || 0) !== eggRevision
