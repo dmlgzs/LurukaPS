@@ -5,6 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { worldCondition } from './handlers/world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
+import { wildBirthBatch } from './wild-births.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { combatState } from './combat-state.js'
@@ -343,6 +344,7 @@ export function refreshRandomHabitats(
             ? [index.byId.get(rebirthIds.values().next().value)].filter(Boolean)
             : index.entries
     if (!rows.length) return []
+    let birth
     const oldRuntime = readDraftField(state, 'worldHabitatRuntime')
     valid(
         oldRuntime === undefined ||
@@ -486,8 +488,13 @@ export function refreshRandomHabitats(
         // No recoverable per-row catch surrounds mutation or activation. A
         // damaged combat ledger/encoding must abort the player transaction.
         {
-            const { next, root, roster, current, replacement, source, groupId } = prepared
+            const { root, roster, current, replacement, source, groupId } = prepared
+            let next = prepared.next
             if (rebuilding) beforeRebirth?.(next.obj_id)
+            if (groupId && (!current || replacement)) {
+                birth ??= wildBirthBatch(c)
+                next = birth?.(row, next, replacement || rebuilding) ?? next
+            }
             if (worldView(state) == null) state.worldObjects = {}
             putWorld(state, key, next)
             const battle = combatState(state, c.now),

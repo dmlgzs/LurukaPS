@@ -1,3 +1,4 @@
+import { wildBirthBatch } from './wild-births.js'
 import {
     bossRespawnLedger,
     bossRespawnAvailableAt,
@@ -122,7 +123,7 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
         }
         deleteWorldObjectAoi(c, { u64s: [source.guid] })
         selfState(c, source.guid)
-        const fresh = {
+        let fresh = {
             ...previous,
             obj_id: entry.object_id,
             active: true,
@@ -135,6 +136,7 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
             const { battle_group, ...rest } = fresh.expand_data
             fresh.expand_data = rest
         }
+        fresh = wildBirthBatch(c)?.(source.row, fresh, true) ?? fresh
         putWorld(c.state, key, fresh)
         const scopeKey = JSON.stringify(['boss-life', map, entry.object_id, entry.death_key, entry.cycle])
         const current = activateCombatGroup(c.state, {

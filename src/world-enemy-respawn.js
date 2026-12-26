@@ -11,6 +11,7 @@ import { combatState } from './combat-state.js'
 import { activateCombatGroup, combatEntityView } from './combat-enemy-lifecycle.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
+import { wildBirthBatch } from './wild-births.js'
 import { deleteWorldObjectAoi } from './world-object-aoi.js'
 import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import { ensure } from './handlers/common.js'
@@ -136,7 +137,7 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
         } else {
             retire()
             const { battle_group, ...expand } = previous.expand_data ?? {}
-            putWorld(state, key, {
+            const fresh = {
                 ...previous,
                 obj_id: entry.object_id,
                 pos: previous.pos ?? source.pos,
@@ -146,7 +147,8 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
                 next_time: 0,
                 state_data: { step: 0, complete: false, children: [] },
                 expand_data: expand,
-            })
+            }
+            putWorld(state, key, wildBirthBatch(c)?.(source.row, fresh, true) ?? fresh)
             activateCombatGroup(state, {
                 root: source.root,
                 scopeKey: 'world-life:' + entry.death_key,

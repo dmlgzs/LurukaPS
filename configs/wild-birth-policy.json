@@ -1,0 +1,9 @@
+{
+    "version": 1,
+    "source": "LOCAL",
+    "enabled": true,
+    "cycle": "daily-first-life-then-once",
+    "scope": "account-day-class-type",
+    "slot": "one-uniform-eligible-visible-member",
+    "TODO": "待核对官服每日与重生的切换、同组槽位选择、配额作用范围和保底邮件。配额满时本次保留普通外观，不重抽。已存活对象跨日不换色。"
+}

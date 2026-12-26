@@ -121,6 +121,18 @@ test('15046 uses the defeated slot before retirement and counts a mixed birth on
         assert(!entries[4020038]?.finishTime && !entries[4020041]?.finishTime)
         f.call('BattleInfoReduce', hit)
         assert.equal(f.state().wildDefeats.revision, 1)
+        const due = f.state().worldEnemyRespawns.entries['100:' + objectId].due
+        f.game.clock = () => due
+        // This roll selects flash in the once column but star color in daily.
+        f.game.rng = (n) => (n === 1000000 ? 999600 : 0)
+        const refresh = f.call('WorldEcologyReset')
+        const born = refresh
+            .filter((p) => p.id === 9103)
+            .map((p) => f.protocol.decode(f.protocol.byId.get(9103).rsp, p.payload))
+            .find((packet) => packet.cmd === 38 && packet.map_info.objs.some((o) => o.obj_id === objectId))
+        const current = born.map_info.objs.find((o) => o.obj_id === objectId).expand_data.battle_group
+        assert.deepEqual([current.special_type, current.colorful], [2, 0])
+        assert.equal(f.state().wildDefeats.revision, 1)
     } finally {
         f.store.close()
     }
