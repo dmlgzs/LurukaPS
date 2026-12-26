@@ -1,0 +1,10 @@
+{
+    "origin": "LOCAL",
+    "soulUse": {
+        "conditionId": 15094,
+        "onPermanentWear": true,
+        "initializeFromCurrentBinding": true,
+        "todo": "官服登录样本仅证实已装备账号收到此条件。待核对首次穿戴与旧账号迁移。只认永久角色和灵子的双向绑定，卸下后保留。"
+    },
+    "todo": "已核对12217上报、9907全量、9908单页、9909条件集合。首次打开时的回包顺序和家园科技页触发时点待官服增量样本核对。"
+}

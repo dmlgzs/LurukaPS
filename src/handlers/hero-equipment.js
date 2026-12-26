@@ -4,6 +4,7 @@ import { ownedEntity, patchEntity } from '../request-entities.js'
 import { requestStateWrite } from '../request-writes.js'
 import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
+import { recordSoulWear } from '../open-page-progress.js'
 import { recordOrnamentEnhancement } from '../ornament-progress.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { recordActiveProgress } from '../daily-active.js'
@@ -448,6 +449,7 @@ export function registerHeroEquipment(on, publishEquipment) {
             for (const old of souls) if (old.wear_hero === h.guid) old.wear_hero = '0'
             h.wguid = soul.guid
             soul.wear_hero = h.guid
+            recordSoulWear(c, h.guid)
         }
         h.oguid ??= Array(5).fill(0)
         for (const { item, slot } of selected) {

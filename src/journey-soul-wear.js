@@ -11,7 +11,7 @@ export function journeySoulWearRule(tokens) {
     return tokens.length === 3 && tokens[0] === 12235 && tokens[1] === 2 && tokens[2] === 1
 }
 
-function wornHeroes(tables, state) {
+export function wornSoulHeroes(tables, state) {
     // This shared roster validates permanent ownership, temporary/foreign
     // identities, duplicate GUIDs/configs and the current hero projection. It
     // does not require favor=1; the main character remains eligible to wear.
@@ -52,7 +52,7 @@ function wornHeroes(tables, state) {
 }
 export function journeySoulWearValue(tables, state, tokens) {
     if (!journeySoulWearRule(tokens)) return null
-    return Number(wornHeroes(tables, state).size > 0)
+    return Number(wornSoulHeroes(tables, state).size > 0)
 }
 export function journeyTeamSoulRule(tables, tokens) {
     return (
@@ -88,7 +88,7 @@ export function journeyTeamSoulValue(tables, state, tokens) {
     if (!journeyTeamSoulRule(tables, tokens)) return null
     const { group } = currentTeam(state)
     if (!group) return 0
-    const worn = wornHeroes(tables, state),
+    const worn = wornSoulHeroes(tables, state),
         selected = new Set(group.heros.map((s) => String(s?.hero_id ?? '0')))
     return [...selected].filter((id) => id !== '0' && worn.has(id)).length
 }

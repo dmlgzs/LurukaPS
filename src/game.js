@@ -169,6 +169,7 @@ import {
 import { battleProgress, battleNoticeChanged, publishBattleProgress } from './battle-progress.js'
 import { withCultRankSource } from './cult-rank-context.js'
 import { recordLoginDay } from './login-day-progress.js'
+import { openPageSnapshot } from './open-page-progress.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
@@ -3241,7 +3242,7 @@ export class Game {
                         // Persist real changes; a pure terminal ACK needs no write.
                         skipUnchanged:
                             unchangedReadQueries.has(e.name) ||
-                            (e.name === 'CSProtoClientBehaviourRecord' && [2508, 2526].includes(r.key)),
+                            (e.name === 'CSProtoClientBehaviourRecord' && [2508, 2526, 12217].includes(r.key)),
                         // Pure phase/trace acknowledgments do not require a disk commit.
                         // Item actions and newly granted After rewards remain durable.
                         logDeferred: deferredTaskProgress.has(e.name),
@@ -4168,6 +4169,7 @@ export class Game {
         // This removes both the entry-wide write watcher and a second pass on
         // the first ordinary request; no work is moved into another request.
         const achievementSlot = Symbol('achievement')
+        const opened = openPageSnapshot(this.tables, state)
         const globalLevel = worldLevelLogin(this.tables, state)
         const shopClock = this.shops.catalog.refreshCalendar(now)
         const ecologyPackets = []
@@ -4284,6 +4286,8 @@ export class Game {
             this.packet('CSProtoWorldBossChestInfoSync', bossFirstChestInfo(this.tables, state)),
             ...(this.noviceTasks ? [this.packet('CSProtoNoviceTaskInfoSync', this.noviceTasks.initial(state))] : []),
             achievementSlot,
+            this.packet('CSProtoOpenPageSync', { u32s: opened.pages }),
+            ...(opened.conditions.length ? [this.packet('SCProtoConditionRecord', { u32s: opened.conditions })] : []),
             this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now)),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
             this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),

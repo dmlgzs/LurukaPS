@@ -9,6 +9,7 @@ import { reconcileFormationPets } from '../formation-pets.js'
 import { mountPayload, repairMountSelection } from '../mounts.js'
 import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
+import { recordSoulWear } from '../open-page-progress.js'
 import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPet } from '../formation-pet-transfer.js'
@@ -211,6 +212,7 @@ export function registerCollection(on) {
         )
         h.wguid = e?.guid || 0
         if (e) e.wear_hero = h.guid
+        if (e) recordSoulWear(c, h.guid)
         // Current SoulEssenceManager's successful6046 callback refreshes its
         // page immediately. Publish both hero ownership and battle attributes
         // before that callback, as accessory equipment already does.
