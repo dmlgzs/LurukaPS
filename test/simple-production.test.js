@@ -127,7 +127,7 @@ test('quick production survives login and cancellation refunds only unfinished m
         assert.equal(quantity(f.state(), 1000001), 12)
         assert.equal(f.state().simpleProduced['3:1000001'], 2)
         const late = f.call('SimpleProductCancel', { u32: 1 }, second)
-        assert.deepEqual(late.find((x) => x.id === 11014).data.reward.rewards, [])
+        assert.equal(late.find((x) => x.id === 11014).data.reward, undefined, 'No second reward popup')
         assert.equal(quantity(f.state(), 1000001), 12)
     } finally {
         f.close()
@@ -147,7 +147,7 @@ test('completed quick production pays and clears its slot during offline login',
         assert.equal(f.state().tasks[0].nodes[0].node_values[0], 5)
         const late = f.call('SimpleProductCancel', { u32: 1 }, second)
         assert.deepEqual(late.find((x) => x.id === 11014).data.dels, [1])
-        assert.deepEqual(late.find((x) => x.id === 11014).data.reward.rewards, [])
+        assert.equal(late.find((x) => x.id === 11014).data.reward, undefined, 'No second reward popup')
         assert.equal(quantity(f.state(), 1000001), 15)
     } finally {
         f.close()

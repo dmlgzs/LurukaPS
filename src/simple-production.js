@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { completed } from './production.js'
 import { productionFormulas } from './production-limits.js'
 import { grantRewards } from './rewards.js'
+import { displayRewards } from './reward-display.js'
 
 function multiplied(rows, count) {
     return rows.map((row) => {
@@ -20,8 +21,8 @@ export function rememberClosedSimpleProduct(state, guid) {
 export function simpleProductionDue(state, now) {
     return (state.simpleProducts ?? []).some((job) => completed(job, now) > credited(job) || credited(job) >= job.count)
 }
-export function simpleProductSnapshot(state) {
-    return {
+export function simpleProductSnapshot(state, tables, settlement) {
+    const snapshot = {
         products: (state.simpleProducts ?? []).map((job) => {
             const done = job.reportedDone ?? credited(job),
                 remaining = job.count - done,
@@ -35,6 +36,13 @@ export function simpleProductSnapshot(state) {
             }
         }),
     }
+    if (settlement) {
+        snapshot.dels = settlement.dels
+        // OnSyncFastProductData enqueues any non-null Rewards, even an
+        // empty one. A queue-only update must not open the reward panel.
+        if (settlement.rewards.length) snapshot.reward = { rewards: displayRewards(tables, settlement.rewards) }
+    }
+    return snapshot
 }
 export function settleSimpleProducts(tables, state, now) {
     const rewards = [],

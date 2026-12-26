@@ -3166,6 +3166,13 @@ export class Game {
                     )
                 }
                 const packets = e.rsp ? [reply(response || {})] : []
+                if (context.simpleProductUpdate)
+                    packets.unshift(
+                        this.packet(
+                            'CSProtoSimpleProductFinish',
+                            simpleProductSnapshot(state, this.tables, context.simpleProductUpdate),
+                        ),
+                    )
                 const eggSync =
                     (state.eggRevision || 0) !== eggRevision
                         ? [
@@ -4171,11 +4178,10 @@ export class Game {
                             'SimpleProductFinish',
                         )
                         packets.push(
-                            this.packet('CSProtoSimpleProductFinish', {
-                                ...simpleProductSnapshot(state),
-                                reward: { rewards: settled.rewards },
-                                dels: settled.dels,
-                            }),
+                            this.packet(
+                                'CSProtoSimpleProductFinish',
+                                simpleProductSnapshot(state, this.tables, settled),
+                            ),
                         )
                         const updated = refreshTaskProgress(this.tables, state)
                         const visible = updated.filter(

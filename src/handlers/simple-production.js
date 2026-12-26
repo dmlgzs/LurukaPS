@@ -2,21 +2,22 @@ import { ErrorCode } from '../error-codes.js'
 import { productionTables } from '../production-tables.js'
 import { productionMaterials } from '../production-materials.js'
 import { requireProductionCapacity } from '../production-limits.js'
-import { ensure, syncPlayer } from './common.js'
+import { ensure } from './common.js'
 import { parseRewards, grantRewards } from '../rewards.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { homeCondition } from '../home-grid.js'
 import { completed } from '../production.js'
 import { refundAcquisitionContext } from '../home-currency-acquisition.js'
-import {
-    simpleProductSnapshot,
-    settleSimpleProducts,
-    multiplySimpleRows,
-    rememberClosedSimpleProduct,
-} from '../simple-production.js'
+import { settleSimpleProducts, multiplySimpleRows, rememberClosedSimpleProduct } from '../simple-production.js'
 
 export function registerSimpleProduction(on, tables) {
     tables = productionTables(tables)
+    const publish = (c, settled) => {
+        if (settled.formula) c.pushBefore('CSProtoHomeSync', { formula: settled.formula })
+        // Game inserts 11014 after the settled inventory and ornament
+        // deltas, before either empty response invokes the UI callback.
+        c.simpleProductUpdate = settled
+    }
     const start = (c, r, ornament = false) => {
         const recipe = tables.find('products', r.product_id)
         ensure(recipe?.isQuickProduct === 1 && !recipe.notReleased, 'Unknown quick-production recipe')
@@ -60,7 +61,7 @@ export function registerSimpleProduction(on, tables) {
             }
         }
         const settled = settleSimpleProducts(tables, c.state, c.now)
-        // CBT3 ProductManager.onIsHadIdleQueueWithFastProduct uses four slots.
+        // Current HomeStoreModule_Product.OnIsHadIdleQueueWithFastProduct.
         const jobs = (c.state.simpleProducts ??= [])
         ensure(jobs.length < 4, 'Quick-production queue is full')
         const allCosts = multiplySimpleRows(costs, r.count),
@@ -84,13 +85,7 @@ export function registerSimpleProduction(on, tables) {
             costs,
             rewards,
         })
-        syncPlayer(c)
-        if (settled.formula) c.push('CSProtoHomeSync', { formula: settled.formula })
-        c.push('CSProtoSimpleProductFinish', {
-            ...simpleProductSnapshot(c.state),
-            reward: { rewards: settled.rewards },
-            dels: settled.dels,
-        })
+        publish(c, settled)
         return {}
     }
     on('SimpleProductStart', (c, r) => start(c, r))
@@ -117,13 +112,9 @@ export function registerSimpleProduction(on, tables) {
             c.state.simpleProducts = jobs.filter((x) => x.guid !== job.guid)
             rememberClosedSimpleProduct(c.state, job.guid)
         }
-        syncPlayer(c)
-        if (settled.formula) c.push('CSProtoHomeSync', { formula: settled.formula })
-        c.push('CSProtoSimpleProductFinish', {
-            ...simpleProductSnapshot(c.state),
-            reward: { rewards: [...settled.rewards, ...refund] },
-            dels: [...new Set([...settled.dels, r.u32])],
-        })
+        settled.rewards.push(...refund)
+        if (!settled.dels.includes(r.u32)) settled.dels.push(r.u32)
+        publish(c, settled)
         return {}
     })
 }

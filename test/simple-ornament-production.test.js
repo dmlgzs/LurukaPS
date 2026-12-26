@@ -48,15 +48,15 @@ test('current11010 queues actual quick ornaments and synchronizes GUID instances
         })
         const request = { product_id: 200001, build_guid: 0, count: 1, select_material: [] }
         const before = structuredClone(state())
-        for (const bad of [
-            { ...request, count: current.find('products', request.product_id).numberLimit + 1 },
-            { ...request, product_id: 0xffffffff },
-            { ...request, build_guid: 20 },
+        for (const [bad, code] of [
+            [
+                { ...request, count: current.find('products', request.product_id).numberLimit + 1 },
+                ErrorCode.HomeProductLimit,
+            ],
+            [{ ...request, product_id: 0xffffffff }, ErrorCode.InvalidArgument],
+            [{ ...request, build_guid: 20 }, ErrorCode.InvalidArgument],
         ]) {
-            assert.throws(
-                () => call('SimpleProductStart', bad),
-                (error) => error.code === ErrorCode.InvalidArgument,
-            )
+            assert.throws(() => call('SimpleProductStart', bad), { code })
             assert.deepEqual(state(), before)
         }
         for (const bad of [
@@ -75,7 +75,13 @@ test('current11010 queues actual quick ornaments and synchronizes GUID instances
                 .digest('hex'),
             'fe00b9edd9c5b9f71333ebc07159984376179aa97b4841cda876fa9555310728',
         )
-        call('SimpleProductStart', actual)
+        const begin = call('SimpleProductStart', actual)
+        const queue = (frames) =>
+            protocol.decode(protocol.byId.get(11014).rsp, frames.find((p) => p.id === 11014).payload)
+        const order = (frames) =>
+            frames.filter((p) => [5008, 6029, 11010, 11011, 11014].includes(p.id)).map((p) => p.id)
+        assert.deepEqual(order(begin), [5008, 11014, 11010])
+        assert.equal(queue(begin).reward, undefined)
         assert.equal(count(300000), 20)
         assert.equal(count(317001), 20)
         const job = state().simpleProducts[0]
@@ -101,11 +107,15 @@ test('current11010 queues actual quick ornaments and synchronizes GUID instances
         assert.equal(finish.reward.rewards[0].itemtype, 15)
         assert.equal(finish.reward.rewards[0].guid, String(cache.ornaments[0].guid))
         assert.equal(finish.reward.rewards[0].itemid, cache.ornaments[0].id)
-        call('SimpleProductCancel', { u32: pending.guid })
+        assert.equal(finish.reward.rewards[0].display_items[0].itemid, cache.ornaments[0].id)
+        const cancel = call('SimpleProductCancel', { u32: pending.guid })
+        assert.deepEqual(order(cancel), [5008, 11014, 11011])
+        assert.deepEqual(queue(cancel).dels, [pending.guid])
         assert.equal(count(300000), 20)
         assert.equal(count(317001), 20)
         assert.equal(state().ornaments.length, 1)
-        call('SimpleProductCancel', { u32: pending.guid })
+        const retry = call('SimpleProductCancel', { u32: pending.guid })
+        assert.equal(queue(retry).reward, undefined)
         assert.equal(count(300000), 20)
         call('SimpleProductStart', { product_id: 200002, count: 1, select_material: [] })
         now += 10
