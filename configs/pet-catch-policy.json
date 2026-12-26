@@ -6,6 +6,13 @@
     "strategy": "current-client",
     "probability": 10000,
     "probabilityUnit": "basis-points",
+    "cardRecovery": {
+        "origin": "LOCAL",
+        "userApproved": true,
+        "merge": "highest-matching-rate",
+        "trigger": "settled-paid-hit",
+        "todo": "官服 5025 的叠加和返还时点待核实。对可制作卡取同卡最高万分比，命中实际结算时判定一次，成败均可触发。预扣取消及重放不再抽取，不补历史。"
+    },
     "currentModel": {
         "approved": true,
         "roll": "integer-basis-points",

@@ -19,7 +19,7 @@ import { wildSlotAppearance } from '../world-enemy-appearance.js'
 import { createPetFromSpecimen, customizedPetData, customizedPetRewardDefinition, petData, petGrade } from '../pets.js'
 import { addItems, spend } from '../inventory.js'
 import { finishCapturedEnemy, retireCapturedEnemy } from './world-combat.js'
-import { catchCardDefinition, petCatchOutcome } from '../pet-catch-policy.js'
+import { catchCardDefinition, catchCardRecoveryRate, petCatchOutcome } from '../pet-catch-policy.js'
 import { captureSpawnScope, currentCaptureResult, sameCaptureSpawnScope } from '../pet-capture-scope.js'
 import { combatState } from '../combat-state.js'
 import { worldEnemySourceAvailable } from '../world-object-aoi.js'
@@ -242,6 +242,24 @@ function info(c, resolved, len = 0, history = false) {
         comprehension: specimen.comprehension,
     }
 }
+// Only a fresh 10714 reaches here. Reuse the spent card receipt for
+// idempotence and do not count the returned unit as a new acquisition.
+function recoverSpentCard(c, card) {
+    const rate = catchCardRecoveryRate(c.tables, c.state, card.item_id)
+    if (!rate) return
+    const roll = c.randomInt(10000)
+    ensure(
+        Number.isInteger(roll) && roll >= 0 && roll < 10000,
+        'Invalid catch card recovery draw',
+        ErrorCode.GameConfig,
+    )
+    if (roll >= rate) return
+    const item = { itemtype: 3, itemid: card.item_id, itemnum: 1 }
+    addItems(c.state, [item])
+    card.result.recycled = true
+    return item
+}
+
 export function registerPetCatch(on, policy = catchPolicy) {
     on('KiboCatchProbability', (c, r) => {
         const definition = catchCardDefinition(c.tables, r.cardId)
@@ -319,10 +337,17 @@ export function registerPetCatch(on, policy = catchPolicy) {
             probability: outcome.probability,
             ...(outcome.roll !== undefined ? { roll: outcome.roll } : {}),
         }
+        const recovered = recoverSpentCard(c, card)
         if (!outcome.success) {
             card.state = 'failed'
             if (recordCaptureProbability(c, r.catch_key)) notifyConditionAchievements(c, 'capture-probability')
-            return { tar_id: id, success: false, guid: '0', rand_rate: outcome.randRate, rewards: { rewards: [] } }
+            return {
+                tar_id: id,
+                success: false,
+                guid: '0',
+                rand_rate: outcome.randRate,
+                rewards: { rewards: recovered ? [recovered] : [] },
+            }
         }
         const profile = structuredClone(catchSpecimen(c, resolved, policy.strategy === 'current-client').profile)
         if (hasSpecialPetCardAppearance(definition.config)) {
@@ -395,6 +420,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
         // removed by the 10009 that answers CatchPetPlayOver.
         const item = { itemtype: 5, itemid: petId, itemnum: 1 }
         const rewards = [{ ...item, guid: pet.guid, display_items: [item] }]
+        if (recovered) rewards.push(recovered)
         return {
             tar_id: id,
             success: outcome.success,

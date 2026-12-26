@@ -4,7 +4,48 @@ import { ensure } from './handlers/common.js'
 import { calculatePetCatchRate, currentPetCatchInputs } from './pet-catch-rate.js'
 import { catchAttemptCount } from './pet-catch-history.js'
 import { gmCatchGuaranteed } from './gm-session-battle.js'
+import { homeBuffValues } from './home-buffs.js'
 const realtime = new WeakMap()
+const craftableCards = new WeakMap()
+
+// 5025 has pairs of item ID and basis points. The two tiers describe
+// cumulative chances, so using the scalar buff sum would be incorrect.
+export function catchCardRecoveryRate(tables, state, itemId) {
+    const values = homeBuffValues(tables, state, 5025)
+    if (!values.length) return 0
+    const rule = policy.cardRecovery
+    ensure(
+        rule?.userApproved === true && rule.merge === 'highest-matching-rate' && rule.trigger === 'settled-paid-hit',
+        'Unknown catch card recovery policy',
+        ErrorCode.FunctionClosed,
+    )
+    let cards = craftableCards.get(tables)
+    if (!cards) {
+        cards = new Set()
+        for (const recipe of tables.get('products')) {
+            const match = /^3#(\d+)#[1-9]\d*$/.exec(recipe.rewardId)
+            if (match && !recipe.notReleased && tables.find('common_item', Number(match[1]))?.type === 410)
+                cards.add(Number(match[1]))
+        }
+        craftableCards.set(tables, cards)
+    }
+    if (!cards.has(itemId)) return 0
+    let rate = 0
+    for (const pairs of values) {
+        ensure(pairs.length > 0 && pairs.length % 2 === 0, 'Malformed catch card recovery list', ErrorCode.GameConfig)
+        for (let i = 0; i < pairs.length; i += 2) {
+            if (pairs[i] !== itemId) continue
+            const value = pairs[i + 1]
+            ensure(
+                Number.isInteger(value) && value >= 0 && value <= 10000,
+                'Invalid catch card recovery rate',
+                ErrorCode.GameConfig,
+            )
+            rate = Math.max(rate, value)
+        }
+    }
+    return rate
+}
 
 // 11914 uses integer basis points; the current client displays this value /100.
 // The approved current formula and settlement use the same effective chance.
