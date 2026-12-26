@@ -6,6 +6,8 @@ import { collectionStation } from './home-collection.js'
 import { editPet, petView } from './roster-draft.js'
 import { currentPetSatietyBalance, debitMountPetSatiety, creditMountPetSatiety } from './production-work.js'
 import { applyProductionFeeding, fullMeal, planProductionFeeding } from './production-work-food.js'
+import { TaskGraphs } from './tasks.js'
+import { captureTimedFoodTargets, recordTimedFoodTargets } from './task-work-food-witness.js'
 import { startTimedEmptyWork, stopHomeEmptyWork } from './home-empty-work-progress.js'
 import {
     workFraction as F,
@@ -93,7 +95,7 @@ function capacityOf(tables, pet) {
     return cap
 }
 // Eats at the refill boundary. Returns false when no table has food.
-function feed(tables, state, pet, balance, meals) {
+function feed(tables, state, pet, balance, meals, at) {
     const cap = capacityOf(tables, pet)
     const room = cap - number(F(ceil(balance)))
     if (room <= 0) return false
@@ -101,8 +103,10 @@ function feed(tables, state, pet, balance, meals) {
     if (!budget) return false
     const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
     if (!plan.satisfied) return false
+    const captured = captureTimedFoodTargets(state, () => new TaskGraphs(tables))
     applyProductionFeeding(state, plan, meals, pet.guid)
-    creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
+    const credited = creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
+    recordTimedFoodTargets(state, captured, at, pet.guid, plan, credited)
     state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
 }
@@ -160,7 +164,8 @@ export function settleLaborHunger(
         boundary = homeConstant(tables, 'HOME_PET_SATIETY_RESTORE_BOUNDARY')
     const balance = currentPetSatietyBalance(state, pet)
     const empty = cmp(balance, boundary) <= 0
-    const fed = (empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) && feed(tables, state, pet, balance, meals)
+    const fed =
+        (empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) && feed(tables, state, pet, balance, meals, at)
     const continued = mode === 'tired-farm-and-collection' && worker.continuesEmpty
     if (record.emptySince && (!continued || !empty || fed || worker.until !== null || pet.work_pause)) {
         stopHomeEmptyWork(tables, state, pet.guid, worker.until ?? at)

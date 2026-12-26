@@ -12,6 +12,7 @@ import { gridAnchor } from '../src/home-grid.js'
 import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
 import { settleCollections } from '../src/home-collection.js'
 import { settleHomeAutomation } from '../src/home-automation.js'
+import { TaskGraphs, makeNode } from '../src/tasks.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -498,6 +499,63 @@ test('orchard workers water away from home and harvest two sealed rounds offline
         f.close()
     }
 })
+test('a timed farmer meal protects the active dish target through tick, rollback and relog', () => {
+    const f = fixture({ pets: { plant: { ...farmers.plant, satiety_val: 11 } } })
+    const request = { task_id: 106010, node_id: 195 }
+    const graph = new TaskGraphs(tables).get(request.task_id)
+    const encode = protocol.encode
+    try {
+        f.edit((s) => {
+            s.tasks = [
+                {
+                    task_id: request.task_id,
+                    nodes: [makeNode(graph, request.node_id, s)],
+                    finish_nodes: [194],
+                    reward_nodes: [],
+                    client_trace: true,
+                    start_time: f.now(),
+                },
+            ]
+            s.taskRecords = s.taskRecords.filter((r) => r.task_id !== request.task_id)
+            s.taskEpochs[request.task_id] = 1
+            grantRewards(tables, s, [{ itemtype: 3, itemid: 9002901, itemnum: 4 }])
+        })
+        f.call('TaskClientBefore', request)
+        f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.plant, work_type: 1001 })
+        f.call('AddPetFood', { build_guid: 30, operate_type: 1, items: [{ itemtype: 3, itemid: 9002901, itemnum: 4 }] })
+        const before = f.state()
+        assert.equal(before.taskWorkFoodWitnesses, undefined)
+        f.wait(720)
+        protocol.encode = function (type, ...args) {
+            if (type === protocol.byId.get(9853).rsp) throw Error('meal-task-sync')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => f.tick(), /meal-task-sync/)
+        protocol.encode = encode
+        assert.deepEqual(f.state(), before)
+        const meal = f.tick()
+        assert.equal(meal.filter((p) => p.id === 6551).length, 1)
+        assert.equal(f.build(30).pet_canteen.foods[0].itemnum, 3)
+        assert.equal(f.pet('plant').satiety_val, 60)
+        const saved = Object.values(f.state().taskWorkFoodWitnesses)[0]
+        assert.equal(saved.source.kind, 'timed-labor-feeding')
+        assert.equal(saved.value, 4)
+        f.relogin()
+        f.call('TaskClientCondAfter', { ...request, indexes: [0] })
+        f.call('TaskClientAfter', request)
+        assert(
+            f
+                .state()
+                .tasks.find((t) => t.task_id === request.task_id)
+                .finish_nodes.includes(request.node_id),
+        )
+        assert.equal(f.state().taskWorkFoodWitnesses, undefined)
+    } finally {
+        protocol.encode = encode
+        f.close()
+    }
+})
+
 test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 once and retain their meal on login', () => {
     const pets = Object.fromEntries(Object.entries(farmers).map(([name, data]) => [name, { ...data, satiety_val: 11 }]))
     const f = fixture({ pets })

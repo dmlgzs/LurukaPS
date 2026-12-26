@@ -4203,6 +4203,7 @@ export class Game {
                 // A late tick can contain both depletion and the actual
                 // warehouse stop. Observe their receipt before settling either.
                 const emptyWorkRevision = state.homeEmptyWorkProgress?.revision ?? 0
+                const mealTaskRevision = state.taskWorkFoodWitnessRevision ?? 0
                 const meals =
                     session?.entered && (automationReady || homeDue || collectionReady || ranchReady)
                         ? new Map()
@@ -4213,15 +4214,6 @@ export class Game {
                             : null,
                     productionChanged = work ? work.homeChanged : homeDue && refreshProduction(state, now),
                     productionPetChanged = !!work?.petChanged
-                if (work?.taskWitnessChanged) {
-                    refreshTaskProgress(this.tables, state)
-                    const tasks = state.tasks.filter(
-                        (task) =>
-                            taskVisibleAtLevel(this.tables, state, task) &&
-                            task.task_id !== state.pendingTaskStorySync?.task_id,
-                    )
-                    if (tasks.length) packets.push(this.packet('CSProtoTaskSync', { tasks }))
-                }
                 // The timed home work runs last: it reads the pets and builds that the
                 // finished production above has just released.
                 // A ranch drop can mature between two visible satiety changes.
@@ -4243,6 +4235,18 @@ export class Game {
                     automationChanged = dispatched || !!automated?.homeChanged || !!automated?.petChanged
                 if (dispatched && this.productionWorkPolicy)
                     this.reviewProduction(state, now, 'reconcile', undefined, meals)
+                // A queued job or a timed farm, ranch or gathering worker can
+                // consume the last qualifying meal. Publish the final state once.
+                const mealTaskChanged = (state.taskWorkFoodWitnessRevision ?? 0) !== mealTaskRevision
+                if (mealTaskChanged) {
+                    refreshTaskProgress(this.tables, state)
+                    const tasks = state.tasks.filter(
+                        (task) =>
+                            taskVisibleAtLevel(this.tables, state, task) &&
+                            task.task_id !== state.pendingTaskStorySync?.task_id,
+                    )
+                    if (tasks.length) packets.push(this.packet('CSProtoTaskSync', { tasks }))
+                }
                 if (exchangeReady) {
                     const receiptBefore = state.homeExchange?.settlementReceipt,
                         context = {
@@ -4299,7 +4303,7 @@ export class Game {
                         const edited =
                             this.syncOptimization &&
                             session?.entered &&
-                            !work?.taskWitnessChanged &&
+                            !mealTaskChanged &&
                             !hiddenTaskPetGuids(this.tables, state).length
                                 ? editedPetProfiles(state)
                                 : undefined

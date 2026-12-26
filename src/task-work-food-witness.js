@@ -3,7 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { deliveryKey } from './task-delivery.js'
 import { guidedConditionValue, guidedWorkFoodRule } from './guided-conditions.js'
-import { workFraction, workCompare, workSerialize } from './production-work-fractions.js'
+import { workFraction, workCompare, workSerialize, workAdd } from './production-work-fractions.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -24,11 +24,15 @@ const fingerprint = (condition, rule) =>
     createHash('sha256')
         .update(canonical({ condition, guided: rule.definition, target: rule.target }))
         .digest('hex')
+const frozenRules = new WeakMap()
 function ruleOf(condition) {
     if (condition?.conditionId !== 2518) return null
+    if (frozenRules.has(condition)) return frozenRules.get(condition)
     const id = condition.__type_TaskConditionBaseData?.__type_TaskCondGuidedAchievementsData?.achievId
     const rule = guidedWorkFoodRule(id)
-    return rule && { ...rule, id, fingerprint: fingerprint(condition, rule) }
+    const bound = rule && { ...rule, id, fingerprint: fingerprint(condition, rule) }
+    if (Object.isFrozen(condition)) frozenRules.set(condition, bound)
+    return bound
 }
 function activeNode(state, context) {
     const task = readDraftField(state, 'tasks')?.find((entry) => entry.task_id === context.taskId)
@@ -95,7 +99,7 @@ function viewLedger(state) {
 function validateWitness(state, record, context, rule) {
     ensure(
         object(record) &&
-            record.version === 1 &&
+            (record.version === 1 || record.version === 2) &&
             record.taskId === context.taskId &&
             record.epoch === (state.taskEpochs?.[context.taskId] ?? 0) &&
             record.nodeId === context.nodeId &&
@@ -109,15 +113,7 @@ function validateWitness(state, record, context, rule) {
     )
     if (record.fingerprint !== rule.fingerprint) return false
     ensure(
-        record.target === rule.target &&
-            record.value >= rule.target &&
-            object(record.source) &&
-            record.source.kind === 'production-work-feeding' &&
-            uint(record.source.at) &&
-            typeof record.source.policyVersion === 'string' &&
-            record.source.policyVersion.length > 0 &&
-            object(record.source.recoveryBefore) &&
-            object(record.source.recoveryAfter),
+        record.target === rule.target && record.value >= rule.target && object(record.source) && uint(record.source.at),
         'Invalid work-food witness source',
         ErrorCode.GameConfig,
     )
@@ -132,6 +128,53 @@ function validateWitness(state, record, context, rule) {
             stockValue(rule, record.stockBefore) === record.value &&
             stockValue(rule, record.stockAfter) < rule.target,
         'Work-food witness never crossed its condition',
+        ErrorCode.GameConfig,
+    )
+    if (record.version === 2) {
+        // Timed workers credit their own satiety, not the production queue's
+        // cumulative recovery. Match every deduction to the actual meal.
+        const source = record.source
+        ensure(
+            source.kind === 'timed-labor-feeding' &&
+                /^[1-9]\d*$/.test(source.petGuid) &&
+                Array.isArray(source.transfers) &&
+                workCompare(source.recovery, 0) > 0 &&
+                workCompare(source.waste, 0) >= 0,
+            'Invalid timed work-food source',
+            ErrorCode.GameConfig,
+        )
+        let total = 0n
+        const pending = new Map(before)
+        for (const row of source.transfers) {
+            ensure(
+                row && positive(row.buildGuid) && positive(row.itemId) && positive(row.count) && positive(row.score),
+                'Invalid timed work-food transfer',
+                ErrorCode.GameConfig,
+            )
+            const key = row.buildGuid + ':' + row.itemId
+            ensure(
+                pending.get(key) - (after.get(key) ?? 0) === row.count,
+                'Timed work-food deduction mismatch',
+                ErrorCode.GameConfig,
+            )
+            pending.delete(key)
+            total += BigInt(row.count) * BigInt(row.score)
+        }
+        ensure(
+            [...pending].every(([key, count]) => after.get(key) === count) &&
+                workCompare(total, workAdd(source.recovery, source.waste)) === 0,
+            'Timed work-food recovery mismatch',
+            ErrorCode.GameConfig,
+        )
+        return true
+    }
+    ensure(
+        record.source.kind === 'production-work-feeding' &&
+            typeof record.source.policyVersion === 'string' &&
+            record.source.policyVersion.length > 0 &&
+            object(record.source.recoveryBefore) &&
+            object(record.source.recoveryAfter),
+        'Invalid production work-food source',
         ErrorCode.GameConfig,
     )
     const first = workFraction(record.source.recoveryBefore),
@@ -172,15 +215,19 @@ export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
         )
     )
         return null
-    const graphs = getGraphs(),
-        stockBefore = snapshot(state),
-        candidates = []
+    const captured = captureFoodTargets(state, tasks, getGraphs)
+    return captured && { ...captured, recoveryBefore: workSerialize(recovery(state)) }
+}
+
+function captureFoodTargets(state, tasks, getGraphs) {
+    const candidates = []
+    let graphs
     for (const task of tasks) {
         const ready =
             task.nodes?.filter((node) => node.client_before === true && !task.finish_nodes?.includes(node.node_id)) ??
             []
         if (!ready.length) continue
-        const graph = graphs.get(task.task_id)
+        const graph = (graphs ??= getGraphs()).get(task.task_id)
         for (const node of ready) {
             const raw = graph.nodes.get(node.node_id)
             const conditions = list(
@@ -194,23 +241,48 @@ export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
                 candidates.push({
                     context: { taskId: task.task_id, nodeId: node.node_id, index },
                     epoch: readDraftField(state, 'taskEpochs')?.[task.task_id] ?? 0,
-                    condition: structuredClone(condition),
                     rule,
                     value,
                 })
             })
         }
     }
-    return candidates.length ? { candidates, stockBefore, recoveryBefore: workSerialize(recovery(state)) } : null
+    return candidates.length ? { candidates, stockBefore: snapshot(state) } : null
+}
+
+export function captureTimedFoodTargets(state, getGraphs) {
+    const tasks = readDraftField(state, 'tasks')
+    return tasks?.length ? captureFoodTargets(state, tasks, getGraphs) : null
 }
 
 export function recordWorkFoodTaskWitnesses(state, captured, now) {
     if (!captured || workCompare(recovery(state), captured.recoveryBefore) <= 0) return false
+    return recordFoodTargets(state, captured, now, {
+        kind: 'production-work-feeding',
+        at: now,
+        policyVersion: state.home.productionWork.policyVersion,
+        recoveryBefore: captured.recoveryBefore,
+        recoveryAfter: workSerialize(recovery(state)),
+    })
+}
+export function recordTimedFoodTargets(state, captured, now, petGuid, plan, credit) {
+    if (!captured) return false
+    return recordFoodTargets(state, captured, now, {
+        kind: 'timed-labor-feeding',
+        at: now,
+        petGuid,
+        transfers: plan.transfers,
+        recovery: credit.recovery,
+        waste: workSerialize(plan.waste),
+    })
+}
+
+function recordFoodTargets(state, captured, now, source) {
     ensure(uint(now), 'Invalid work-food witness time', ErrorCode.GameConfig)
     const stockAfter = snapshot(state)
     let changed = false
     for (const candidate of captured.candidates) {
-        const { context, condition, rule, value, epoch } = candidate
+        const { context, rule, value, epoch } = candidate
         if (
             !activeNode(state, context) ||
             (state.taskEpochs?.[context.taskId] ?? 0) !== epoch ||
@@ -221,26 +293,20 @@ export function recordWorkFoodTaskWitnesses(state, captured, now) {
             existing = viewLedger(state)?.[key]
         if (existing && validateWitness(state, existing, context, rule)) continue
         const record = {
-            version: 1,
+            version: source.kind === 'production-work-feeding' ? 1 : 2,
             taskId: context.taskId,
             epoch,
             nodeId: context.nodeId,
             index: context.index,
-            fingerprint: fingerprint(condition, rule),
+            fingerprint: rule.fingerprint,
             value,
             target: rule.target,
             stockBefore: structuredClone(captured.stockBefore),
             stockAfter: structuredClone(stockAfter),
-            source: {
-                kind: 'production-work-feeding',
-                at: now,
-                policyVersion: state.home.productionWork.policyVersion,
-                recoveryBefore: captured.recoveryBefore,
-                recoveryAfter: workSerialize(recovery(state)),
-            },
+            source: structuredClone(source),
         }
         ensure(validateWitness(state, record, context, rule), 'New work-food witness is invalid', ErrorCode.GameConfig)
-        ;(state.taskWorkFoodWitnesses ??= {})[key] = record
+        state.taskWorkFoodWitnesses = { ...state.taskWorkFoodWitnesses, [key]: record }
         changed = true
     }
     if (changed) {
