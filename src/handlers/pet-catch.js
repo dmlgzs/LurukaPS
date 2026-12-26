@@ -57,6 +57,24 @@ function reserveKey(state) {
     return key
 }
 
+// Keep only in-flight keys in the committed session projection. A new
+// allocation always advances nextCatchKey. A cold or out-of-date projection
+// can be rebuilt from the actual receipts, without changing any balance.
+const reservationIndex = 'capture.pending'
+function pendingKeys(c) {
+    const saved = c.readProjection?.(reservationIndex)
+    if (saved && saved.next === c.state.nextCatchKey) return saved.keys
+    const keys = []
+    const cards = c.state.petCatchCards
+    if (cards) for (const key in cards) if (cards[key].state === 'reserved') keys.push(Number(key))
+    return keys
+}
+function closeReservation(c, key) {
+    const saved = c.readProjection?.(reservationIndex)
+    if (saved && saved.next === c.state.nextCatchKey)
+        c.stageProjection?.(reservationIndex, { next: saved.next, keys: saved.keys.filter((k) => k !== key) })
+}
+
 function target(c, value, preview = false, probabilityQuery = false) {
     const id = String(value ?? '0')
     ensure(
@@ -329,6 +347,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 'Invalid catch position',
             )
         const outcome = petCatchOutcome(policy, { c, target: resolved, card: definition.config, settle: true })
+        closeReservation(c, r.catch_key)
         if (policy.strategy === 'current-client') recordCatchAttempt(c, id, definition.config.type, r.catch_key)
         card.target_id = id
         card.result = {
@@ -433,13 +452,14 @@ export function registerPetCatch(on, policy = catchPolicy) {
         if (r.is_create) {
             const definition = catchCardDefinition(c.tables, r.item_id)
             const param = String(r.client_param ?? '0')
-            const previous = Object.entries(c.state.petCatchCards ?? {}).find(
-                ([, card]) => card.state === 'reserved' && card.client_param === param && param !== '0',
-            )
-            if (previous) {
-                ensure(previous[1].item_id === r.item_id, 'Catch card request mismatch')
-                return { catch_key: Number(previous[0]), item_id: r.item_id, is_create: true, client_param: param }
-            }
+            const pending = pendingKeys(c)
+            if (param !== '0')
+                for (const key of pending) {
+                    const previous = c.state.petCatchCards?.[key]
+                    if (previous?.state !== 'reserved' || previous.client_param !== param) continue
+                    ensure(previous.item_id === r.item_id, 'Catch card request mismatch')
+                    return { catch_key: key, item_id: r.item_id, is_create: true, client_param: param }
+                }
             spend(c.state, new Map([[r.item_id, 1]]), 0, c.now)
             const key = reserveKey(c.state)
             c.state.petCatchCards[key] = {
@@ -451,6 +471,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
                     ? { appearance_seed: randomBytes(16).toString('hex') }
                     : {}),
             }
+            c.stageProjection?.(reservationIndex, { next: c.state.nextCatchKey, keys: [...pending, key] })
             return { catch_key: key, item_id: r.item_id, is_create: true, client_param: param }
         }
         ensure(Number.isInteger(r.catch_key) && r.catch_key > 0, 'Missing catch key')
@@ -463,6 +484,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
         if (itemId) {
             addItems(c.state, [{ itemid: itemId, itemnum: 1 }])
             card.state = 'refunded'
+            closeReservation(c, r.catch_key)
         }
         return { catch_key: r.catch_key, item_id: itemId, is_create: false, client_param: card.client_param }
     })
