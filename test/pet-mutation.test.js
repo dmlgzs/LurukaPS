@@ -3,6 +3,41 @@ import assert from 'node:assert/strict'
 import { ErrorCode } from '../src/error-codes.js'
 import { mutationFixture, mutationTestGuid, mutationTemporaryDatabase } from './pet-mutation-fixture.js'
 
+function checkSync(f, packets, expected) {
+    const trace = packets.filter((p) => [6539, 6544, 6517, 6547, 10006, 10009, 10800].includes(p.id))
+    assert.deepEqual(
+        trace.map((p) => p.id),
+        expected,
+    )
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const { pets } = decode(trace.find((p) => p.id === 6517)).pet_infos
+    assert.deepEqual(
+        pets.map((p) => p.guid),
+        [mutationTestGuid],
+    )
+    const { mutation_times, mutation_info, gene_infos } = f.target()
+    assert.equal(pets[0].mutation_times, mutation_times)
+    assert.deepEqual(pets[0].mutation_info, mutation_info)
+    assert.deepEqual(pets[0].gene_infos, gene_infos)
+    const attributes = trace.filter((p) => p.id === 10006).map((p) => decode(p).heros)
+    for (const actors of attributes)
+        assert.deepEqual(
+            actors.map((a) => a.hero_guid),
+            [mutationTestGuid],
+        )
+    if (attributes.length === 2) {
+        const first = attributes[0][0].modules
+        assert.deepEqual(
+            first.map((m) => m.module_type),
+            [5],
+        )
+        assert.deepEqual(
+            first[0],
+            attributes[1][0].modules.find((m) => m.module_type === 5),
+        )
+    }
+}
+
 test('real6539 appends one gene, debits one controlled old credit, raises gene_state only on append and replays exact request once', () => {
     const f = mutationFixture('mutation-append', { genes: 2 })
     try {
@@ -19,6 +54,7 @@ test('real6539 appends one gene, debits one controlled old credit, raises gene_s
         assert.equal(pet.mutation_info.pos, 0)
         assert.equal(after.petMutation.pets[mutationTestGuid].pending, null)
         assert.equal(out.find((p) => p.id === 6539).payload.length, 0)
+        checkSync(f, out, [6517, 10006, 6539])
         assert(out.findIndex((p) => p.id === 6517) < out.findIndex((p) => p.id === 6539))
         const wire = f.protocol
             .decode('SCPetInfoSync', out.find((p) => p.id === 6517).payload)
@@ -44,7 +80,7 @@ test('real full6539 stores all effect/innate proposal before6544 and keep does n
     try {
         const old = structuredClone(f.target())
         f.setRolls([0])
-        f.generate()
+        checkSync(f, f.generate(), [6517, 6539])
         const pending = f.state().petMutation.pets[mutationTestGuid].pending
         assert.equal(pending.pos, 1)
         assert.equal(pending.candidate.gene_id, f.tables.find('pet_dna', old.gene_infos[0].gene_id).evoDnaId)
@@ -57,7 +93,7 @@ test('real full6539 stores all effect/innate proposal before6544 and keep does n
             (e) => e.code === ErrorCode.InvalidLogic,
         )
         assert.deepEqual(f.state(), before)
-        f.choose(false)
+        checkSync(f, f.choose(false), [6517, 6544])
         assert.deepEqual(f.target().gene_infos, old.gene_infos)
         assert.equal(f.target().mutation_times, old.mutation_times - 1)
         assert.equal(f.target().mutation_info.pos, 0)
@@ -70,13 +106,13 @@ test('real6544 accepts the durable fixed candidate without a second draw or debi
     const f = mutationFixture('mutation-accept', { genes: 8 })
     try {
         f.setRolls([0])
-        f.generate()
+        checkSync(f, f.generate(), [6517, 6539])
         const pending = structuredClone(f.state().petMutation.pets[mutationTestGuid].pending),
             draws = f.draws.length
         f.edit((s) => {
             s.pets.find((p) => p.guid === mutationTestGuid).color = 2
         })
-        f.choose(true)
+        checkSync(f, f.choose(true), [10006, 10006, 6517, 6544])
         assert.deepEqual(f.target().gene_infos[0], pending.candidate)
         assert.equal(f.target().mutation_times, pending.counterAfter)
         assert.equal(f.target().color, 2)
