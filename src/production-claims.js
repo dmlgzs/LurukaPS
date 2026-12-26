@@ -143,6 +143,9 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
                 )
                 h.craftCounts[productId] = total
             }
+            // 6111, a partially complete 6112 and a multi-station 6554 all
+            // settle here. Re-evaluate their shared progress once at the end.
+            c.productionCollected = true
             recordActiveProgress(tables, c.state, 15011, available, c.now)
         }
         if (cancel) {

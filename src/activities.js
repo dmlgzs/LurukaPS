@@ -4,7 +4,7 @@ import {
     currentFinishEvaluator,
 } from './finish-condition-service.js'
 import { ndayRule, readNday } from './nday-conditions.js'
-import { finishConditionLeaves } from './finish-condition-engine.js'
+import { finishConditionLeaves, finishConditionHasKind } from './finish-condition-engine.js'
 import { KiboTourSystem } from './kibo-tours.js'
 import { createHash } from 'node:crypto'
 import { configTime } from './shops.js'
@@ -44,6 +44,7 @@ export class ActivityCatalog {
         this.rows = tables.get('game_events')
         this.tours = new KiboTourSystem(tables, this.rows, tourPolicy)
         this.rewards = tables.get('game_events_reward')
+        this.productionRewards = this.rewards.some((row) => finishConditionHasKind(row.finishCondition, 13025))
         this.rewardById = new Map(this.rewards.map((row) => [row.id, row]))
         this.rewardsByGroup = new Map()
         for (const row of this.rewards) {

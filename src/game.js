@@ -3092,10 +3092,22 @@ export class Game {
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.
+                // Ordinary crafts update seven-day progress. Rebuild the full
+                // activity directory only when another source can change it.
+                // 6111 is also the hatch receipt, with its own survey updates.
+                const productionActivity = context.productionCollected
+                    ? this.activities.productionRewards ||
+                      levelChanged ||
+                      updatedTasks.length ||
+                      newTasks.length ||
+                      gainedPets?.length ||
+                      this.activities.due(state, now)
+                    : e.name === 'CSProtoProductFinish'
                 if (
                     notifySystems &&
                     (reportRewardsChanged ||
-                        /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet|CSProtoProductFinish)/.test(
+                        productionActivity ||
+                        /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet)/.test(
                             e.name,
                         ))
                 )
@@ -3103,6 +3115,7 @@ export class Game {
                 else if (
                     !pendingDirectory &&
                     (ndaySourceChanged ||
+                        context.productionCollected ||
                         e.name === 'CSProtoJourneyTaskFinish' ||
                         e.name === 'CSProtoFieldPlant' ||
                         e.name === 'CSProtoCollectBuildCreate' ||
