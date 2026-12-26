@@ -66,6 +66,7 @@ import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
 import { acceptedHurtNotification } from '../combat-hurt-notifications.js'
+import { syncShield, removeShields, applyShieldDamage } from '../combat-shields.js'
 import { friendlyPetTarget, changeFriendlyPetHealth } from '../friendly-pet-life.js'
 import { friendlyPetBattleInfo, friendlyPetSp } from '../friendly-pet-state.js'
 import { changeEnemyHp, enemyHpView } from '../enemy-hp-phases.js'
@@ -445,6 +446,7 @@ export function registerCombat(on) {
                 : null
         const effectCursor = {}
         let entrustDamageChanged = false,
+            shieldDraft,
             energyTrace,
             bossTrace,
             nearDeathTrace,
@@ -810,7 +812,7 @@ export function registerCombat(on) {
                           c.sharedBattle.duplicate(h, sourceIndex)
                         : battle.npcDuel
                           ? arenaHurtIsDuplicate(c, h)
-                          : (h.hp_change !== undefined || hitSp) &&
+                          : (h.hp_change !== undefined || hitSp || h.shield_chg?.length) &&
                             !introBarrier &&
                             (targetHero ||
                                 targetFriendlyPet ||
@@ -884,6 +886,16 @@ export function registerCombat(on) {
                     sourceDefinition,
                     targetFriendlyPet,
                 )
+                if (
+                    h.shield_chg?.length &&
+                    h.dmg_inc_id > 0 &&
+                    !dummy &&
+                    !introBarrier &&
+                    !c.sharedBattle &&
+                    !battle.npcDuel &&
+                    (targetHero || targetFriendlyPet || targetAbyssPet || targetDefinition || targetTransform)
+                )
+                    shieldDraft = applyShieldDamage(battle, h, shieldDraft)
                 reportSp(h.from_id, h.from_sp)
                 const breakEdge = observeServerBreakHurt(c, h)
                 if (breakEdge) {
@@ -1235,35 +1247,8 @@ export function registerCombat(on) {
             256,
         )
     })
-    on('ShieldInfo', (c, r) => {
-        const id = actor(c, r.uuid),
-            shields = r.shield ?? []
-        ensure(
-            shields.length <= 32 &&
-                shields.every((x) => Number.isInteger(x.id) && x.id > 0 && Number.isInteger(x.val) && x.val >= 0),
-            'Invalid shield status',
-        )
-        const battle = combatState(c.state, c.now)
-        battle.shields ??= {}
-        boundedSet(
-            battle.shields,
-            id,
-            shields.map((x) => ({ id: x.id, val: x.val })),
-            512,
-        )
-    })
-    on('ShieldInfoDel', (c, r) => {
-        const id = actor(c, r.uuid),
-            ids = r.shield_id ?? []
-        ensure(ids.length <= 32 && ids.every((x) => Number.isInteger(x) && x > 0), 'Invalid shield removal')
-        const battle = combatState(c.state, c.now)
-        battle.shields ??= {}
-        if (battle.shields[id]) {
-            const removed = new Set(ids)
-            battle.shields[id] = battle.shields[id].filter((x) => !removed.has(x.id))
-            if (!battle.shields[id].length) delete battle.shields[id]
-        }
-    })
+    on('ShieldInfo', (c, r) => syncShield(c, actor(c, r.uuid), r.shield ?? []))
+    on('ShieldInfoDel', (c, r) => removeShields(c, actor(c, r.uuid), r.shield_id ?? []))
     on('PerfectDefense', (c, r) => {
         const defender = actor(c, r.uuid),
             target = actor(c, r.target_uuid),
