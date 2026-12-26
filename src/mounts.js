@@ -184,13 +184,17 @@ export function repairMountSelection(tables, state) {
     state.mountRideId = id
     return true
 }
-export function mountPayload(tables, state) {
+// A ride changes the selection, not the set of unlocked saddles. Login and
+// actual saddle grants still publish the complete ownership list.
+export function mountSelection(state) {
     return {
         ride_id: state.mountRideId ?? '0',
-        mount_saddlerys: ownedMountSaddles(tables, state),
         last_fly_ride_id: state.mountLastFlyRideId ?? '0',
         last_ride_id: state.mountLastRideId ?? state.mountRideId ?? '0',
     }
+}
+export function mountPayload(tables, state) {
+    return { ...mountSelection(state), mount_saddlerys: ownedMountSaddles(tables, state) }
 }
 
 // Active riding is scene-local. The selected roulette mount remains available.

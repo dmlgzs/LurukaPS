@@ -77,6 +77,24 @@ test('first owned glider and saddle initialize the air wheel, preserve later cho
         assert.equal(f.state().mountLastFlyRideId, glider.guid, 'A ground ride retains the air preference')
         f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
 
+        const autoFly = () => f.call('WorldMapPlayerStatus', { status: 1, arg: glider.guid, doRecord: false })
+        const checkAutoFly = (packets) => {
+            const selection = packets.filter((p) => p.id === 6565)
+            assert.equal(selection.length, 1)
+            assert(packets.indexOf(selection[0]) < packets.findIndex((p) => p.id === 9117))
+            const info = decode(selection[0])
+            assert.equal(info.ride_id, glider.guid)
+            assert.equal(info.last_fly_ride_id, glider.guid)
+            assert.equal(info.last_ride_id, ground.guid)
+            assert.deepEqual(info.mount_saddlerys, [])
+        }
+        checkAutoFly(autoFly())
+        assert(!autoFly().some((p) => p.id === 6565))
+        const leave = () => f.call('WorldMapPlayerStatus', { status: 0, arg: '0', doRecord: true })
+        assert(!leave().some((p) => p.id === 6565))
+        checkAutoFly(autoFly())
+        leave()
+
         // Old normal save observed on UID16: owns the story glider and saddle,
         // but no glider wheel slot or stored flight GUID. No live save writes.
         f.store.transact(f.session.id, 0, (draft) => {

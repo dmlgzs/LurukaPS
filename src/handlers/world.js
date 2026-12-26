@@ -44,7 +44,7 @@ import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.j
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
 import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle } from '../battle.js'
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
-import { acceptsMountStatus, mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
+import { acceptsMountStatus, mountSelection, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
 import { repairMainHeroType } from '../main-hero.js'
@@ -777,6 +777,7 @@ export function registerWorld(on) {
             wasMounted = w.status === 1 || (previousMount && previousMount !== '0') || !!w.mount_status,
             leavingMount = r.status !== 1 && wasMounted
         delete w.lastMountMetadata // Retire the withdrawn client-identity compatibility state.
+        let notifySelection = false
         if (r.status === 1) {
             delete w.pendingMountExit
             const { mount, vehicle } = ownedMount(c.tables, c.state, arg)
@@ -798,10 +799,8 @@ export function registerWorld(on) {
             // DEFAULT until this ride's client reports its movement mode.
             w.mount_status = 0
             const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
-            if (c.state.mountRideId !== mount.guid || recorded) {
-                c.state.mountRideId = mount.guid
-                c.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
-            }
+            notifySelection = previousMount !== mount.guid || c.state.mountRideId !== mount.guid || recorded
+            c.state.mountRideId = mount.guid
         } else {
             endMountActionLifecycle(c.state, w.map_id, c)
             w.mount = '0'
@@ -818,6 +817,9 @@ export function registerWorld(on) {
         if (w.mount !== previousMount || (syncBefore && r.status !== 1)) playerStatusSync(statusContext, 17)
         playerStatusSync(statusContext, 25)
         if (previousMount !== w.mount) publishMountCooldowns(c, previousMount)
+        // The mount store must see even a fresh re-entry onto the same
+        // selected pet before completing the client's ride callback.
+        if (notifySelection) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
         return {}
     })
     on('WorldMapPlayerPlayerAction', (c, r) => {
