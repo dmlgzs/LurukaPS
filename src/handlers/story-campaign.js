@@ -41,6 +41,7 @@ import {
 } from '../story-campaign.js'
 import { playableSnapshot } from './playable-lifecycle.js'
 import { skipTaskDungeon } from '../task-dungeon-skip.js'
+import { finishStoryClock } from '../world-campaign-clock.js'
 
 export function syncStoryCampaignEnemies(c) {
     const run = c.state.storyCampaign
@@ -130,7 +131,7 @@ export function settleStoryCampaignScene(c) {
             storySceneDefeated(c.tables, c.state)
         ) {
             run.status = 3
-            run.end_time = c.now
+            finishStoryClock(c, run)
             creditStoryCampaign(c, run.dungeon_id)
         }
         c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
@@ -279,7 +280,7 @@ function settlePlayableCampaign(c) {
     if (won) {
         run.completed_scenes = [...run.scenes]
         run.status = 3
-        run.end_time = c.now
+        finishStoryClock(c, run)
         creditStoryCampaign(c, run.dungeon_id)
     }
     if (!won && before === (run.stage_index ?? 0)) return false
@@ -362,7 +363,7 @@ export function settleStoryCampaignStory(c) {
         return false
     run.completed_scenes = [...run.scenes]
     run.status = 3
-    run.end_time = c.now
+    finishStoryClock(c, run)
     creditStoryCampaign(c, run.dungeon_id)
     c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     return true
@@ -420,12 +421,12 @@ export function endStoryCampaignScene(c, r) {
         )
         if (run.task_ids?.length || completedCampaignRoute(run)) {
             run.status = 3
-            run.end_time = c.now
+            finishStoryClock(c, run)
             creditStoryCampaign(c, run.dungeon_id)
         }
     } else {
         run.status = r.result
-        run.end_time = c.now
+        finishStoryClock(c, run)
     }
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     return {}
@@ -436,7 +437,7 @@ export function exitStoryCampaign(c) {
     ensure(run, 'No active story dungeon', ErrorCode.EntrustNotInEntrust)
     if (run.status === 2 && completedCampaignRoute(run) && storySceneDefeated(c.tables, c.state)) {
         run.status = 3
-        run.end_time = c.now
+        finishStoryClock(c, run)
         creditStoryCampaign(c, run.dungeon_id)
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     }
@@ -581,7 +582,7 @@ export function advanceStoryCampaignTask(c, taskId) {
         ensure(storySceneDefeated(c.tables, c.state), 'Dungeon victory task is incomplete')
         run.completed_scenes = [...run.scenes]
         run.status = 3
-        run.end_time = c.now
+        finishStoryClock(c, run)
         creditStoryCampaign(c, run.dungeon_id)
         c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         // autoExit is explicitly configured by dungeon_task; the client task

@@ -301,8 +301,9 @@ export function storyCampaignSnapshot(state) {
         cur_scene_id: run.map_id,
         status: run.status,
         start_time: run.start_time,
-        real_start_time: run.start_time,
-        end_time: run.end_time ?? 0,
+        // The 10082 dungeon_task capture has no separate battle-start epoch.
+        real_start_time: run.task_ids?.length ? 0 : run.start_time,
+        end_time: run.clock_end_time ?? run.end_time ?? 0,
         star: run.status === 3 ? 1 : 0,
         // Current DungeonPlayingManager0602c049/4a and the continuous-story
         // transfer0603034f consume the full ordered route, including future scenes.

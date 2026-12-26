@@ -11,6 +11,7 @@ import { grantRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { taskStepRows } from './task-step-rows.js'
+import { finishStoryClock } from './world-campaign-clock.js'
 
 const catalogues = new WeakMap(),
     positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
@@ -234,7 +235,7 @@ export function skipTaskDungeon(c, request, { credit, exit }) {
     rewards.push(...boxes.rewards)
     run.completed_scenes = [...run.scenes]
     run.status = 3
-    run.end_time = c.now
+    finishStoryClock(c, run)
     credit(c, run.dungeon_id)
     const clear = c.state.storyCampaignClears[run.dungeon_id]
     clear.skip_receipts = {

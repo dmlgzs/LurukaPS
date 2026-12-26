@@ -83,6 +83,15 @@ export function publishWorldCampaignClock(c) {
     c.push('SCProtoPausableClockSync', snapshot)
     return true
 }
+
+// Keep the terminal wall time for receipts. The result UI consumes seconds
+// on the same paused timeline as 9205, frozen before leaving the scene.
+export function finishStoryClock(c, run) {
+    if (run.end_time) return
+    const clock = worldCampaignClockSnapshot(c.tables, c.state, c.now, c.arena_now_ms)
+    run.end_time = c.now
+    if (clock && run.start_time) run.clock_end_time = Math.max(run.start_time, Math.floor(Number(clock.now_ms) / 1000))
+}
 export function updateWorldCampaignPause(c, request) {
     const selected = mode(c.tables, c.state)
     if (!selected) return false
