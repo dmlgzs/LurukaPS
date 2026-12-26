@@ -10,6 +10,7 @@ import { grantRewards } from '../src/rewards.js'
 import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
+import { settleCollections } from '../src/home-collection.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -573,6 +574,37 @@ test('official lumber cadence preserves separate XP, stock counts and the fracti
         assert.equal(count(restored, 131000101), 0)
         f.wait(50)
         assert.equal(count(wire(f.tick()), 131000101), 7)
+    } finally {
+        f.close()
+    }
+})
+
+test('offline fixed collection matches ordered rolls through the first full second and sealed remainder', () => {
+    const f = fixture({
+        pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
+    })
+    try {
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        const bulk = structuredClone(f.state()),
+            ordered = structuredClone(bulk)
+        const job = (s) => s.home.collectionProduction[wood]
+        const storage = (s) => s.home.builds.find((b) => b.guid === wood).collect_build_data
+        const rng = () => assert.fail('fixed drops must not consume random rolls')
+        let now = f.now()
+        for (const elapsed of [3 * 86400, 6 * 86400]) {
+            const to = f.now() + elapsed
+            // Never reach the batch threshold on the reference path.
+            while (now < to && !job(ordered).blocked) {
+                now = Math.min(to, now + 500)
+                settleCollections(tables, ordered, now, rng)
+            }
+            settleCollections(tables, bulk, to, rng)
+            assert.equal(job(bulk).blocked, elapsed === 6 * 86400)
+            assert.deepEqual(job(bulk), job(ordered))
+            assert.deepEqual(storage(bulk), storage(ordered))
+        }
+        assert(job(bulk).clocks.some((c) => c.pending > 0))
     } finally {
         f.close()
     }

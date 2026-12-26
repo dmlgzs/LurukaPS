@@ -501,6 +501,71 @@ export function collectionDue(state, now) {
             state.home.builds.some((build) => String(build.guid) === id),
     )
 }
+// Batch only guaranteed, single-item clocks. Before storage fills, stock
+// only grows and no decision depends on interleaving the individual rolls.
+// Leave the first full second (including ties) to the ordered loop below.
+function settleFixedCycles(plan, streams, clocks, items, now) {
+    if (!clocks.some((c) => c.next + 8 * c.seconds <= now)) return false
+    const cycles = []
+    for (const clock of clocks) {
+        if (clock.next > now) continue
+        const stream = streams.get(clock.product)
+        if (
+            !stream ||
+            clock.pending !== undefined ||
+            !Number.isSafeInteger(clock.seconds) ||
+            stream.itemIds.length !== 1 ||
+            stream.doubleChance ||
+            stream.drop.rate !== 10000 ||
+            stream.drop.minValue !== stream.drop.maxValue
+        )
+            return false
+        const item_id = stream.itemIds[0],
+            item_type = stream.drop.itemType
+        const existing = items.find((item) => collectionItemMatches(item, clock.product, item_type, item_id))
+        const item = existing ?? { item_id, item_type, item_num: 0, source_product_id: clock.product }
+        cycles.push({ clock, item, existing, amount: stream.drop.minValue })
+    }
+    const free = plan.slots - collectionStorage(plan, items)
+    if (free <= 0) return false
+    const count = (clock, at) => (at < clock.next ? 0 : 1 + Math.floor((at - clock.next) / clock.seconds))
+    const fits = (at) => {
+        let left = free
+        for (const { clock, item, amount } of cycles) {
+            const quantity = amount * count(clock, at)
+            if (!quantity || experience(item)) continue
+            left -=
+                item.item_type === 14
+                    ? quantity
+                    : Math.ceil((item.item_num + quantity) / plan.stack) - Math.ceil(item.item_num / plan.stack)
+            if (left <= 0) return false
+        }
+        return true
+    }
+    // Preserve the order in which products first appear in the client list.
+    cycles.sort((a, b) => a.clock.next - b.clock.next)
+    let end = now
+    if (!fits(end)) {
+        let blocked = now
+        end = Math.ceil(cycles[0].clock.next) - 1
+        while (blocked - end > 1) {
+            const at = end + Math.floor((blocked - end) / 2)
+            if (fits(at)) end = at
+            else blocked = at
+        }
+        if (end < cycles[0].clock.next) return false
+    }
+    for (const { clock, item, existing, amount } of cycles) {
+        const n = count(clock, end)
+        if (!n) continue
+        const total = item.item_num + n * amount
+        ensure(Number.isSafeInteger(total) && total <= 0xffffffff, 'Collection quantity overflow', ErrorCode.GameConfig)
+        item.item_num = total
+        if (!existing) items.push(item)
+        clock.next += n * clock.seconds
+    }
+    return true
+}
 export function settleCollections(tables, state, now, rng = randomInt) {
     let updated = false
     // Preserve unmatched jobs for a later owned placement/explicit migration, not an implicit deletion.
@@ -546,6 +611,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             const stream = streams.get(clock.product)
             if (stream) collectionPending(stream, clock.pending)
         }
+        if (settleFixedCycles(plan, streams, job.clocks, items, now)) updated = true
         while (!job.blocked) {
             const clock = job.clocks.reduce((best, c) => (!best || c.next < best.next ? c : best), null)
             if (!clock || clock.next > now) break
