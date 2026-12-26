@@ -99,6 +99,11 @@ export function planExtraSeed(tables, seedId, chance, rng) {
     })
 }
 
+export function extraCropYield(rng, { extraChance, extraCount }) {
+    if (!(extraChance > 0 && extraCount > 0)) return 0
+    return draw(rng, 10000) < Math.min(10000, extraChance) ? extraCount : 0
+}
+
 export function planCropHarvest(
     tables,
     state,
@@ -168,13 +173,7 @@ export function planCropHarvest(
             const bonus = parameters.get('HOME_FIELD_BUFF_FERTILE_HARVESTNUM') || 0
             if (chance > 0 && bonus > 0 && draw(rng, 10000) < chance) count += Math.floor((count * bonus) / 10000)
         }
-        if (
-            isProduct &&
-            buffs.extraChance > 0 &&
-            buffs.extraCount > 0 &&
-            draw(rng, 10000) < Math.min(10000, buffs.extraChance)
-        )
-            count += buffs.extraCount
+        if (isProduct) count += extraCropYield(rng, buffs)
         if (!count) return
         rewards.push({ itemtype: drop.itemType, itemid: Number(drop.itemId), itemnum: count })
         if (drop.dropPath) visual.push(id)

@@ -258,6 +258,47 @@ test('first fruit growth publishes state 3 and keeps it on subsequent watering d
     }
 })
 
+test('1049 rolls each source fruit product once and preserves the sealed award when technology changes', () => {
+    const f = fixture({ fields: 0, builds: [orchardField(100)], technology: { 22050: 1, 20075: 1 } })
+    try {
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 311914, itemnum: 1 }]))
+        f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: 311914 }] })
+        const draws = [999, 1000, 0]
+        const rng = f.game.rng
+        f.game.rng = (min, max) => (max === undefined && min === 10000 && draws.length ? draws.shift() : rng(min, max))
+        f.call('FieldWater', { build_guid: 100 })
+        f.game.rng = rng
+        assert.equal(draws.length, 0)
+        f.call('WaterFinish', { build_guid: 100 })
+        const round = structuredClone(f.state().home.cropOutcomes[100])
+        assert.deepEqual(round.modifiers, { extraChance: 1000, extraCount: 2 })
+        assert.deepEqual(
+            round.rewards.map((r) => r.itemnum),
+            [8, 4, 3],
+        )
+        assert.deepEqual(round.drop_ids, [1310051, 1310052, 1310053])
+        f.edit((s) => {
+            s.home.technology.levels = {}
+        })
+        f.relogin()
+        assert.deepEqual(f.state().home.cropOutcomes[100], round)
+        f.wait(round.ready - f.now())
+        const count = (id) => total(f.state().player.sbag_infos.items, id)
+        const before = round.rewards.map((r) => count(r.itemid))
+        f.call('FieldHarvest', { build_guid: 100 })
+        assert.deepEqual(
+            round.rewards.map((r, i) => count(r.itemid) - before[i]),
+            [8, 4, 3],
+        )
+        assert.deepEqual(
+            f.state().home.cropOutcomes[100].rewards.map((r) => r.itemnum),
+            [6, 4, 1],
+        )
+    } finally {
+        f.close()
+    }
+})
+
 function orchard(food) {
     const f = fixture({
         fields: 0,

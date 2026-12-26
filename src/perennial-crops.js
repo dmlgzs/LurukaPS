@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { cropGrowth } from './crop-rewards.js'
+import { cropGrowth, extraCropYield } from './crop-rewards.js'
+import { cropYield } from './crop-buffs.js'
 import policy from '../configs/perennial-crop-policy.json' with { type: 'json' }
 import { fruitTreeStarsEnabled, initializeFruitTreeStars, recordFruitTreeHarvest } from './fruit-tree-stars.js'
 
@@ -24,7 +25,11 @@ ensure(
         !policy.waterPenalty &&
         policy.starUpgrade === fruitTreeStarsEnabled &&
         !policy.surpriseDrops &&
-        !policy.additionalYieldBonuses &&
+        policy.additionalYieldBonuses?.userApproved === true &&
+        policy.additionalYieldBonuses.source === 'home_technology.1049' &&
+        policy.additionalYieldBonuses.unit === 'per-distinct-normal-product' &&
+        policy.additionalYieldBonuses.seal === 'cycle-start' &&
+        policy.additionalYieldBonuses.dnaFruit === false &&
         policy.growthReduction === 'shared-cropGrowth-current1048' &&
         policy.seal === 'once-at-current-cycle-start',
     'Invalid LOCAL ordinary perennial policy',
@@ -131,7 +136,7 @@ function draw(rng, max) {
     ensure(uint(value) && value < max, 'Invalid perennial harvest random result', ErrorCode.InvalidLogic)
     return value
 }
-export function planPerennialHarvest(tables, config, rng) {
+export function planPerennialHarvest(tables, config, rng, modifiers) {
     const definition = perennialDefinition(tables, config)
     let selected
     if (config.dropType === 1) {
@@ -151,7 +156,18 @@ export function planPerennialHarvest(tables, config, rng) {
         rewards.push({ itemtype: row.itemType, itemid: Number(row.itemId), itemnum: count })
         if (row.dropPath) drop_ids.push(row.id)
     }
-    return { definition: definition.definition, rewards, drop_ids }
+    // Keep base selection and visual drops independent of the quantity roll.
+    // Multiple rows for one item still get one chance in this round.
+    if (modifiers?.extraChance && modifiers.extraCount) {
+        const seen = new Set()
+        for (const item of rewards) {
+            if (seen.has(item.itemid)) continue
+            seen.add(item.itemid)
+            item.itemnum += extraCropYield(rng, modifiers)
+            ensure(positive(item.itemnum), 'Perennial yield overflow', ErrorCode.GameConfig)
+        }
+    }
+    return { definition: definition.definition, rewards, drop_ids, ...(modifiers ? { modifiers } : {}) }
 }
 function beginCycle(tables, state, build, now, rng, initial) {
     const config = tables.find('home_seeds', build.crop_info.seed_id)
@@ -172,7 +188,7 @@ function beginCycle(tables, state, build, now, rng, initial) {
         ready: now + (initial ? times.grow : 0) + times.pre,
         grow: initial ? times.grow : 0,
         pre: times.pre,
-        ...planPerennialHarvest(tables, config, rng),
+        ...planPerennialHarvest(tables, config, rng, cropYield(tables, state, config)),
     }
     ensure(uint(plan.ready), 'Perennial maturity clock overflow', ErrorCode.GameConfig)
     state.home.cropOutcomes ??= {}

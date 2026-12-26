@@ -11,7 +11,13 @@
     "starUpgrade": true,
     "surpriseDrops": false,
     "growthReduction": "shared-cropGrowth-current1048",
-    "additionalYieldBonuses": false,
+    "additionalYieldBonuses": {
+        "userApproved": true,
+        "source": "home_technology.1049",
+        "unit": "per-distinct-normal-product",
+        "seal": "cycle-start",
+        "dnaFruit": false
+    },
     "seal": "once-at-current-cycle-start",
     "cancel": "table-refund-remove-root-cycle-without-rng",
     "replant": "new-planting-new-clock-new-cycle",
@@ -19,7 +25,7 @@
     "todo": [
         "Official watering quantity/duration and dry-tree penalties remain unverified",
         "Fruit-tree stars use the approved separate LOCAL fruit-tree-star-policy; official formula and surprise rewards remain unverified",
-        "Additional farming talents and technology yield bonuses including1049 need a dedicated perennial contract",
+        "LOCAL: roll 1049 once per distinct ordinary fruit product. Verify official multi-product selection and timing separately; do not change committed cycles.",
         "DNA trees harvestType3 already use the separate approved dna-fruit-trees lifecycle; LOCAL stars are shared with fruit-tree-stars; official formula remains unverified"
     ]
 }
