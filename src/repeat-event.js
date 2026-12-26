@@ -102,7 +102,7 @@ export function repeatEntryPlan(c, request) {
     ensure(
         c.now >= window.start_time && c.now <= window.end_time,
         'Repeat event is outside its schedule',
-        ErrorCode.RepeatEventLevelTimeLimited,
+        ErrorCode.RepeatEventLevelInvalidEventTimeLimit,
     )
     ensure(c.activityCatalog.unlocked(event, c.state), 'Repeat event is locked', ErrorCode.RepeatEventLevelLocked)
     const chapterRow = tables.find('repeat_event_chapter', chapter)
@@ -139,6 +139,25 @@ export function repeatEntryPlan(c, request) {
         ErrorCode.RepeatEventLevelInvalidMode,
     )
     return { dungeonId, activity, chapter, level, mode }
+}
+
+// GetChapterNextLevelId walks the table's chapter list in order. The
+// settlement's "next" action sends 10502 without a preceding quit.
+export function isNextRepeatLevel(tables, run, plan) {
+    const from = run.repeat_event
+    if (!from || from.activity !== plan.activity || from.chapter !== plan.chapter) return false
+    const chapter = tables.find('repeat_event_chapter', plan.chapter)
+    let previous
+    for (const row of tables.get('repeat_event_level')) {
+        if (row.group !== chapter.levelGroup) continue
+        if (row.id === plan.level) {
+            if (previous?.id !== from.level || ![1, 2].includes(from.mode)) return false
+            const source = from.mode === 1 ? previous.normalDungeonId : previous.hardDungeonId
+            return source > 0 && run.dungeon_id === source && run.entrust_id === source
+        }
+        previous = row
+    }
+    return false
 }
 export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = false, repeatDay } = {}) {
     const route = repeatDungeon(tables, run.dungeon_id),

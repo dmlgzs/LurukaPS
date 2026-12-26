@@ -8,7 +8,7 @@ import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
 import { settleDungeonPetFavor } from '../dungeon-pet-favor.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
 import { claimRepeatChest, claimRepeatFirstPass } from '../repeat-event-rewards.js'
-import { repeatSnapshot, repeatTaskSnapshot } from '../repeat-event.js'
+import { isNextRepeatLevel, repeatEntryPlan, repeatSnapshot, repeatTaskSnapshot } from '../repeat-event.js'
 import { readDraftField } from '../dirty-rows.js'
 import {
     prepareMaterialStory,
@@ -615,7 +615,7 @@ export function exitEntrust(c) {
     return {}
 }
 
-export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPublish = false } = {}) {
+export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPublish = false, repeatPlan } = {}) {
     const tables = c.tables,
         catalog = getEntrustCatalog(tables)
     const config = catalog.get(id, kind),
@@ -650,9 +650,20 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         active.battle_complete === true &&
         active.chest_claimed === true &&
         !c.state.sharedTeamRun
+    const nextRepeat =
+        kind === 'repeat' &&
+        !restart &&
+        active?.kind === 'repeat' &&
+        !c.state.sharedTeamRun &&
+        active.status === 3 &&
+        active.battle_complete === true &&
+        active.map_id === c.state.world.map_id &&
+        isNextRepeatLevel(tables, active, repeatPlan) &&
+        catalog.get(active.entrust_id, 'repeat').scene.id === active.map_id
     ensure(
         !active ||
             settledSoloEntrust ||
+            nextRepeat ||
             (restart &&
                 active.entrust_id === id &&
                 (active.kind ?? 'entrust') === kind &&
@@ -660,6 +671,9 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         'Another entrust is active',
         ErrorCode.InDungeon,
     )
+    // Award only the previous level's earned first pass. Opening its stamina
+    // chest is a separate choice and must not be implied by transferring.
+    if (nextRepeat) claimRepeatFirstPass(c)
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
     const entrust = normalizeEntrustInstanceState(c.state)
     {
@@ -669,6 +683,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         if (kind === 'entrust' && entrust.records[id]) delete entrust.records[id].pending_chest
         const run = {
             ...(kind !== 'entrust' ? { kind } : {}),
+            ...(repeatPlan ? { repeat_event: repeatPlan } : {}),
             ...(enableEnd ? { enable_end_time: enableEnd } : {}),
             entrust_id: id,
             dungeon_id: config.dungeon.id,
@@ -854,9 +869,17 @@ export function restartSingleEntrust(c) {
         'Single commission counter is damaged or exhausted',
         ErrorCode.GameConfig,
     )
+    // The single-scene failure page sends 9501 with no route parameters.
+    const repeatPlan = kind === 'repeat' ? repeatEntryPlan(c, old.repeat_event ?? {}) : undefined
+    if (repeatPlan)
+        ensure(
+            repeatPlan.dungeonId === old.dungeon_id,
+            'Repeat restart route changed',
+            ErrorCode.RepeatEventLevelMapInvalid,
+        )
     const prior = structuredClone(old)
     c.state.entrust.nextInstanceId = next
-    const plan = startEntrust(c, old.entrust_id, true, kind, { deferPublish: true }),
+    const plan = startEntrust(c, old.entrust_id, true, kind, { deferPublish: true, repeatPlan }),
         fresh = c.state.entrust.run
     fresh.restart_of = old.instance_id ?? null
     fresh.restart_pending_load = true

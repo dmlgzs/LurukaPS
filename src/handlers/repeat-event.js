@@ -28,8 +28,7 @@ export function registerRepeatEvent(on) {
     })
     on('RepeatEventEnterLevelReq', (c, request) => {
         const plan = repeatEntryPlan(c, request)
-        const result = startEntrust(c, plan.dungeonId, false, 'repeat')
-        c.state.entrust.run.repeat_event = plan
+        const result = startEntrust(c, plan.dungeonId, false, 'repeat', { repeatPlan: plan })
         c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
         return result
     })
@@ -44,8 +43,7 @@ export function registerRepeatEvent(on) {
             ErrorCode.RepeatEventLevelMapInvalid,
         )
         claimRepeatFirstPass(c)
-        const result = startEntrust(c, plan.dungeonId, true, 'repeat')
-        c.state.entrust.run.repeat_event = plan
+        const result = startEntrust(c, plan.dungeonId, true, 'repeat', { repeatPlan: plan })
         c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
         return result
     })
