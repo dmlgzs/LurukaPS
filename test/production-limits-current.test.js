@@ -24,6 +24,32 @@ function fixture(name) {
 }
 const limit = { code: ErrorCode.ProductNumOverLimit }
 
+test('6110 refuses an owned saddle even without craft history and preserves paid work from before the grant', () => {
+    const f = fixture('production-owned-saddle')
+    try {
+        const product_id = 600000
+        const start = () => f.call('ProductStart', { build_guid: 1, product_id, count: 1 })
+        const give = () => f.call('GMCommand', { command: Buffer.from('give 25 500025 1').toString('base64') })
+        give()
+        const before = structuredClone(f.state())
+        assert.equal(before.home.craftCounts?.[product_id] ?? 0, 0)
+        assert.throws(start, { code: ErrorCode.MountSaddleOverMaxNum })
+        assert.deepEqual(f.state(), before)
+        // Another source unlocks a different saddle while a paid job is pending.
+        f.edit((s) => {
+            s.home.technology.levels[33005] = { level: 1, lastTime: 0 }
+        })
+        f.call('ProductStart', { build_guid: 1, product_id: 600001, count: 1 })
+        f.call('GMCommand', { command: Buffer.from('give 25 500039 1').toString('base64') })
+        f.advance(f.job().seconds)
+        f.call('ProductFinish', { guid: 1, is_all: true })
+        assert.equal(f.state().mountSaddles.filter((id) => id === 500039).length, 1)
+        assert.equal(f.state().home.craftCounts[600001], 1)
+    } finally {
+        f.close()
+    }
+})
+
 test('6110 keeps finished but unclaimed units reserved and releases only canceled work', () => {
     const f = fixture('production-limited-building')
     try {
@@ -104,6 +130,8 @@ test('6110 reserves one saddle across workbenches without taking the second set 
         f.advance(f.job().seconds)
         f.call('ProductFinish', { guid: 1, is_all: true })
         assert(f.state().mountSaddles.includes(500025))
+        assert.equal(f.state().mountSaddles.filter((id) => id === 500025).length, 1)
+        assert.equal(f.state().home.craftCounts[600000], 1)
         assert.throws(() => start(992952), limit)
         assert.equal(f.bag(317001), 20)
     } finally {

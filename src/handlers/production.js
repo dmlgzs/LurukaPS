@@ -10,6 +10,7 @@ import { spend, spendCurrency } from '../inventory.js'
 import { refreshProduction } from '../production.js'
 import { productionSeconds } from '../production-time.js'
 import { requireProductionCapacity } from '../production-limits.js'
+import { ownedMountSaddles } from '../mounts.js'
 import { rememberProduction } from '../recent-production.js'
 import { accessoryProductionPlan } from '../accessory-production.js'
 import { rollForgeQuality } from '../ornaments.js'
@@ -108,9 +109,24 @@ export function registerProduction(on, tables) {
             'Unsupported production duration',
             ErrorCode.HomeNoProductConf,
         )
-        const costs = productionMaterials(tables, recipe, r.select_material ?? []),
-            rewards = parseRewards(recipe.rewardId)
+        const rewards = parseRewards(recipe.rewardId)
         ensure(rewards.length > 0, 'Recipe uses unresolved reward logic', ErrorCode.InvalidProtoID)
+        // HomeUtil.CheckBuildCanProduct checks the saddle reward itself.
+        // A chest or GM grant has no corresponding production count.
+        for (const reward of rewards) {
+            if (reward.itemtype !== 25) continue
+            ensure(
+                tables.find('mount_saddle', reward.itemid),
+                'Saddle definition unavailable',
+                ErrorCode.MountSaddleConfNotFound,
+            )
+            ensure(
+                !ownedMountSaddles(tables, c.state).includes(reward.itemid),
+                'Saddle already owned',
+                ErrorCode.MountSaddleOverMaxNum,
+            )
+        }
+        const costs = productionMaterials(tables, recipe, r.select_material ?? [])
         ensure(
             costs.every((x) => [3, 10].includes(x.itemtype)),
             'Unsupported production material',
