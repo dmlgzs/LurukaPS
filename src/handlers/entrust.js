@@ -21,6 +21,7 @@ import {
 import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
+import { soloDungeonMember } from '../current-map-attributes.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
 import { grantStaminaChest, staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
@@ -510,7 +511,7 @@ function pushStarRewards(c, stars) {
     c.pushBefore('CSProtoEntrustOverStarRewardSync', { data })
 }
 
-export function syncEntrust(c, run) {
+export function syncEntrust(c, run, entering = false) {
     ensure(
         !(c.state.sharedTeamRun && run.map_id === c.state.world.map_id) || c.sharedTeamRuns,
         'Shared dungeon snapshot authority is unavailable',
@@ -539,15 +540,17 @@ export function syncEntrust(c, run) {
     if (active) publishMaterialCampaignClock(c)
     if (isSingleEntrust(c)) c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
     else {
-        if (active)
-            c.pushBefore(
-                'CSProtoMultiCampaignBaseInfoSync',
-                entrustMultiBaseSnapshot(c.tables, c.state, c.id, {
-                    sharedRuns: c.sharedTeamRuns,
-                    combatSessionId: c.combatSessionId,
-                    states: c.sharedTeamStates,
-                }),
-            )
+        if (active) {
+            const base = entrustMultiBaseSnapshot(c.tables, c.state, c.id, {
+                sharedRuns: c.sharedTeamRuns,
+                combatSessionId: c.combatSessionId,
+                states: c.sharedTeamStates,
+            })
+            const soloEntry = entering && soloDungeonMember(c.state)
+            if (soloEntry) c.pushBefore('CSProtoMultiCampaignPlayerStatusSync', base.player_status_list[0])
+            c.pushBefore('CSProtoMultiCampaignBaseInfoSync', base)
+            if (soloEntry) c.pushBefore('CSProtoMultiCampaignMemberAttrSync', base.player_attr_list[0])
+        }
         const record =
             run.kind === 'material'
                 ? c.state.materialDungeonRecords?.[run.entrust_id]
@@ -590,6 +593,7 @@ export function exitEntrust(c) {
     const entrust = c.state.entrust,
         run = entrust?.run
     ensure(run, 'No active entrust', ErrorCode.EntrustNotInEntrust)
+    if (soloDungeonMember(c.state)) c.pushBefore('CSProtoMultiCampaignPlayerStatusSync', { player_id: c.id, status: 3 })
     claimRepeatFirstPass(c)
     run.status = run.status === 3 ? 5 : 1
     run.end_time ??= c.now
@@ -696,7 +700,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
             star: 0,
             reward_claimed_num: 0,
         })
-        syncEntrust(c, entrust.run)
+        syncEntrust(c, entrust.run, true)
     }
     if (!deferPublish) publishDungeon()
     // Official9514 acknowledges admission before the transfer and per-actor

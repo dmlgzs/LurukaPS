@@ -341,7 +341,7 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
 }
 // An equipped pet can level its favor without replacing the sealed hero.
 const heroAttributes = new WeakMap()
-function sharedHeroModules(tables, state, hero) {
+export function sharedHeroModules(tables, state, hero) {
     const pet = carriedPet(state, hero)
     const calculate = () => heroModules(tables, state, hero, true, pet)
     if (!Object.isFrozen(hero) || hero.abyss || hero.trail) return calculate()

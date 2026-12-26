@@ -2,6 +2,7 @@ import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { addedRows, hasNewRow, removedIds } from './roster-delta.js'
+import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
 import { markBorrowedState } from './borrowed-state.js'
 import { BattleResident } from './battle-resident.js'
@@ -2653,6 +2654,7 @@ export class Game {
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const progressBefore = battleReport ? battleProgress(state) : undefined
+                const memberBefore = soloMemberBefore(state)
                 const eliteBefore = readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
@@ -3144,6 +3146,7 @@ export class Game {
                     readDraftField(state, 'systemUnlockProgress') === undefined
                         ? null
                         : this.systemUnlocks.observe(state)
+                publishSoloMemberChange(context, memberBefore)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
                 const systemPackets = [
                     ...medicineCleanup,

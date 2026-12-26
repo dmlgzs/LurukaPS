@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
 import { heroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets, readFormationManager } from './trial-actors.js'
 import { linkedPets, energySnapshot } from './roster-index.js'
@@ -205,8 +206,10 @@ export function settleCombatEnergy(c, excludeId) {
 }
 
 export function tickCombatRecovery(c) {
+    const before = soloMemberBefore(c.state)
     settleCombatEnergy(c)
     if (c.state.combat?.starHealAt !== undefined) tickStarHealing(c)
+    publishSoloMemberChange(c, before)
 }
 // Login preserves balances, not an online clock belonging to the old client.
 export function resetCombatEnergyClock(state) {
