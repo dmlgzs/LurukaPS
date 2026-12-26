@@ -188,7 +188,8 @@ import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
 import { abyssTimeoutDue, expireAbyssTimeout } from './abyss-battle.js'
 import { installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from './abyss-run.js'
-import { homeExchangeDue, prepareHomeExchange, homeExchangeLoginData, exchangeClock } from './home-exchange.js'
+import { homeExchangeDue, homeExchangeLoginData, exchangeClock } from './home-exchange.js'
+import { prepareHomeTrading, exchangeOrderSnapshot } from './home-exchange-orders.js'
 import { homeTimersSleeping, scheduleHomeTimers } from './home-deadlines.js'
 import { ensureReputations, reputationSnapshot } from './reputation.js'
 import { materialDungeonSnapshot, materialCampaignSnapshot } from './material-dungeons.js'
@@ -1693,7 +1694,7 @@ export class Game {
                     settleRanches(this.tables, state, now, this.rng)
                     settleCollections(this.tables, state, now, this.rng)
                 }
-                prepareHomeExchange({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
+                prepareHomeTrading({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
                 recoverStoryCampaignClear({ state, tables: this.tables, now, pushBefore: () => {} })
                 recoverCachedTaskTimeEvent({ state, tables: this.tables, id: session.id, now })
                 yield
@@ -2743,7 +2744,7 @@ export class Game {
                             settleRanches(this.tables, state, now, this.rng)
                             settleCollections(this.tables, state, now, this.rng)
                         }
-                        prepareHomeExchange(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
+                        prepareHomeTrading(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
                     }
                     if (calm && !householdChecks.verify && productionIdle(state)) {
                         const work = readDraftField(readDraftBranch(state, 'home'), 'productionWork')
@@ -3304,8 +3305,12 @@ export class Game {
                 if (!battleReport) validateRepeatFormation(this.tables, state, repeatRosterBefore)
                 if (['CSProtoWorldCheckpointOpen', 'CSProtoWorldCheckpointClose'].includes(e.name))
                     context.push('CSProtoWorldCheckpointSync', checkpointSnapshot(state))
-                if (!battleReport && !readDraftField(state, 'homeExchange') && homeExchangeDue(this.tables, state, now))
-                    prepareHomeExchange(context)
+                if (
+                    !battleReport &&
+                    (newTasks.length || levelChanged || !readDraftField(state, 'homeExchange')) &&
+                    homeExchangeDue(this.tables, state, now)
+                )
+                    prepareHomeTrading(context)
                 const medicineCleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                     this.packet('CSProtoWorldBuffSync', value),
                 )
@@ -4081,7 +4086,7 @@ export class Game {
                             randomInt: this.rng,
                             pushBefore: (name, value) => packets.push(this.packet(name, value)),
                         }
-                    prepareHomeExchange(context)
+                    prepareHomeTrading(context)
                     if (receiptBefore !== state.homeExchange?.settlementReceipt) {
                         notifyJourney(context, 'SaleSettlement')
                         notifyAchievements(context)
@@ -4638,7 +4643,14 @@ export class Game {
         )
         yield
         packets.push(
-            ...homeExchangeLoginData(this.tables, state, now).map(([name, value]) => this.packet(name, value)),
+            ...homeExchangeLoginData(
+                this.tables,
+                state,
+                now,
+                state.homeExchange?.board?.initialized && !state.homeExchange.marketUnavailable
+                    ? exchangeOrderSnapshot(state)
+                    : undefined,
+            ).map(([name, value]) => this.packet(name, value)),
             this.packet('SCProtoHomeHeroStoryInfoNtf', dormTopics(this.tables, state, now)),
             ...(activeDormVisit(this.tables, state)
                 ? [this.packet('SCProtoHomeDormReEnterNtf', { hero_id: state.home.dormVisit.hero_id })]

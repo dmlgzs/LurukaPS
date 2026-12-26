@@ -184,14 +184,17 @@ export function prepareHomeExchange(c, { publish = true, historyNotice = true } 
     }
     return !!due.length || !!departing.length || marketChanged
 }
-export function homeExchangeLoginData(tables, state, now) {
+export function homeExchangeLoginData(tables, state, now, orderBoard) {
     if (!state.homeExchange) return []
     return [
         ...(!state.homeExchange.marketUnavailable && state.homeExchange.market
             ? [['CSProtoHomeExchangeNewInfo', exchangeNewsSnapshot(state)]]
             : []),
         ['CSProtoSCHomeexchanceObj', exchangeBoxSnapshot(tables, state, now)],
-        ['CSProtoSCHomeExchangeInfo', { history: exchangeHistorySnapshot(state, true) }],
+        [
+            'CSProtoSCHomeExchangeInfo',
+            { history: exchangeHistorySnapshot(state, true), ...(orderBoard ? { order_board: orderBoard } : {}) },
+        ],
     ]
 }
 

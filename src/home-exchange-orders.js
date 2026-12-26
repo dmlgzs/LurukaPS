@@ -1,15 +1,22 @@
 import { randomInt } from 'node:crypto'
+import { readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { recordActiveProgress } from './daily-active.js'
 import { prepareBattlePassTaskPeriods } from './battle-pass-tasks.js'
 import { homeCondition } from './home-grid.js'
-import { ensureHomeExchange, exchangeClock } from './home-exchange.js'
+import {
+    ensureHomeExchange,
+    exchangeClock,
+    exchangeCatalogue,
+    exchangeTutorialActive,
+    prepareHomeExchange,
+} from './home-exchange.js'
 import { parseRewards, grantRewards } from './rewards.js'
 import { spend } from './inventory.js'
 import { rewardSource } from './reward-source.js'
 import { recordHomeOrderCompletion } from './home-order-progress.js'
-import { recordHomeGuidedOrder } from './home-guided-progress.js'
+import { recordHomeGuidedOrder, homeGuidedConditionValue } from './home-guided-progress.js'
 import exchangePolicy from '../configs/home-exchange-policy.json' with { type: 'json' }
 const catalogues = new WeakMap()
 export function exchangeOrderCatalogue(tables) {
@@ -47,20 +54,48 @@ export function exchangeOrderCatalogue(tables) {
         )
         group.tiers.push(row)
     }
-    const refreshes = Number(tables.get('game').find((r) => r.title === 'ORDER_PERIOD_REFRESH')?.value)
+    const game = (title) => tables.get('game').find((r) => r.title === title)?.value
+    const refreshes = Number(game('ORDER_PERIOD_REFRESH_QUANTITY'))
+    const legacyRefreshes = Number(game('ORDER_PERIOD_REFRESH'))
+    const resetDays = String(game('ORDER_PERIOD_REFRESH_WEEK')).split('|').map(Number)
+    const limit = Number(game('HOME_ORDER_LIMIT'))
+    const policy = exchangePolicy.orderBoard
     ensure(
-        Number.isInteger(refreshes) && refreshes >= 0 && refreshes <= 0xffffffff,
+        policy.initialAndMigration === 'fill-to-limit' &&
+            policy.rollover === 'retain-and-append-daily' &&
+            policy.refresh === 'restore-on-configured-weekdays',
+        'Unsupported order board policy',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        [refreshes, legacyRefreshes, limit].every((n) => Number.isInteger(n) && n > 0 && n <= 0xffffffff) &&
+            resetDays.every((n) => Number.isInteger(n) && n >= 1 && n <= 7) &&
+            limit <= orders.length,
         'Invalid order refresh allowance',
         ErrorCode.GameConfig,
     )
-    const result = { orders, byId, groups: [...groups.values()], refreshes }
+    for (const group of groups.values()) {
+        group.tiers.sort((a, b) => a.orderLevel - b.orderLevel)
+        group.levels = group.tiers.flatMap((t) => Array(Math.min(t.orderNum, limit)).fill(t.orderLevel))
+        ensure(group.levels.length > 0, 'Empty daily order schedule', ErrorCode.HomeOrderConfInvalid)
+    }
+    const result = {
+        orders,
+        byId,
+        groups: [...groups.values()],
+        refreshes,
+        legacyRefreshes,
+        resetDays,
+        limit,
+        first: exchangeCatalogue(tables).first[1],
+    }
     catalogues.set(tables, result)
     return result
 }
 export function exchangeOrderWindow(tables, now) {
     const { businessDay } = exchangeClock(tables, now),
         weekday = ((businessDay + 3) % 7) + 1
-    const hour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME').value)
+    const hour = exchangeCatalogue(tables).resetHour
     // orderTime is interpreted as ISO weekday. Current 1.0.0 has all seven
     // weekdays with one-day periods; explicit legacy sources keep their periods.
     const windows = exchangeOrderCatalogue(tables)
@@ -132,52 +167,126 @@ function rememberOrderSequence(exchange, slots) {
     exchange.nextOrderGuid = next
     return next
 }
-function allocate(exchange, slots) {
-    const next = rememberOrderSequence(exchange, slots)
-    ensure(next <= 0xffffffff, 'Exchange order identity exhausted', ErrorCode.GameConfig)
-    exchange.nextOrderGuid = next + 1
-    return next
+function needsTutorialOrder(tables, state, id) {
+    return exchangeTutorialActive(tables, state) && !homeGuidedConditionValue([16089, id, 1], state)
 }
-export function ensureExchangeOrderBoard(c) {
-    const exchange = ensureHomeExchange(c.tables, c.state, c.now, c.randomInt),
-        window = exchangeOrderWindow(c.tables, c.now)
-    let board = exchange.board
-    if (
-        !board ||
-        board.start !== window.start ||
-        board.end !== window.end ||
-        exchange.boardSourceVersion !== exchangePolicy.resourceVersion ||
-        board.offerVersion !== 1
-    ) {
-        // Preserve unsubmitted old live identities before replacing the board;
-        // a legacy missing counter must not make stale client requests reusable.
-        rememberOrderSequence(exchange, board?.slots ?? [])
-        if (board && (exchange.boardSourceVersion !== exchangePolicy.resourceVersion || board.offerVersion !== 1))
-            exchange.legacyBoard ??= structuredClone(board)
-        board = exchange.board = {
-            start: window.start,
-            end: window.end,
-            refreshes: exchangeOrderCatalogue(c.tables).refreshes,
-            offerVersion: 1,
-            slots: window.tiers
-                .toSorted((a, b) => a.orderLevel - b.orderLevel)
-                .flatMap((row) => Array.from({ length: row.orderNum }, () => ({ level: row.orderLevel }))),
+
+function refreshBudget(config, window, old) {
+    const boundary = window.start - Math.min(...config.resetDays.map((day) => (window.weekday - day + 7) % 7)) * 86400
+    if (!old || old.start < boundary || old.start > window.start) return config.refreshes
+    const allowance = old.offerVersion === 1 ? config.legacyRefreshes : config.refreshes
+    ensure(
+        Number.isInteger(old.refreshes) && old.refreshes >= 0 && old.refreshes <= allowance,
+        'Invalid saved refresh allowance',
+        ErrorCode.GameConfig,
+    )
+    return Math.max(0, config.refreshes - (allowance - old.refreshes))
+}
+
+function offer(exchange, row, level) {
+    ensure(exchange.nextOrderGuid <= 0xffffffff, 'Exchange order identity exhausted', ErrorCode.GameConfig)
+    return { level: row.orderLevel, guid: exchange.nextOrderGuid++, order_id: row.orderID, offeredLevel: level }
+}
+
+// Build pools once per refill. The board limit bounds the work even after
+// years offline. Reuse the configured tier mix for the LOCAL initial fill.
+function refill(c, config, window, slots, initial, days) {
+    if (!days || slots.length >= config.limit) return
+    const used = new Set(slots.map((s) => s.order_id)),
+        pools = new Map()
+    for (const row of config.orders) {
+        if (used.has(row.orderID) || row.orderID === config.first || !exchangeOrderUnlocked(row.orderUnlock, c.state))
+            continue
+        if (!pools.has(row.orderLevel)) pools.set(row.orderLevel, [])
+        pools.get(row.orderLevel).push(row)
+    }
+    const rng = c.randomInt ?? randomInt
+    for (let i = days - 1; i >= 0 && slots.length < config.limit; i--) {
+        const daily = initial || i === 0 ? window : exchangeOrderWindow(c.tables, window.start - i * 86400)
+        const before = slots.length
+        for (const tier of daily.levels) {
+            if (slots.length >= config.limit) break
+            const pool = pools.get(tier)
+            if (!pool?.length) continue
+            const index = rng(0, pool.length)
+            slots.push(offer(c.state.homeExchange, pool[index], c.state.player.basic_info.lv))
+            pool[index] = pool.at(-1)
+            pool.pop()
         }
-        exchange.boardSourceVersion = exchangePolicy.resourceVersion
+        if (initial && slots.length === before) break
     }
-    const used = new Set(board.slots.filter((s) => s.order_id).map((s) => s.order_id)),
-        rng = c.randomInt ?? randomInt
-    for (const slot of board.slots) {
-        if (slot.guid || slot.done) continue
-        const pool = orderCandidates(c.tables, c.state, slot.level, used)
-        if (!pool.length) continue // Keep a never-offered slot for a later level unlock.
-        const row = pool[rng(0, pool.length)]
-        slot.guid = allocate(exchange, board.slots)
-        slot.order_id = row.orderID
-        slot.offeredLevel = c.state.player.basic_info.lv
-        used.add(row.orderID)
+}
+
+function updateBoard(c, exchange) {
+    const { tables, state, now } = c
+    const config = exchangeOrderCatalogue(tables),
+        window = exchangeOrderWindow(tables, now)
+    const old = exchange.board
+    const required = needsTutorialOrder(tables, state, config.first)
+    if (
+        old?.offerVersion === 2 &&
+        old.start === window.start &&
+        old.end === window.end &&
+        old.initialized &&
+        (!required || old.slots.some((s) => !s.done && s.order_id === config.first))
+    )
+        return old
+
+    const previous = old?.slots ?? []
+    rememberOrderSequence(exchange, old?.deferred ? [...previous, old.deferred] : previous)
+    const compatible = old?.offerVersion === 1 || old?.offerVersion === 2
+    if (old && !compatible) exchange.legacyBoard ??= structuredClone(old)
+    const slots = compatible
+        ? previous.filter((s) => s.guid && !s.done && config.byId.get(s.order_id)?.orderLevel === s.level)
+        : []
+    const board = {
+        start: window.start,
+        end: window.end,
+        offerVersion: 2,
+        refreshes: refreshBudget(config, window, compatible ? old : null),
+        slots,
     }
+    if (old?.deferred) {
+        if (slots.length < config.limit) slots.push(old.deferred)
+        else board.deferred = old.deferred
+    }
+    // HOME_EXCHANGE_FIRST can require a specific order below its ordinary
+    // level band. Make room without destroying an existing paid-for reroll.
+    if (required) {
+        const index = slots.findIndex((s) => s.order_id === config.first)
+        const row = config.byId.get(config.first)
+        ensure(row, 'Missing tutorial order', ErrorCode.HomeOrderConfInvalid)
+        const slot = index >= 0 ? slots.splice(index, 1)[0] : offer(exchange, row, state.player.basic_info.lv)
+        if (slots.length >= config.limit) board.deferred = slots.pop()
+        slots.unshift({ ...slot, tutorial: true })
+    }
+    const initial = old?.offerVersion !== 2 || !old.initialized
+    const days = initial
+        ? config.limit
+        : Math.min(config.limit, Math.max(0, Math.floor((window.start - old.start) / 86400)))
+    refill(c, config, window, slots, initial, days)
+    board.initialized = slots.length > 0 || !initial
+    exchange.board = board
+    exchange.boardSourceVersion ??= exchangePolicy.resourceVersion
     return board
+}
+
+export function ensureExchangeOrderBoard(c) {
+    return updateBoard(c, ensureHomeExchange(c.tables, c.state, c.now, c.randomInt))
+}
+
+// 6228 carries the initial order board. A visible page can read its cached
+// data without ever sending 6225. Publish only on actual changes.
+export function prepareHomeTrading(c, options) {
+    const key = readDraftField(c.state, 'homeExchange')?.marketChecked
+    const changed = prepareHomeExchange(c, options)
+    if (!changed && options?.publish !== false && key === readDraftField(c.state, 'homeExchange')?.marketChecked) return
+    const exchange = c.state.homeExchange
+    if (!exchange?.market || exchange.marketUnavailable) return
+    const before = exchange.board
+    const board = updateBoard(c, exchange)
+    if (before !== board && board.initialized && options?.publish !== false)
+        c.pushBefore('CSProtoSCHomeExchangeInfo', { order_board: exchangeOrderSnapshot(c.state) })
 }
 export function exchangeOrderSnapshot(state, rewards = []) {
     const board = state.homeExchange.board
@@ -198,6 +307,11 @@ export function refreshExchangeOrder(c, r) {
     const board = ensureExchangeOrderBoard(c),
         slot = board.slots.find((s) => s.guid === r.order_guid && !s.done)
     ensure(slot, 'Exchange order was not found', ErrorCode.HomeOrderNotExists)
+    ensure(
+        !slot.tutorial || !needsTutorialOrder(c.tables, c.state, slot.order_id),
+        'Required tutorial order cannot be refreshed',
+        ErrorCode.HomeOrderCannotRefresh,
+    )
     ensure(board.refreshes > 0, 'Exchange order refresh allowance exhausted', ErrorCode.ExchangeOrderNotRefershTime)
     const current = exchangeOrderCatalogue(c.tables).byId.get(slot.order_id)
     ensure(
@@ -205,15 +319,19 @@ export function refreshExchangeOrder(c, r) {
         'Exchange order tier configuration changed',
         ErrorCode.HomeOrderConfInvalid,
     )
-    const excluded = new Set(board.slots.map((s) => s.order_id).filter(Boolean)),
+    const excluded = new Set([
+            exchangeOrderCatalogue(c.tables).first,
+            ...board.slots.map((s) => s.order_id).filter(Boolean),
+        ]),
         pool = orderCandidates(c.tables, c.state, slot.level, excluded)
     ensure(pool.length, 'No alternative unlocked order of this tier', ErrorCode.HomeOrderRefreshNoChange)
     slot.order_id = pool[(c.randomInt ?? randomInt)(0, pool.length)].orderID
     slot.offeredLevel = c.state.player.basic_info.lv
+    delete slot.tutorial
     board.refreshes--
     return exchangeOrderSnapshot(c.state)
 }
-export function exchangeOrderPlan(tables, state, row, now, offeredLevel) {
+export function exchangeOrderPlan(tables, state, row, now, offeredLevel, tutorial = false) {
     ensure(row, 'Exchange order configuration unavailable', ErrorCode.HomeOrderConfigNotExists)
     const eligibility = offeredLevel === undefined ? state : { player: { basic_info: { lv: offeredLevel } } }
     ensure(
@@ -221,7 +339,12 @@ export function exchangeOrderPlan(tables, state, row, now, offeredLevel) {
         'Invalid saved order offer level',
         ErrorCode.GameConfig,
     )
-    ensure(exchangeOrderUnlocked(row.orderUnlock, eligibility), 'Exchange order is locked', ErrorCode.HomeOrderNotOpen)
+    ensure(
+        (tutorial && row.orderID === exchangeOrderCatalogue(tables).first) ||
+            exchangeOrderUnlocked(row.orderUnlock, eligibility),
+        'Exchange order is locked',
+        ErrorCode.HomeOrderNotOpen,
+    )
     const costs = parseRewards(row.orderNeedMaterials),
         rewards = parseRewards(row.orderReward),
         reputation = parseRewards(row.orderReputation)
@@ -270,7 +393,7 @@ export function submitExchangeOrder(c, r) {
     ensure(slot, 'Exchange order was not found', ErrorCode.HomeOrderNotExists)
     const row = exchangeOrderCatalogue(c.tables).byId.get(slot.order_id)
     ensure(row?.orderLevel === slot.level, 'Exchange order tier configuration changed', ErrorCode.HomeOrderConfInvalid)
-    const plan = exchangeOrderPlan(c.tables, c.state, row, c.now, slot.offeredLevel)
+    const plan = exchangeOrderPlan(c.tables, c.state, row, c.now, slot.offeredLevel, slot.tutorial)
     const costs = new Map()
     for (const cost of plan.costs) costs.set(cost.itemid, (costs.get(cost.itemid) ?? 0) + cost.itemnum)
     spend(c.state, costs, 0, c.now)

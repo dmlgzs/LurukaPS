@@ -14,7 +14,7 @@ function fixture() {
         session = {}
     let now = 1792584000,
         seq = 1
-    const game = new Game(p, store, tables, { clock: () => now, rng: (min) => min })
+    const game = new Game(p, store, tables, { clock: () => now, rng: (min, max) => (max === undefined ? 0 : min) })
     const call = (n, r = {}, who = session) => {
         const e = p.byName.get('CSProto' + n)
         return game
@@ -42,8 +42,8 @@ test('6225 offers every configured tier, preserves the current board through que
             s.player.basic_info.lv = 10
         })
         const first = f.call('CSExchangeOrderBoard').find((p) => p.id === 6225).data
-        assert.equal(first.base.order_guid.length, 6)
-        assert.equal(first.base.refresh_times, 3)
+        assert.equal(first.base.order_guid.length, 15)
+        assert.equal(first.base.refresh_times, 6)
         const rows = tables.get('home_exchange_order')
         assert.deepEqual(
             [1, 2, 3].map(
@@ -51,9 +51,9 @@ test('6225 offers every configured tier, preserves the current board through que
                     first.base.order_guid.filter((o) => rows.find((r) => r.orderID === o.order_id).orderLevel === l)
                         .length,
             ),
-            [3, 2, 1],
+            [8, 4, 3],
         )
-        assert.equal(new Set(first.base.order_guid.map((o) => o.order_id)).size, 6)
+        assert.equal(new Set(first.base.order_guid.map((o) => o.order_id)).size, 15)
         f.store.transact(f.session.id, 0, (s) => {
             s.player.basic_info.lv = 45
         })
@@ -61,17 +61,28 @@ test('6225 offers every configured tier, preserves the current board through que
         assert.deepEqual(f.call('CSExchangeOrderBoard').find((p) => p.id === 6225).data, first)
         f.setNow(first.base.end_time)
         const next = f.call('CSExchangeOrderBoard').find((p) => p.id === 6225).data
-        assert.equal(next.base.order_guid.length, 9)
+        assert.equal(next.base.order_guid.length, 15)
         assert.deepEqual(
             [1, 2, 3].map(
                 (l) =>
                     next.base.order_guid.filter((o) => rows.find((r) => r.orderID === o.order_id).orderLevel === l)
                         .length,
             ),
-            [5, 2, 2],
+            [8, 4, 3],
         )
-        assert(next.base.order_guid.every((o) => !first.base.order_guid.some((old) => old.guid === o.guid)))
+        assert.deepEqual(next.base.order_guid, first.base.order_guid)
         assert.equal(next.base.start_time, first.base.end_time)
+        f.store.transact(f.session.id, 0, (s) => {
+            for (const slot of s.homeExchange.board.slots.slice(0, 10)) slot.done = true
+        })
+        f.setNow(next.base.end_time + 86400)
+        const offline = f.call('CSExchangeOrderBoard').find((p) => p.id === 6225).data.base
+        assert.deepEqual(offline.order_guid.slice(0, 5), first.base.order_guid.slice(10))
+        assert.deepEqual(
+            offline.order_guid.slice(5).map((o) => rows.find((r) => r.orderID === o.order_id).orderLevel),
+            [1, 1, 2, 3, 1, 1, 2, 3],
+        )
+        assert(offline.order_guid.slice(5).every((o) => o.guid > 15))
     } finally {
         f.store.close()
     }

@@ -46,6 +46,61 @@ const targetOrder = (f) => {
     return slot
 }
 
+test('6228 restores a spent four-order board once, keeps receipts and carries pending offers into the next business day', () => {
+    const f = fixture('board-carry')
+    try {
+        const start = exchangeClock(f.tables, f.now()).settleAt - 86400
+        const slots = [1124008, 1104036, 1124056, 1114062].map((order_id, i) => ({
+            guid: i + 1,
+            order_id,
+            level: [1, 1, 2, 3][i],
+            offeredLevel: 50,
+            done: true,
+        }))
+        const receipts = Object.fromEntries(
+            slots.map((s) => [s.guid, { id: s.order_id, time: f.now(), level: s.level }]),
+        )
+        f.edit((s) => {
+            s.player.basic_info.lv = 13
+            s.homeExchange = {
+                history: [],
+                box: [],
+                orderReceipts: receipts,
+                nextOrderGuid: 5,
+                board: { start, end: start + 86400, offerVersion: 1, refreshes: 2, slots },
+            }
+        })
+        const boardFrom = (packets) =>
+            packets
+                .filter((p) => p.id === 6228)
+                .map((p) => f.protocol.decode('cs.SCHomeExchangeInfo', p.payload))
+                .find((row) => row.order_board).order_board.base
+        const restored = boardFrom(f.login())
+        assert.equal(restored.order_guid.length, 15)
+        assert.equal(restored.refresh_times, 5)
+        assert(restored.order_guid.every((o) => o.guid > 4))
+        assert.deepEqual(f.state().homeExchange.orderReceipts, receipts)
+        assert.deepEqual(boardFrom(f.login()), restored)
+        const first = restored.order_guid[0]
+        assert.equal(first.order_id, 1000001)
+        assert.throws(() => f.call('CSRefrshOneOrder', { order_guid: first.guid }), {
+            code: ErrorCode.HomeOrderCannotRefresh,
+        })
+        assert.equal(f.board().refreshes, 5)
+        f.submit(first)
+        assert.deepEqual(f.values(), [0, 1])
+        const remaining = restored.order_guid.slice(1)
+        assert.deepEqual(boardFrom(f.login()).order_guid, remaining)
+        f.setNow(restored.end_time)
+        const next = boardFrom(f.game.tick(f.session.id, f.session))
+        assert.deepEqual(next.order_guid.slice(0, 14), remaining)
+        assert.equal(next.order_guid.length, 15)
+        assert(!next.order_guid.some((s) => s.order_id === 1000001))
+    } finally {
+        f.close()
+    }
+})
+
 test('actual402001 node4 requires real successful sale AND exact order1000001 before current task callbacks can advance it', () => {
     const f = fixture('and')
     try {

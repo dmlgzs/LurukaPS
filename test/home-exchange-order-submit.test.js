@@ -20,7 +20,7 @@ function fixture() {
         now = 1792584000
     const game = new Game(p, store, tables, {
             clock: () => now,
-            rng: (min) => min,
+            rng: (min, max) => (max === undefined ? 0 : min),
         }),
         call = (n, r = {}, who = session) => {
             const e = p.byName.get('CSProto' + n)
@@ -71,7 +71,7 @@ test('6227 pays the actual configured currency and reputation before ACK, consum
             assert.equal(bag(before, cost.itemid) - bag(f.state(), cost.itemid), cost.itemnum)
         assert.equal(f.state().reputations[rep.itemid].value, rep.itemnum)
         assert.equal(f.state().player.basic_info.exp, before.player.basic_info.exp)
-        assert.equal(response.base.order_guid.length, 5)
+        assert.equal(response.base.order_guid.length, 14)
         assert(!response.base.order_guid.some((s) => s.guid === slot.guid))
         assert.equal(response.rewards[0].src, 146)
         assert(
@@ -103,7 +103,7 @@ test('6227 pays the actual configured currency and reputation before ACK, consum
         assert.equal(f.state().homeExchange.completedOrders, 1)
         f.call('EnterGame', { open_id: 'exchange-order-submit' }, {})
         assert.equal(f.state().reputations[rep.itemid].value, rep.itemnum)
-        assert.equal(f.call('CSExchangeOrderBoard').find((p) => p.id === 6225).data.base.order_guid.length, 5)
+        assert.equal(f.call('CSExchangeOrderBoard').find((p) => p.id === 6225).data.base.order_guid.length, 14)
     } finally {
         f.store.close()
     }

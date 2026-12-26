@@ -26,7 +26,10 @@ function fixture() {
     const store = new Store(':memory:'),
         session = {},
         time = { now: clock }
-    const game = new Game(protocol, store, tables, { clock: () => time.now, rng: (min) => min })
+    const game = new Game(protocol, store, tables, {
+        clock: () => time.now,
+        rng: (min, max) => (max === undefined ? 0 : min),
+    })
     let seq = 1
     const call = (name, request = {}, target = session) => {
         const entry = protocol.byName.get('CSProto' + name)
@@ -213,7 +216,8 @@ test('legacy market and six-slot board migrate to current definitions without lo
         assert.deepEqual(f.state().homeExchange.legacyMarket, legacyMarket)
         assert.deepEqual(f.state().homeExchange.history, history)
         const board = f.call('CSExchangeOrderBoard').find((packet) => packet.id === 6225).data.base
-        assert.equal(board.order_guid.length, 4)
+        assert.equal(board.order_guid.length, 15)
+        assert.deepEqual(entered.find((p) => p.id === 6228 && p.data.order_board).data.order_board.base, board)
         assert(board.order_guid.every((order) => order.guid > 6))
         assert.equal(board.end_time - board.start_time, 86400)
         assert.deepEqual(f.state().homeExchange.legacyBoard, legacyBoard)

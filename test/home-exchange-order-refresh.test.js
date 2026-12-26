@@ -14,7 +14,7 @@ test('6226 preserves the slot GUID and tier, rerolls a different eligible order,
         session = {}
     let seq = 1,
         now = 1792584000
-    const game = new Game(p, store, tables, { clock: () => now, rng: (min) => min }),
+    const game = new Game(p, store, tables, { clock: () => now, rng: (min, max) => (max === undefined ? 0 : min) }),
         call = (n, r = {}) => {
             const e = p.byName.get('CSProto' + n)
             return game
@@ -31,7 +31,8 @@ test('6226 preserves the slot GUID and tier, rerolls a different eligible order,
         const slot = first.base.order_guid[0],
             level = tables.get('home_exchange_order').find((r) => r.orderID === slot.order_id).orderLevel
         let previous = slot.order_id
-        for (let remaining = 2; remaining >= 0; remaining--) {
+        assert.equal(first.base.refresh_times, 6)
+        for (let remaining = 5; remaining >= 0; remaining--) {
             const result = call('CSRefrshOneOrder', { order_guid: slot.guid }).find((p) => p.id === 6226).data
             const changed = result.base.order_guid.find((r) => r.guid === slot.guid)
             assert(changed)
@@ -55,7 +56,12 @@ test('6226 preserves the slot GUID and tier, rerolls a different eligible order,
         )
         assert.deepEqual(state(), before)
         now = first.base.end_time
+        while (![1, 4].includes(new Date((now + 28800) * 1000).getUTCDay() || 7)) {
+            assert.equal(call('CSExchangeOrderBoard').find((p) => p.id === 6225).data.base.refresh_times, 0)
+            now += 86400
+        }
         const next = call('CSExchangeOrderBoard').find((p) => p.id === 6225).data
+        assert.equal(next.base.refresh_times, 6)
         const newSlot = next.base.order_guid[0],
             snapshot = state(),
             encode = p.encode
