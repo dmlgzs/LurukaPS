@@ -167,7 +167,7 @@ function current(state, id, record) {
         !(battle.enemyTerminals?.[id]?.generation === record.generation && battle.enemyTerminals[id].hp === 0)
     )
 }
-function publish(c, id, record, weakState, value, ms, oneBreak = false) {
+function publish(c, id, record, weakState, value, ms, oneBreak = false, attackerId = '0') {
     const val = {
         val: value,
         max_val: record.max,
@@ -180,7 +180,7 @@ function publish(c, id, record, weakState, value, ms, oneBreak = false) {
         ...c.state.combat.breakValues,
         [id]: { ...val, generation: record.generation, pack_id: record.pack_id, updated_at: c.now },
     }
-    c.push('CSProtoFightBreakNtf', { infos: [{ tarId: id, attackerId: record.attacker, val }] })
+    c.push('CSProtoFightBreakNtf', { infos: [{ tarId: id, attackerId, val }] })
 }
 // Called after the normal element journal has applied each row. An add and
 // delete in the same batch still executes once, in their actual sender order.
@@ -416,7 +416,9 @@ export function observeServerBreakHurt(c, hurt) {
         matched = points && matchingDamageElement(c, hurt, points.generation)
     if (!matched) return
     const { record, config, eventTime } = matched
-    if ([5, 11].includes(config.damageType) || [1, 2, 3, 4].includes(points.weak_state)) return
+    // ControlProperty.get_inWeakState excludes little Break (3/4). Later
+    // hits can still deplete the bar, including the second joint attack.
+    if ([5, 11].includes(config.damageType) || [1, 2].includes(points.weak_state)) return
     const attacker = breakActor(c, record.attacker)
     if (!attacker) return diagnostic('unavailable-break-attacker', record.attacker)
     const defender = breakActor(c, id)
@@ -469,10 +471,8 @@ export function observeServerBreakHurt(c, hurt) {
         ErrorCode.GameConfig,
     )
     const oneBreak = !!config.useOneBreak,
-        definition = defender.enemy,
-        threshold = F(points.max * F((c.tables.find('enemy', definition.config_id)?.breakPoint ?? 0) / 10000)),
-        canBreak = canBreakTarget(c, id),
-        force = oneBreak && canBreak && points.value < threshold
+        enemy = oneBreak && c.tables.find('enemy', defender.enemy.config_id),
+        force = oneBreak && points.value < F(points.max * F((enemy?.breakPoint ?? 0) / 10000)) && canBreakTarget(c, id)
     // Different damage ticks of a DOT share an element UID. Native damage
     // indices or verify battle indices distinguish those ticks from retries.
     const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
@@ -483,26 +483,16 @@ export function observeServerBreakHurt(c, hurt) {
         if (battle.serverBreakHurtReceipts?.[key]) return
         saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
     }
-    changePoints(c, id, points, force ? -points.max : -roundEven(amount), force, record.attacker, oneBreak)
-    if (oneBreak && !force && consumeJointStrikeHit(c, id, hurt.from_id)) {
-        const next = battle.serverBreaks[id],
-            duration = c.tables.find('enemy', definition.config_id)?.kinsHitTime
-        if (next.value > 0 && ![1, 2].includes(next.weak_state) && duration > 0) {
-            const ms = c.arena_now_ms,
-                small = {
-                    ...next,
-                    weak_state: 3,
-                    oneBreak: true,
-                    start_ms: ms,
-                    end_ms: ms + duration,
-                    finish_ms: ms + duration + next.endMs,
-                    last_tick_ms: ms,
-                    next_ms: ms + 1000,
-                }
-            saveRecord(c, id, small)
-            publish(c, id, small, 3, Math.trunc(small.value), ms, true)
-        }
-    }
+    changePoints(
+        c,
+        id,
+        points,
+        force ? -points.max : -roundEven(amount),
+        force,
+        record.attacker,
+        oneBreak,
+        enemy?.kinsHitTime,
+    )
     const next = battle.serverBreaks[id]
     if (points.value > 0 && ![1, 2].includes(points.weak_state) && next?.weak_state === 1 && next.value === 0) {
         const edge = Object.freeze({ id, previous: points, next, hurt, damage: record })
@@ -575,7 +565,7 @@ function lockPercent(c, id) {
         generation = c.state.combat.enemyActivations?.[combatEnemyRoot(id)]?.generation
     return entry?.generation === generation ? entry.percent : 0
 }
-function changePoints(c, id, previous, delta, force, attacker, oneBreak = false) {
+function changePoints(c, id, previous, delta, force, attacker, oneBreak = false, littleMs = 0) {
     const ms = c.arena_now_ms,
         before = previous.value ?? 0,
         requested = Math.max(0, Math.min(previous.max, F(before + delta))),
@@ -585,11 +575,22 @@ function changePoints(c, id, previous, delta, force, attacker, oneBreak = false)
     let record = { ...previous, value, attacker, last_tick_ms: ms }
     if (delta < 0) record.last_damage_ms = ms
     if (value <= 0 && ![1, 2].includes(record.weak_state)) record = enterBreaking(c, id, record, ms, oneBreak)
-    else if (record.weak_state === 0) record.next_ms = Math.max(ms + 1000, record.last_damage_ms + record.delayMs + 1)
+    else if (record.weak_state === 0) {
+        // Select the final state before emitting 10797. The first accepted
+        // pair hit opens this interval once; subsequent hits retain its end.
+        if (oneBreak && !force && littleMs > 0 && consumeJointStrikeHit(c, id, attacker)) {
+            record.weak_state = 3
+            record.oneBreak = true
+            record.start_ms = ms
+            record.end_ms = ms + littleMs
+            record.finish_ms = record.end_ms + record.endMs
+            record.next_ms = record.end_ms
+        } else record.next_ms = Math.max(ms + 1000, record.last_damage_ms + record.delayMs + 1)
+    }
     saveRecord(c, id, record)
     if (recordEnemyBreak(c.tables, c.state, id, previous, record)) notifyEnemyBreakAchievements(c)
     if (before !== value || record.weak_state !== previous.weak_state)
-        publish(c, id, record, record.weak_state, Math.trunc(record.value), ms, oneBreak)
+        publish(c, id, record, record.weak_state, Math.trunc(record.value), ms, oneBreak, attacker)
     observeJointStrikePoints(c, id, previous, record)
 }
 export function observeServerBreakElement(c, e, previous) {

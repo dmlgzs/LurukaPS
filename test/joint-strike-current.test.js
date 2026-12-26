@@ -70,11 +70,11 @@ function ordinaryFixture() {
         group.control = hero
     })
     let serial = 0
-    const hurt = () => {
+    const hurt = (element = 108001020, skill = 10800110) => {
         serial++
         return call('BattleInfoReduce', {
             base_time: String(ms),
-            uint64_dic: [hero, target, String(300 + serial), '108001020', '10800110'],
+            uint64_dic: [hero, target, String(300 + serial), String(element), String(skill)],
             battle_info: [
                 {
                     element_info: {
@@ -91,7 +91,7 @@ function ordinaryFixture() {
                             begin_time: '0',
                             layer: 1,
                             from_type: 1,
-                            from_params: 10800110,
+                            from_params: skill,
                         },
                         verify_info: {
                             source_type: 1,
@@ -140,6 +140,7 @@ function ordinaryFixture() {
         call,
         dispatch,
         decode,
+        hurt,
         crossing,
         target,
         hero,
@@ -150,6 +151,48 @@ function ordinaryFixture() {
         ms: () => ms,
     }
 }
+
+test('little Break counts both hits and subsequent damage without restarting the joint-strike timer', () => {
+    const f = ordinaryFixture(),
+        { target, hero } = f,
+        read = (packets) => packets.filter((p) => p.id === 10797).flatMap((p) => f.decode(p).infos),
+        points = () => f.state().combat.serverBreaks[target],
+        jointHit = () => f.hurt(108001208, 10800126)
+    try {
+        f.crossing()
+        const response = f.call('TeamCombineAttackBegin', { target_uuid: target, index: 1, uuid: hero })
+        assert(f.decode(response.find((p) => p.id === 11229)).success)
+        const first = read(jointHit()),
+            start = points()
+        assert.deepEqual(
+            first.map((info) => info.val.weak_state),
+            [3],
+        )
+        assert.equal(first[0].val.use_one_break, true)
+        assert.equal(start.end_ms - start.start_ms, f.tables.find('enemy', 400080).kinsHitTime)
+        f.advance(100)
+        const second = read(jointHit())
+        assert.equal(second.length, 1)
+        assert.equal(second[0].val.weak_state, 3)
+        assert(second[0].val.val < first[0].val.val)
+        assert.equal(points().end_ms, start.end_ms)
+        f.advance(start.end_ms - f.ms())
+        const transition = read(f.game.tick(f.session.id, f.session))
+        assert.equal(transition[0].val.weak_state, 4)
+        assert.equal(transition[0].attackerId, '0')
+        const follow = read(f.hurt())
+        assert.equal(follow[0].val.weak_state, 4)
+        assert(follow[0].val.val < second[0].val.val)
+        assert.equal(points().finish_ms, start.finish_ms)
+        f.advance(start.finish_ms - f.ms())
+        const recovered = read(f.game.tick(f.session.id, f.session))
+        assert.equal(recovered[0].val.weak_state ?? 0, 0)
+        assert.equal(recovered[0].val.val, follow[0].val.val)
+        assert.equal(recovered[0].attackerId, '0')
+    } finally {
+        f.store.close()
+    }
+})
 
 test('current ordinary damage opens native11227;11229 ACK precedes end, preserves actors and can repeat after recovery', () => {
     const f = ordinaryFixture(),
