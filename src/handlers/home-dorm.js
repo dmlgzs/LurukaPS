@@ -255,7 +255,7 @@ export function registerHomeDorm(on, tables) {
                     : gift.normalValue) * r.num
         }
         spend(c.state, new Map([[item.id, r.num]]), 0, c.now)
-        addHeroFavorability(tables, actor, favor)
+        addHeroFavorability(tables, actor, favor, c.state)
         if (item.type === 111) (actor.furnitures ??= []).push(item.id)
         else {
             actor.daily_gift_num = (actor.daily_gift_num ?? 0) + r.num

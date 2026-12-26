@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { markPamiHeroChange } from './pami-sources.js'
 import { ensure } from './handlers/common.js'
 
 function countsFor(state) {
@@ -25,5 +26,6 @@ export function recordHeroAcquisition(state, id, owned) {
     counts[id] = next
     state.heroAcquisitionCounts = counts
     if (state.gacha) state.gacha.hero_counts = counts
+    if (!owned) markPamiHeroChange(state)
     return next
 }

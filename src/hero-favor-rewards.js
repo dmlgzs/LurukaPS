@@ -1,4 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { markPamiHeroChange } from './pami-sources.js'
 import policy from '../configs/hero-favor-reward-policy.json' with { type: 'json' }
 import { heroFavorabilityPlan } from './hero-favorability.js'
 import { repeatEntryFavorCandidates } from './repeat-formation.js'
@@ -137,6 +138,7 @@ export function grantEntryHeroFavor(tables, state, amount, context) {
     const updates = new Map(plans.filter((plan) => plan.applied > 0).map((plan) => [plan.heroGuid, plan.updates]))
     const heroes = state.player.heros_info.heros
     markAchievementSource(state, 'hero-favor')
+    if (plans.some((p) => p.level !== p.beforeLevel)) markPamiHeroChange(state)
     state.player.heros_info = {
         ...state.player.heros_info,
         heros: heroes.map((hero) => (updates.has(hero.guid) ? { ...hero, ...updates.get(hero.guid) } : hero)),

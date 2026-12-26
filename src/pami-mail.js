@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import { takePamiHeroChange } from './pami-sources.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
@@ -203,6 +204,7 @@ function textAvailableAt(data, entry, record) {
     return at
 }
 export function preparePamiMail(tables, state, now, options = {}) {
+    takePamiHeroChange(state)
     ensure(uint(now), 'Invalid Pami server time', ErrorCode.GameConfig)
     const data = catalog(tables),
         ledger = stateData(state),
@@ -326,9 +328,12 @@ export function notifyPamiMail(c, name) {
 // fresh ledger before any observer can change delivery records or signatures.
 export function notifyPamiSystemUnlock(c, ids) {
     ensure(Array.isArray(ids), 'Pami system notification IDs are invalid', ErrorCode.GameConfig)
-    if (!ids.length) return false
-    const systems = new Set([...catalog(c.tables).categories.values()].map((row) => row.systemId))
-    if (!ids.some((id) => systems.has(id))) return false
+    const changedHero = takePamiHeroChange(c.state)
+    if (!changedHero && !ids.length) return false
+    if (!changedHero) {
+        const systems = new Set([...catalog(c.tables).categories.values()].map((row) => row.systemId))
+        if (!ids.some((id) => systems.has(id))) return false
+    }
     if (c.state.pamiMail !== undefined) c.state.pamiMail = structuredClone(c.state.pamiMail)
     const changed = preparePamiMail(c.tables, c.state, c.now)
     if (changed) c.push('CSProtoPamiMailSync', pamiMailSnapshot(c.tables, c.state, c.now))
