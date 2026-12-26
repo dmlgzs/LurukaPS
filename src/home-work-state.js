@@ -235,8 +235,13 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
         }
         // Older saves can have an empty harvest time or a crafting timestamp
         // left on a producer. Only an unambiguous current binding owns it.
-        const ranchStart = keep && pet.work_status === 6 ? intervals.get(pet.guid)?.ranchStart : undefined
-        if (pet.auto_state === next && (ranchStart === undefined || ranchStart === pet.work_start_time)) continue
+        let workStart = keep && pet.work_status === 6 ? intervals.get(pet.guid)?.ranchStart : undefined
+        if (keep && [1, 2, 5].includes(pet.work_status)) {
+            const record = state.home.automation?.labor?.[pet.guid]
+            if (record?.key === `${pet.work_status}:${pet.work_build}:${pet.capacity_id}` && positive(record.displayAt))
+                workStart = record.displayAt
+        } else if (!keep && managed && [0, 7].includes(pet.work_status) && pet.work_start_time) workStart = 0
+        if (pet.auto_state === next && (workStart === undefined || workStart === pet.work_start_time)) continue
         let draft
         if (trackedRoster) draft = editPet(state, pet.guid, index)
         else {
@@ -244,7 +249,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             draft = pets[index] = { ...pet }
         }
         draft.auto_state = next
-        if (ranchStart !== undefined) draft.work_start_time = ranchStart
+        if (workStart !== undefined) draft.work_start_time = workStart
         changed = true
     }
     const ledgerChanged =

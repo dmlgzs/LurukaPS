@@ -2693,6 +2693,7 @@ export class Game {
                 const automation = household && this.homeAutomationPolicy,
                     clientDriven = automation && homeClientDriven(this.tables, state, session),
                     workBoundary = automation && homeAutomationBoundary(e.name, state, now, clientDriven)
+                let laborDisplayChanged = false
                 // An unchanged household is settled again only when something is due.
                 const homeBefore = household && this.store.layoutVersion === 5 ? householdInputs(state) : undefined,
                     calm =
@@ -2711,6 +2712,7 @@ export class Game {
                         const automated =
                             settleTogether &&
                             settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
+                        laborDisplayChanged = !!automated?.displayChanged
                         if (!automated?.changed) {
                             settleRanches(this.tables, state, now, this.rng)
                             settleCollections(this.tables, state, now, this.rng)
@@ -2816,7 +2818,10 @@ export class Game {
                         untouched = calm?.driven === driven && sameHousehold(homeBefore, homeAfter),
                         skip = untouched && productionIdle(state)
                     if (!skip || householdChecks.verify) {
-                        reconcileHomeAutomation(this.tables, state, now, automation, { clientDriven: driven })
+                        reconcileHomeAutomation(this.tables, state, now, automation, {
+                            clientDriven: driven,
+                            stationEdit: e.name === 'CSProtoPetStationed' && r.build_type === 1,
+                        })
                         if (this.productionWorkPolicy) context.reconcileProductionWork()
                         else if (retimeProduction(this.tables, state, now)) refreshProduction(state, now)
                         const settled = homeBefore && householdInputs(state)
@@ -2849,7 +2854,9 @@ export class Game {
                 }
                 if (
                     !battleReport &&
-                    ((state.homeRevision ?? 0) !== homeRevision || (state.petRevision ?? 0) !== petRevision)
+                    (laborDisplayChanged ||
+                        (state.homeRevision ?? 0) !== homeRevision ||
+                        (state.petRevision ?? 0) !== petRevision)
                 )
                     refreshHomeWorkState(this.tables, state, now, session.token)
                 if (e.name === 'CSProtoPlayerCustomData') this.finishPendingCharacterTask(context)

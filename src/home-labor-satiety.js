@@ -32,7 +32,7 @@ function rate(tables, capacity) {
             const [seconds, points] = String(row.satietyScore ?? '')
                 .split('|')
                 .map(Number)
-            if (seconds > 0 && points > 0) map.set(row.laborCapacityId, F(points, seconds))
+            if (seconds > 0 && points > 0) map.set(row.laborCapacityId, { seconds, perSecond: F(points, seconds) })
         }
         rates.set(tables, map)
     }
@@ -48,15 +48,16 @@ export function laborWorkers(tables, state) {
         pets = new Map((petView(state) ?? []).map((pet) => [pet.guid, pet])),
         result = new Map()
     const offer = (pet, build, context, until = null) => {
-        const perSecond = rate(tables, pet.capacity_id)
-        if (!perSecond) return
+        const capacity = rate(tables, pet.capacity_id)
+        if (!capacity) return
         const saving = Math.min(10000, homeBuffRate(tables, state, 5001, context, pet))
         result.set(pet.guid, {
             pet,
             until,
             continuesEmpty: context[2033] === 16 || context[2033] === 24,
             key: `${pet.work_status}:${build}:${pet.capacity_id}`,
-            rate: mul(perSecond, F(Math.max(0, Math.floor(10000 - saving)), 10000)),
+            period: capacity.seconds,
+            rate: mul(capacity.perSecond, F(Math.max(0, Math.floor(10000 - saving)), 10000)),
         })
     }
     for (const build of home.builds) {

@@ -11,6 +11,7 @@ import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
 import { settleCollections } from '../src/home-collection.js'
+import { settleHomeAutomation } from '../src/home-automation.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -497,6 +498,41 @@ test('orchard workers water away from home and harvest two sealed rounds offline
         f.close()
     }
 })
+test('6517 farm clock follows whole periods with savings and leaves fractional billing alone', () => {
+    const f = fixture({ pets: { plant: farmers.plant }, technology: { 20071: 1 } })
+    const start = f.now(),
+        guid = f.guids.plant
+    const profile = (out) =>
+        out
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => p.data.pet_infos?.pets ?? [])
+            .find((p) => p.guid === guid)
+    try {
+        const assigned = f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: guid, work_type: 1001 })
+        assert.equal(profile(assigned).work_start_time, start)
+        f.wait(719)
+        f.tick()
+        assert.equal(f.pet('plant').work_start_time, start)
+        assert.equal(f.pet('plant').satiety_val, 99)
+        f.wait(1)
+        const boundary = f.tick()
+        assert.equal(profile(boundary).work_start_time, start + 720)
+        assert(!boundary.some((p) => p.id === 6102))
+        assert(!profile(f.tick()))
+        f.wait(9 * 720 + 17)
+        const login = profile(f.relogin())
+        assert.equal(login.work_start_time, start + 10 * 720)
+        assert.equal(login.satiety_val, 90)
+        f.wait(720 - 17)
+        const response = f.call('SetHomeName', { name: Buffer.from('clock').toString('base64') })
+        assert.equal(profile(response).work_start_time, start + 11 * 720)
+        const removed = f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: '0', work_type: 1001 })
+        assert.equal(profile(removed).work_start_time, 0)
+    } finally {
+        f.close()
+    }
+})
+
 test('empty timed farm work keeps the true depletion time across login, threshold and automatic harvest', () => {
     const f = orchard(0)
     const base = f.now(),
@@ -509,6 +545,7 @@ test('empty timed farm work keeps the true depletion time across login, threshol
             assert.equal(pet.work_hungry, true)
             assert.equal(pet.auto_state, 1)
             assert.equal(!!pet.work_pause, false)
+            assert.equal(pet.work_start_time, base + Math.floor((f.now() - base) / 720) * 720)
             assert.equal(hub.satiety_zero_work_pets.find((r) => r.pet_guid === pet.guid).start_time, start)
         }
     }
@@ -610,6 +647,25 @@ test('offline fixed collection matches ordered rolls through the first full seco
     }
 })
 
+test('6517 precise gathering starts at dispatch and clears when the worker leaves the hub', () => {
+    const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        const guid = f.guids.cutter
+        const assigned = f.call('PetStationed', { build_guid: wood, build_type: 1, pet_guid: guid })
+        const worker = assigned.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === guid)
+        assert.equal(worker.work_start_time, f.now())
+        f.wait(580)
+        f.tick()
+        assert.equal(f.pet('cutter').work_start_time, f.now() - 4)
+        f.call('PetStationInHomeHub', { type: 1, pet_guid: guid })
+        assert.equal(f.pet('cutter').work_start_time, 0)
+        assert.equal(f.state().home.automation.labor[guid], undefined)
+    } finally {
+        f.close()
+    }
+})
+
 test('full gathering storage does not charge idle hours on individual and aggregate collection', () => {
     const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
     try {
@@ -639,12 +695,20 @@ test('full gathering storage does not charge idle hours on individual and aggreg
         const stock = () => f.build(wood).collect_build_data.items.find((i) => i.item_id === 300000)?.item_num ?? 0
         const resume = (claim) => {
             const balance = f.pet('cutter').satiety_val
+            const frozen = f.pet('cutter').work_start_time
+            assert(frozen > 0)
             assert.equal(stock(), full)
             f.wait(8 * 3600)
+            // Probe an offline settlement on a copy. The live claim must still
+            // resume directly, with no intervening tick or login.
+            const copy = structuredClone(f.state())
+            settleHomeAutomation(tables, copy, f.now(), f.game.rng, config.homeAutomationPolicy)
+            assert.equal(copy.home.automation.labor[f.guids.cutter].displayAt, frozen)
             claim()
             assert.equal(job().blocked, false)
             assert.equal(f.pet('cutter').auto_state, 1)
             assert.equal(labor().from, f.now())
+            assert.equal(f.pet('cutter').work_start_time, f.now())
             assert.equal(stock(), 0)
             f.wait(1)
             f.tick()
@@ -655,6 +719,7 @@ test('full gathering storage does not charge idle hours on individual and aggreg
             f.wait(576)
             f.tick()
             assert.equal(f.pet('cutter').satiety_val, balance - 1)
+            assert.equal(f.pet('cutter').work_start_time, f.now() - 1)
         }
         fill()
         resume(() => f.call('CollectGetReward', { guid: [wood] }))
@@ -681,6 +746,7 @@ test('empty timed gathering resumes a legacy pause only from now and removes its
             start = f.now()
         const hub = (out) => out.find((p) => p.id === 6102 && p.data.home_hub)?.data.home_hub
         assert.equal(f.pet('cutter').work_pause, false)
+        assert.equal(f.pet('cutter').work_start_time, start)
         assert.deepEqual(hub(first).satiety_zero_work_pets, [{ pet_guid: guid, start_time: start }])
         assert.equal(f.state().homeEmptyWorkProgress.active[guid].start, start)
         assert.equal(f.build(wood).collect_build_data.items.length, 0)

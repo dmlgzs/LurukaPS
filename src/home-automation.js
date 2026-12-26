@@ -21,10 +21,17 @@ const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0x
 
 export function validateHomeAutomationPolicy(policy) {
     if (!policy?.enabled) return undefined
+    const clock = policy.satiety?.displayClock
     ensure(
         policy.schemaVersion === 1 &&
             policy.origin === 'LOCAL' &&
             policy.requestedByUser === true &&
+            (!clock ||
+                (clock.origin === 'LOCAL' &&
+                    clock.userApproved === true &&
+                    clock.basis === 'whole-capacity-period' &&
+                    clock.resume === 'restart' &&
+                    clock.savings === 'billing-only')) &&
             (policy.satiety?.empty === 'pause-until-food' ||
                 (policy.satiety?.empty === 'tired-farm-and-collection' &&
                     policy.satiety.emptyPolicyApproved === true)) &&
@@ -90,7 +97,7 @@ export function checkpointFarmDeparture(state, now) {
 }
 
 // state.home.automation = { version, nextAt, farm: { from, next, driven },
-//   labor: { [pet]: { key, from, paused, emptySince? } }, free: { [build]: pet } }
+//   labor: { [pet]: { key, from, paused, emptySince?, displayAt? } }, free: { [build]: pet } }
 function ledger(state, now) {
     const saved = state.home.automation
     if (!saved?.version)
@@ -212,9 +219,10 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
     }
     const petChanged = satietySignature(state, Object.keys(next.labor)) !== before
     if (petChanged) state.petRevision = (state.petRevision ?? 0) + 1
-    publish(tables, state, next, now, policy, clientDriven)
+    const displayChanged = publish(tables, state, next, now, policy, clientDriven)
     return {
         changed: true,
+        displayChanged,
         homeChanged: (state.homeRevision ?? 0) !== homeRevision,
         petChanged,
     }
@@ -256,7 +264,24 @@ export function cropStagePresentation(state, build) {
         },
     }
 }
+// LOCAL: advance the wire timestamp once, even after many offline periods.
+// Billing may settle fractional seconds of a period or be capped by farm catch-up.
+function advanceDisplayClock(record, worker, earlier) {
+    const end = Math.min(record.from, worker.until ?? record.from)
+    const paused = record.paused || worker.pet.work_pause || worker.until !== null
+    const start = record.displayAt
+    if (!Number.isSafeInteger(start) || start <= 0 || start > end || (record.displayStopped && !paused))
+        record.displayAt = end
+    else if (!record.displayStopped) record.displayAt = end - ((end - start) % worker.period)
+    if (paused) record.displayStopped = true
+    else {
+        delete record.displayStopped
+        earlier(record.displayAt + worker.period)
+    }
+    return record.displayAt !== start
+}
 function publish(tables, state, next, now, policy, clientDriven) {
+    let displayChanged = false
     let at = null
     const earlier = (value) => {
         if (value !== null && value !== undefined) at = at === null ? value : Math.min(at, value)
@@ -271,6 +296,8 @@ function publish(tables, state, next, now, policy, clientDriven) {
         if (record?.key !== worker.key) continue
         earlier(laborEvent(tables, state, record, worker))
         earlier(laborWireEvent(state, record, worker))
+        if (policy.satiety.displayClock && worker.continuesEmpty && advanceDisplayClock(record, worker, earlier))
+            displayChanged = true
     }
     if (!clientDriven) {
         earlier(state.home.perennialWaterSchedule?.next_at || null)
@@ -287,11 +314,18 @@ function publish(tables, state, next, now, policy, clientDriven) {
     next.nextAt = at === null ? null : Math.max(now + 1, at)
     const { free } = state.home.automation ?? {}
     state.home.automation = { ...next, free: free ?? next.free }
+    return displayChanged
 }
 
 // Called after a handler: follows new dispatches, feeds stopped pets when food
 // was added, and staffs empty stations from the hub.
-export function reconcileHomeAutomation(tables, state, now, policy, { clientDriven = false } = {}) {
+export function reconcileHomeAutomation(
+    tables,
+    state,
+    now,
+    policy,
+    { clientDriven = false, stationEdit = false } = {},
+) {
     if (!policy || !readDraftField(state.home, 'builds')) return false
     const homeRevision = state.homeRevision ?? 0,
         petRevision = state.petRevision ?? 0,
@@ -304,7 +338,9 @@ export function reconcileHomeAutomation(tables, state, now, policy, { clientDriv
         .filter((job) => job.blocked && job.pet !== '0')
         .map((job) => job.pet)
     const stationed = reconcileFreeStations(tables, state, now, policy)
-    if (stationed || blocked.length) retimeCollections(tables, state, now)
+    // A precise dispatch can leave the free roster unchanged. Its collection
+    // job must already exist when laborWorkers checks the two-way binding.
+    if (stationEdit || stationed || blocked.length) retimeCollections(tables, state, now)
     const next = ledger(state, now),
         workers = laborWorkers(tables, state)
     next.emptyMode = policy.satiety.empty
