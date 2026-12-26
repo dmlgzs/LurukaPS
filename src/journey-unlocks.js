@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { preparedSystemAccess } from './system-access.js'
+import { preparedSystemFlags } from './system-access.js'
 import { conditionTimeRule } from './condition-time.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
@@ -53,7 +53,7 @@ export function compileJourneyUnlocks(tables, text) {
 export function journeySystemFacts(tables, ids, state) {
     // No prepared authority still means closed; never infer a permanent grant
     // from the initial condition or a missing public bitmap.
-    return new Map(ids.map((id) => [id, preparedSystemAccess(tables, state, id) === true]))
+    return preparedSystemFlags(tables, state, ids) ?? new Map(ids.map((id) => [id, false]))
 }
 
 export function journeyReputationFacts(model, state) {

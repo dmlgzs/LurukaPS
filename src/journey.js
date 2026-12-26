@@ -290,7 +290,7 @@ export function journeyModel(tables) {
         sourceTimeIds: [...sourceTimes].sort((a, b) => a - b),
         sourceActiveTaskIds: [...sourceActiveTasks].sort((a, b) => a - b),
         timeFacts: (now) => new Map([...sourceTimes].map((id) => [id, conditionTimeValue(tables, id, now)])),
-        systemFacts: (state) => journeySystemFacts(tables, [...sourceSystems], state),
+        systemFacts: (state) => journeySystemFacts(tables, model.sourceSystemIds, state),
         worldPointSignature: (state) => worldPointCompletionSignature(tables, state),
         duelAreaSignature: (state) => journeyDuelAreaSignature(tables, state),
         astraxiomLevelSignature: (state) => journeyAstraxiomLevelSignature(tables, state),

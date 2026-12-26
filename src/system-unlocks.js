@@ -267,6 +267,18 @@ export class SystemUnlocks {
     }
     isUnlocked(state, id) {
         valid(positive(id) && this.model.byId.has(id), 'System access configuration is unavailable')
+        return this.#checkedOpen(state).has(id)
+    }
+    accessFlags(state, ids) {
+        const open = this.#checkedOpen(state)
+        const flags = new Map()
+        for (const id of ids) {
+            valid(positive(id) && this.model.byId.has(id), 'System access configuration is unavailable')
+            flags.set(id, open.has(id))
+        }
+        return flags
+    }
+    #checkedOpen(state) {
         const { row, open, opaque } = readProgress(state)
         this.#checkDirectory(row)
         const locks = basicInfo(state)?.lock_system
@@ -280,7 +292,7 @@ export class SystemUnlocks {
             matchesLockProjection(this.model, locks, open, opaque),
             'Prepared system lock projection differs from its permanent state',
         )
-        return open.has(id)
+        return open
     }
     #directories = new WeakSet()
     #checkDirectory(row) {
