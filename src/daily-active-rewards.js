@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { parseRewards, grantRewards } from './rewards.js'
 import { mergeCollectionRewards } from './collection-claims.js'
 import { rewardSource } from './reward-source.js'
+import { prepareCrisisKeys } from './crisis-keys.js'
 
 const catalogues = new WeakMap()
 function rewardsFor(tables, type) {
@@ -64,6 +65,8 @@ export function claimActiveValue(c, request) {
         .filter((r) => !period.rewardIds.includes(r.id))
         .map((row) => ({ row, rewards: parseRewards(row.reward) }))
     const rewards = []
+    // At the week boundary settle the capped grant before any uncapped bonus.
+    if (type === 2 && selected.length) prepareCrisisKeys(c.tables, c.state, c.now)
     for (const { rewards: items } of selected) rewards.push(...grantRewards(c.tables, c.state, items))
     if (selected.length)
         c.state.dailyActive = {

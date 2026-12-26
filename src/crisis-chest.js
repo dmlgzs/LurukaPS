@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { spendCurrency } from './inventory.js'
+import { prepareCrisisKeys } from './crisis-keys.js'
 import { grantRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import {
@@ -56,6 +57,7 @@ export function claimCrisisChest(c, request) {
     ensure(positive(cost), 'Crisis chest cost overflow', ErrorCode.GameConfig)
     // This is the configured411/412, not stamina3: no STAMINA_EXP quote, mutation-paid-stamina
     // source, free ordinary first-chest rule or guessed userExp is applied.
+    prepareCrisisKeys(c.tables, c.state, c.now)
     spendCurrency(c.state, config.costs[0].itemid, cost)
     const drops = new WorldObjectCatalog(c.tables),
         budget = { count: 0 },

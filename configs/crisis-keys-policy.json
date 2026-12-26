@@ -1,0 +1,7 @@
+{
+    "origin": "LOCAL",
+    "initial": "one-grant-if-missing",
+    "catchUp": "elapsed-weeks-to-cap",
+    "sources": ["DUNGEON_ADMISSION_FEE", "SPECIAL_DUNGEON_ADMISSION_FEE"],
+    "todo": "首次仅对缺少余额的货币发一周份额。已有余额含零及超额均保留。按实际经过周数恢复至自动上限，额外奖励独立。待官服新号及跨多周样本核对。"
+}

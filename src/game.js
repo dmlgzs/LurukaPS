@@ -189,6 +189,7 @@ import { homeTimersSleeping, scheduleHomeTimers } from './home-deadlines.js'
 import { ensureReputations, reputationSnapshot } from './reputation.js'
 import { materialDungeonSnapshot, materialCampaignSnapshot } from './material-dungeons.js'
 import { prepareWeeklyQuota, weeklyDungeonSnapshot, weeklyQuotaDue } from './weekly-dungeons.js'
+import { prepareCrisisKeys, crisisKeysDue } from './crisis-keys.js'
 import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
 import { arenaWallDeadline, npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
@@ -3510,7 +3511,7 @@ export class Game {
             activityDue = this.activities.due(current, now),
             cultPreparationReady = cultTrialPreparationDue(this.tables, this.activities, current, now),
             dailyActiveDue = activePeriodDue(this.tables, current, now),
-            weeklyReady = weeklyQuotaDue(this.tables, current, now),
+            weeklyReady = weeklyQuotaDue(this.tables, current, now) || crisisKeysDue(this.tables, current, now),
             arenaDue = npcArenaTickDue(current, exact),
             abyssDue =
                 session?.entered && session.id === id && this.abyssTickOwners.get(id) === session
@@ -3783,12 +3784,12 @@ export class Game {
                 // An idle client opening the weekly page must see the new quota.
                 // This enters a durable transaction once per actual epoch only;
                 // ordinary ticks and every skill/movement stay outside it.
-                if (weeklyReady && prepareWeeklyQuota(this.tables, state, now))
-                    packets.push(
-                        this.packet('CSProtoSyncPlayerData', {
-                            attr_infos: { attrs: state.player.attr_infos.attrs.filter((r) => r.attr_id === 104) },
-                        }),
-                    )
+                if (weeklyReady) {
+                    const attrs = prepareCrisisKeys(this.tables, state, now)
+                    if (prepareWeeklyQuota(this.tables, state, now))
+                        attrs.push(state.player.attr_infos.attrs.find((r) => r.attr_id === 104))
+                    if (attrs.length) packets.push(this.packet('CSProtoSyncPlayerData', { attr_infos: { attrs } }))
+                }
                 if (abyssDue)
                     expireAbyssTimeout(
                         {
@@ -4153,6 +4154,7 @@ export class Game {
         })
         prepareStamina(this.tables, state, now)
         prepareWeeklyQuota(this.tables, state, now)
+        prepareCrisisKeys(this.tables, state, now)
         pruneItemShortcuts(state, now)
         yield
         observeJourney(this.tables, state, undefined, now)
