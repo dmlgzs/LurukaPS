@@ -22,13 +22,14 @@ import { ensure } from './common.js'
 import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory } from '../teaching-scene-victory.js'
-import { syncBattle } from '../battle.js'
+import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
+import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
 import { restoreDungeonRestartHeroes } from '../actor-revival.js'
 import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
 import { inactiveCampaignEnemyGroup } from '../inactive-campaign-enemies.js'
 import { grantRewards, parseRewards } from '../rewards.js'
-import { worldSync } from './world.js'
+import { worldSync, WORLD_MAP_CMD_ENTER, publishDungeonMapQuit } from './world.js'
 import { TaskGraphs, nodeConditions, acceptTask, taskSnapshot, reconcileClearedDungeonBefore } from '../tasks.js'
 import {
     storyCampaignConfig,
@@ -463,8 +464,12 @@ export function exitStoryCampaign(c) {
         creditStoryCampaign(c, run.dungeon_id)
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     }
-    const final = run.status === 3 ? 5 : 1
-    c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state, c.arena_now_ms), status: final })
+    // DungeonManager.ServerInfoSync clears the dungeon task HUD on CST_QUIT
+    // only. This notification must not overwrite the earned result below.
+    c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state, c.arena_now_ms), status: 1 })
+    const returning = { ...c, push: c.pushBefore }
+    publishDungeonMapQuit(returning)
+    const restoreParty = run.task_ids?.length ? leaveSoloDungeonParty(returning) : undefined
     Object.assign(c.state.world, storyCampaignReturnWorld(c.tables, c.state, run))
     // An activity guide can explicitly wait for a configured exterior scene
     // after its dungeon condition. Respect that return point only after a
@@ -481,9 +486,12 @@ export function exitStoryCampaign(c) {
         c.pushBefore('CSProtoPlayableSync', playableSnapshot(c.state))
     }
     delete c.state.combat
-    worldSync({ ...c, push: c.pushBefore })
-    pushSceneMode({ ...c, push: c.pushBefore })
-    syncBattle({ ...c, push: c.pushBefore })
+    const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+    restoreParty?.(returning)
+    syncDungeonReturnBattle(returning, () => {
+        publishWorld()
+        pushSceneMode(returning)
+    })
     return {}
 }
 

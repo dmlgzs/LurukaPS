@@ -19,7 +19,7 @@ function permanentParty(state) {
     return ids
 }
 
-// 9511 has two distinct vital snapshots. The first closes the dungeon, the
+// Dungeon returns have two distinct vital snapshots. The first closes the dungeon, the
 // second primes the restored world formation. Do not bring the encounter
 // itself (enemies, projectiles, cast ownership) into the destination map.
 export function leaveSoloDungeonParty(c) {

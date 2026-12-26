@@ -609,14 +609,16 @@ export function exitEntrust(c, { multiQuit = false } = {}) {
         c = { ...c, pushBefore: c.push }
     }
     claimRepeatFirstPass(c)
-    run.status = run.status === 3 ? 5 : 1
+    const single = isSingleEntrust(c)
+    run.status = !single && run.status === 3 ? 5 : 1
     // Quitting an unfinished challenge is not a timed settlement.
     if (!solo) run.end_time ??= c.now
     syncEntrust(c, run)
     const restoreParty = solo && multiQuit ? leaveSoloDungeonParty(c) : undefined
     // Older builds also started the unrelated single-player campaign manager.
     // Explicitly quit it; 9513 controls this commission's actual manager.
-    c.pushBefore('CSProtoCampaignInfoSync', { status: 1, dungeon_id: run.dungeon_id, cur_scene_id: run.map_id })
+    if (single) publishDungeonMapQuit({ ...c, push: c.pushBefore })
+    else c.pushBefore('CSProtoCampaignInfoSync', { status: 1, dungeon_id: run.dungeon_id, cur_scene_id: run.map_id })
     Object.assign(c.state.world, run.return_world)
     delete c.state.combat
     delete entrust.run

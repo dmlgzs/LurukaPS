@@ -174,12 +174,31 @@ const experience = (f) => f.state().player.basic_info.exp
 
 test('LOCAL2506 identical9503 quits abort without this run ending and preserve a declared story victory after it', () => {
     const f = fixture('calamity-quit-completion-boundary', { prewatch: true })
+    const quit = () => {
+        const oldMap = f.state().world.map_id
+        const frames = f.call('CampaignQuit')
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const released = frames.filter((p) => p.id === 9505).map(decode)
+        assert.deepEqual(
+            released.map((s) => s.status),
+            [1],
+        )
+        assert.equal(released[0].star, 0)
+        assert.equal(released[0].cur_scene_id, oldMap)
+        const quit = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 6)
+        const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+        assert(quit > frames.findIndex((p) => p.id === 9505) && cut > quit)
+        assert.equal(decode(frames[quit]).map_id, oldMap)
+        const restore = frames.slice(quit + 1, cut)
+        assert(restore.some((p) => p.id === 5008 && decode(p).heros_info?.heros?.length))
+        assert(restore.some((p) => p.id === 10009 && decode(p).infos.some((r) => r.reason === 0)))
+    }
     try {
         const initial = experience(f),
             firstInstance = f.state().storyCampaign.instance_id
         assert(f.state().storyIds.includes(101575), 'an old watched-story flag already exists')
         assert.equal(f.state().storyCampaign.story_victory_receipt, undefined)
-        f.call('CampaignQuit')
+        quit()
         assert.equal(f.state().storyCampaign, undefined)
         assert.equal(f.state().storyCampaignClears?.[10022], undefined)
         assert.equal(experience(f), initial)
@@ -210,7 +229,7 @@ test('LOCAL2506 identical9503 quits abort without this run ending and preserve a
         assert.equal(f.boss().hp, 1023)
         const earned = experience(f)
         assert.equal(earned, initial + tables.find('dungeon', 10022).userExp)
-        f.call('CampaignQuit')
+        quit()
         assert.equal(f.state().storyCampaign, undefined)
         assert.equal(f.state().storyCampaignClears[10022].count, 1)
         assert.equal(experience(f), earned)

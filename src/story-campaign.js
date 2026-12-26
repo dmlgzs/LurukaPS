@@ -310,7 +310,9 @@ export function storyCampaignSnapshot(state, nowMs) {
               : run.start_time,
         ...(run.wave_start_ms ? { total_elapse_time: storyWaveElapsed(state, run, nowMs) } : {}),
         end_time: run.clock_end_time ?? run.end_time ?? 0,
-        star: run.status === 3 ? 1 : 0,
+        // Current dungeon_task routes have no challenge list. Their story
+        // clear is a status transition, not a one-star challenge reward.
+        star: run.status === 3 && !run.task_ids?.length ? 1 : 0,
         // Current DungeonPlayingManager0602c049/4a and the continuous-story
         // transfer0603034f consume the full ordered route, including future scenes.
         scene_datas: [...new Set(run.scenes ?? [...run.completed_scenes, run.map_id])].map((id) => ({

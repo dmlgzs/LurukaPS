@@ -200,7 +200,14 @@ test('9503 solo commission return primes current party profiles and vitals befor
         } finally {
             f.protocol.encode = encode
         }
-        checkReturn(f, f.call('CampaignQuit'), expected)
+        const frames = f.call('CampaignQuit')
+        assert.deepEqual(
+            frames
+                .filter((p) => p.id === 9505)
+                .map((p) => f.protocol.decode(f.protocol.byId.get(9505).rsp, p.payload).status),
+            [1],
+        )
+        checkReturn(f, frames, expected)
         assert(!f.state().entrust.run)
     } finally {
         f.close()
