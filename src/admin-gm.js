@@ -2,7 +2,8 @@ import { createGMRunner } from './handlers/gm.js'
 import { createHash } from 'node:crypto'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { syncBattle } from './battle.js'
-import { initializeFlightMount } from './mounts.js'
+import { applyMountUnlocks, ownedMountSaddles } from './mounts.js'
+import { petView } from './roster-draft.js'
 import { adminResourceRows, adminResourceTypeInfo, adminResourceTypes } from './admin-resources.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
@@ -300,10 +301,19 @@ export class AdminGM {
                         push,
                         pushBefore: push,
                     }
+                    const type = name === 'give' ? Number(args[0]) : 0
+                    const petCount = type === 5 ? petView(state).length : 0
+                    const saddles = type === 25 ? [...ownedMountSaddles(this.game.tables, state)] : undefined
                     this.runner.run(context, [request])
-                    if (name === 'give' && Number(args[0]) === 5) initializeFlightMount(this.game.tables, state)
+                    if (type === 5 || type === 25)
+                        applyMountUnlocks(
+                            this.game.tables,
+                            state,
+                            type === 5 ? petView(state).slice(petCount) : [],
+                            saddles,
+                        )
                     // Persist derived owned-actor vitals without running any online observers.
-                    if (name === 'give' && [1, 5].includes(Number(args[0]))) syncBattle(context)
+                    if (type === 1 || type === 5) syncBattle(context)
                     return output
                 }),
         })

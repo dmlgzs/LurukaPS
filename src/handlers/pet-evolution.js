@@ -46,7 +46,7 @@ export function registerPetEvolution(on) {
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.Evolve)
         // Evolution keeps the instance GUID. Let the normal post-grant path
         // publish 6565 after the evolved profile, including any new wheel slot.
-        if (!wasRideable && availablePetMount(c.tables, c.state, pet)) c.evolvedMountGuid = pet.guid
+        if (!wasRideable && availablePetMount(c.tables, c.state, pet)) c.evolvedMount = pet
         return {}
     })
 }

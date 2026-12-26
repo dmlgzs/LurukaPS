@@ -1,7 +1,7 @@
 import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
-import { addedRows, bagDelta, hasNewRow, removedIds } from './roster-delta.js'
+import { addedRows, bagDelta, removedIds } from './roster-delta.js'
 import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
 import { pendingChargeActors } from './hero-cooldowns.js'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
@@ -447,7 +447,7 @@ import {
     mountPayload,
     repairMountSelection,
     initializeFlightMount,
-    mountUnlockNotices,
+    applyMountUnlocks,
     ownedMountSaddles,
 } from './mounts.js'
 import { isNormalStarterProfile } from './starter-profile.js'
@@ -2943,12 +2943,22 @@ export class Game {
                 }
                 if (!battleReport) check('habitats', refreshRandomHabitats)
                 refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
-                const mountAcquisition =
-                    !battleReport &&
-                    (context.evolvedMountGuid !== undefined ||
-                        ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles')) ||
-                        ((state.petRevision ?? 0) !== petRevision && hasNewRow(petIdsBefore(), petView(state))))
-                if (mountAcquisition) initializeFlightMount(this.tables, state)
+                const saddlesChanged =
+                    !battleReport && ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles'))
+                const gainedPets =
+                    !battleReport && (state.petRevision ?? 0) !== petRevision
+                        ? addedRows(petIdsBefore(), petView(state))
+                        : null
+                if (context.evolvedMount) gainedPets.push(context.evolvedMount)
+                const mountAcquisition = saddlesChanged || !!gainedPets?.length
+                const mountNotices = mountAcquisition
+                    ? applyMountUnlocks(
+                          this.tables,
+                          state,
+                          gainedPets ?? [],
+                          saddlesChanged ? ownedSaddlesBefore : undefined,
+                      )
+                    : undefined
                 // Only a pure battle progress change can skip acquisition, box
                 // and deletion projections. Keep the normal path for mixed grants.
                 const battlePets = context.battlePetSync
@@ -3189,13 +3199,7 @@ export class Game {
                     ? [
                           this.packet('CSProtoRideMountInfo', {
                               ...mountPayload(this.tables, state),
-                              pet_2_ids: mountUnlockNotices(
-                                  this.tables,
-                                  state,
-                                  petIdsBefore(),
-                                  ownedSaddlesBefore,
-                                  context.evolvedMountGuid,
-                              ),
+                              pet_2_ids: mountNotices,
                           }),
                       ]
                     : e.name === 'CSProtoRankUpPet'

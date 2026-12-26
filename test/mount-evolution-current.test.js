@@ -2,6 +2,43 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { syncLinkPower } from '../src/currency.js'
+import { AdminGM } from '../src/admin-gm.js'
+
+test('removing a glider survives unrelated grants and offline saddle grants select the newly unlocked pet', () => {
+    const f = petModelFixture('mount-respect-empty-wheel')
+    try {
+        const give = (type, id) => f.call('GMCommand', modelCommand('give', [type, id, 1]))
+        give(25, 500024)
+        const removed = f.owned(500297)
+        assert.equal(removed.roulette_pos, 1)
+        f.call('PetRemoveRoulettePos', { u32: 1 })
+        give(25, 500022)
+        assert.equal(f.state().mountLastFlyRideId, '0')
+        const fresh = f.owned(500026)
+        assert.equal(f.state().mountLastFlyRideId, '0')
+        const gm = new AdminGM({
+            game: f.game,
+            store: f.store,
+            protocol: f.protocol,
+            gmEnabled: true,
+            connection: () => null,
+        })
+        const result = gm.execute({
+            playerId: Number(f.session.id),
+            command: 'give',
+            args: ['25', '500026', '1'],
+            requestId: 'offline-saddle-current',
+            expectedOnline: false,
+        })
+        assert.equal(result.status, 200, result.body.message)
+        const saved = f.state()
+        assert.equal(saved.pets.find((p) => p.guid === removed.guid).roulette_pos, 0)
+        assert.equal(saved.pets.find((p) => p.guid === fresh.guid).roulette_pos, 1)
+        assert.equal(saved.mountLastFlyRideId, fresh.guid)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('6510 unlocks flight on the same GUID after obtaining the saddle first, before the evolution callback', () => {
     const f = petModelFixture('mount-evolution-early-saddle')

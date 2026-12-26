@@ -47,14 +47,17 @@ export function availablePetMount(tables, state, pet) {
 // Current GetNextFlyableMountID requires both a remembered GUID and wheel
 // membership (or falls back to another flyable wheel member). Never evict a
 // player's occupied slot or replace a still-valid choice when granting items.
-export function initializeFlightMount(tables, state) {
+export function initializeFlightMount(tables, state, newlyUnlocked) {
     const wheel = mountCandidates(tables, state).filter((pet) => availablePetMount(tables, state, pet))
     const vehicles = (state.vehicles ?? []).filter((vehicle) => vehicle.roulette_pos > 0 && config(tables, vehicle))
     const existing = [...wheel, ...vehicles].filter((mount) => mountCanFly(tables, mount))
     if (existing.some((mount) => mount.guid === state.mountLastFlyRideId)) return false
     let selected = existing[0]
     if (!selected) {
-        const pet = petView(state).find((pet) => availablePetMount(tables, state, pet) && mountCanFly(tables, pet)),
+        // Only the one-time login migration can select an old, off-wheel pet.
+        const pet =
+                newlyUnlocked ??
+                petView(state).find((pet) => availablePetMount(tables, state, pet) && mountCanFly(tables, pet)),
             used = new Set(petView(state).map((pet) => pet.roulette_pos)),
             free = Array.from({ length: 8 }, (_, index) => index + 1).find((pos) => !used.has(pos))
         if (!pet || !free) return false
@@ -67,18 +70,28 @@ export function initializeFlightMount(tables, state) {
     return true
 }
 
-export function mountUnlockNotices(tables, state, previousPets, previousSaddles, evolvedMountGuid) {
-    const oldPets = new Set(previousPets),
-        oldSaddles = new Set(previousSaddles),
-        byConfig = new Map()
-    for (const pet of petView(state)) {
-        const mount = tables.find('mount', pet.config_id)
-        if (!mount || (pet.guid !== evolvedMountGuid && oldPets.has(pet.guid) && oldSaddles.has(mount.unlock))) continue
+// New pets and newly rideable evolutions are already known to the caller.
+// Only a saddle grant can unlock other pets with unchanged identities.
+export function applyMountUnlocks(tables, state, gained, previousSaddles) {
+    const byConfig = new Map()
+    let firstFlyable
+    let candidates = gained
+    if (previousSaddles) {
+        const fresh = new Set(gained.map((pet) => pet.guid))
+        const oldSaddles = new Set(previousSaddles)
+        candidates = petView(state).filter((pet) => {
+            const mount = tables.find('mount', pet.config_id)
+            return mount && (fresh.has(pet.guid) || !oldSaddles.has(mount.unlock))
+        })
+    }
+    for (const pet of candidates) {
         if (!availablePetMount(tables, state, pet)) continue
+        if (!firstFlyable && mountCanFly(tables, pet)) firstFlyable = pet
         const ids = byConfig.get(pet.config_id) ?? []
         ids.push(pet.guid)
         byConfig.set(pet.config_id, ids)
     }
+    if (firstFlyable) initializeFlightMount(tables, state, firstFlyable)
     return [...byConfig].map(([pet_id, pet_guids]) => ({ pet_id, pet_guids }))
 }
 
