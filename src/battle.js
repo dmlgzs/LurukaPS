@@ -2,6 +2,7 @@ import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-s
 import { numericGeneAttributes } from './pet-gene-numeric.js'
 import { equalData } from './plain-data.js'
 import { petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { isQueryDraft } from './query-draft.js'
 import { requestStateWrite } from './request-writes.js'
@@ -226,7 +227,33 @@ function heroBaseRows(base, factors, runes, readOnly) {
     }
     return rows
 }
-export function heroModules(tables, state, hero, readOnlyBase = false) {
+function carriedPet(state, hero) {
+    if (hero.abyss) return null
+    const trial = hero.trial_pet && hero.trial_pet !== '0'
+    const id = trial ? hero.trial_pet : hero.pet_id
+    if (!id || id === '0') return null
+    const pet =
+        trial || hero.trail
+            ? (readDraftField(state, 'trialGroup')?.pets?.find((p) => p.guid === id) ??
+              readDraftField(state, 'cultTrial')?.pets?.find((p) => p.guid === id) ??
+              readDraftField(state, 'cultTrialPreparation')?.pets?.find((p) => p.guid === id))
+            : findActor(petView(state) ?? [], id)
+    return pet?.hero_id === hero.guid ? pet : null
+}
+const petFavorModules = new WeakMap()
+const emptyPetFavor = sealed({ module_type: 11, sub_modules: [{ sub_module_id: 0, attrs: { attrs: [] } }] })
+function petFavorModule(tables, pet) {
+    if (!pet) return emptyPetFavor
+    const row = tables.get('pet_favorability').find((r) => r.level === (pet.favor_lv || 1))
+    ensure(row, 'Missing carried pet favor level', ErrorCode.GameConfig)
+    const known = petFavorModules.get(row)
+    if (known && known.source === row.levelEffectHero) return known.module
+    const attrs = wireAttributes(parsePairs(row.levelEffectHero, false))
+    const module = sealed({ module_type: 11, sub_modules: [{ sub_module_id: 0, attrs: { attrs } }] })
+    petFavorModules.set(row, { source: row.levelEffectHero, module })
+    return module
+}
+export function heroModules(tables, state, hero, readOnlyBase = false, pet = carriedPet(state, hero)) {
     if (hero.abyss) {
         const data = state.abyssRun?.heroAttrs?.[hero.guid]
         if (!data) throw Error('Abyss hero attribute snapshot unavailable')
@@ -307,15 +334,16 @@ export function heroModules(tables, state, hero, readOnlyBase = false) {
             },
         ],
     })
+    modules.push(petFavorModule(tables, pet))
     modules.push(totemModule(tables, state, hero, 'hero'))
     modules.push(gmBattleBoostModule(tables, state, hero, 'hero'))
     return { hero_guid: hero.guid, hero_conf_id: hero.conf_id, type: hero.trail ? 5 : 1, modules }
 }
-// The attributes of an accepted, sealed hero follow from its row, what it wears
-// and the home totems. They are calculated again only when one of those changed.
+// An equipped pet can level its favor without replacing the sealed hero.
 const heroAttributes = new WeakMap()
 function sharedHeroModules(tables, state, hero) {
-    const calculate = () => heroModules(tables, state, hero, true)
+    const pet = carriedPet(state, hero)
+    const calculate = () => heroModules(tables, state, hero, true, pet)
     if (!Object.isFrozen(hero) || hero.abyss || hero.trail) return calculate()
     if (gmBattleBoosted(tables, readDraftField(state.player, 'basic_info').id)) return calculate()
     const worn = equippedOrnaments(state, hero)
@@ -324,9 +352,11 @@ function sharedHeroModules(tables, state, hero) {
         soul = souls.find((x) => x.guid === hero.wguid),
         equipment = soul ? [soul, ...worn] : worn,
         totem = [...actorTotemAttributes(tables, state, hero, 'hero')].join(),
+        favor = petFavorModule(tables, pet),
         known = heroAttributes.get(hero)
     if (
         known?.tables === tables &&
+        known.favor === favor &&
         known.totem === totem &&
         known.equipment.length === equipment.length &&
         known.equipment.every((item, slot) => item === equipment[slot] || equalData(item, equipment[slot]))
@@ -335,7 +365,7 @@ function sharedHeroModules(tables, state, hero) {
     // A request's own copy of an item may be edited again after this.
     if (!equipment.every(Object.isFrozen)) return calculate()
     const info = sealed(calculate())
-    heroAttributes.set(hero, { tables, totem, equipment, info })
+    heroAttributes.set(hero, { tables, totem, equipment, favor, info })
     return info
 }
 function sealed(value) {
@@ -711,8 +741,8 @@ export function petModules(tables, state, pet, heroes, slot) {
         if (!favor) throw Error('Missing pet favor level')
         const heroAttrs = new Map()
         for (const m of hero.modules)
-            // Trial pets must not receive the owner's totem indirectly either.
-            if (m.module_type !== 12 || isHomeTotemRecipient(state, pet, 'pet', slot))
+            // Never inherit the pet's own favor bonus back from the hero.
+            if (m.module_type !== 11 && (m.module_type !== 12 || isHomeTotemRecipient(state, pet, 'pet', slot)))
                 for (const s of m.sub_modules)
                     // Each owned actor gets its own exact GM addition. Do not
                     // inherit the hero's temporary bonus into its pet again.

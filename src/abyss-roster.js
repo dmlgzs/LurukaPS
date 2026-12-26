@@ -141,7 +141,8 @@ export function abyssChallengeRoster(tables, state, level, request) {
                     abyss: true,
                     pet_id: sourcePet === '0' ? '0' : abyssPetGuid(sourcePet),
                 },
-                attributes = withoutGmBattleBoost(heroModules(tables, state, original)),
+                originalPet = sourcePet === '0' ? null : state.pets.find((x) => String(x.guid) === sourcePet),
+                attributes = withoutGmBattleBoost(heroModules(tables, state, original, false, originalPet ?? null)),
                 limits = heroBattleLimits(attributes)
             attributes.hero_guid = guid
             attributes.type = 30
@@ -149,7 +150,6 @@ export function abyssChallengeRoster(tables, state, level, request) {
             heroes.push(hero)
             let petHp = 0
             if (sourcePet !== '0') {
-                const originalPet = state.pets.find((x) => String(x.guid) === sourcePet)
                 ensure(originalPet, 'Abyss pet is not owned', ErrorCode.AbyssInvalidTroop)
                 requirePetModel(tables, originalPet)
                 ensure(!usedPets.has(sourcePet), 'Abyss pet repeated across teams', ErrorCode.AbyssPetRepeated)

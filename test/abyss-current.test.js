@@ -58,6 +58,25 @@ function fixture(name, levelId = 101001) {
         }
     return { ...f, time, request, level, decode }
 }
+test('11451 snapshots favor for the selected abyss carrier without copying the ordinary team binding', () => {
+    const f = fixture('abyss-favor-carrier')
+    try {
+        const [first, second] = f.request.challenge_list
+        const pet = first.heros[0].hero.pet_guid
+        f.call('WearPet', { hero_guid: second.control, pet_guid: pet })
+        f.call('AbyssChallenge', f.request)
+        const state = f.state(),
+            run = state.abyssRun
+        const bonus = (part) =>
+            run.heroAttrs[run.challenges[part].control].modules.find((m) => m.module_type === 11).sub_modules[0].attrs
+                .attrs
+        assert.equal(bonus(0).find((row) => row.attr_id === 2005).attr_val, '40')
+        assert.deepEqual(bonus(1), [])
+        assert.equal(state.pets.find((p) => p.guid === pet).hero_id, second.control)
+    } finally {
+        f.store.close()
+    }
+})
 test('online rotation notice invalidates old teams before the new list, survives encode failure and keeps same-season teams', () => {
     const f = petModelFixture('abyss-rotation-notice')
     try {
