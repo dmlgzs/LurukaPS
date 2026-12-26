@@ -131,6 +131,7 @@ function fixture({ pets = {}, food = 0, seeds = 0, builds = [], fields = 3, tech
         now: () => now,
         wait: (n) => (now += n),
         tick: () => decode(game.tick(id, session)),
+        disconnect: () => game.closeFoodSession(session, now),
         luck: (value) => (roll = value),
         relogin: () => {
             session = {}
@@ -292,6 +293,46 @@ test('assigned farmers keep working while the player is offline', () => {
         const reward = f.call('GetAutoWorkCropReward', { u32: 20 }).find((p) => p.id === 6157).data
         assert(reward.reward.rewards.length > 0)
         assert.equal(f.build(20).auto_info.crops.length, 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('disconnect starts background farming at departure without replaying time in the home scene', () => {
+    const f = fixture({ pets: farmers, seeds: 3, fields: 1 })
+    try {
+        f.farmers()
+        f.stock()
+        f.wait(3600)
+        f.tick()
+        assert(!f.build(100).crop_info.seed_id)
+        f.wait(1800)
+        const left = f.now()
+        f.disconnect()
+        f.wait(5)
+        f.relogin()
+        assert.equal(f.build(100).crop_info.state_start_time, left)
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 2)
+        assert.equal(f.build(20).auto_info.crops?.length ?? 0, 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('remote seed deposit cannot retroactively fund a background crop', () => {
+    const f = fixture({ pets: farmers, seeds: 3, fields: 1 })
+    try {
+        f.farmers()
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.wait(1)
+        f.tick()
+        f.wait(300)
+        const stocked = f.now()
+        f.stock()
+        f.wait(60)
+        f.tick()
+        assert.equal(f.build(100).crop_info.state_start_time, stocked)
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 2)
     } finally {
         f.close()
     }

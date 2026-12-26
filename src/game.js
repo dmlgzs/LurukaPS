@@ -380,6 +380,9 @@ import { refreshHomeWorkState } from './home-work-state.js'
 import {
     homeAutomationDue,
     cropStagePresentation,
+    remoteFarmBoundary,
+    farmDepartureDue,
+    checkpointFarmDeparture,
     homeClientDriven,
     reconcileHomeAutomation,
     settleHomeAutomation,
@@ -2660,16 +2663,21 @@ export class Game {
                     preparePetHandbook(this.tables, state)
                 }
                 const automation = household && this.homeAutomationPolicy,
-                    clientDriven = automation && homeClientDriven(this.tables, state, session)
+                    clientDriven = automation && homeClientDriven(this.tables, state, session),
+                    farmBoundary = automation && !clientDriven && remoteFarmBoundary(e.name, state, now)
                 // An unchanged household is settled again only when something is due.
                 const homeBefore = household && this.store.layoutVersion === 5 ? householdInputs(state) : undefined,
                     calm =
-                        homeBefore && e.name !== 'CSProtoEnterHome'
+                        homeBefore && !farmBoundary && e.name !== 'CSProtoEnterHome'
                             ? householdCalm(this, session, homeBefore, now)
                             : undefined
                 if (household) {
                     if (!calm || householdChecks.verify) {
-                        if (homeAutomationDue(state, now, automation) || (automation && e.name === 'CSProtoEnterHome'))
+                        if (
+                            farmBoundary ||
+                            homeAutomationDue(state, now, automation) ||
+                            (automation && e.name === 'CSProtoEnterHome')
+                        )
                             settleHomeAutomation(this.tables, state, now, this.rng, automation, { clientDriven })
                         settleRanches(this.tables, state, now, this.rng)
                         settleCollections(this.tables, state, now, this.rng)
@@ -3306,11 +3314,14 @@ export class Game {
     }
     closeFoodSession(session, disconnectedAt) {
         if (!session?.entered || !session.id) return
+        const now = disconnectedAt ?? this.clock()
+        const farmDue = (state) => farmDepartureDue(this.tables, state, now, this.homeAutomationPolicy)
         const due = this.store.read(
             session.id,
             (state) =>
                 !!state.heroFood ||
                 !!state.mountNoFoodRuntime ||
+                farmDue(state) ||
                 Object.values(state.combat?.friendlyPets ?? {}).some((row) => row.alive_state === 1),
             { cacheKey: session },
         )
@@ -3319,7 +3330,7 @@ export class Game {
             const c = {
                 state,
                 tables: this.tables,
-                now: disconnectedAt ?? this.clock(),
+                now,
                 combatSessionId: session.token,
                 pushBefore: () => {},
             }
@@ -3327,6 +3338,7 @@ export class Game {
             delete state.mountNoFoodRuntime
             leaveHeroFoodSession(c)
             settleFriendlyPetLife(c, { leave: true })
+            if (farmDue(state)) checkpointFarmDeparture(state, now)
         })
     }
     tick(id, session) {

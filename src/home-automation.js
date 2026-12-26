@@ -38,6 +38,35 @@ export function validateHomeAutomationPolicy(policy) {
 }
 const inHome = (tables, state) => readDraftBranch(state, 'world')?.map_id === homeConstant(tables, 'HOME_ID')
 
+// A remote edit changes the workers, seeds or food available to the next
+// action. Settle the previous inputs even inside the normal batching window.
+const farmBoundaries = new Set([
+    'CSProtoChoseAutoWorkPet',
+    'CSProtoQuickOperateSeedStore',
+    'CSProtoOperateSeedStorehouse',
+    'CSProtoExchangeSeedLoc',
+    'CSProtoHomeFieldOptionSet',
+    'CSProtoAddPetFood',
+    'CSProtoGetAutoWorkCropReward',
+])
+export function remoteFarmBoundary(name, state, now) {
+    if (!farmBoundaries.has(name)) return false
+    const farm = readDraftField(readDraftBranch(state, 'home'), 'automation')?.farm
+    return !farm || farm.from < now
+}
+
+export function farmDepartureDue(tables, state, now, policy) {
+    if (!policy || !inHome(tables, state)) return false
+    const saved = state.home?.automation
+    return !!saved?.version && !saved.farm.behind && saved.farm.from < now && farmHasWorkers(tables, state)
+}
+export function checkpointFarmDeparture(state, now) {
+    const saved = state.home.automation
+    // Feeding remains on the independent labor clocks. Never move those
+    // clocks forward without charging the time the worker spent on duty.
+    state.home.automation = { ...saved, farm: { from: now, next: {} } }
+}
+
 // state.home.automation = { version, nextAt, farm: { from, next, driven },
 //   labor: { [pet]: { key, from, paused } }, free: { [build]: pet } }
 function ledger(state, now) {
@@ -168,6 +197,10 @@ function publish(tables, state, next, now, policy, clientDriven) {
     let at = null
     const earlier = (value) => {
         if (value !== null && value !== undefined) at = at === null ? value : Math.min(at, value)
+    }
+    if (clientDriven && !next.farm.behind) {
+        next.farm.driven = true
+        next.farm.from = Math.max(next.farm.from, now)
     }
     advanceCropStages(state, next, now, earlier)
     for (const [guid, worker] of laborWorkers(tables, state)) {
