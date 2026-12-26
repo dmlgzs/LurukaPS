@@ -11,6 +11,64 @@ import { activateCombatGroup, recordCombatEnemyDeath } from '../src/combat-enemy
 import { enemyDefinition } from '../src/enemy-state.js'
 import { configuredEnemyGroupAppearance } from '../src/world-enemy-appearance.js'
 
+test('current11077 resolves the official special slot with zeroed member data and still excludes real deaths', () => {
+    const cfg = configuration(),
+        tables = new Tables(cfg.tables),
+        protocol = new Protocol(cfg.base),
+        store = new Store(':memory:', { layoutVersion: 5 }),
+        game = new Game(protocol, store, tables),
+        account = store.login('world-search-sparse', (id, openId) => seedPlayer(tables, id, openId)),
+        session = { id: account.id },
+        entry = protocol.byName.get('CSProtoWorldObjSearch'),
+        target = new WorldObjectCatalog(tables).object(100, 6101566),
+        payload = protocol.encode(entry.req, { search_type: 2, search_count: 1, search_range: 1 })
+    let seq = 1
+    const search = () =>
+        protocol.decode(entry.rsp, game.dispatch(session, { id: entry.id, seq: seq++, payload })[0].payload).results
+    try {
+        // 20261215214826 line 161, 9103/38. The empty FObjInfo is a slot placeholder.
+        store.transact(account.id, 0, (s) => {
+            s.world.map_id = 100
+            s.world.pos = { ...target.pos }
+            s.worldObjects = {
+                '100:6101566': {
+                    obj_id: 6101566,
+                    active: true,
+                    complete: false,
+                    expand_data: {
+                        battle_group: {
+                            special_type: 4,
+                            special_index: 0,
+                            color: 0,
+                            colorful: 1014,
+                            world_indexes: [0],
+                            monsters: [{ uid: '0', enemy_pack: 0, id: 0, hp: 0, alive_state: 0 }],
+                        },
+                    },
+                },
+            }
+        })
+        const changes = () => store.db.prepare('SELECT total_changes() AS n').get().n
+        const before = changes()
+        assert.deepEqual(search(), [
+            { obj_id: 6101566, pos: target.pos, search_type: 2, special_type: 4, pet_id: 500127, color: 0 },
+        ])
+        assert.equal(changes(), before)
+        store.transact(account.id, 0, (s) => {
+            s.worldObjects['100:6101566'].expand_data.battle_group.monsters[0] = {
+                uid: String((3n << 56n) | 6101566n),
+                enemy_pack: 310098,
+                id: 310098,
+                hp: 0,
+                alive_state: 1,
+            }
+        })
+        assert.deepEqual(search(), [])
+    } finally {
+        store.close()
+    }
+})
+
 test('current11077 searches a current visible egg from deferred position without completing it or flushing SQL', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),

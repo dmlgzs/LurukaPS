@@ -34,12 +34,19 @@ function specialPet(tables, state, record, row, spawner) {
                       color: group.color ?? 0,
                   }
                 : null)
-    if (!appearance) return null
+    if (!appearance || ![1, 2, 3, 4, 5].includes(appearance.special)) return null
     const slot = appearance.index
+    if (!Number.isSafeInteger(slot) || slot < 0 || slot >= 256) return null
     if (group?.world_indexes && !group.world_indexes.includes(slot)) return null
     if (!group && !(fixed?.displayCount > slot)) return null
-    const monster = group?.monsters?.find((entry, index) => (entry.obj_key?.obj_index ?? index) === slot),
-        uid = monster?.uid ?? (fixed ? ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString() : null)
+    // Official 9103/38 can publish a visible slot with an empty FObjInfo.
+    // Its zero HP has no identity. A real member or a live terminal still wins.
+    const entry = group?.monsters?.find((item, index) => (item.obj_key?.obj_index ?? index) === slot)
+    const placeholder =
+        String(entry?.uid ?? 0) === '0' && !entry?.enemy_pack && !entry?.id && !entry?.hp && !entry?.alive_state
+    const monster = placeholder ? undefined : entry
+    if (!monster && !fixed && !group?.world_indexes?.includes(slot)) return null
+    const uid = monster?.uid ?? ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString()
     if (!uid || currentCaptureResult(state, uid)) return null
     const battle = readDraftField(state, 'combat'),
         runtime = battle?.map_id === state.world.map_id ? combatEntityView(battle, uid) : null
@@ -49,7 +56,14 @@ function specialPet(tables, state, record, row, spawner) {
         (runtime?.alive_state ?? monster?.alive_state ?? 0) !== 0
     )
         return null
-    const pack = tables.find('enemy_pack', monster?.enemy_pack ?? fixed?.packId),
+    let packId = monster?.enemy_pack ?? fixed?.packId
+    if (!monster && !fixed) {
+        const groupId = spawner.objectType === 50 ? row.expandId : group.record_group_id
+        const roster = tables.find('world_enemy_group', groupId)?.enemyList
+        packId = Number(roster?.split('|')[slot])
+        if (!packId) return null
+    }
+    const pack = tables.find('enemy_pack', packId),
         enemy = tables.find('enemy', pack?.enemyId ?? monster?.id ?? fixed?.enemyId),
         petId = enemyBasePetId(tables, enemy)
     if (!petId || !tables.find('pet', petId)) return null
@@ -142,7 +156,14 @@ export function registerWorldSearch(on, tables) {
                     configuredSpecialRows(map).map((row) => [row.id, { row, record: records[map + ':' + row.id] }]),
                 )
             for (const [key, record] of Object.entries(records)) {
-                if (!key.startsWith(map + ':') || !record.expand_data) continue
+                if (
+                    !key.startsWith(map + ':') ||
+                    !(
+                        record.expand_data?.battle_group?.special_type ||
+                        record.expand_data?.random_battle_group?.special_type
+                    )
+                )
+                    continue
                 let row
                 try {
                     row = catalog.find('worldmap_' + map, record.obj_id)
