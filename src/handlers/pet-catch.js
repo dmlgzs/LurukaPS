@@ -431,11 +431,14 @@ export function registerPetCatch(on, policy = catchPolicy) {
         const card = c.state.petCatchCards?.[r.catch_key]
         ensure(card, 'Unknown catch key')
         ensure(!r.item_id || r.item_id === card.item_id, 'Catch card mismatch')
-        if (card.state === 'reserved') {
-            addItems(c.state, [{ itemid: card.item_id, itemnum: 1 }])
+        // SendBackCatchCard's callback shows a refund for every positive
+        // item_id. A late cancellation must not announce another card.
+        const itemId = card.state === 'reserved' ? card.item_id : 0
+        if (itemId) {
+            addItems(c.state, [{ itemid: itemId, itemnum: 1 }])
             card.state = 'refunded'
         }
-        return { catch_key: r.catch_key, item_id: card.item_id, is_create: false, client_param: card.client_param }
+        return { catch_key: r.catch_key, item_id: itemId, is_create: false, client_param: card.client_param }
     })
     on('CatchPetPlayOver', (c, r) => {
         const id = String(r.tar_id ?? '0')
