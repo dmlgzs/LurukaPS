@@ -90,8 +90,13 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
             previousNum = old?.num ?? 0,
             nextNum = cumulative ? Math.max(previousNum, num) : num,
             complete = cumulative ? nextNum >= total : true
+        // MapExplorationProgressUtil counts a one-off row with positive NUM
+        // even if its complete flag is false (notably 9125 transfer points).
+        // Photo goals use the table count instead of the one-off predicate.
         if (
-            cumulative ? (!old && nextNum === 0) || (old?.num === nextNum && old?.complete === complete) : old?.complete
+            cumulative
+                ? (!old && nextNum === 0) || (old?.num === nextNum && old?.complete === complete)
+                : old?.complete || (goal.exploreType === 4 ? previousNum >= num : previousNum > 0)
         )
             continue
         const curve = source.curves.get(goal.regionid)

@@ -2,6 +2,37 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { naturalPointFixture, pointSource } from './world-point-activation-current-fixture.js'
 import { observeWorldPointExploration } from '../src/world-point-exploration.js'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+
+test('9125 already credited transfer counts with complete=false do not award exploration twice', () => {
+    // Long UID sample 20261215214826 line 93, limited to its four primary
+    // points and two secondary points on map 100.
+    const tables = new Tables(configuration().tables)
+    const ids = [100001101, 100003601, 100003101, 100004101, 100004601, 100002101]
+    const state = {
+        world: { points: [] },
+        worldObjects: {},
+        exploration: {
+            map_info: [{ map_id: 100, lv: 1, exp: 355, time: 0, rewards: [1] }],
+            mission_info: ids.map((exploration_id) => ({ exploration_id, num: 1, complete: false })),
+        },
+    }
+    for (const id of ids) {
+        const [, , map, objectId] = tables.find('explore', id).condition.split('|').map(Number)
+        const row = tables.find('worldmap_' + map, objectId)
+        state.world.points.push(row.expandId)
+        state.worldObjects[map + ':' + objectId] = {
+            obj_id: objectId,
+            active: true,
+            complete: true,
+            claims: { complete: true },
+        }
+    }
+    const before = structuredClone(state)
+    assert.equal(observeWorldPointExploration(tables, state, 1800000000), null)
+    assert.deepEqual(state, before)
+})
 
 test('natural main and secondary point interactions publish9103 scene state plus one-time table experience and recover old receipts on login', () => {
     const f = naturalPointFixture('scene-exploration')
