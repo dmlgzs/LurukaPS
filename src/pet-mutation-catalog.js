@@ -225,8 +225,21 @@ function compileCatalog(tables, selectedRule, generation) {
                 attrs: data.numeric.get(id)?.attributeList ?? null,
             })),
     }
+    // The builder and pool do not depend on the individual pet. Keep both
+    // orders intact for weighted draws and leave the saved proof unchanged.
+    const ordinaryGroups = quality
+        .filter((q) => q.weight > 0)
+        .map((q) => ({
+            rarity: q.value,
+            weight: q.weight,
+            choices: pool.filter(
+                (row) => row.weight > 0 && row.talentDnaType === 2 && data.dna.get(row.dna).rarity === q.value,
+            ),
+        }))
+        .filter((group) => group.choices.length > 0)
     const result = {
         ...data,
+        ordinaryGroups,
         ruleId: selectedRule,
         quality,
         pool,
@@ -282,37 +295,30 @@ export function mutationGenome(catalog, pet) {
 export function mutationBaseHash(pet, genes) {
     return mutationHash({ guid: pet.guid, config_id: pet.config_id, genes, ur_pos: pet.ur_pos ?? 0 })
 }
-function legalResult(catalog, genes, pos, candidate) {
-    const rest = genes.filter((r) => r.pos !== pos)
-    return (
-        rest.filter((r) => r.gene_id === candidate.id).length < catalog.same &&
-        (candidate.nestCoopTag !== 1 ||
-            rest.filter((r) => catalog.dna.get(r.gene_id).nestCoopTag === 1).length < catalog.deviant)
-    )
-}
 export function mutationSlotDomain(catalog, pet, genes, pos) {
     if ((pet.lv ?? 1) < catalog.unlock.get(pos)) return null
+    const counts = new Map()
+    let deviants = 0
+    for (const gene of genes) {
+        if (gene.pos === pos) continue
+        counts.set(gene.gene_id, (counts.get(gene.gene_id) ?? 0) + 1)
+        if (catalog.dna.get(gene.gene_id).nestCoopTag === 1) deviants++
+    }
+    const legal = (id) =>
+        (counts.get(id) ?? 0) < catalog.same && (deviants < catalog.deviant || catalog.dna.get(id).nestCoopTag !== 1)
     const old = genes[pos - 1]
     const innate = pos === 1 && old && catalog.dna.get(old.gene_id).talentDnaType === 1
     if (innate) {
         const source = catalog.dna.get(old.gene_id)
         if (!source.evoDnaId || source.evoDnaId === source.id) return null
         const target = catalog.definition(source.evoDnaId)
-        if (!legalResult(catalog, genes, pos, target)) return null
+        if (!legal(target.id)) return null
         return { pos, innate: true, candidate: target.id }
     }
     const groups = []
-    for (const q of catalog.quality) {
-        if (!q.weight) continue
-        const choices = catalog.pool.filter(
-            (row) =>
-                row.weight > 0 &&
-                row.talentDnaType === 2 &&
-                row.dna !== old?.gene_id &&
-                catalog.dna.get(row.dna).rarity === q.value &&
-                legalResult(catalog, genes, pos, catalog.dna.get(row.dna)),
-        )
-        if (choices.length) groups.push({ rarity: q.value, weight: q.weight, choices })
+    for (const { rarity, weight, choices: pool } of catalog.ordinaryGroups) {
+        const choices = pool.filter((row) => row.dna !== old?.gene_id && legal(row.dna))
+        if (choices.length) groups.push({ rarity, weight, choices })
     }
     return groups.length ? { pos, innate: false, groups } : null
 }

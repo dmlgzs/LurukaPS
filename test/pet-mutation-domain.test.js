@@ -37,7 +37,7 @@ test('controlled real6539 requests can reach every current positive ordinary can
         f.close()
     }
 })
-test('all42 table-defined innate evolutions pass real proposal and confirmation flows with full effect descriptors', () => {
+test('all 44 table-defined innate evolutions pass real proposal and confirmation flows with full effect descriptors', () => {
     const f = mutationFixture('mutation-all-evo', { genes: 8 })
     try {
         const catalog = mutationCatalog(f.tables)
@@ -70,7 +70,7 @@ test('all42 table-defined innate evolutions pass real proposal and confirmation 
             assert(resolved.projection.next.some((r) => r.skill_id === source.evoDnaId))
             covered++
         }
-        assert.equal(covered, 42)
+        assert.equal(covered, 44)
     } finally {
         f.close()
     }
