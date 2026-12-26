@@ -249,13 +249,22 @@ test('real designated forge pays the locate coupon once, takes one dish only aft
             request,
         )
         const before = structuredClone(f.state())
-        let rolls = 0
-        f.game.rng = () => {
+        let rolls = 0,
+            qualityRolls = 0
+        f.game.rng = (limit) => {
+            // Grade 1, blue gear: [2,31,42,20]. Designating the item
+            // skips only the item pool, not the separate quality draw.
+            if (limit === 95) {
+                qualityRolls++
+                return 94
+            }
             rolls++
             return 0
         }
         f.call('ProductOrnamentStart', request)
         let job = f.state().home.productionJobs[20][0]
+        assert.equal(qualityRolls, 1)
+        assert.equal(job.forgeQuality.quality, 4)
         assert.equal(job.designatedItemId, 50018)
         assert.equal(job.workPaused, true)
         assert.equal(job.workCompleted, 0)
@@ -282,8 +291,13 @@ test('real designated forge pays the locate coupon once, takes one dish only aft
         assert.equal(f.state().ornaments.length, 1)
         assert.equal(f.state().ornaments[0].id, custom.accessoryId)
         assert.equal(f.state().ornaments[0].grade, custom.grade)
+        assert.equal(f.state().ornaments[0].quality, 4)
+        assert.equal(qualityRolls, 1)
         assertDebit(before, f.state(), plan.locateCosts, 1)
-        assert.equal(f.state().pets.find((pet) => pet.guid === worker).satiety_val, 5)
+        // Current 9002901 restores 50. One completed piece spends 20.
+        const recovery = f.tables.find('food', 9002901).satietyScore
+        assert.equal(recovery, 50)
+        assert.equal(f.state().pets.find((pet) => pet.guid === worker).satiety_val, recovery - plan.recipe.satietyScore)
         eq(f.state().home.productionWork.stats.spent, 20)
         assert.equal(f.bag(9002901), 99)
         f.call('GetAllBuildReward', { build_guid: [20] })

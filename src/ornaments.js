@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
+import policy from '../configs/forge-quality-policy.json' with { type: 'json' }
 
 function qualityEntries(text) {
     const entries = String(text || '')
@@ -35,8 +36,48 @@ export function customOrnamentConfiguration(tables, id) {
     return { custom, accessory, qualities: qualityEntries(custom.quality) }
 }
 
-export function createCustomOrnaments(tables, state, id, count, rng = randomInt) {
+// 36013498 HomeStoreModule_ProductAccessory.BuildQualityProbabilityRow.
+// The fifth adjustment reduces the first weight even for four-tier gear.
+export function forgeQualityWeights(tables, id, score) {
+    const { accessory, qualities } = customOrnamentConfiguration(tables, id)
+    if (score === 0) return qualities
+    const count = accessory.rarity === 4 ? 5 : [2, 3].includes(accessory.rarity) ? 4 : 0
+    ensure(count, 'Unsupported forge rarity group', ErrorCode.FunctionClosed)
+    const row = tables.find('accessory_pet_product', score)
+    ensure(
+        Number.isSafeInteger(score) && score > 0 && row?.id === score,
+        'Forge labor score unavailable',
+        ErrorCode.HomeNoProductConf,
+    )
+    const delta = [row.adjust1, row.adjust2, row.adjust3, row.adjust4, row.adjust5]
+    const base = qualities.sort((a, b) => a.id - b.id)
+    ensure(
+        base.length === count &&
+            base.every((entry, i) => entry.id === i + 1) &&
+            delta.every((value) => Number.isInteger(value) && value >= -2147483648 && value <= 2147483647),
+        'Malformed forge quality weights',
+        ErrorCode.GameConfig,
+    )
+    delta[0] -= row.adjust2 + row.adjust3 + row.adjust4 + row.adjust5
+    return base.map(({ id, weight }, i) => ({ id, weight: Math.max(1, weight + delta[i]) }))
+}
+
+export function rollForgeQuality(tables, id, score, rng = randomInt) {
+    ensure(policy.rollAt === 'queue-entry', 'Invalid forge quality timing', ErrorCode.GameConfig)
+    const entries = forgeQualityWeights(tables, id, score)
+    return { customId: id, laborScore: score, quality: quality(entries, rng) }
+}
+
+export function createCustomOrnaments(tables, state, id, count, rng = randomInt, forgeQuality) {
     const { custom, accessory, qualities } = customOrnamentConfiguration(tables, id)
+    if (forgeQuality !== undefined)
+        ensure(
+            count === 1 &&
+                forgeQuality?.customId === id &&
+                qualities.some((entry) => entry.id === forgeQuality.quality),
+            'Saved forge quality does not match this output',
+            ErrorCode.GameConfig,
+        )
     state.ornaments ??= []
     ensure(
         Number.isInteger(count) && count > 0 && count <= 1000 && state.ornaments.length + count <= 10000,
@@ -58,7 +99,7 @@ export function createCustomOrnaments(tables, state, id, count, rng = randomInt)
             affixes: [],
             ele_group: 0,
             grade: custom.grade || 0,
-            quality: quality(qualities, rng),
+            quality: forgeQuality?.quality ?? quality(qualities, rng),
         })
     state.ornaments.push(...created)
     state.nextOrnamentGuid = next

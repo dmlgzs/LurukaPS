@@ -87,7 +87,11 @@ export function claimProductionStock(c, request, { cancel = false, allowEmpty = 
         if (available > 0) {
             const { rewards: output, productCounts } = productionJobOutput(job, job.claimed, available)
             const bonus = takeProductionBonus(job)
-            rewards.push(...grantRewards(tables, c.state, bonus.length ? [...output, ...bonus] : output))
+            const context =
+                job.kind === 'accessory' && job.forgeQuality !== undefined
+                    ? { forgeQuality: job.forgeQuality }
+                    : undefined
+            rewards.push(...grantRewards(tables, c.state, bonus.length ? [...output, ...bonus] : output, 0, context))
             recordProductionOutput(tables, c.state, b, output)
             recordCrisisTrigger(
                 c,

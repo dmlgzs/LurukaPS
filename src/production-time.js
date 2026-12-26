@@ -73,15 +73,24 @@ function buffValue(tables, rows, id, stationType) {
     return value
 }
 
+export function productionWorker(state, build) {
+    return build.station_pet_guid && build.station_pet_guid !== '0'
+        ? findActor(petView(state) ?? [], String(build.station_pet_guid))
+        : undefined
+}
+// ResolveMatchedLaborGrade takes the last compatible entry in wire order.
+export function productionLabor(station, pet) {
+    if (!pet) return
+    const types = list(station.laborType)
+    return pet.labor_infos?.findLast((entry) => types.includes(entry.labor_id))
+}
+
 export function productionSeconds(tables, state, build, recipe, worker, tired) {
     ensure(Number.isInteger(recipe.time) && recipe.time > 0, 'Invalid production duration', ErrorCode.HomeNoProductConf)
     const station = tables.find('home_building_production', build.build_id)
     ensure(station, 'Missing production station configuration', ErrorCode.BuildProductConfNotFound)
     const data = catalog(tables)
-    const pet =
-        worker === undefined && build.station_pet_guid && build.station_pet_guid !== '0'
-            ? findActor(petView(state) ?? [], String(build.station_pet_guid))
-            : worker
+    const pet = worker === undefined ? productionWorker(state, build) : worker
     const rows = (pet?.talent_id ?? []).map((id) => data.talents.get(id)).filter(Boolean)
     // Client GetAllCurTechnologyList uses the current level of each technology,
     // rather than adding every earlier level's effects again.
@@ -95,10 +104,7 @@ export function productionSeconds(tables, state, build, recipe, worker, tired) {
     const base = f32(recipe.time)
     let laborReduction = 0
     if (pet && [2, 8, 10].includes(build.build_type)) {
-        const types = list(station.laborType)
-        // Match the client's iteration order when a pet has multiple eligible
-        // abilities. The last matching labor entry supplies the grade.
-        const labor = pet.labor_infos?.filter((entry) => types.includes(entry.labor_id)).at(-1)
+        const labor = productionLabor(station, pet)
         if (labor) {
             const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
             ensure(efficiency, 'Missing labor efficiency grade', ErrorCode.GameConfig)

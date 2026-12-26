@@ -4,7 +4,7 @@ import { materialDungeonUnlocked } from './material-dungeons.js'
 import { parseRewards } from './rewards.js'
 import { WorldObjectCatalog, dropRowsFor } from './world-objects.js'
 import { customOrnamentConfiguration } from './ornaments.js'
-import { productionSeconds } from './production-time.js'
+import { productionSeconds, productionWorker, productionLabor } from './production-time.js'
 import { productionMaterialRows } from './production-materials.js'
 
 const catalogs = new WeakMap()
@@ -161,6 +161,11 @@ export function accessoryProductionPlan(tables, state, build, request) {
         'Accessory production duration unavailable',
         ErrorCode.HomeNoProductConf,
     )
-    const seconds = productionSeconds(tables, state, build, { ...recipe, time: recipe.time * 60 })
-    return { recipe, target, costs: [...costs.values()], locateCosts, seconds, ...choices }
+    const worker = productionWorker(state, build)
+    const seconds = productionSeconds(tables, state, build, { ...recipe, time: recipe.time * 60 }, worker)
+    const laborScore =
+        worker?.work_build === build.guid && [1, 2].includes(worker.work_status)
+            ? (productionLabor(station, worker)?.labor_grade ?? 0)
+            : 0
+    return { recipe, target, costs: [...costs.values()], locateCosts, seconds, laborScore, ...choices }
 }

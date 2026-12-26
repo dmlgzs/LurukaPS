@@ -12,6 +12,7 @@ import { productionSeconds } from '../production-time.js'
 import { requireProductionCapacity } from '../production-limits.js'
 import { rememberProduction } from '../recent-production.js'
 import { accessoryProductionPlan } from '../accessory-production.js'
+import { rollForgeQuality } from '../ornaments.js'
 import {
     multiplyProductionRows as multiplied,
     ownedProduction as owned,
@@ -63,6 +64,7 @@ export function registerProduction(on, tables) {
             )
             jobs.push({
                 kind: 'accessory',
+                forgeQuality: rollForgeQuality(tables, rewards[0].itemid, plan.laborScore, c.randomInt),
                 forgeProgressSource: sealForgeProgressSource(tables, c.state, plan.recipe, plan.target, rewards),
                 guid: next++,
                 productId: plan.recipe.id,
