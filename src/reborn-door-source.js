@@ -1,5 +1,6 @@
 import { rebornDoorCatalogue } from './reborn-door-catalogue.js'
 import { readDraftField } from './dirty-rows.js'
+import { worldView } from './world-object-draft.js'
 
 // Read-only registration proof. Incoming IDs alone never establish a source.
 export function rebornDoorEnemySource(tables, state, objectId) {
@@ -8,14 +9,14 @@ export function rebornDoorEnemySource(tables, state, objectId) {
         door = identity && ledger.cycles?.[identity.cycle]?.doors?.[identity.portalKey]
     if (
         !door ||
-        ledger.ownerId !== state.player.basic_info.id ||
+        ledger.ownerId !== readDraftField(state.player, 'basic_info').id ||
         identity.objectId !== objectId ||
         door.objectId !== objectId
     )
         return null
     const portal = rebornDoorCatalogue(tables).portals.get(identity.portalKey)
     if (!portal || portal.entry.cityId !== state.world.map_id) return null
-    const record = state.worldObjects?.[`${state.world.map_id}:${objectId}`],
+    const record = worldView(state)?.[`${state.world.map_id}:${objectId}`],
         source = record?.claims?.rebornDoor,
         dynamic = record?.expand_data?.dynamic_obj,
         candidate = portal.enemyPools

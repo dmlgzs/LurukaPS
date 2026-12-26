@@ -2,6 +2,11 @@ import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { TaskGraphs, asList } from './tasks.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
+import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './dirty-rows.js'
+import { rebornDoorEnemySource } from './reborn-door-source.js'
+import { isCurrentDynamicWorldObjectId } from './world-object-aoi.js'
+import { worldView } from './world-object-draft.js'
 const catalogs = new WeakMap()
 function definedIn(value, id, map, depth = 0) {
     if (!value || typeof value !== 'object' || depth > 12) return false
@@ -21,8 +26,27 @@ export function recordWorldDiscovery(tables, state, ids) {
         unique = [...new Set(ids)]
     for (const id of unique) {
         let known = catalog.world.find('worldmap_' + map, id)
+        // OnBossEnterBattleRange sends the live group's object ID. An
+        // allocated ID alone does not prove that it belongs to this run.
+        if (
+            !known &&
+            isCurrentDynamicWorldObjectId(id) &&
+            worldView(state)?.[map + ':' + id]?.expand_data?.dynamic_obj
+        ) {
+            const source = rebornDoorEnemySource(tables, state, id)
+            ensure(
+                source?.door.status === 'entered' &&
+                    source.record.obj_id === id &&
+                    source.record.active === true &&
+                    !source.record.complete &&
+                    source.record.expand_data.dynamic_obj.refresh_pos_id === source.portal.target.id,
+                'Dynamic object cannot be discovered in this encounter',
+                ErrorCode.CannotDiscovery,
+            )
+            continue
+        }
         if (!known)
-            known = (state.tasks ?? []).some((task) => {
+            known = (readDraftField(state, 'tasks') ?? []).some((task) => {
                 const graph = catalog.graphs.get(task.task_id),
                     nodes = new Set(task.nodes.map((n) => n.node_id))
                 return (
@@ -39,16 +63,12 @@ export function recordWorldDiscovery(tables, state, ids) {
             })
         ensure(known, 'Discovery object is not in current map')
     }
-    const discoveries = (state.worldDiscoveredObjects ??= []),
-        keys = new Set(discoveries.map((obj) => obj.map_id + ':' + obj.obj_id))
-    let changed = false
-    for (const id of unique) {
-        const key = map + ':' + id
-        if (!keys.has(key)) {
-            discoveries.push({ map_id: map, obj_id: id })
-            keys.add(key)
-            changed = true
-        }
+    const discoveries = readDraftField(state, 'worldDiscoveredObjects') ?? []
+    const pending = new Set(unique)
+    for (const obj of discoveries) {
+        if (obj.map_id === map) pending.delete(obj.obj_id)
+        if (!pending.size) return { ids: unique, changed: false }
     }
-    return { ids: unique, changed }
+    state.worldDiscoveredObjects = [...discoveries, ...Array.from(pending, (obj_id) => ({ map_id: map, obj_id }))]
+    return { ids: unique, changed: true }
 }
