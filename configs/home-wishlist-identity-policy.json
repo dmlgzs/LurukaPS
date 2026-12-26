@@ -30,9 +30,8 @@
         "scope": "mutations only; migration and presentation preserve locked-account data"
     },
     "selectionScope": {
-        "enabled": "current-proven-explicit-selection senders; fixed material recipes may send empty selects",
-        "unresolvedNativeDefaults": "known current consumer fallback, FunctionClosed in this limited server representation",
+        "enabled": "6185 empty list or zero slots resolve to first sorted material option ID or first food group key. Preserve explicit selections.",
         "legacyUnresolved": "archive raw without resolving to a different material",
-        "todo": "No claim of complete Native default-selection support or arbitrary dynamic Lua sources"
+        "todo": "Keep rejecting malformed partial lists and unknown nonzero choices. Never use wishlist defaults to accept incomplete production costs."
     }
 }

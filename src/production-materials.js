@@ -5,7 +5,8 @@ import { parseRewards } from './rewards.js'
 const indices = new WeakMap()
 function options(tables) {
     if (!indices.has(tables)) {
-        const index = new Map()
+        const index = new Map(),
+            first = new Map()
         for (const row of tables.get('products_material_group')) {
             // This table's key is capitalized Id. select_material sends this
             // key, not itemId, groupId or the UI's zero-based array position.
@@ -15,10 +16,17 @@ function options(tables) {
                 ErrorCode.GameConfig,
             )
             index.set(row.Id, row)
+            // TDProductsMaterialGroupTable sorts each list by ascending Id.
+            if (row.Id < (first.get(row.materialGroupId) ?? Infinity)) first.set(row.materialGroupId, row.Id)
         }
-        indices.set(tables, index)
+        indices.set(tables, { index, first })
     }
     return indices.get(tables)
+}
+export function defaultProductionMaterialId(tables, group) {
+    const id = options(tables).first.get(group)
+    ensure(id, 'Production material group has no default', ErrorCode.GameConfig)
+    return id
 }
 export function productionMaterialRows(tables, recipe, selected = []) {
     const groups = String(recipe.materialSelect || '')
@@ -36,7 +44,7 @@ export function productionMaterialRows(tables, recipe, selected = []) {
         ErrorCode.ProductSelectMaterialFail,
     )
     const costs = parseRewards(recipe.material)
-    const index = groups.length ? options(tables) : null
+    const index = groups.length ? options(tables).index : null
     for (let position = 0; position < groups.length; position++) {
         const id = selected[position],
             row = index.get(id)

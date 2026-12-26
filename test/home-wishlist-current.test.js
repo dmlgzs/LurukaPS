@@ -162,6 +162,59 @@ test('current1504 gate rejects fresh unqualified writes atomically while old wis
     }
 })
 
+test('6185 fills ordinary and cooking defaults without changing explicit slots or consuming materials', () => {
+    const f = fixture('wish-default-slots')
+    try {
+        const c = new Consumer(f.protocol)
+        c.consume(f.login())
+        const inventory = structuredClone(f.state().player.sbag_infos)
+        const add = (id, selects) =>
+            c.consume(f.call('AddHomeMaterialWishList', { uid: id, product_id: id, count: 1, selects }))
+        add(160002, [])
+        assert.deepEqual(c.wishes.get(160002).selects, [36])
+        add(1600023, [15, 0])
+        assert.deepEqual(c.wishes.get(1600023).selects, [15, 23])
+        add(9100201, [])
+        assert.deepEqual(c.wishes.get(9100201).selects, [400101, 400301])
+        add(9100402, [400302, 0])
+        assert.deepEqual(c.wishes.get(9100402).selects, [400302, 308003])
+        c.consume(f.call('TraceHomeMaterialWishList', { u32: 9100402 }))
+        const cold = new Consumer(f.protocol)
+        cold.consume(f.reconnect())
+        assert.deepEqual(cold.wishes, c.wishes)
+        assert.equal(cold.wishes.get(9100402).trace, true)
+        assert.deepEqual(f.state().player.sbag_infos, inventory)
+        const before = f.saved()
+        assert.throws(() => add(1600023, [23, 0]), { code: ErrorCode.ProductSelectMaterialFail })
+        assert.throws(() => add(9100402, [400302, 400302]), { code: ErrorCode.ProductSelectMaterialFail })
+        assert.throws(() => add(9100402, [400302]), { code: ErrorCode.ProductSelectMaterialFail })
+        assert.deepEqual(f.saved(), before)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('6102 hides an empty-output placeholder without deleting the saved wish or accepting new 6185 writes', () => {
+    const placeholder = { uid: 710021, product_id: 710021, count: 1, selects: [], trace: false }
+    assert.equal(tables.find('products', placeholder.product_id).rewardId, '')
+    const f = fixture('wish-empty-output', (state) => {
+        state.home.wishlist = [placeholder, native()]
+    })
+    try {
+        const c = new Consumer(f.protocol)
+        c.wishes.set(placeholder.uid, placeholder)
+        c.consume(f.login())
+        assert.deepEqual([...c.wishes.keys()], [productId])
+        assert.deepEqual(f.state().home.wishlist, [placeholder, native()])
+        assert.throws(() => f.call('AddHomeMaterialWishList', placeholder), {
+            code: ErrorCode.HomeMaterialWishlistConfInvalid,
+        })
+        assert.deepEqual(f.state().home.wishlist, [placeholder, native()])
+    } finally {
+        f.store.close()
+    }
+})
+
 test('current Native6185 first create/update, trace/untrace/delete and reconnect use product UID without material spending', () => {
     const f = fixture('wish-native-crud')
     try {

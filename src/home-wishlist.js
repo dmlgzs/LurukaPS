@@ -2,7 +2,8 @@ import { preparedSystemAccess } from './system-access.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { productionMaterialRows } from './production-materials.js'
+import { defaultProductionMaterialId, productionMaterialRows } from './production-materials.js'
+import { cookingMaterialRequirements } from './cooking.js'
 import { homeCondition } from './home-grid.js'
 import { TaskGraphs } from './tasks.js'
 import policy from '../configs/home-wishlist-identity-policy.json' with { type: 'json' }
@@ -63,10 +64,14 @@ export function requireHomeWishlistAccess(tables, state) {
 }
 function catalog(tables) {
     if (catalogs.has(tables)) return catalogs.get(tables)
-    const products = new Map()
+    const products = new Map(),
+        unavailable = new Set()
     for (const row of tables.get('products')) {
         valid(positive(row?.id) && !products.has(row.id), 'Current wishlist product directory is malformed')
         products.set(row.id, row)
+        // WishItem.MergeFrom indexes rewardId[0] and [1] even on an
+        // empty placeholder. Retain existing saved rows but don't send them.
+        if (!/^[1-9]\d*#[1-9]\d*(?:#|$)/.test(row.rewardId ?? '')) unavailable.add(row.id)
     }
     const quality = new Map()
     for (const row of tables.get('products_multi_quality')) {
@@ -85,7 +90,9 @@ function catalog(tables) {
     }
     const result = {
         products,
+        unavailable,
         quality,
+        foodSlots: new Map(),
     }
     catalogs.set(tables, result)
     return result
@@ -106,13 +113,25 @@ function inspectRow(row) {
         'Saved wishlist row is malformed',
     )
 }
-export function validateWishlistSelections(tables, product, selects = []) {
+// Only resolve a new 6185 request. A historical zero is not evidence that
+// the old user selected today's first option.
+function selections(slots, selects, resolve, first) {
+    if (!slots.length || (selects.length && !selects.includes(0))) return selects
+    ensure(
+        !selects.length || selects.length === slots.length,
+        'Invalid wishlist slot count',
+        ErrorCode.ProductSelectMaterialFail,
+    )
+    ensure(resolve, 'Stored wishlist has no explicit material selection', ErrorCode.FunctionClosed)
+    return slots.map((slot, index) => selects[index] || first(slot))
+}
+export function validateWishlistSelections(tables, product, selects = [], resolve = false) {
     ensure(
         Array.isArray(selects) && selects.every(uint),
         'Invalid wishlist material selection',
         ErrorCode.ProductSelectMaterialFail,
     )
-    // Current WishItem.get_IsFoodType060068ff gates this route by groups.
+    // Current WishItem.get_IsFoodType (06006936) gates this route by groups.
     const food = String(product.group)
         .split('|')
         .map(Number)
@@ -122,47 +141,25 @@ export function validateWishlistSelections(tables, product, selects = []) {
         const groups = String(product.materialSelect ?? '')
             .split('|')
             .filter(Boolean)
-        ensure(
-            !(groups.length && (selects.length === 0 || (selects.length === groups.length && selects.includes(0)))),
-            'Native unresolved wishlist material defaults are not enabled by this local migration policy',
-            ErrorCode.FunctionClosed,
-        )
-        productionMaterialRows(tables, product, selects)
-        return
+            .map(Number)
+        const resolved = selections(groups, selects, resolve, (group) => defaultProductionMaterialId(tables, group))
+        productionMaterialRows(tables, product, resolved)
+        return resolved
     }
-    const requirements = []
-    // Current GetAllNeedMaterial060242eb preserves calculate then uncalculate order.
-    for (const field of ['calculateNeedMaterial', 'uncalculateNeedMaterial']) {
-        valid(typeof quality[field] === 'string', 'Wishlist food material requirements are malformed')
-        for (const part of quality[field].split('|').filter(Boolean)) {
-            const values = part.split('#').map(Number)
-            valid(values.length === 2 && values.every(positive), 'Wishlist food material slot is malformed')
-            const group = tables.find('food_material_group', values[0])
-            valid(group && typeof group.includeItems === 'string', 'Wishlist food material group is missing')
-            const allowed = group.includeItems.split('|').map((token) => {
-                const pair = token.split('#').map(Number)
-                valid(
-                    pair.length === 2 && pair.every(positive) && tables.find('common_item', pair[0]),
-                    'Wishlist food choice definition is malformed',
-                )
-                return pair[0]
-            })
-            requirements.push(new Set(allowed))
-        }
+    const cache = catalog(tables).foodSlots
+    let requirements = cache.get(quality)
+    if (!requirements) {
+        requirements = cookingMaterialRequirements(tables, quality)
+        cache.set(quality, requirements)
     }
+    // WishItem.RefreshMaterial picks the first includeItems dictionary key.
+    const resolved = selections(requirements, selects, resolve, (slot) => slot.choices[0])
     ensure(
-        !(
-            requirements.length &&
-            (selects.length === 0 || (selects.length === requirements.length && selects.includes(0)))
-        ),
-        'Native unresolved wishlist food defaults are not enabled by this local migration policy',
-        ErrorCode.FunctionClosed,
-    )
-    ensure(
-        selects.length === requirements.length && selects.every((id, i) => requirements[i].has(id)),
+        resolved.length === requirements.length && resolved.every((id, i) => requirements[i].grades.has(id)),
         'Wishlist food choice is outside its configured slot',
         ErrorCode.ProductSelectMaterialFail,
     )
+    return resolved
 }
 function rowIssue(tables, row) {
     const product = catalog(tables).products.get(row.product_id)
@@ -246,8 +243,14 @@ function activeRows(tables, state) {
         valid(!rowIssue(tables, row), 'Current wishlist row no longer matches its configuration')
         ids.add(row.uid)
     }
-    valid(rows.length <= limit(tables), 'Current wishlist exceeds configured capacity')
+    const max = limit(tables)
+    valid(rows.length <= max || visibleRows(tables, rows).length <= max, 'Current wishlist exceeds configured capacity')
     return rows
+}
+function visibleRows(tables, rows) {
+    if (!rows.length) return rows
+    const { unavailable } = catalog(tables)
+    return unavailable.size ? rows.filter((row) => !unavailable.has(row.product_id)) : rows
 }
 export function bootstrapHomeWishlistIdentity(tables, state) {
     if (inspectLedger(state)) {
@@ -321,9 +324,12 @@ export function bootstrapHomeWishlistIdentity(tables, state) {
 }
 export function homeWishlistPresentation(tables, state) {
     inspectLedger(state)
-    const wishlist = activeRows(tables, state),
+    const rows = activeRows(tables, state),
+        wishlist = visibleRows(tables, rows),
         live = new Set(wishlist.map((r) => r.uid))
     const del_wishlist = (state.homeWishlistIdentity?.archive?.oldUids ?? []).filter((id) => !live.has(id))
+    if (rows.length !== wishlist.length)
+        for (const row of rows) if (!live.has(row.uid) && !del_wishlist.includes(row.uid)) del_wishlist.push(row.uid)
     return { wishlist, ...(del_wishlist.length ? { del_wishlist } : {}) }
 }
 export function upsertHomeWishlist(tables, state, request) {
@@ -334,8 +340,13 @@ export function upsertHomeWishlist(tables, state, request) {
         'Current wishlist UID must equal its product identity',
         ErrorCode.InvalidArgument,
     )
-    const product = catalog(tables).products.get(request.product_id)
-    ensure(product, 'Wishlist product configuration is missing', ErrorCode.HomeMaterialWishlistConfInvalid)
+    const { products, unavailable } = catalog(tables)
+    const product = products.get(request.product_id)
+    ensure(
+        product && !unavailable.has(request.product_id),
+        'Wishlist product configuration is missing',
+        ErrorCode.HomeMaterialWishlistConfInvalid,
+    )
     ensure(positive(request.count), 'Invalid wishlist quantity', ErrorCode.InvalidArgument)
     valid(
         Number.isSafeInteger(product.wishlistLimit) && product.wishlistLimit >= 0,
@@ -351,11 +362,15 @@ export function upsertHomeWishlist(tables, state, request) {
         'Invalid wishlist trace flag',
         ErrorCode.InvalidArgument,
     )
-    validateWishlistSelections(tables, product, request.selects ?? [])
+    const selects = validateWishlistSelections(tables, product, request.selects ?? [], true)
     const rows = activeRows(tables, state),
         index = rows.findIndex((r) => r.uid === request.uid)
-    ensure(index >= 0 || rows.length < limit(tables), 'Wishlist is full', ErrorCode.HomeMaterialWishlistNumLimit)
-    const row = { ...request, uid: request.product_id }
+    ensure(
+        index >= 0 || visibleRows(tables, rows).length < limit(tables),
+        'Wishlist is full',
+        ErrorCode.HomeMaterialWishlistNumLimit,
+    )
+    const row = { ...request, uid: request.product_id, selects }
     state.home.wishlist = index < 0 ? [...rows, row] : rows.map((value, i) => (i === index ? row : value))
     return row
 }

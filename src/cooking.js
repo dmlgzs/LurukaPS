@@ -71,6 +71,32 @@ export function cookingRecipe(tables, id) {
             return [grade, { product, rewards: [{ itemtype: 3, itemid: outputId, itemnum: 1 }] }]
         }),
     )
+    const requirements = cookingMaterialRequirements(tables, row)
+    const product = variants.values().next().value.product
+    // One queue entry uses the base recipe's work budget. Reject grade variants
+    // with different work/gates instead of silently charging a different cost.
+    for (const variant of variants.values())
+        for (const field of [
+            'type',
+            'group',
+            'time',
+            'satietyScore',
+            'numberLimit',
+            'unlockCondition',
+            'isNeedPet',
+            'notReleased',
+        ])
+            ensure(
+                (variant.product[field] ?? 0) === (product[field] ?? 0),
+                'Cooking grade variants disagree on queue rules',
+                ErrorCode.GameConfig,
+            )
+    return { id, variants, requirements, product }
+}
+
+// Both the cooking request and wishlist follow GetAllNeedMaterial:
+// the quality-bearing slots come before the other ingredients.
+export function cookingMaterialRequirements(tables, row) {
     const requirements = []
     for (const [field, calculate] of [
         ['calculateNeedMaterial', true],
@@ -112,26 +138,7 @@ export function cookingRecipe(tables, id) {
         }
     }
     ensure(requirements.length > 0 && requirements.length <= 4, 'Invalid cooking material slots', ErrorCode.GameConfig)
-    const product = variants.values().next().value.product
-    // One queue entry uses the base recipe's work budget. Reject grade variants
-    // with different work/gates instead of silently charging a different cost.
-    for (const variant of variants.values())
-        for (const field of [
-            'type',
-            'group',
-            'time',
-            'satietyScore',
-            'numberLimit',
-            'unlockCondition',
-            'isNeedPet',
-            'notReleased',
-        ])
-            ensure(
-                (variant.product[field] ?? 0) === (product[field] ?? 0),
-                'Cooking grade variants disagree on queue rules',
-                ErrorCode.GameConfig,
-            )
-    return { id, variants, requirements, product }
+    return requirements
 }
 
 export function cookingSelection(recipe, items) {
