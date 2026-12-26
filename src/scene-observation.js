@@ -173,9 +173,10 @@ export function sceneObservation(game, session, now, ms, canReuse = true) {
                       before.some((p) => !calendarNotices.has(game.protocol.byId.get(p.id)?.name))
                     : canReuse
                       ? extra !== 0
-                      : extra !== 1 ||
-                        before.length !== 1 ||
-                        before[0].id !== game.protocol.byName.get('CSProtoWorldEcologySync').id)
+                      : extra !== 0 &&
+                        (extra !== 1 ||
+                            before.length !== 1 ||
+                            before[0].id !== game.protocol.byName.get('CSProtoWorldEcologySync').id))
         },
         reuse(prior, source) {
             if (prior?.owner !== window.key) {
@@ -188,7 +189,7 @@ export function sceneObservation(game, session, now, ms, canReuse = true) {
                     quiet(game, session, source, window.entry.now, now, ms, this)
                 return false
             }
-            if (!canReuse && !stableEcology(game.tables, source)) return false
+            if (!canReuse && !stableEcology(game.tables, source, now)) return false
             if (prior.now === now) return true
             return !!source && quiet(game, session, source, prior.now, now, ms, this)
         },

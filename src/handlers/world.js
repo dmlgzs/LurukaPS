@@ -1,6 +1,7 @@
 import { repairWorldVirtualStates } from '../world-virtual-state.js'
 import { refreshRandomHabitats } from '../world-random-habitats.js'
 import { retireDepartedEcology } from '../ecology-scene.js'
+import { publishSceneEcology } from './ecology.js'
 import { refreshWorldEnemyRespawns } from '../world-enemy-respawn.js'
 import { reconcileTaskRangeSignals } from '../task-range-signals.js'
 import { requestStateWrite } from '../request-writes.js'
@@ -330,7 +331,10 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!s.sharedTeamRun && s.worldHabitatRuntime?.map_id === w.map_id)
             c.push('CSProtoDayWeatherSync', { weather: w.weather ?? 0 })
         if (!c.combatSnapshotsHandled) pushSceneMode(c)
-        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) publishWorldCampaignClock(c)
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) {
+            publishSceneEcology({ ...c, pushBefore: c.push })
+            publishWorldCampaignClock(c)
+        }
         if (!c.combatSnapshotsHandled || bossBorn || normalBorn) {
             // 9103 can discard the client's nonbattle EntitySyncBlock cache.
             // Restore destination state after that packet, in the same stream.

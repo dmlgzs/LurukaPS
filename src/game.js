@@ -353,7 +353,7 @@ import { checkpointSnapshot } from './world-checkpoints.js'
 import { recoverInitialDungeonKills } from './task-kills.js'
 import { registerAIControl, clientAIReports } from './handlers/ai-control.js'
 import { retireCapturedEnemy } from './handlers/world-combat.js'
-import { registerEcology } from './handlers/ecology.js'
+import { publishSceneEcology, registerEcology } from './handlers/ecology.js'
 import { registerMall } from './handlers/mall.js'
 import { registerNovicePack, prepareNovicePack, notifyNovicePack } from './novice-pack.js'
 import {
@@ -4145,6 +4145,14 @@ export class Game {
         // This removes both the entry-wide write watcher and a second pass on
         // the first ordinary request; no work is moved into another request.
         const achievementSlot = Symbol('achievement')
+        const ecologyPackets = []
+        publishSceneEcology({
+            state,
+            now,
+            tables: this.tables,
+            randomInt: this.rng,
+            pushBefore: (name, value) => ecologyPackets.push(this.packet(name, value)),
+        })
         const packets = [
             this.packet('CSProtoEnterGameCallbackStart', {
                 reconnect: !!r.reconnect,
@@ -4164,6 +4172,7 @@ export class Game {
             ...personalBuffFrames(medicineCleanupPayload(state, true)).map((value) =>
                 this.packet('CSProtoWorldBuffSync', value),
             ),
+            ...ecologyPackets,
             this.packet(
                 id,
                 {

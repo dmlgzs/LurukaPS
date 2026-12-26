@@ -32,7 +32,7 @@ function hour(tables) {
     }
     return calendar.get(tables)
 }
-function nextBoundary(tables, time) {
+export function nextWorldDailyBoundary(tables, time) {
     const reset = hour(tables)
     if (reset === null) return null
     const offset = zone - reset * 3600,
@@ -85,7 +85,7 @@ function deadline(tables, record, now) {
     if (explicit && (!time || explicit > time)) return explicit
     // An undated legacy completion cannot be backdated. Its next known daily
     // boundary is safe: preserve its claims today, then regenerate normally.
-    return nextBoundary(tables, time ?? now)
+    return nextWorldDailyBoundary(tables, time ?? now)
 }
 function writeClock(state, next) {
     const old = clock(state)

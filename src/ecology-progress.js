@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import timeoutPolicy from '../configs/ecology-timeout-policy.json' with { type: 'json' }
+import repeatPolicy from '../configs/ecology-repeat-policy.json' with { type: 'json' }
 import { discardDepartedEcologyStep } from './ecology-scene.js'
 
 ensure(
@@ -8,6 +9,37 @@ ensure(
     'Invalid ecology timeout policy',
     ErrorCode.GameConfig,
 )
+
+ensure(
+    repeatPolicy.version === 1 &&
+        repeatPolicy.source === 'LOCAL' &&
+        typeof repeatPolicy.enabled === 'boolean' &&
+        repeatPolicy.cooldown === 'world_eep.cd-seconds-after-claim' &&
+        repeatPolicy.limit === 'world_eep.repeatLimit-successful-claims-zero-unlimited',
+    'Invalid ecology repeat policy',
+    ErrorCode.GameConfig,
+)
+
+// Legacy saves have a single paid receipt. triggertimes also counts abandoned attempts.
+export function repeatableClaims(row, event, progress, now) {
+    if (
+        !repeatPolicy.enabled ||
+        event.status !== 1 ||
+        progress?.claimed !== true ||
+        event.id !== row.id ||
+        progress.template_id !== event.template_id ||
+        !Number.isSafeInteger(progress.claimed_at) ||
+        progress.claimed_at < 0 ||
+        !Number.isSafeInteger(row.cd) ||
+        row.cd < 0 ||
+        now < progress.claimed_at + row.cd ||
+        !Number.isSafeInteger(row.repeatLimit) ||
+        row.repeatLimit < 0
+    )
+        return 0
+    const count = progress.claim_count === undefined ? 1 : progress.claim_count
+    return Number.isSafeInteger(count) && count > 0 && (row.repeatLimit === 0 || count < row.repeatLimit) ? count : 0
+}
 
 export function ecologyEvent(c, id) {
     const config = c.tables.find('world_eep', id)
@@ -77,6 +109,8 @@ export function ecologyEvent(c, id) {
             progress.terminal_reports <= 2 &&
             typeof progress.ready === 'boolean' &&
             typeof progress.claimed === 'boolean' &&
+            (progress.claim_count === undefined ||
+                (Number.isSafeInteger(progress.claim_count) && progress.claim_count > 0)) &&
             (progress.started_at === undefined ||
                 (Number.isSafeInteger(progress.started_at) && progress.started_at >= 0)),
         'Invalid saved ecology progress receipt',
@@ -123,6 +157,7 @@ export function sweepExpiredEcology(c) {
     // packet, then let the stable refresh publish the reset event snapshot.
     if (expired.length)
         c.pushBefore('CSProtoWorldEcologySync', { event_data: [], del_event: expired, group_data: [], del_group: [] })
+    return expired.length > 0
 }
 export function advanceEcology(c, request) {
     if (discardDepartedEcologyStep(c, request)) return {}

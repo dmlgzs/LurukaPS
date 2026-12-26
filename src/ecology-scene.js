@@ -37,6 +37,7 @@ export function retireDepartedEcology(c) {
     if (!removed.length) return
     if (retired.length) transition.ecology_ids = [...new Set([...(transition.ecology_ids ?? []), ...retired])]
     c.state.ecology = { ...ecology, visible: remaining }
+    delete c.state.ecology.next_group_at
     c.push('CSProtoWorldEcologySync', deleted(removed))
 }
 

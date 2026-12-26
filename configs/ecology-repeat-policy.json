@@ -1,0 +1,8 @@
+{
+    "version": 1,
+    "source": "LOCAL",
+    "enabled": true,
+    "cooldown": "world_eep.cd-seconds-after-claim",
+    "limit": "world_eep.repeatLimit-successful-claims-zero-unlimited",
+    "TODO": "核实官服首次领奖至再次刷新的时间、累计上限周期和分组更新时间。只认明确的领取回执，未领取事件不重开，独立的尝试超时策略保持关闭。"
+}
