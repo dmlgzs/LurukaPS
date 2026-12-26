@@ -9,6 +9,9 @@ import { ranchItem, ranchStoreItems, ranchItemSlots } from './ranch-items.js'
 export function ranchStoredSlots(stores, tables) {
     return ranchStoreItems(tables, stores).reduce((count, item) => count + ranchItemSlots(item), 0)
 }
+// HomeStoreModule_Satiety.IsWorkPause checks both the canteen and workPause.
+// A zero wire balance by itself can still represent a positive fraction.
+const harvestPaused = (pet) => pet.work_pause || pet.canteen_id > 0
 // Both a single 6161 and an offline batch must stop at the first drop that
 // does not fit. Only the affected stack can change the number of used cells.
 function transferToStorage(tables, state, ranch, pet, drops) {
@@ -18,6 +21,11 @@ function transferToStorage(tables, state, ranch, pet, drops) {
             pet.capacity_id === ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_ATTRIBUTE'),
         'Ranch has no active harvesting worker',
         ErrorCode.BuildPetAutoWorkInvalid,
+    )
+    ensure(
+        !harvestPaused(pet),
+        'Ranch harvesting worker is paused',
+        pet.work_pause && pet.satiety_val === 0 ? ErrorCode.BuildPetSatietyIsNotEnough : ErrorCode.NeedPet,
     )
     const limit = ranchCatalog(tables).levels.get(ranch.lv)?.storageLimit
     ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid ranch storage capacity', ErrorCode.GameConfig)
@@ -76,7 +84,7 @@ export function storeRanchDropsInBackground(tables, state, now) {
     for (const { block_id, harvest_pet, drops } of Object.values(state.home?.ranches ?? {})) {
         if (!drops.length || harvest_pet === '0') continue
         const pet = findActor(petView(state), harvest_pet)
-        if (pet?.work_status !== 6 || pet.work_build !== block_id || pet.work_pause) continue
+        if (pet?.work_status !== 6 || pet.work_build !== block_id || harvestPaused(pet)) continue
         for (;;) {
             const draft = writableRanch(state, block_id)
             if (!transferToStorage(tables, state, draft, pet, draft.drops)) break

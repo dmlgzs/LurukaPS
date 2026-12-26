@@ -19,6 +19,46 @@ function produce(f, gather = true) {
 }
 const auto = (f, guid) => f.call('RanchPetAutoGetReward', { block_id: 201, reward_guid: guid })
 
+test('6161 respects a real food pause while 6160 remains available and its receipt suppresses late pickup', () => {
+    const f = ranchFixture('ranch-paused-pickup', { automation: true, layoutVersion: 5 })
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            Object.assign(
+                s.pets.find((p) => p.guid === f.pets[1]),
+                {
+                    satiety_val: 1,
+                    labor_infos: [{ labor_id: 9, labor_grade: 1 }],
+                },
+            )
+        })
+        f.assign()
+        f.assign(f.pets[1], 0, 2)
+        f.elapse(f.productionPeriod())
+        f.game.tick(f.session.id, f.session)
+        const before = structuredClone(f.state())
+        const worker = before.pets.find((p) => p.guid === f.pets[1])
+        assert.equal(worker.satiety_val, 0)
+        assert.equal(worker.work_pause, true)
+        const [drop] = before.home.ranches[201].drops
+        assert(drop)
+        assert.throws(() => auto(f, drop.guid), { code: ErrorCode.BuildPetSatietyIsNotEnough })
+        assert.deepEqual(f.state(), before)
+        const amount = () =>
+            f
+                .state()
+                .player.sbag_infos.items.filter((i) => i.itemid === drop.item.itemid)
+                .reduce((n, i) => n + i.itemnum, 0)
+        const initial = amount()
+        f.call('RanchPlayerGetReward', { block_id: 201, reward_guids: [drop.guid] })
+        assert.equal(amount(), initial + drop.item.itemnum)
+        auto(f, drop.guid)
+        assert.equal(amount(), initial + drop.item.itemnum)
+        assert.deepEqual(f.state().home.ranches[201].stores, [])
+    } finally {
+        f.close()
+    }
+})
+
 test('6161 transfers ground loot into ranch storage without granting the player inventory', () => {
     const f = ranchFixture('ranch-auto')
     try {
