@@ -2,6 +2,80 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { storedPlayer } from './stored-player-fixture.js'
+import { createEggs } from '../src/eggs.js'
+import { MailOperationCode } from '../src/mailbox.js'
+
+test('full egg inventory defers only the affected mail and a fresh 5906 receives its complete reward once', () => {
+    const f = petModelFixture('mail-egg-limit')
+    const read = (packets, id) =>
+        f.protocol.decode(f.protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
+    const limit = Number(f.tables.get('game').find((r) => r.title === 'PET_EGG_LIMITS').value)
+    const blocked = '9007199254740994'
+    const gold = (itemnum) => ({ itemtype: 10, itemid: 2, itemnum })
+    const mail = (guid, rewards) => ({
+        guid,
+        createtm: f.game.clock() - 1,
+        effecttm: 86400,
+        title: '',
+        content: '',
+        sender_id: '',
+        read: false,
+        fetch: false,
+        collect: false,
+        reward: { rewards },
+    })
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            for (const row of s.mail) row.read = row.fetch = true
+            createEggs(f.tables, s, 50001001, limit - (s.petEggs?.length ?? 0), () => 0)
+            s.mail.push(
+                mail(blocked, [gold(11), { itemtype: 14, itemid: 50001001, itemnum: 1 }]),
+                mail('9007199254740995', [gold(7)]),
+            )
+        })
+        // Establish the client's real inventory baseline after seeding the
+        // full bag. No old rows should need to be sent with the new egg.
+        const session = {}
+        const call = (name, data) => f.call(name, data, session)
+        const login = call('EnterGame', { open_id: f.name })
+        assert.equal(read(login, 6518).egg_infos.eggs.length, limit)
+        call('GetMailboxSummary')
+        const before = f.state()
+        const claimAll = call('StartMailClaimAll', { request_seq: '1' })
+        const end = read(claimAll, 5909)
+        assert.equal(end.summary_code, MailOperationCode.ClaimPartialCapacityFull)
+        assert.equal(end.results.find((r) => r.mail_id === blocked).code, MailOperationCode.ClaimCapacityFull)
+        assert.equal(f.state().mail.find((r) => r.guid === blocked).fetch, false)
+        assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold + 7)
+        assert.equal(f.state().nextEggGuid, before.nextEggGuid)
+        assert(!claimAll.some((p) => p.id === 6518))
+        const single = (n) =>
+            call('MailClaim', {
+                selector: 1,
+                mails: [{ mail_id: blocked }],
+                request_id: Buffer.alloc(16, n).toString('base64'),
+            })
+        assert.equal(read(single(1), 5906).code, MailOperationCode.ClaimCapacityFull)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.petEggs.pop()
+        })
+        const retried = single(2)
+        const response = read(retried, 5906)
+        assert.equal(response.code, MailOperationCode.Ok)
+        const { eggs } = read(retried, 6518).egg_infos
+        assert.equal(eggs.length, 1)
+        const egg = eggs[0]
+        assert.equal(egg.configid, 50001001)
+        assert.equal(String(egg.guid), response.results[0].rewards.rewards.find((r) => r.itemtype === 14).guid)
+        assert(retried.findIndex((p) => p.id === 6518) < retried.findIndex((p) => p.id === 5906))
+        assert.deepEqual(read(single(2), 5906), response)
+        assert.equal(f.state().petEggs.length, limit)
+        assert.equal(f.state().nextEggGuid, before.nextEggGuid + 1)
+        assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold + 18)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('mail attachment drafts publish changed books and saddles once and discard failed notifications', () => {
     const f = petModelFixture('mail-profile-ledgers'),

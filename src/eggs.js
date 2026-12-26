@@ -61,7 +61,8 @@ export function createEggs(tables, state, id, count, rng = randomInt, constraint
     const limit = Number(tables.get('game').find((r) => r.title === 'PET_EGG_LIMITS')?.value)
     ensure(Number.isInteger(limit) && limit > 0, 'Invalid egg capacity', ErrorCode.GameConfig)
     state.petEggs ??= []
-    ensure(Number.isInteger(count) && count > 0 && state.petEggs.length + count <= limit, 'Pet egg bag is full')
+    ensure(Number.isSafeInteger(count) && count > 0, 'Invalid egg quantity')
+    ensure(state.petEggs.length + count <= limit, 'Pet egg bag is full', ErrorCode.PetEggBagFull)
     const existingMax = state.petEggs.reduce((n, e) => Math.max(n, e.guid), 0)
     let next = Math.max(state.nextEggGuid || 1, existingMax + 1)
     ensure(Number.isSafeInteger(next) && next + count - 1 <= 0xffffffff, 'Egg GUID space exhausted')
