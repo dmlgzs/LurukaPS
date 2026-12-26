@@ -11,6 +11,48 @@ export class MallCatalog {
         this.pay = new Map(tables.get('mall_pay_goods').map((x) => [x.goodsId, mallTableRow('mall_pay_goods', x)]))
         this.diamond = new Map(tables.get('mall_goods').map((x) => [x.goodsId, x]))
     }
+    rechargeSnapshot(state) {
+        // ShopStore.HandleGetRechargeDiamondInfo clears the cache and zips
+        // both lists by index. Unpurchased products still need a zero time.
+        if (!this.rechargeIds) {
+            const rows = this.tables.get('mall_recharge_diamond').toSorted((a, b) => b.order - a.order)
+            const ids = rows.map((r) => r.purchaseSdkID)
+            ensure(
+                new Set(ids).size === ids.length &&
+                    rows.every(
+                        (r) =>
+                            Number.isSafeInteger(r.order) &&
+                            Number.isSafeInteger(r.purchaseSdkID) &&
+                            r.purchaseSdkID > 0 &&
+                            this.tables.find('purchase_sdk', r.purchaseSdkID),
+                    ),
+                'Invalid recharge catalogue',
+                ErrorCode.MallConfigError,
+            )
+            this.rechargeIds = ids
+        }
+        const times = new Map()
+        const records = state.mall?.recharges ?? []
+        ensure(Array.isArray(records), 'Malformed recharge history', ErrorCode.GameConfig)
+        for (const row of records) {
+            const id = row?.purchase_sdk_id
+            if (!this.rechargeIds.includes(id)) continue
+            const raw = row.first_recharge_time
+            ensure(
+                !times.has(id) &&
+                    (typeof raw === 'string' || Number.isSafeInteger(raw)) &&
+                    /^(0|[1-9]\d*)$/.test(String(raw)) &&
+                    BigInt(raw) <= 0xffffffffffffffffn,
+                'Invalid first recharge time or duplicate product',
+                ErrorCode.GameConfig,
+            )
+            times.set(id, String(raw))
+        }
+        return {
+            purchase_sdk_id_list: [...this.rechargeIds],
+            first_recharge_time_list: this.rechargeIds.map((id) => times.get(id) ?? '0'),
+        }
+    }
     goods(isPay, id, state, now) {
         const row = (isPay ? this.pay : this.diamond).get(id)
         ensure(row, 'Unknown mall goods')

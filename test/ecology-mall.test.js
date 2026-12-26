@@ -117,6 +117,11 @@ test('mall list queries join the actual goods catalog and expose level locks', (
 test('mall refresh counters follow periods and recharge queries do not manufacture purchases', () => {
     const f = fixture()
     try {
+        const initial = structuredClone(f.store.load(f.session.id))
+        const fresh = f.call('PlayerMallGetRechargeDiamond')[0].data
+        assert.deepEqual(fresh.purchase_sdk_id_list, [2006, 2005, 2004, 2003, 2002, 2001])
+        assert.deepEqual(fresh.first_recharge_time_list, Array(6).fill('0'))
+        assert.deepEqual(f.store.load(f.session.id), initial)
         const catalog = new MallCatalog(tables),
             now = 1800000000,
             daily = catalog.goods(false, 20301, f.state(), now)
@@ -131,10 +136,11 @@ test('mall refresh counters follow periods and recharge queries do not manufactu
         assert.equal(catalog.goods(false, 20301, f.state(), now).curr_purchase_num, 1)
         assert.equal(catalog.goods(false, 20301, f.state(), Number(daily.reset_time)).curr_purchase_num, 0)
         const recharge = f.call('PlayerMallGetRechargeDiamond')[0].data
-        assert.deepEqual(recharge.purchase_sdk_id_list, [2001])
-        assert.deepEqual(recharge.first_recharge_time_list, ['9007199254740993'])
+        assert.deepEqual(recharge.purchase_sdk_id_list, fresh.purchase_sdk_id_list)
+        assert.deepEqual(recharge.first_recharge_time_list, ['0', '0', '0', '0', '0', '9007199254740993'])
+        assert.equal(f.state().mall.recharges.length, 1)
         assert.equal(recharge.rewards, undefined)
-        assert.equal(f.call('GetRechargePopupData')[0].data.popup_id, 0)
+        assert.equal(f.call('GetRechargePopupData').find((p) => p.id === 18048).data.popup_id, 0)
     } finally {
         f.store.close()
     }

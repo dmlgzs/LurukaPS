@@ -102,13 +102,7 @@ export function registerMall(on, tables) {
         diamond_shop_id: r.diamond_shop_id ?? 0,
         diamond_goods_list: catalog.list(false, r.diamond_shop_id, 0, c.state, c.now),
     }))
-    on('PlayerMallGetRechargeDiamond', (c) => {
-        const records = c.state.mall?.recharges ?? []
-        return {
-            purchase_sdk_id_list: records.map((r) => r.purchase_sdk_id),
-            first_recharge_time_list: records.map((r) => String(r.first_recharge_time)),
-        }
-    })
+    on('PlayerMallGetRechargeDiamond', (c) => catalog.rechargeSnapshot(c.state))
     on('GetRechargePopupData', (c) => takeRechargePopup(c.state))
     on('MallReddotSet', (c, r) => {
         const dots = mallReddotUpdate(catalog, c.state.mall?.reddots, r, c.now)

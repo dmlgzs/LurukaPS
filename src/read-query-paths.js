@@ -16,6 +16,7 @@ export const readOnlyQueryNames = new Set([
     'SCProtoDynamicObjInfosReq',
     'CSProtoShopInfoReq',
     'CSProtoListShopArrayItems',
+    'CSProtoPlayerMallGetRechargeDiamond',
     'CSProtoGachaHistory',
 ])
 export const mailboxQueryNames = new Set(['CSProtoGetMailboxSummary', 'CSProtoListMails', 'CSProtoSyncMailbox'])

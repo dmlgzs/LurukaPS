@@ -116,7 +116,11 @@ test('order deduplication and consumed delivery popups survive database restart'
         assert(popup.popup_id > 0)
         assert.equal(popup.recharge_diamond.purchase_sdk_id, 2001)
         assert.equal(f.call('GetRechargePopupData')[0].data.popup_id, 0)
-        assert.equal(f.call('PlayerMallGetRechargeDiamond')[0].data.purchase_sdk_id_list[0], 2001)
+        const listing = f.call('PlayerMallGetRechargeDiamond')[0].data
+        const index = listing.purchase_sdk_id_list.indexOf(2001)
+        assert(index >= 0)
+        assert.equal(listing.first_recharge_time_list[index], String(f.state().mall.recharges[0].first_recharge_time))
+        assert.equal(listing.first_recharge_time_list.filter((time) => time !== '0').length, 1)
     } finally {
         f.store.close()
         assert(dir.startsWith(path.join(os.tmpdir(), 'azur-orders-')))
