@@ -168,8 +168,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         markAchievementSource(c.state, 'hero-rank')
         hero.hero_rank = next.rank
         hero.rune_ids = Array(next.slots).fill(0)
-        syncPlayer({ ...c, push: c.pushBefore }, { heros_info: { heros: [hero] } })
-        syncBattle({ ...c, push: c.pushBefore })
+        c.heroGrowth = { guid: hero.guid, attributesChanged: true }
         return { atrrs: next.attrs, skills: [] }
     })
     on('GradeUpHero', (c, r) => {
@@ -179,9 +178,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         spend(c.state, next.costs, 0, c.now)
         const rewards = grantRewards(c.tables, c.state, parseRewards(next.reward))
         hero.hero_grade = next.grade
-        const before = { ...c, push: c.pushBefore }
-        syncPlayer(before, { heros_info: { heros: [hero] } })
-        syncBattle(before)
+        c.heroGrowth = { guid: hero.guid, attributesChanged: true }
         return { rewards, src: rewardSource(c.tables, 'heroGradeUpgrade') }
     })
     on('LvUpSkill', (c, r) => {
@@ -198,8 +195,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         spend(c.state, bag, upgrade.gold, c.now)
         upgrade.levels[upgrade.slot] = upgrade.nextLevel
         hero.system_skill_levels = upgrade.levels
-        syncPlayer({ ...c, push: c.pushBefore }, { heros_info: { heros: [hero] } })
-        syncBattle({ ...c, push: c.pushBefore })
+        c.heroGrowth = { guid: hero.guid, attributesChanged: true, skillsOnly: true }
         return {}
     })
     on('HeroRankReward', (c, r) => {
@@ -529,8 +525,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         }
         spend(c.state, bag, 0, c.now)
         for (const slot of fresh) h.rune_ids[slot] = runes[slot].id
-        syncPlayer({ ...c, push: c.pushBefore })
-        syncBattle({ ...c, push: c.pushBefore })
+        c.heroGrowth = { guid: h.guid, attributesChanged: true }
         const system = String(c.tables.find('hero', h.conf_id).skillSystem).split('|').map(Number)
         return {
             atrrs: [...attrs].map(([attr_id, attr_val]) => ({ attr_id, attr_val })),

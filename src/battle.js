@@ -633,11 +633,13 @@ export function syncBattle(
 // Only the owner and pets inheriting that owner's attributes can change.
 // Callers retain the full snapshot on a simultaneous global-source change.
 export function syncHeroGrowthBattle(c) {
-    const { guid, attributesChanged } = c.heroGrowth
+    const { guid, attributesChanged, skillsOnly } = c.heroGrowth
     if (!attributesChanged) return
     const actorIds = new Set([guid])
-    for (const pet of linkedPets(petView(c.state))) if (pet.hero_id === guid) actorIds.add(pet.guid)
-    for (const pet of temporaryPets(c.state)) if (pet.hero_id === guid) actorIds.add(pet.guid)
+    if (!skillsOnly) {
+        for (const pet of linkedPets(petView(c.state))) if (pet.hero_id === guid) actorIds.add(pet.guid)
+        for (const pet of temporaryPets(c.state)) if (pet.hero_id === guid) actorIds.add(pet.guid)
+    }
     syncBattle(c, { actorIds, refreshActorIds: actorIds })
 }
 
