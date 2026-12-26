@@ -89,6 +89,7 @@ import { notifyActive } from '../daily-active.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
 import { playerDamageSourceMatcher } from '../damage-owner.js'
 import { advanceEntrustCombat } from './entrust.js'
+import { entrustDamageSnapshot } from '../entrust.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat } from '../cult-trial.js'
@@ -685,6 +686,16 @@ export function registerCombat(on) {
                     if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
                         const pack = c.tables.find('enemy_pack', definition.pack_id)
                         if (pack && pack.ECampType !== 2) {
+                            // 9590 separates BOSS (1) from Elite (2). Only the
+                            // accepted HP loss belongs to the player's total.
+                            if (
+                                entrustRun &&
+                                pack.specialCreateType !== 1 &&
+                                c.tables.find('enemy', definition.config_id)?.enemyType === 1
+                            )
+                                entrustRun.boss_damage_total = String(
+                                    BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
+                                )
                             const overlimit = overlimitDamageElement(c, hurt)
                             if (overlimit !== null)
                                 overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)
@@ -1165,9 +1176,7 @@ export function registerCombat(on) {
         settleStoryCampaignScene(c)
         if (entrustDamageChanged && entrustRun.last_damage_sync_at !== c.now) {
             entrustRun.last_damage_sync_at = c.now
-            c.push('SCProtoMultiCampaignPlayerDmgInfoSync', {
-                info: [{ player_id: c.id, sum_dmg: entrustRun.damage_total }],
-            })
+            c.push('SCProtoMultiCampaignPlayerDmgInfoSync', entrustDamageSnapshot(c.state, c.id))
         }
     }
     on('BattleInfoReduce', (c, r) => {

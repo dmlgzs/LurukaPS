@@ -656,6 +656,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
             star: 0,
             hero_deaths: 0,
             damage_total: '0',
+            boss_damage_total: '0',
             start_time: c.now,
             return_world: active?.return_world ?? {
                 map_id: w.map_id,

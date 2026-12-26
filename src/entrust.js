@@ -429,7 +429,10 @@ export function entrustChestSnapshot(tables, state) {
 }
 
 export function entrustDamageSnapshot(state, accountId) {
-    return { info: [{ player_id: accountId, sum_dmg: state.entrust?.run?.damage_total ?? '0' }] }
+    const run = state.entrust?.run
+    return {
+        info: [{ player_id: accountId, sum_dmg: run?.damage_total ?? '0', boss_dmg: run?.boss_damage_total ?? '0' }],
+    }
 }
 
 export function entrustCorpseSnapshot(state, objects) {
