@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { repairMountSelection, mountSelection, requireWheelSlotEditable } from './mounts.js'
 import { readDraftField } from './dirty-rows.js'
+import { requirePlayerOutOfBattle } from './player-battle-state.js'
 
 const uint = (n) => Number.isInteger(n) && n > 0 && n <= 0xffffffff
 const validGuid = (id) => typeof id === 'string' && /^[1-9]\d*$/.test(id) && BigInt(id) < 1n << 64n
@@ -119,6 +120,7 @@ export function registerVehicles(on) {
         if (repairMountSelection(c.tables, c.state)) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
     }
     on('SetVehicleRoulettePos', (c, r) => {
+        requirePlayerOutOfBattle(c, 1018)
         vehicleSnapshot(c.tables, c.state)
         const vehicle = ownedVehicle(c.tables, c.state, r.guid),
             pos = r.pos ?? 0
@@ -139,6 +141,7 @@ export function registerVehicles(on) {
         return {}
     })
     on('RemoveVehicleRoulettePos', (c, r) => {
+        requirePlayerOutOfBattle(c, 1018)
         vehicleSnapshot(c.tables, c.state)
         const pos = r.u32 ?? 0
         ensure(

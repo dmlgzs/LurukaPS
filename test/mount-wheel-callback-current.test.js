@@ -3,6 +3,46 @@ import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('1018 freezes both wheel editors during combat and permits each independent slot after exit', () => {
+    const f = petModelFixture('mount-wheel-combat')
+    try {
+        f.call('GMCommands', {
+            cmds: [
+                modelCommand('give', [25, 500022, 1]),
+                modelCommand('give', [5, 500022, 1]),
+                modelCommand('give', [41, 500930, 1]),
+            ],
+        })
+        const pet = f.state().pets.find((p) => p.config_id === 500022)
+        const vehicle = f.state().vehicles.find((v) => v.conf_id === 500930)
+        const setPet = (pos) => f.call('PetSetRoulettePos', { guid: pet.guid, pos })
+        const setVehicle = (pos) => f.call('SetVehicleRoulettePos', { guid: vehicle.guid, pos })
+        const removePet = () => f.call('PetRemoveRoulettePos', { u32: 1 })
+        const removeVehicle = () => f.call('RemoveVehicleRoulettePos', { u32: 1 })
+        setPet(1)
+        setVehicle(1)
+        const enemy = ((3n << 56n) | 12345n).toString()
+        f.call('ObjHatredIncSync', {
+            inc: true,
+            info: { id: enemy, target_obj_ids: [], player_obj_ids: [f.session.id] },
+        })
+        const before = structuredClone(f.state())
+        const blocked = { code: ErrorCode.PlayerInFight, message: f.tables.find('fight_prohibit', 1018).words }
+        assert.throws(() => setPet(2), blocked)
+        assert.throws(() => setVehicle(2), blocked)
+        assert.throws(removePet, blocked)
+        assert.throws(removeVehicle, blocked)
+        assert.deepEqual(f.state(), before)
+        f.call('HatredResetToHomeSync', { obj_id: enemy })
+        removePet()
+        assert.equal(f.state().mountRideId, vehicle.guid)
+        removeVehicle()
+        assert.equal(f.state().mountRideId, '0')
+    } finally {
+        f.store.close()
+    }
+})
+
 test('6560 uses the shared saddle key and 6561 protects the actual rider before publishing only edited slots', () => {
     const f = petModelFixture('saddle-shared-wheel')
     try {

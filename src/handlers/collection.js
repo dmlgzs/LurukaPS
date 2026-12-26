@@ -264,6 +264,7 @@ export function registerCollection(on) {
         return {}
     })
     function wheelOccupant(c, pos) {
+        requirePlayerOutOfBattle(c, 1018)
         ensure(Number.isInteger(pos) && pos >= 1 && pos <= 8, 'Invalid roulette position', ErrorCode.PetRoulettePosFail)
         const entries = petView(c.state).filter((p) => p.roulette_pos === pos)
         ensure(entries.length <= 1, 'Ambiguous mount wheel slot', ErrorCode.PetRoulettePosLimit)
