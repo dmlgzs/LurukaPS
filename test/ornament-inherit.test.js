@@ -5,6 +5,7 @@ import { createCustomOrnaments } from '../src/ornaments.js'
 import { ornamentInheritPlan } from '../src/ornament-inherit.js'
 import { ornamentAttributes } from '../src/hero-equipment.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { syncCurrencyMirrors } from '../src/currency.js'
 
 function fixture(name) {
     const f = ornamentFixture(name)
@@ -14,6 +15,7 @@ function fixture(name) {
         s.ornaments[0].quality = 1
         s.ornaments[1].quality = 4
         s.player.basic_info.gold = 200000
+        syncCurrencyMirrors(s.player)
     })
     const [current, candidate] = f.state().ornaments
     return { ...f, request: { target_quality_guid: candidate.guid, source_quality_guid: current.guid } }
@@ -85,6 +87,8 @@ test('6035 swaps only quality, retains locked/upgraded instances and synchronize
         assert(sync)
         const update = f.protocol.decode(f.protocol.byId.get(6029).rsp, sync.payload)
         assert.deepEqual(update.guid, [])
+        assert.equal(update.ornaments.length, 2)
+        assert(!packets.some((p) => p.id === 6517))
         assert.equal(update.ornaments.find((i) => i.guid === current.guid).quality, 4)
         assert.equal(update.ornaments.find((i) => i.guid === candidate.guid).quality, 1)
         assert(packets.slice(0, ack).some((p) => p.id === f.protocol.byName.get('CSProtoHeroAttrInfoSync').id))
@@ -128,7 +132,13 @@ test('bad selections, ownership, quality and worn candidates fail without spendi
                     change: (s) => (s.player.heros_info.heros[0].oguid = [s.ornaments[1].guid]),
                     code: ErrorCode.EquipOrnament,
                 },
-                { change: (s) => (s.player.basic_info.gold = 9999), code: ErrorCode.ItemNotEnough },
+                {
+                    change: (s) => {
+                        s.player.basic_info.gold = 9999
+                        syncCurrencyMirrors(s.player)
+                    },
+                    code: ErrorCode.ItemNotEnough,
+                },
             ]
         for (const c of cases) {
             f.store.transact(f.session.id, 0, (s) => {

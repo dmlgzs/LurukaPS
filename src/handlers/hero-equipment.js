@@ -33,11 +33,11 @@ function ownedHero(state, id) {
     ensure(result, 'Hero not owned', ErrorCode.HeroNotExist)
     return result
 }
-// Battle attributes resolve the spirit through the hero's wguid. Inventory
-// changes are emitted separately and never require an entire player snapshot.
-function refreshSoulOwners(c, item) {
+// Battle attributes use the hero's slot bindings, not reverse inventory links.
+// Changing the stats of a worn item leaves the hero's profile unchanged.
+function refreshWearers(c, wearsItem) {
     const owners = new Set()
-    for (const hero of heroView(c.state)) if (hero.wguid === item.guid) owners.add(hero.guid)
+    for (const hero of heroView(c.state)) if (wearsItem(hero)) owners.add(hero.guid)
     if (owners.size) c.heroGrowth = { owners, attributesChanged: true, skipHeroProfile: true }
 }
 function counts(rows, fields) {
@@ -118,7 +118,7 @@ function composedRuneCosts(c, itemIds, reserved = new Map()) {
     return costs
 }
 
-export function registerHeroEquipment(on, publishEquipment) {
+export function registerHeroEquipment(on) {
     on('DecomposeSoulEssence', (c, r) => {
         const plan = soulDecomposePlan(c.tables, c.state, r.guids ?? [])
         retainSoulessenceAcquisitions(c.state)
@@ -140,7 +140,7 @@ export function registerHeroEquipment(on, publishEquipment) {
             (item) => !plan.consumed.has(item.guid),
         )
         plan.target.advance = plan.advance
-        refreshSoulOwners(c, plan.target)
+        refreshWearers(c, (hero) => hero.wguid === plan.target.guid)
         return { rewards: [] }
     })
     on('RankUpSoulEssence', (c, r) => {
@@ -284,13 +284,12 @@ export function registerHeroEquipment(on, publishEquipment) {
         // No verified reason_itemnum_change entry exists for this operation.
         return { rewards: { rewards, src: rewardSource(c.tables, 'runeCompose') }, equip: r.equip ?? false }
     })
-    const publishOrnaments = (c, removed = [], changed = c.state.ornaments ?? [], publish = publishEquipment) => {
+    const publishOrnaments = (c, changed, removed = []) => {
         c.state.ornamentRevision = (c.state.ornamentRevision ?? 0) + 1
         requestStateWrite(c.state, 'ornamentRevision')
         const smeltNum = c.state.ornamentSmeltNum || 0
         c.pushBefore('CSProtoUpdateOrnament', { ornaments: changed, guid: removed, smelt_num: smeltNum })
         c.ornamentSync = { revision: c.state.ornamentRevision, smeltNum }
-        publish?.({ ...c, push: c.pushBefore })
     }
     on('SmeltOrnament', (c, r) => {
         // The current global bag UI omits build_guid; its manager only sends
@@ -298,7 +297,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         const plan = ornamentSmeltPlan(c.tables, c.state, r.ornament_guid ?? [])
         c.state.ornaments = c.state.ornaments.filter((item) => !plan.selected.has(item.guid))
         const rewards = grantRewards(c.tables, c.state, plan.rewards)
-        publishOrnaments(c, [...plan.selected])
+        publishOrnaments(c, [], [...plan.selected])
         return { rewards, src: rewardSource(c.tables, 'ornamentSmelt') }
     })
     on('OrnamentInherit', (c, r) => {
@@ -308,7 +307,8 @@ export function registerHeroEquipment(on, publishEquipment) {
         const previous = current.quality
         current.quality = candidate.quality
         candidate.quality = previous
-        publishOrnaments(c)
+        publishOrnaments(c, [current, candidate])
+        refreshWearers(c, (hero) => hero.oguid?.includes(current.guid))
         return {} // Current 6035 response is ProtoNullRsp, not Rewards.
     })
     on('OrnamentGradeUp', (c, r) => {
@@ -327,7 +327,8 @@ export function registerHeroEquipment(on, publishEquipment) {
         c.state.ornaments = c.state.ornaments.filter((item) => !plan.consumed.has(item.guid))
         plan.target.grade = plan.grade
         const rewards = grantRewards(c.tables, c.state, plan.rewards)
-        publishOrnaments(c, [...plan.consumed])
+        publishOrnaments(c, [plan.target], [...plan.consumed])
+        refreshWearers(c, (hero) => hero.oguid?.includes(plan.target.guid))
         return { rewards, src: rewardSource(c.tables, 'ornamentStar') }
     })
     on(
@@ -354,7 +355,8 @@ export function registerHeroEquipment(on, publishEquipment) {
             item = patchEntity(c, 'ornaments', r.u32, { lv: plan.level })
             recordOrnamentEnhancement(c.state, item.guid)
             // The level changes worn attributes, not the hero/soul/pet profiles.
-            publishOrnaments(c, [], [item], syncEquipmentBattle)
+            publishOrnaments(c, [item])
+            syncEquipmentBattle({ ...c, push: c.pushBefore })
             return {}
         },
         { local: true, planSync: true, equipmentAttributes: true, kernel: 'equipment' },
@@ -363,7 +365,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         const hero = ownedHero(c.state, r.hero_id)
         const owners = new Set([hero.guid])
         const changed = moveHeroOrnaments(c, hero, [r.ornament_guid], owners)
-        publishOrnaments(c, [], changed, null)
+        publishOrnaments(c, changed)
         c.heroGrowth = { owners, attributesChanged: true }
         return {}
     })
@@ -371,14 +373,14 @@ export function registerHeroEquipment(on, publishEquipment) {
         const item = c.state.ornaments?.find((entry) => entry.guid === r.guid)
         ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
         item.lock = r.lock ?? false
-        publishOrnaments(c, [], [item], null)
+        publishOrnaments(c, [item])
         return {}
     })
     on('RemoveOrnament', (c, r) => {
         const hero = ownedHero(c.state, r.hero_id)
         const removed = removeHeroOrnaments(c, hero, r)
         if (removed.length) {
-            publishOrnaments(c, [], removed, null)
+            publishOrnaments(c, removed)
             c.heroGrowth = { owners: new Set([hero.guid]), attributesChanged: true }
         }
         return {}
@@ -388,7 +390,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         const owners = new Set([hero.guid])
         const changed = moveHeroOrnaments(c, hero, r.ornament_guids ?? [], owners)
         if (r.soulessence_guid) moveHeroSoul(c, hero, r.soulessence_guid, owners)
-        if (changed.length) publishOrnaments(c, [], changed, null)
+        if (changed.length) publishOrnaments(c, changed)
         if (changed.length || r.soulessence_guid) c.heroGrowth = { owners, attributesChanged: true }
         return {}
     })
@@ -573,7 +575,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         target.exp = total - next.exp_all
         ensure(Number.isSafeInteger(target.exp) && target.exp <= 0xffffffff, 'Soul experience overflow')
         recordLevelUpSuccess(c.state, 'soul', target, previousLevel, next.lv)
-        if (next.lv !== previousLevel) refreshSoulOwners(c, target)
+        if (next.lv !== previousLevel) refreshWearers(c, (hero) => hero.wguid === target.guid)
         return { rewards: [] }
     })
 }

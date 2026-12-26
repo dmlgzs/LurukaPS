@@ -38,7 +38,7 @@ export function registerCollection(on) {
         syncPets(c)
         syncBattle(c)
     }
-    registerHeroEquipment(on, syncEquipment)
+    registerHeroEquipment(on)
     on('SetPetBoxInfo', (c, r) => {
         const item = editPet(c.state, String(r.guid))
         ensure(item, 'Pet not owned', ErrorCode.PetNotExist)

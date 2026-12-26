@@ -25,6 +25,10 @@ function fixture(name) {
 test('6034 blocks a real player hatred relation before consuming donors, currency or granting material refunds', () => {
     const f = fixture('ornament-star-battle-lock')
     try {
+        f.call('MoveOrnament', {
+            hero_id: f.state().player.heros_info.heros[0].guid,
+            ornament_guid: f.request.target_guid,
+        })
         f.call('ObjHatredIncSync', {
             inc: true,
             info: { id: enemy, target_obj_ids: [], player_obj_ids: [f.session.id] },
@@ -36,7 +40,19 @@ test('6034 blocks a real player hatred relation before consuming donors, currenc
         )
         assert.deepEqual(f.state(), before)
         f.call('HatredResetToHomeSync', { obj_id: enemy })
-        f.call('OrnamentGradeUp', f.request)
+        const packets = f.call('OrnamentGradeUp', f.request)
+        const ack = packets.findIndex((p) => p.id === 6034)
+        assert(ack > 0)
+        const updates = packets.slice(0, ack).filter((p) => p.id === 6029)
+        assert.equal(updates.length, 1)
+        const delta = f.protocol.decode(f.protocol.byId.get(6029).rsp, updates[0].payload)
+        assert.deepEqual(delta.guid, f.request.material_guids)
+        assert.deepEqual(
+            delta.ornaments.map((item) => [item.guid, item.grade]),
+            [[f.request.target_guid, 1]],
+        )
+        assert(packets.slice(0, ack).some((p) => p.id === 10006))
+        assert(!packets.some((p) => p.id === 6517))
         assert.equal(f.state().ornaments.find((item) => item.guid === f.request.target_guid).grade, 1)
         assert(f.request.material_guids.every((guid) => !f.state().ornaments.some((item) => item.guid === guid)))
     } finally {

@@ -1,7 +1,5 @@
-import { readTable } from '../src/table-source.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-const currentReturns = readTable('values')
 import { ornamentFixture } from './helpers/ornament-fixture.js'
 import { createCustomOrnaments } from '../src/ornaments.js'
 import { ornamentSmeltPlan } from '../src/ornament-smelt.js'
@@ -25,9 +23,8 @@ function fixture(name, quantity = 3) {
     return f
 }
 
-test('all 143 templates and 808 valid star states follow the current preview without mutating inventory', () => {
-    const f = ornamentFixture('smelt-all-templates'),
-        overrides = new Map(currentReturns.map((r) => [r.id, r.smeltReturn]))
+test('all 147 templates and 836 valid star states follow the current preview without mutating inventory', () => {
+    const f = ornamentFixture('smelt-all-templates')
     try {
         let planned = 0
         for (const config of f.tables.get('accessory')) {
@@ -41,7 +38,7 @@ test('all 143 templates and 808 valid star states follow the current preview wit
                 const level = f.tables.get('accessory_level').find((r) => r.accessoryId === config.id && r.level === 1)
                 const expected = [
                     ...parseRewards(level.return_item),
-                    ...parseRewards(overrides.get(config.id) ?? config.smeltReturn).map((r) => ({
+                    ...parseRewards(config.smeltReturn).map((r) => ({
                         ...r,
                         itemnum: r.itemnum * copies,
                     })),
@@ -52,8 +49,21 @@ test('all 143 templates and 808 valid star states follow the current preview wit
                 planned++
             }
         }
-        assert.equal(planned, 808)
-        assert.equal(currentReturns.length, 51)
+        assert.equal(planned, 836)
+        assert.equal(f.tables.get('accessory').length, 147)
+        const returns = new Map()
+        for (const { smeltReturn } of f.tables.get('accessory'))
+            returns.set(smeltReturn, (returns.get(smeltReturn) ?? 0) + 1)
+        assert.deepEqual(
+            returns,
+            new Map([
+                ['3#353007#5', 96],
+                ['3#353007#2', 26],
+                ['3#302001#15', 10],
+                ['10#2#500', 10],
+                ['3#317001#10', 5],
+            ]),
+        )
         const state = {
             ornaments: [
                 { guid: 1, id: 1010211 },
@@ -88,16 +98,18 @@ test('10205 accepts the actual omitted-building request, returns strengthened an
         const result = f.protocol.decode(f.protocol.byId.get(10205).rsp, packets[ack].payload)
         assert.equal(result.src, 95)
         assert.deepEqual(totals(result.rewards), [
-            ['10:2', 40500],
-            ['10:700', 100],
+            ['10:2', 500],
+            ['10:702', 100],
             ['3:1600031', 2],
-            ['3:302025', 24],
+            ['3:302013', 8],
             ['3:317001', 10],
+            ['3:353007', 15],
         ])
-        assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold + 40500)
+        assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold + 500)
         assert.equal(count(f.state(), 317001), count(before, 317001) + 10)
         assert.equal(count(f.state(), 1600031), count(before, 1600031) + 2)
-        assert.equal(count(f.state(), 302025), count(before, 302025) + 24)
+        assert.equal(count(f.state(), 302013), count(before, 302013) + 8)
+        assert.equal(count(f.state(), 353007), count(before, 353007) + 15)
         assert.deepEqual(
             f.state().ornaments,
             before.ornaments.filter((i) => !guids.includes(i.guid)),
@@ -107,6 +119,9 @@ test('10205 accepts the actual omitted-building request, returns strengthened an
             .filter((p) => p.id === 6029)
             .map((p) => f.protocol.decode(f.protocol.byId.get(6029).rsp, p.payload))
         assert(guids.every((id) => updates.some((u) => u.guid.includes(id))))
+        assert.equal(updates.length, 1)
+        assert.deepEqual(updates[0].ornaments, [])
+        assert(!packets.some((p) => p.id === 6517 || p.id === 10006))
         const syncId = f.protocol.byName.get('CSProtoSyncPlayerData').id
         assert(
             packets
