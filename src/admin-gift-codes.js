@@ -12,7 +12,7 @@ export const giftCodeLevelLimit = (tables) => Math.max(...tables.get('player_lev
 // mail rules; parseMail applies them.
 export function parseGiftCode(tables, input, parseMail) {
     check(input && typeof input === 'object' && !Array.isArray(input), '兑换码内容格式无效')
-    const { code, startsAt = 0, endsAt = 0, minimumLevel = 0 } = input
+    const { code, startsAt = 0, endsAt = 0, minimumLevel = 0, maxRedemptions = 0 } = input
     check(typeof code === 'string' && code, '请填写兑换码')
     check(code.length <= CODE_LENGTH, `兑换码不能超过 ${CODE_LENGTH} 个字符`)
     // Redemption compares the exact text, so an invisible character could never be typed.
@@ -21,6 +21,7 @@ export function parseGiftCode(tables, input, parseMail) {
     check(!endsAt || endsAt > startsAt, '结束时间必须晚于开始时间')
     const maximum = giftCodeLevelLimit(tables)
     check(uint(minimumLevel) && minimumLevel <= maximum, `最低等级应为 0（不限）至 ${maximum}`)
+    check(uint(maxRedemptions), '总次数上限应为 0（不限）至 4294967295 的整数')
     const { sender, title, content, days, rewards } = parseMail(input)
     check(rewards.length, '请至少添加一种奖励')
     return {
@@ -28,28 +29,32 @@ export function parseGiftCode(tables, input, parseMail) {
         starts_at: startsAt,
         ends_at: endsAt,
         minimum_level: minimumLevel,
+        max_redemptions: maxRedemptions,
         mail: { sender, title, content, duration: days * DAY },
         rewards,
     }
 }
 // Same order as redemption; `now` is the game clock.
-function status(row, now) {
+function status(row, now, redeemed) {
     if (!row.enabled) return 'disabled'
     if (row.ends_at && now >= row.ends_at) return 'expired'
-    return now < row.starts_at ? 'pending' : 'active'
+    if (now < row.starts_at) return 'pending'
+    return row.max_redemptions && redeemed >= row.max_redemptions ? 'full' : 'active'
 }
-export function giftCodeView(row, now, find) {
+export function giftCodeView(row, now, redeemed, find) {
     const { sender, title, content, duration } = row.mail
     return {
         id: row.id,
         code: row.code,
         enabled: row.enabled,
         revision: row.revision,
-        status: status(row, now),
+        status: status(row, now, redeemed),
+        redeemed,
         createdAt: row.created_at,
         startsAt: row.starts_at,
         endsAt: row.ends_at,
         minimumLevel: row.minimum_level,
+        maxRedemptions: row.max_redemptions ?? 0,
         sender,
         title,
         content,

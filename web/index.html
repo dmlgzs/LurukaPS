@@ -630,6 +630,17 @@
                                         ><span>结束时间（留空长期有效）</span
                                         ><input name="endsAt" type="datetime-local" step="1"
                                     /></label>
+                                    <label
+                                        ><span>全服总次数上限（0 为不限）</span
+                                        ><input
+                                            name="maxRedemptions"
+                                            type="number"
+                                            min="0"
+                                            max="4294967295"
+                                            step="1"
+                                            value="0"
+                                            required
+                                    /></label>
                                 </div>
                                 <div class="section-title">
                                     <h2>奖励邮件</h2>

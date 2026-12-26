@@ -81,6 +81,8 @@ test('panel gift codes are redeemable at once, follow edits and switching off, a
         { startsAt: now + 10, endsAt: now + 10 },
         { endsAt: now - 1 },
         { endsAt: 0x100000000 },
+        { maxRedemptions: -1 },
+        { maxRedemptions: 1.5 },
     ])
         assert.equal((await save({ giftCode: { ...giftCode, ...change } })).status, 400, JSON.stringify(change))
     for (const body of [{}, { enabled: true }, { id: 'x', revision: 1 }, { giftCode, enabled: true }])
@@ -112,6 +114,11 @@ test('panel gift codes are redeemable at once, follow edits and switching off, a
     assert.equal(mail.effecttm, 7 * 86400)
     assert.deepEqual(mail.reward.rewards, [{ itemtype: 10, itemid: 2, itemnum: 100 }])
 
+    assert.deepEqual(
+        (await list()).items.map((item) => [item.redeemed, item.maxRedemptions, item.status]),
+        [[1, 0, 'active']],
+    )
+
     // Switched off: others are refused, the earlier claim is still reported as used.
     assert.equal((await save({ id: row.id, revision: 1, enabled: false })).status, 200)
     assert.equal((await save({ id: row.id, revision: 1, enabled: true })).status, 409, 'stale revision')
@@ -136,11 +143,38 @@ test('panel gift codes are redeemable at once, follow edits and switching off, a
     assert.equal(await second.redeem(giftCode.code), GiftCodeStatus.Success)
     assert.equal(second.state().mail.at(-1).reward.rewards[0].itemnum, 5)
 
-    // A restart reads the same codes back.
-    assert.deepEqual(new ManagedGiftCodes(server.store.db).list(), server.game.giftCodes.managed.list())
+    // A server-wide limit counts successful redemptions only, and raising it reopens the code.
+    const third = await join('gift-panel-third'),
+        limited = { ...giftCode, code: 'Limited', maxRedemptions: 1 }
+    assert.equal((await save({ giftCode: limited })).status, 200)
+    const limits = async () => {
+        const [item] = (await list('limited')).items
+        return [item.redeemed, item.maxRedemptions, item.status, item.revision]
+    }
+    const { encode } = server.protocol,
+        delta = server.protocol.byName.get('SCProtoMailboxDelta')
+    server.protocol.encode = function (name, value) {
+        if (name === delta.rsp) throw Error('gift-code limit rollback')
+        return encode.call(this, name, value)
+    }
+    await assert.rejects(third.redeem(limited.code))
+    server.protocol.encode = encode
+    assert.deepEqual(await limits(), [0, 1, 'active', 1], 'a failed redemption takes no place')
+    assert.equal(await first.redeem(limited.code), GiftCodeStatus.Success)
+    assert.deepEqual(await limits(), [1, 1, 'full', 1])
+    assert.equal(await second.redeem(limited.code), GiftCodeStatus.AlreadyUsed)
+    const { id } = (await list('limited')).items[0]
+    assert.equal((await save({ id, revision: 1, giftCode: { ...limited, maxRedemptions: 2 } })).status, 200)
+    assert.equal(await second.redeem(limited.code), GiftCodeStatus.Success)
+    assert.deepEqual(await limits(), [2, 2, 'full', 2])
+
+    // A restart reads the same codes and counts back.
+    const reopened = new ManagedGiftCodes(server.store.db)
+    assert.deepEqual(reopened.list(), server.game.giftCodes.managed.list())
+    assert.equal(reopened.redeemed(id), 2)
     const records = await (await fetch(origin + '/api/admin/operations', { headers })).json()
     assert.deepEqual(
         records.items.map((item) => item.command.replace('gift-code-', '')),
-        ['edit', 'edit', 'enable', 'edit', 'disable', 'add'],
+        ['edit', 'add', 'edit', 'edit', 'enable', 'edit', 'disable', 'add'],
     )
 })

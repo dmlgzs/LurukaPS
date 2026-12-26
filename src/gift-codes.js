@@ -131,7 +131,8 @@ export class GiftCodeCatalog {
         const notify = (status_code) => c.push('CSProtoExchangeGiftCodeNtf', { status_code })
         // LOCAL exact, case-sensitive matching. Never trim/normalize into a
         // second alias or contact the official redemption backend.
-        const row = this.byCode.get(request.code) ?? this.managed?.get(request.code)
+        const managed = this.byCode.has(request.code) ? undefined : this.managed?.get(request.code)
+        const row = managed ?? this.byCode.get(request.code)
         if (!row) {
             notify(GiftCodeStatus.Unknown)
             return {}
@@ -150,6 +151,11 @@ export class GiftCodeCatalog {
         configError(uint(c.state.player.basic_info.lv), 'Saved player level is malformed')
         if (c.now < row.starts_at || c.state.player.basic_info.lv < row.minimum_level) {
             notify(GiftCodeStatus.ConditionsNotMet)
+            return {}
+        }
+        // The client words status 3 as "redeemed more often than allowed".
+        if (managed?.max_redemptions && this.managed.redeemed(managed.id) >= managed.max_redemptions) {
+            notify(GiftCodeStatus.AlreadyUsed)
             return {}
         }
         validateRewardDefinitions(c.tables, row.rewards)
@@ -201,6 +207,7 @@ export class GiftCodeCatalog {
             created_at: c.now,
             ...(mails.length > 1 ? { extra_mail_guids: mails.slice(1).map((m) => m.guid) } : {}),
         }
+        if (managed) this.managed.countRedemption(managed.id, store)
         c.pushBefore('CSProtoMailSync', { mails })
         notify(GiftCodeStatus.Success)
         return {}

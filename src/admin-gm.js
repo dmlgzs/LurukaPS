@@ -462,14 +462,15 @@ export class AdminGM {
         this.resourceMetadata()
         const search = query.trim().toLocaleLowerCase(),
             now = this.game.clock()
-        const rows = this.game.giftCodes.managed
+        const { managed } = this.game.giftCodes
+        const rows = managed
             .list()
             .filter((row) => [row.code, row.mail.title].some((text) => text.toLocaleLowerCase().includes(search)))
             .reverse()
         return {
             items: rows
                 .slice((page - 1) * 20, page * 20)
-                .map((row) => giftCodeView(row, now, (type, id) => this.resource(type, id))),
+                .map((row) => giftCodeView(row, now, managed.redeemed(row.id), (type, id) => this.resource(type, id))),
             total: rows.length,
             page,
             maxLevel: giftCodeLevelLimit(this.game.tables),

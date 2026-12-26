@@ -1402,6 +1402,7 @@ main:focus {
     margin: 0.35rem 0 0.2rem;
 }
 .gift-copy small {
+    display: block;
     color: var(--muted);
 }
 .gift-head {

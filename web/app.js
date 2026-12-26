@@ -1996,12 +1996,14 @@ const giftEditor = attachmentEditor('gift', () => {
     $('#gift-error').textContent = ''
     giftEditor.renderCount()
 })
-const giftStates = { active: '可兑换', pending: '未开始', expired: '已过期', disabled: '已停用' }
+const giftStates = { active: '可兑换', pending: '未开始', expired: '已过期', disabled: '已停用', full: '名额已满' }
 const giftPeriod = ({ startsAt, endsAt }) =>
     startsAt || endsAt
         ? `${startsAt ? dateText(startsAt) : '即日起'} 至 ${endsAt ? dateText(endsAt) : '长期'}`
         : '长期有效'
 const giftLevel = ({ minimumLevel }) => (minimumLevel ? `${minimumLevel} 级以上` : '不限等级')
+const giftLimit = ({ maxRedemptions }) =>
+    maxRedemptions ? `全服共 ${maxRedemptions.toLocaleString('zh-CN')} 次` : '不限'
 function giftInput() {
     const form = $('#gift-form').elements,
         time = (input) => (input.value ? readLocalTime(input) : 0)
@@ -2010,6 +2012,7 @@ function giftInput() {
         startsAt: time(form.startsAt),
         endsAt: time(form.endsAt),
         minimumLevel: Number(form.minimumLevel.value),
+        maxRedemptions: Number(form.maxRedemptions.value),
         ...giftEditor.input(),
     }
 }
@@ -2028,6 +2031,7 @@ function openGift(row, input = row, items = row?.attachments ?? []) {
     form.code.value = input.code
     form.code.readOnly = !!row
     form.minimumLevel.value = String(input.minimumLevel)
+    form.maxRedemptions.value = String(input.maxRedemptions ?? 0)
     for (const name of ['startsAt', 'endsAt'])
         if (input[name]) setLocalTime(form[name], input[name])
         else form[name].value = ''
@@ -2096,6 +2100,11 @@ function giftRow(row) {
             '',
             shown.join('、') + (row.attachments.length > shown.length ? ` 等 ${row.attachments.length} 种` : ''),
         ),
+        el(
+            'small',
+            '',
+            `已兑换 ${row.redeemed.toLocaleString('zh-CN')} 次${row.maxRedemptions ? `，${giftLimit(row)}` : ''}`,
+        ),
         el('small', '', `${giftPeriod(row)} · ${giftLevel(row)} · 邮件「${row.title}」`),
     )
     actions.append(
@@ -2157,6 +2166,7 @@ function previewGift() {
         ['兑换码', input.code],
         ['兑换时间', giftPeriod(input)],
         ['等级要求', giftLevel(input)],
+        ['总次数上限', giftLimit(input)],
         ['邮件标题', input.title],
         ['发件人', input.sender],
         ['邮件有效期', daysText(input.days)],

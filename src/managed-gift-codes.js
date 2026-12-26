@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 
+const sequence = (id) => 'gift-code:' + id
+
 // Gift codes managed from the panel. They have the same shape as the codes in
 // configs/gift-codes.json, plus `enabled` and the panel's edit revision. Every
 // redemption looks one up, so they stay in memory and each change is written
@@ -24,6 +26,7 @@ export class ManagedGiftCodes {
         this.write = db.prepare(`INSERT INTO gift_codes(id,code,enabled,revision,created_at,definition)
             VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
             enabled=excluded.enabled,revision=excluded.revision,definition=excluded.definition`)
+        this.count = db.prepare('SELECT value FROM sequences WHERE name=?')
     }
     #row({ id, code, enabled, revision, created_at, definition }) {
         const code_hash = createHash('sha256').update(code).digest('hex')
@@ -35,14 +38,24 @@ export class ManagedGiftCodes {
     find(id) {
         return this.list().find((row) => row.id === id)
     }
+    // Redemptions so far. The counter is a store sequence, so it commits or rolls
+    // back together with the redemption that raised it.
+    redeemed(id) {
+        return this.count.get(sequence(id))?.value ?? 0
+    }
+    countRedemption(id, store) {
+        store.nextSequence(sequence(id))
+    }
     list() {
         return [...this.#rows.values()]
     }
     // `also` commits together with the code, such as its audit row. The code text
     // and id never change: claims refer to the id, so a code is redeemed once per
     // account however often its rewards are edited.
-    save({ id, code, enabled, revision, created_at, starts_at, ends_at, minimum_level, mail, rewards }, also) {
-        const definition = { starts_at, ends_at, minimum_level, mail, rewards }
+    save(row, also) {
+        const { id, code, enabled, revision, created_at } = row,
+            { starts_at, ends_at, minimum_level, max_redemptions, mail, rewards } = row
+        const definition = { starts_at, ends_at, minimum_level, max_redemptions, mail, rewards }
         this.db
             .transaction(() => {
                 this.write.run(id, code, enabled ? 1 : 0, revision, created_at, JSON.stringify(definition))
