@@ -7,6 +7,7 @@ import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 
 const WEEK = 604800
+const calendars = new WeakMap()
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
 const plain = (v) => v && typeof v === 'object' && !Array.isArray(v)
 // Persisted uint64 values must have an exact representation. A JSON number
@@ -80,7 +81,9 @@ export function requireWeeklySystem(c) {
     // of the official server's internal branch. No general unlock bypass exists.
     ensure(clauses.every(Boolean), 'Weekly dungeon system is locked', ErrorCode.SystemLock)
 }
-export function weeklyQuotaView(tables, state, now, config = policy) {
+function quotaCalendar(tables, config) {
+    const cached = config === policy && calendars.get(tables)
+    if (cached) return cached
     const q = config?.quota
     ensure(
         config?.schemaVersion === 1 &&
@@ -108,12 +111,25 @@ export function weeklyQuotaView(tables, state, now, config = policy) {
         weekday = value(q.weekdayGameTitle),
         hour = value(q.hourGameTitle)
     ensure(
-        uint(now) && uint(limit) && limit > 0 && weekday >= 0 && weekday <= 6 && hour >= 0 && hour <= 23,
+        uint(limit) && limit > 0 && weekday >= 0 && weekday <= 6 && hour >= 0 && hour <= 23,
         'Invalid weekly quota clock configuration',
         ErrorCode.GameConfig,
     )
     const anchor = ((weekday + 3) % 7) * 86400 + hour * 3600 - q.utcOffsetMinutes * 60
-    const periodStart = Math.floor((now - anchor) / WEEK) * WEEK + anchor
+    const result = { q, limit, anchor }
+    if (config === policy) calendars.set(tables, result)
+    return result
+}
+function weekIndex(anchor, now) {
+    ensure(uint(now), 'Invalid weekly quota time', ErrorCode.GameConfig)
+    return Math.floor((now - anchor) / WEEK)
+}
+export function dungeonWeek(tables, now) {
+    return weekIndex(quotaCalendar(tables, policy).anchor, now)
+}
+export function weeklyQuotaView(tables, state, now, config = policy) {
+    const { q, limit, anchor } = quotaCalendar(tables, config)
+    const periodStart = weekIndex(anchor, now) * WEEK + anchor
     const attrs = state.player?.attr_infos?.attrs
     ensure(Array.isArray(attrs), 'Weekly quota attributes unavailable', ErrorCode.GameConfig)
     const balances = attrs.filter((r) => r.attr_id === q.currencyId)
@@ -161,8 +177,11 @@ export function prepareWeeklyQuota(tables, state, now, config = policy) {
     return true
 }
 export function weeklyQuotaDue(tables, state, now) {
-    const v = weeklyQuotaView(tables, state, now)
-    return v.ledger === undefined || v.periodStart > v.ledger.periodStart
+    // Scheduling needs only the calendar. The transaction still validates
+    // balances, identity and the exact saved boundary before any write.
+    const start = state.weeklyDungeonQuota?.periodStart
+    const { anchor } = quotaCalendar(tables, policy)
+    return !uint(start) || weekIndex(anchor, now) * WEEK + anchor > start
 }
 function weeklyRecord(tables, key, r) {
     const row = tables.find('dungeon_weekly', Number(key))
