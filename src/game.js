@@ -2112,6 +2112,27 @@ export class Game {
             ])
         if (e.name === 'CSProtoTitleGetList')
             return [reply(invokeResourceHandler(handler, { id: session.id, tables: this.tables }, r))]
+        // Ordinary no-lens scans need the admitted actors and attempt history
+        // only. As in the live 11030 exchange, ACK precedes the 11031 notice.
+        if (e.name === 'CSProtoGetCatchPetInfo' && r.reason === 1 && !r.pet_len_id) {
+            const scan = this.store.read(session.id, (state) =>
+                invokeResourceHandler(
+                    handler,
+                    {
+                        id: session.id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        combatSessionId: session.token,
+                        rebornDoors: this.rebornDoors,
+                        readWildScan: true,
+                    },
+                    r,
+                ),
+            )
+            if (scan !== null)
+                return [reply({}), this.packet('CSProtoSyncCatchPetInfo', scan, { pushSeq: frame.pushSeq })]
+        }
         if (e.name === 'CSProtoWorldObjSearch' || e.name === 'CSProtoKiboCatchProbability')
             return this.store.read(session.id, (state) => [
                 reply(

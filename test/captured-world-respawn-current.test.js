@@ -53,7 +53,9 @@ test('captured static UUID drains its old batch but a real later world entry adm
         const query = () => {
             const e = f.protocol.byName.get('CSProtoSyncCatchPetInfo')
             return decode(
-                f.call('GetCatchPetInfo', { tar_id: [guid], day_weather: 1, reason: 1 }).find((p) => p.id === e.id),
+                f
+                    .call('GetCatchPetInfo', { tar_id: [guid], day_weather: 1, reason: 1, pet_len_id: 7 })
+                    .find((p) => p.id === e.id),
             ).pets[0]
         }
         const level = enemyDefinition(f.tables, f.state(), guid).level,
@@ -127,7 +129,7 @@ test('captured static UUID drains its old batch but a real later world entry adm
         })
         assert.equal(f.state().combat.entities[guid].hp, enemyDefinition(f.tables, f.state(), guid).max_hp - 1)
         const previewLabor = () => {
-            f.call('GetCatchPetInfo', { tar_id: [guid], day_weather: 1, reason: 1 })
+            f.call('GetCatchPetInfo', { tar_id: [guid], day_weather: 1, reason: 1, pet_len_id: 7 })
             return f.state().petCatchPreviews[guid].profile.labor_infos
         }
         const labor = previewLabor()

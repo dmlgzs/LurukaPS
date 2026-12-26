@@ -23,14 +23,17 @@ test('11031 ordinary scan carries only history and 10714 creates the first profi
         f.call('TryCreateWorldObj', { objs: [target] })
         const scan = () =>
             f.call('GetCatchPetInfo', { tar_id: [target, target], reason: 1, pet_len_id: 0, day_weather: 4 })
-        const before = structuredClone(f.state().petCatchPreviews)
+        const before = structuredClone(f.store.load(f.session.id))
         const packets = scan()
-        assert(packets.findIndex((p) => p.id === 11031) < packets.findIndex((p) => p.id === 11030))
+        assert.deepEqual(
+            packets.map((p) => p.id),
+            [11030, 11031],
+        )
         const result = read(packets, 11031)
         assert.equal(result.reason, 1)
         assert.deepEqual(result.pets, [{ uuid: target, gene_infos: [], comprehension: [], catch_pet_times: [] }])
         assert.deepEqual(read(scan(), 11031), result)
-        assert.deepEqual(f.state().petCatchPreviews, before)
+        assert.deepEqual(f.store.load(f.session.id), before)
         const card = read(f.call('CatchPetCard', { is_create: true, item_id: 1000001, client_param: '1' }), 11223)
         const request = { tar_id: target, item_id: 1000001, catch_key: card.catch_key, day_weather: 4 }
         const caught = f.call('CatchPet', request)
