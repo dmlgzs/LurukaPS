@@ -46,6 +46,18 @@ export function requireChestTime(run, chest, now) {
     ensure(now < chestDeadline(run, chest), 'Stamina chest expired', ErrorCode.StaminaBoxExpired)
 }
 
+// The server can reconstruct a completed encounter on reconnect. It must
+// not republish the expired chest as a live actor or infer a paid receipt.
+export function unclaimedChestExpired(run, chest, now) {
+    return (
+        now !== undefined &&
+        !!run.battle_complete &&
+        !run.chest_claimed &&
+        !run.chest_given_up &&
+        now >= chestDeadline(run, chest)
+    )
+}
+
 // 9974 times is the paid reward quantity. The type-4 chest counter and
 // 9609 instead report a single opening, even for a three-share payment.
 export function recordChestClaim(run, shares, now) {

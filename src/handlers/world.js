@@ -394,7 +394,8 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             // dispatches1020 and opens battle HUD before LoadPlayer completes.
             if (single) {
                 if (!options.preparedDungeonInfo) c.push('CSProtoCampaignInfoSync', campaignSnapshot(s.entrust.run))
-                if (s.entrust.run.battle_complete) c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, s))
+                if (s.entrust.run.battle_complete)
+                    c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, s, c.now))
             }
         }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.storyCampaign?.map_id === w.map_id) {

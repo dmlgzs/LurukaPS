@@ -42,7 +42,12 @@ import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
 import { restoreDungeonRestartHeroes } from '../actor-revival.js'
 import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
-import { requireChestMultiplier, requireChestTime, recordChestClaim } from '../stamina-chest-rules.js'
+import {
+    requireChestMultiplier,
+    requireChestTime,
+    recordChestClaim,
+    unclaimedChestExpired,
+} from '../stamina-chest-rules.js'
 import {
     getEntrustCatalog,
     entrustInfoSnapshot,
@@ -291,6 +296,7 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
         }
         if (!single && run.battle_complete && !run.chest_claimed && !entrustChestGivenUp(c.tables, run)) {
             const chest = getEntrustCatalog(c.tables).chest(run.entrust_id, run.kind)
+            if (unclaimedChestExpired(run, chest, c.now)) return
             c.push('SCProtoObjAppearNtf', {
                 agent_uid: ((8n << 56n) | BigInt(chest.worldmapid)).toString(),
                 agent_type: 9,
@@ -589,7 +595,7 @@ export function syncEntrust(c, run, entering = false) {
             c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
         else if (!['weekly', 'crisis'].includes(run.kind))
             c.pushBefore('CSProtoEntrustInfoSync', entrustInfoSnapshot(c.state))
-        c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state))
+        c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
     }
     if (c.state.sharedTeamRun && run.map_id === c.state.world.map_id)
         for (const option of c.sharedTeamRuns.settlementSnapshots(c))

@@ -4785,7 +4785,7 @@ export class Game {
                                 })
                               : entrustDamageSnapshot(state, session.id),
                       ),
-                      this.packet('CSProtoStaminaBoxSync', entrustChestSnapshot(this.tables, state)),
+                      this.packet('CSProtoStaminaBoxSync', entrustChestSnapshot(this.tables, state, now)),
                   ]
                 : []),
             ...(state.storyCampaign?.map_id === state.world.map_id

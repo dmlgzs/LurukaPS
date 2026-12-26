@@ -1,4 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { unclaimedChestExpired } from './stamina-chest-rules.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
@@ -419,18 +420,21 @@ export function entrustChestGivenUp(tables, run) {
     return true
 }
 
-export function entrustChestSnapshot(tables, state) {
+export function entrustChestSnapshot(tables, state, now) {
     const run = state.entrust?.run
     if (!run?.battle_complete) return { boxes: [] }
     const chest = getEntrustCatalog(tables).chest(run.entrust_id, run.kind)
     const multiple = ['material', 'weekly', 'crisis'].includes(run.kind)
     const claimedAt = run.chest_claimed ? run.chest_claimed_at : undefined
+    const closed =
+        run.chest_claimed ||
+        entrustChestGivenUp(tables, run) ||
+        (!state.sharedTeamRun && unclaimedChestExpired(run, chest, now))
     return {
         boxes: [
             {
                 box_id: chest.id,
-                finish_time:
-                    run.chest_claimed || entrustChestGivenUp(tables, run) ? 0 : (run.chest_ready_time ?? run.end_time),
+                finish_time: closed ? 0 : (run.chest_ready_time ?? run.end_time),
                 map_id: state.sharedTeamRun ? run.map_id : 0,
                 box_count: run.chest_claimed ? (multiple && !state.sharedTeamRun ? 1 : (run.claim_times ?? 1)) : 0,
                 ...(claimedAt === undefined ? {} : { box_count_time: claimedAt, up_time: claimedAt }),
@@ -699,6 +703,11 @@ export function ensureEntrustSceneObjects(
         for (const field of ['skills', 'bullets', 'elements', 'entities']) state.combat[field] ??= {}
     const battle = combatState(state, run.start_time)
     const stagesById = new Map(stages.map((stage) => [stage.row.id, stage]))
+    const hideChest =
+        entrustChestGivenUp(tables, run) ||
+        (run.battle_complete &&
+            !run.chest_claimed &&
+            unclaimedChestExpired(run, getEntrustCatalog(tables).chest(run.entrust_id, run.kind), now))
     for (const row of tables.get(`worldmap_${run.map_id}`)) {
         const record = editWorld(state, `${run.map_id}:${row.id}`)
         const stage = stagesById.get(row.id)
@@ -708,7 +717,7 @@ export function ensureEntrustSceneObjects(
                 (crisisActive
                     ? crisisActive.has(row.id)
                     : stage.index === run.stage_index || (stage.type === 30 && finished)) &&
-                !([30, 33].includes(stage.type) && entrustChestGivenUp(tables, run))
+                !([30, 33].includes(stage.type) && hideChest)
             if (
                 record.active !== active ||
                 record.complete !== finished ||

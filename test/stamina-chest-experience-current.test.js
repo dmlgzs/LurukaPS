@@ -26,6 +26,15 @@ test('9974 and 9979 reject the exact deadline and reject unsupported shares with
         assert.throws(() => get(1), { code: ErrorCode.StaminaBoxExpired })
         assert.throws(() => f.call('StaminaBoxGiveUp', { box_id }), { code: ErrorCode.StaminaBoxExpired })
         assert.deepEqual(f.state(), before)
+        const reload = [...f.login(), ...f.call('MultiCampaignPlayerLoadFinish')]
+        assert.equal(f.reply('StaminaBoxSync', reload).boxes[0].finish_time, 0)
+        const obj = f.chest().worldmapid
+        assert.equal(f.state().worldObjects[f.run().map_id + ':' + obj].active, false)
+        const appear = f.protocol.byName.get('SCProtoObjAppearNtf')
+        assert(!reload.some((p) => p.id === appear.id && f.protocol.decode(appear.rsp, p.payload).obj?.obj_id === obj))
+        assert(!f.run().chest_given_up && !f.run().chest_claimed)
+        assert.equal(f.run().battle_complete, true)
+        assert.throws(() => get(1), { code: ErrorCode.StaminaBoxExpired })
     } finally {
         f.close()
     }
