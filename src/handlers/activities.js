@@ -232,27 +232,29 @@ export function registerActivities(on, tables, options = {}) {
     })
     on('GetNDayReward', (c, r) => {
         const snapshot = catalog.nday(c.state, c.now)
-        ensure(snapshot, 'Seven-day activity is locked')
+        ensure(snapshot, 'Seven-day activity is locked', ErrorCode.ActivityNotOpen)
         const row = catalog.rows.find((x) => x.type === 70),
             entry = catalog.entry(c.state, row.id)
         const rewards = []
         if (r.reward_type === 0) {
             // Current client ReqNDayReward encodes the target's GROUP DAY, not its ID.
-            const group = activityTables
-                .get('seven_day_target_group')
-                .find((x) => x.event_id === row.id && x.day === r.reward_param)
-            ensure(group && group.day <= snapshot.unlock_day, 'Seven-day group is locked')
-            for (const target of activityTables.get('seven_day_target').filter((x) => x.group === group.group)) {
-                if (snapshot.target_infos.find((x) => x.id === target.id)?.state !== 1) continue
-                rewards.push(...grant(c, parseRewards(target.reward)))
-                entry.nday_claims = [...entry.nday_claims, target.id]
-            }
+            const targets = catalog.ndayModel(row).targets.filter((target) => target.day === r.reward_param)
+            ensure(targets.length, 'Unknown seven-day group day', ErrorCode.ActivityRewardParamError)
+            ensure(r.reward_param <= snapshot.unlock_day, 'Seven-day group is locked', ErrorCode.ActivityEntryTimeLimit)
+            const ready = new Set(snapshot.target_infos.filter((x) => x.state === 1).map((x) => x.id))
+            const claimed = targets.filter((target) => ready.has(target.id))
+            for (const target of claimed) rewards.push(...grant(c, parseRewards(target.reward)))
+            if (claimed.length) entry.nday_claims = [...entry.nday_claims, ...claimed.map((target) => target.id)]
         } else {
-            ensure(r.reward_type === 1, 'Unknown seven-day reward type')
+            ensure(r.reward_type === 1, 'Unknown seven-day reward type', ErrorCode.ActivityRewardParamError)
             const reward = activityTables.find('seven_day_target_reward', r.reward_param)
-            ensure(reward, 'Unknown seven-day total reward')
+            ensure(reward, 'Unknown seven-day total reward', ErrorCode.ActivityRewardIdInvalid)
             if (!entry.nday_totals.includes(reward.id)) {
-                ensure(snapshot.total_count >= reward.count, 'Seven-day total requirement not reached')
+                ensure(
+                    snapshot.total_count >= reward.count,
+                    'Seven-day total requirement not reached',
+                    ErrorCode.ActivityRewardStateError,
+                )
                 rewards.push(...grant(c, parseRewards(reward.reward)))
                 entry.nday_totals = [...entry.nday_totals, reward.id]
             }

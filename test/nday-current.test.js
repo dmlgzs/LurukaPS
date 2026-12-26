@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { recordActiveProgress, ensureActivePeriods } from '../src/daily-active.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 test('seven-day current sources unlock all seven pages and 10771 grants the 35-target total once', () => {
     const f = petModelFixture('nday-current')
@@ -87,8 +88,29 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
         assert.equal(last.total_count, 42)
         assert.equal(last.total_infos[0].state, 1)
 
-        // A real stored checkpoint immediately below the threshold. No other
-        // source in this account satisfies either of the last two elite goals.
+        // The current store maps the click to a day before sending 10771.
+        const claimDay = (day) => f.call('GetNDayReward', { reward_type: 0, reward_param: day })
+        assert.throws(() => claimDay(1), { code: ErrorCode.ActivityNotOpen })
+        store.transact(session.id, 0, (s) => {
+            s.tasks = []
+            s.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+            game.systemUnlocks.prepare(s)
+            s.activities[70001] = {
+                opened: now,
+                claims: [],
+                sign: { count: 0, time: 0, reward_count: 0 },
+                nday_finished: [10102, 10103, 10104, 10105, 10106, 10107],
+            }
+        })
+        assert.throws(() => claimDay(10102), { code: ErrorCode.ActivityRewardParamError })
+        assert.throws(() => claimDay(2), { code: ErrorCode.ActivityEntryTimeLimit })
+        const day = claimDay(1)
+        const daily = decode(day, 'SCProtoNDayInfoSync')
+        assert.equal(daily.total_count, 6)
+        assert.equal(daily.target_infos.filter((x) => x.state === 2).length, 7)
+        assert(decode(day, 'CSProtoGetNDayReward').rewards.some((x) => x.itemid === 501000))
+        assert.deepEqual(decode(claimDay(1), 'CSProtoGetNDayReward').rewards, [])
+        // Independent checkpoint immediately below the cumulative threshold.
         store.transact(session.id, 0, (s) => {
             s.tasks = []
             s.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
@@ -106,7 +128,7 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
             }
         })
         const total = { reward_type: 1, reward_param: 1 }
-        assert.throws(() => f.call('GetNDayReward', total), /not reached/)
+        assert.throws(() => f.call('GetNDayReward', total), { code: ErrorCode.ActivityRewardStateError })
         store.transact(session.id, 0, (s) => {
             recordActiveProgress(tables, s, 15014, 2, now)
         })
