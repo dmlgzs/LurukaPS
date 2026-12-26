@@ -445,6 +445,9 @@ export function ensureStoryCampaignScene(tables, state, now) {
                     .flat()
                     .map((row) => row.id),
             )
+        const pending = run.victory_stage_count
+            ? plan[run.stage_index ?? 0]?.find((r) => !campaignStageSatisfied(tables, state, [r]))
+            : undefined
         if (run.victory_stage_count && (run.stage_index ?? 0) >= plan.length)
             for (const row of campaignStagePlan(tables, run.map_id).slice(plan.length).flat())
                 records[run.map_id + ':' + row.id].active = true
@@ -457,11 +460,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
                 // event, even when one condition requires multiple groups.
                 const complete =
                     finished.has(row.id) || (active.has(row.id) && campaignStageSatisfied(tables, state, [row]))
-                const pending = (plan[run.stage_index ?? 0] ?? []).filter(
-                    (r) => !campaignStageSatisfied(tables, state, [r]),
-                )
-                record.active =
-                    active.has(row.id) && !complete && (!run.victory_stage_count || row.id === pending[0]?.id)
+                record.active = active.has(row.id) && !complete && (!run.victory_stage_count || row.id === pending?.id)
                 // Overwrite legacy ID-order flags, including false: they may
                 // incorrectly mark a still-living current/future wave complete.
                 record.complete = complete

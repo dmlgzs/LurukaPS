@@ -26,10 +26,11 @@ export function campaignSceneGroupPhase(tables, state, run, row, record, waves) 
         const active = phase === (run.stage_index ?? 0),
             finished = phase < (run.stage_index ?? 0)
         const complete = finished || (active && campaignStageSatisfied(tables, view, [row]))
-        const pending = (plan[run.stage_index ?? 0] ?? []).filter(
-            (entry) => !campaignStageSatisfied(tables, view, [entry]),
-        )
-        record.active = active && !complete && (!run.victory_stage_count || row.id === pending[0]?.id)
+        record.active =
+            active &&
+            !complete &&
+            (!run.victory_stage_count ||
+                row.id === plan[phase].find((entry) => !campaignStageSatisfied(tables, view, [entry]))?.id)
         record.complete = complete
         record.state_data = { ...record.state_data, step: complete ? 1 : 0, complete }
     } else if (campaignFriendlyGroupAvailable(tables, view, row) && !record.complete) record.active = true
