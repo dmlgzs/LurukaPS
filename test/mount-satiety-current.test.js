@@ -13,6 +13,49 @@ import { encodeFrame } from '../src/wire.js'
 import { savedRow } from './helpers/committed-player.js'
 import policy from '../configs/production-work-policy.json' with { type: 'json' }
 
+test('9120 mounted satiety applies learned 5015 before threshold feeding, preserving the exact remainder', () => {
+    const f = productionWorkGameFixture('mount-saving-technology', { productionWorkPolicy: policy })
+    try {
+        const guid = f.edit((s) => {
+            s.player.basic_info.lv = 45
+            s.home.technology.levels[30091] = { level: 1, lastTime: 0 }
+            const [pet] = createPets(f.tables, s, 500022, 1)
+            pet.satiety_val = 31
+            pet.talent_id = []
+            return pet.guid
+        })
+        const balance = () => {
+            const state = f.state()
+            return currentPetSatietyBalance(
+                state,
+                state.pets.find((row) => row.guid === guid),
+            )
+        }
+        const act = (action) => f.call('WorldMapPlayerPlayerAction', { action })
+        f.call('PetSetRoulettePos', { guid, pos: 1 })
+        f.call('OperateSnackBag', { source_bag: 1, source_slot: 0, operate_type: 1, item_id: 9002901, item_num: 1 })
+        f.call('SetSnackBagNum', { info: [{ bag_type: 1, num: 30 }] })
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('WorldMapPlayerStatus', { status: 1, arg: guid })
+        act(2)
+        assert.equal(cmp(balance(), F(3075, 100)), 0, 'speed technology alone does not reduce satiety cost')
+        f.call('HomeTechnologyLevelUp', { type: 3, subType: 30058 })
+        act(1)
+        assert.equal(cmp(balance(), F(3075, 100)), 0, 'the zero-cost jump remains free')
+        act(2)
+        assert.equal(cmp(balance(), F(30525, 1000)), 0, 'dash costs 0.25 times 90 percent')
+        for (let i = 0; i < 3; i++) assert.ok(!act(3).some((p) => p.id === 6570))
+        assert.equal(cmp(balance(), F(3012, 100)), 0)
+        const fed = act(3)
+        assert.equal(fed.filter((p) => p.id === 6570).length, 1)
+        assert.equal(f.state().snackBags[1].items[0].item_num, 0)
+        const gain = f.tables.find('food', 9002901).satietyScore
+        assert.equal(cmp(balance(), F(29985 + gain * 1000, 1000)), 0)
+    } finally {
+        f.close()
+    }
+})
+
 test('current mount action preserves fractions, consumes slot-order snacks atomically and hands the exact balance to production', () => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-mount-snack-')), 'private.sqlite'),
         f = productionWorkGameFixture('mount-satiety-current', { file, productionWorkPolicy: policy }),

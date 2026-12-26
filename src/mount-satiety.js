@@ -7,6 +7,7 @@ import { parsePetGuid } from './pet-guid.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
 import { debitMountPetSatiety } from './production-work.js'
 import { workFraction } from './production-work-fractions.js'
+import { homeBuffRate } from './home-buffs.js'
 import { consumeMountSnacks, snackBagsSnapshot } from './snack-bags.js'
 
 export function settleMountActionSatiety(c, pet, action) {
@@ -51,8 +52,20 @@ export function settleMountActionSatiety(c, pet, action) {
         ErrorCode.GameConfig,
     )
     if (!cost) return false
+    // 5015 is an additive technology discount in basis points. Keep the
+    // fractional debit intact until the shared pet ledger projects its uint.
+    const saving = homeBuffRate(c.tables, c.state, 5015)
+    ensure(
+        Number.isSafeInteger(saving) && saving >= 0 && saving <= 10000,
+        'Invalid mount satiety saving',
+        ErrorCode.GameConfig,
+    )
+    if (saving === 10000) return false
     const before = pet.satiety_val
-    debitMountPetSatiety(c.state, pet.guid, workFraction(cost, policy.costScale))
+    const debit = saving
+        ? workFraction(cost * (10000 - saving), policy.costScale * 10000)
+        : workFraction(cost, policy.costScale)
+    debitMountPetSatiety(c.state, pet.guid, debit)
     const food = consumeMountSnacks(c, pet.guid),
         after = petView(c.state).find((p) => p.guid === pet.guid).satiety_val
     if (before !== after || food) c.state.petRevision = (c.state.petRevision ?? 0) + 1
