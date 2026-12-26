@@ -4,7 +4,7 @@ import { ensure } from './handlers/common.js'
 import { deliveryKey } from './task-delivery.js'
 import { guidedConditionValue, guidedWorkFoodRule } from './guided-conditions.js'
 import { workFraction, workCompare, workSerialize, workAdd } from './production-work-fractions.js'
-import { readDraftBranch, readDraftField } from './dirty-rows.js'
+import { readDraftField } from './dirty-rows.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -187,87 +187,24 @@ function validateWitness(state, record, context, rule) {
     return true
 }
 
-// Pure and narrow: no task scan when no managed production/usable stock exists.
-export function captureWorkFoodTaskSnapshot(state, policy, getGraphs) {
-    const tasks = readDraftField(state, 'tasks'),
-        home = readDraftBranch(state, 'home')
-    if (!tasks?.length || !home || !Array.isArray(policy?.scope)) return null
-    const jobs = Object.values(readDraftField(home, 'productionJobs') ?? {})
-    if (
-        !jobs.some(
-            (queue) =>
-                Array.isArray(queue) &&
-                queue.some(
-                    (job) =>
-                        (job.workEpoch !== undefined || policy.scope.includes(job.kind ?? 'ordinary')) &&
-                        (job.workCompleted ?? 0) < job.count,
-                ),
-        )
-    )
-        return null
-    if (
-        !readDraftField(home, 'builds')?.some(
-            (build) =>
-                build.build_type === 6 &&
-                build.locate &&
-                Array.isArray(build.pet_canteen?.foods) &&
-                build.pet_canteen.foods.some((food) => food.itemnum > 0),
-        )
-    )
-        return null
-    const captured = captureFoodTargets(state, tasks, getGraphs)
-    return captured && { ...captured, recoveryBefore: workSerialize(recovery(state)) }
-}
-
-function captureFoodTargets(state, tasks, getGraphs) {
-    const candidates = []
-    let graphs
-    for (const task of tasks) {
-        const ready =
-            task.nodes?.filter((node) => node.client_before === true && !task.finish_nodes?.includes(node.node_id)) ??
-            []
-        if (!ready.length) continue
-        const graph = (graphs ??= getGraphs()).get(task.task_id)
-        for (const node of ready) {
-            const raw = graph.nodes.get(node.node_id)
-            const conditions = list(
-                (raw?.__type_TaskConditionNodeData ?? raw?.__type_TaskConditonBranchNodeData)?.conditionList,
-            )
-            conditions.forEach((condition, index) => {
-                const rule = ruleOf(condition)
-                if (!rule) return
-                const value = guidedConditionValue(rule.id, state)
-                if (value < rule.target) return
-                candidates.push({
-                    context: { taskId: task.task_id, nodeId: node.node_id, index },
-                    epoch: readDraftField(state, 'taskEpochs')?.[task.task_id] ?? 0,
-                    rule,
-                    value,
-                })
-            })
-        }
-    }
-    return candidates.length ? { candidates, stockBefore: snapshot(state) } : null
-}
-
-export function captureTimedFoodTargets(state, getGraphs) {
-    const tasks = readDraftField(state, 'tasks')
-    return tasks?.length ? captureFoodTargets(state, tasks, getGraphs) : null
-}
-
-export function recordWorkFoodTaskWitnesses(state, captured, now) {
-    if (!captured || workCompare(recovery(state), captured.recoveryBefore) <= 0) return false
-    return recordFoodTargets(state, captured, now, {
+// Both producers replace the canteen rows on successful consumption. The
+// previous home is still readable until this synchronous settlement ends.
+// Inspect tasks only after an actual credit, before the next player action.
+export function recordWorkFoodTaskWitnesses(state, previousHome, now, getGraphs) {
+    const previous = readDraftField(previousHome, 'productionWork')?.stats?.recovery ?? 0
+    const current = recovery(state)
+    if (workCompare(current, previous) <= 0) return false
+    return recordFoodTargets(state, previousHome, now, getGraphs, {
         kind: 'production-work-feeding',
         at: now,
         policyVersion: state.home.productionWork.policyVersion,
-        recoveryBefore: captured.recoveryBefore,
-        recoveryAfter: workSerialize(recovery(state)),
+        recoveryBefore: workSerialize(workFraction(previous)),
+        recoveryAfter: workSerialize(current),
     })
 }
-export function recordTimedFoodTargets(state, captured, now, petGuid, plan, credit) {
-    if (!captured) return false
-    return recordFoodTargets(state, captured, now, {
+
+export function recordTimedFoodTargets(state, previousHome, now, getGraphs, petGuid, plan, credit) {
+    return recordFoodTargets(state, previousHome, now, getGraphs, {
         kind: 'timed-labor-feeding',
         at: now,
         petGuid,
@@ -277,18 +214,35 @@ export function recordTimedFoodTargets(state, captured, now, petGuid, plan, cred
     })
 }
 
-function recordFoodTargets(state, captured, now, source) {
+function recordFoodTargets(state, previousHome, now, getGraphs, source) {
+    const tasks = readDraftField(state, 'tasks')
+    if (!tasks?.length) return false
+    const before = { home: previousHome }
+    const candidates = []
+    let graphs
+    for (const task of tasks) {
+        for (const node of task.nodes ?? []) {
+            if (node.client_before !== true || task.finish_nodes?.includes(node.node_id)) continue
+            const raw = (graphs ??= getGraphs()).get(task.task_id).nodes.get(node.node_id)
+            const conditions = list(
+                (raw?.__type_TaskConditionNodeData ?? raw?.__type_TaskConditonBranchNodeData)?.conditionList,
+            )
+            conditions.forEach((condition, index) => {
+                const rule = ruleOf(condition)
+                if (!rule) return
+                const value = guidedConditionValue(rule.id, before)
+                if (value < rule.target || guidedConditionValue(rule.id, state) >= rule.target) return
+                candidates.push({ context: { taskId: task.task_id, nodeId: node.node_id, index }, rule, value })
+            })
+        }
+    }
+    if (!candidates.length) return false
+    const stockBefore = snapshot(before)
     ensure(uint(now), 'Invalid work-food witness time', ErrorCode.GameConfig)
     const stockAfter = snapshot(state)
     let changed = false
-    for (const candidate of captured.candidates) {
-        const { context, rule, value, epoch } = candidate
-        if (
-            !activeNode(state, context) ||
-            (state.taskEpochs?.[context.taskId] ?? 0) !== epoch ||
-            guidedConditionValue(rule.id, state) >= rule.target
-        )
-            continue
+    for (const { context, rule, value } of candidates) {
+        const epoch = readDraftField(state, 'taskEpochs')?.[context.taskId] ?? 0
         const key = deliveryKey(state, context.taskId, context.nodeId, context.index),
             existing = viewLedger(state)?.[key]
         if (existing && validateWitness(state, existing, context, rule)) continue
@@ -301,7 +255,7 @@ function recordFoodTargets(state, captured, now, source) {
             fingerprint: rule.fingerprint,
             value,
             target: rule.target,
-            stockBefore: structuredClone(captured.stockBefore),
+            stockBefore: structuredClone(stockBefore),
             stockAfter: structuredClone(stockAfter),
             source: structuredClone(source),
         }
@@ -322,7 +276,8 @@ function recordFoodTargets(state, captured, now, source) {
 }
 
 export function workFoodTaskConditionValue(condition, state, context, current) {
-    if (!context || !activeNode(state, context)) return current
+    if (!context || readDraftField(state, 'taskWorkFoodWitnesses') === undefined || !activeNode(state, context))
+        return current
     const rule = ruleOf(condition)
     if (!rule) return current
     const record = viewLedger(state)?.[deliveryKey(state, context.taskId, context.nodeId, context.index)]

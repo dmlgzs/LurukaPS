@@ -405,7 +405,7 @@ import {
     validateHomeAutomationPolicy,
 } from './home-automation.js'
 import { sealProductionBonuses } from './production-bonus.js'
-import { captureWorkFoodTaskSnapshot, recordWorkFoodTaskWitnesses } from './task-work-food-witness.js'
+import { recordWorkFoodTaskWitnesses } from './task-work-food-witness.js'
 import { ranchDue, settleRanches, retimeRanches, reconcileRanchTechnology } from './ranch.js'
 import { collectionDue, settleCollections, retimeCollections } from './home-collection.js'
 import { simpleProductionDue, settleSimpleProducts, simpleProductSnapshot } from './simple-production.js'
@@ -1088,11 +1088,7 @@ function complete(steps) {
 export class Game {
     reviewProduction(state, now, phase = 'settle', revisionBase, meals) {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
-        const captured = captureWorkFoodTaskSnapshot(
-                state,
-                this.productionWorkPolicy,
-                () => (this.workFoodWitnessGraphs ??= new TaskGraphs(this.tables)),
-            ),
+        const previousHome = readDraftBranch(state, 'home'),
             base = revisionBase ?? { home: state.homeRevision ?? 0, pet: state.petRevision ?? 0 },
             result = (phase === 'reconcile' ? reconcileProductionWork : settleProductionWork)(
                 this.tables,
@@ -1105,7 +1101,14 @@ export class Game {
             sealed = sealProductionBonuses(this.tables, state, now, this.rng),
             retimed = retimeProduction(this.tables, state, now),
             projected = refreshProduction(state, now),
-            taskWitnessChanged = recordWorkFoodTaskWitnesses(state, captured, now)
+            taskWitnessChanged =
+                result.homeChanged &&
+                recordWorkFoodTaskWitnesses(
+                    state,
+                    previousHome,
+                    now,
+                    () => (this.workFoodWitnessGraphs ??= new TaskGraphs(this.tables)),
+                )
         if (result.homeChanged && (state.homeRevision ?? 0) === base.home) state.homeRevision = base.home + 1
         if (result.petChanged && (state.petRevision ?? 0) === base.pet) state.petRevision = base.pet + 1
         return {
@@ -1836,12 +1839,13 @@ export class Game {
                 yield
                 reconcileHomeBuildShortcuts(this.tables, state)
                 reconcileHomeCropShortcuts(this.tables, state)
-                if (this.productionWorkPolicy) {
-                    this.reviewProduction(state, now)
-                    refreshTaskProgress(this.tables, state)
-                } else retimeProduction(this.tables, state, now)
+                const mealRevision = state.taskWorkFoodWitnessRevision ?? 0
+                if (this.productionWorkPolicy) this.reviewProduction(state, now)
+                else retimeProduction(this.tables, state, now)
                 if (reconcileHomeAutomation(this.tables, state, now, this.homeAutomationPolicy))
                     if (this.productionWorkPolicy) this.reviewProduction(state, now, 'reconcile')
+                if (this.productionWorkPolicy || (state.taskWorkFoodWitnessRevision ?? 0) !== mealRevision)
+                    refreshTaskProgress(this.tables, state)
                 yield
                 retimeRanches(this.tables, state, now)
                 retimeCollections(this.tables, state, now)

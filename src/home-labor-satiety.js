@@ -7,7 +7,7 @@ import { editPet, petView } from './roster-draft.js'
 import { currentPetSatietyBalance, debitMountPetSatiety, creditMountPetSatiety } from './production-work.js'
 import { applyProductionFeeding, fullMeal, planProductionFeeding } from './production-work-food.js'
 import { TaskGraphs } from './tasks.js'
-import { captureTimedFoodTargets, recordTimedFoodTargets } from './task-work-food-witness.js'
+import { recordTimedFoodTargets } from './task-work-food-witness.js'
 import { startTimedEmptyWork, stopHomeEmptyWork } from './home-empty-work-progress.js'
 import {
     workFraction as F,
@@ -103,10 +103,10 @@ function feed(tables, state, pet, balance, meals, at) {
     if (!budget) return false
     const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
     if (!plan.satisfied) return false
-    const captured = captureTimedFoodTargets(state, () => new TaskGraphs(tables))
+    const previousHome = state.home
     applyProductionFeeding(state, plan, meals, pet.guid)
     const credited = creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
-    recordTimedFoodTargets(state, captured, at, pet.guid, plan, credited)
+    recordTimedFoodTargets(state, previousHome, at, () => new TaskGraphs(tables), pet.guid, plan, credited)
     state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
 }

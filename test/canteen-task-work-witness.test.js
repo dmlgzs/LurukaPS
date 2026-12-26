@@ -249,6 +249,11 @@ test('real tick and login feeding publish final positive TaskSync, including an 
             f.call('ProductStart', { build_guid: 1, product_id: 302001, count: 2 })
             const admitted = f.deposit()
             assert.equal(
+                f.game.workFoodWitnessGraphs,
+                undefined,
+                'No witness task graph is opened for a stocked but unfed production queue',
+            )
+            assert.equal(
                 f.state().taskWorkFoodWitnesses,
                 undefined,
                 'No feeding happened while the current unit was admitted',
