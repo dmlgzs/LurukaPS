@@ -599,6 +599,7 @@ test('Game: ordinary collection calendar leaves combat initialization independen
             .filter((p) => p.id === protocol.byName.get('CSProtoWorldMapSync').id)
             .map((p) => protocol.decode(protocol.byName.get('CSProtoWorldMapSync').rsp, p.payload))
         assert(maps.some((m) => m.cmd === 38 && m.map_info.default_objs.includes(200874)))
+        assert(!frames.some((p) => p.id === protocol.byName.get('CSProtoSceneModeChange').id))
         assert.equal(after.worldObjects['100:200874'].complete, false)
         assert.deepEqual(after.combat.enemyAlivePending, before.combat.enemyAlivePending)
         assert.equal(after.combat.runtimeEpoch, before.combat.runtimeEpoch)

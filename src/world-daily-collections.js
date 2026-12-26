@@ -227,8 +227,14 @@ export function prepareWorldDailyCollections(c) {
 }
 export function refreshWorldDailyCollections(c) {
     const plan = prepareWorldDailyCollections(c)
-    for (const message of plan?.messages ?? []) (c.pushBefore ?? c.push)('CSProtoWorldMapSync', message.value)
-    return !!plan?.changed
+    if (!plan) return false
+    for (const { value, fullScene } of plan.messages) {
+        // Only legacy rows carrying battle data need scene and combat setup.
+        // A tick already publishes raw map packets without scene side effects.
+        if (!fullScene && c.pushWorldObjects) c.pushWorldObjects(value, { before: true })
+        else (c.pushBefore ?? c.push)('CSProtoWorldMapSync', value)
+    }
+    return plan.changed
 }
 
 export function scheduleWorldDailyCollection(tables, state, row, spawner, record, now) {

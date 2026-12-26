@@ -6,6 +6,7 @@ import { queryDraft, readDraftField, aliasQueryDraft } from './query-draft.js'
 import { ordinaryRequestQuiet, entryObservation, sceneObservation } from './scene-observation.js'
 import { SyncPlan } from './sync-plan.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
+import { refreshWorldDailyCollections } from './world-daily-collections.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
@@ -258,8 +259,7 @@ function tryWorldCommand(game, session, entry, frame, request, handler, now, ms,
                 work.patch('home', 'head', { productionWork: { ...home.productionWork, settledAt: quiet.idleClock } })
                 state.home.productionWork = { ...state.home.productionWork, settledAt: quiet.idleClock }
             }
-            if (quiet.calendarReady)
-                game.appendWorldCalendar(c, (name, value, meta) => game.packet(name, value, meta, plan), before)
+            if (quiet.calendarReady) refreshWorldDailyCollections(c)
             if (entry.name === 'CSProtoTryCreateWorldObj') {
                 refreshWorldBossRespawns(c, { force: true })
                 refreshRandomHabitats(c, { before: true })

@@ -62,11 +62,7 @@ import {
 } from './dirty-rows.js'
 import { rebaseHistoricalWorldObjects } from './saved-world-objects.js'
 import { readDraftField } from './query-draft.js'
-import {
-    prepareWorldDailyCollections,
-    worldDailyCollectionsDue,
-    refreshWorldDailyCollections,
-} from './world-daily-collections.js'
+import { worldDailyCollectionsDue, refreshWorldDailyCollections } from './world-daily-collections.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { worldBossRespawnDue } from './world-boss-respawn-state.js'
@@ -1410,20 +1406,6 @@ export class Game {
             payload: this.protocol.encode(e.rsp, wire),
             ...meta,
         }
-    }
-    appendWorldCalendar(context, packet, before) {
-        const plan = prepareWorldDailyCollections(context)
-        if (!plan) return false
-        for (const { value, fullScene } of plan.messages) {
-            if (fullScene) context.pushBefore('CSProtoWorldMapSync', value)
-            else {
-                const p = packet('CSProtoWorldMapSync', value)
-                if (p) before.push(p)
-                const mode = sceneModePayload(context.tables, context.state)
-                if (mode) before.push(this.packet('CSProtoSceneModeChange', mode))
-            }
-        }
-        return plan.changed
     }
     appendJourneySystemUnlock(packets, context, ids) {
         notifyJourneySystemUnlock(
@@ -2878,7 +2860,7 @@ export class Game {
                 if (household) refreshDnaTrees(this.tables, state, now)
                 // Publish a calendar reset from a live context, including warm
                 // reconnects; login preparation must not consume it silently.
-                const calendar = !battleReport && this.appendWorldCalendar(context, statePacket, before)
+                const calendar = !battleReport && refreshWorldDailyCollections(context)
                 if (creating) prepareWorldAppearance(context)
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && homeEmptyWorkDue(state, now))
