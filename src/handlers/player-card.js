@@ -1,6 +1,11 @@
 import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPlayer } from './common.js'
-import { ensurePlayerCardStandPlates, PLAYER_CARD_SLOT_TYPES, playerCardSnapshot } from '../player-card-items.js'
+import {
+    ensurePlayerCardStandPlates,
+    PLAYER_CARD_SLOT_TYPES,
+    playerCardSnapshot,
+    projectFrameCount,
+} from '../player-card-items.js'
 
 // Error enum names for configuration slots are shifted relative to the current
 // localized prompts. Match the actual prompt and table category, not the name.
@@ -95,6 +100,7 @@ export function registerPlayerCard(on, tables) {
                 stand.role = { config: id, url }
             } else stand[field] = id
         }
+        projectFrameCount(tables, stand, c.state.playerCardItems)
         basic.stand_plates = stand
         syncPlayer({ ...c, push: c.pushBefore }, { basic_info: { stand_plates: stand } })
         return {}
