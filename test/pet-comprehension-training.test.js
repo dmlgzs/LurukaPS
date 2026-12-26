@@ -5,7 +5,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
-import { createPets } from '../src/pets.js'
+import { createPets, petGrade } from '../src/pets.js'
 import { initialPetComprehension } from '../src/pet-comprehension.js'
 import { petComprehensionPlan } from '../src/pet-comprehension-training.js'
 import { petModules } from '../src/battle.js'
@@ -34,6 +34,7 @@ function fixture(name) {
         for (const g of s.player.group_mgrs[0].groups) for (const h of g.heros) h.pet_id = '0'
         const [pet] = createPets(tables, s, 500002, 2)
         pet.comprehension = initialPetComprehension(tables, 1001, () => 0)
+        pet.grade = petGrade(tables, pet)
         s.player.sbag_infos.items = s.player.sbag_infos.items.filter((i) => !fruits.some((f) => f.id === i.itemid))
     })
     const state = () => store.load(session.id).state,
@@ -116,7 +117,11 @@ test('6533 debits real stock, advances only selected dimensions, preserves ident
             actual = row(after, 1)
         assert.deepEqual(actual, { ...row(before, 1), level: 2, value: 90, cur_exp: 0 })
         assert.equal(f.stock(1700001), 3)
-        assert.deepEqual(stateWithoutTraining(after), stateWithoutTraining(before))
+        assert(after.grade > before.grade)
+        assert.deepEqual(stateWithoutTraining(after), {
+            ...stateWithoutTraining(before),
+            grade: petGrade(f.tables, after),
+        })
         assert.deepEqual(f.state().pets[1], other)
         for (const r of before.comprehension.filter((r) => r.attr_id !== 1)) assert.deepEqual(row(after, r.attr_id), r)
         assert.equal(after.favor_lv, 1)
@@ -127,6 +132,8 @@ test('6533 debits real stock, advances only selected dimensions, preserves ident
             petSync = f.protocol.byName.get('CSProtoPetInfoSync'),
             attrSync = f.protocol.byName.get('CSProtoHeroAttrInfoSync')
         assert(packets.slice(0, ack).some((p) => p.id === petSync.id))
+        const synced = f.protocol.decode(petSync.rsp, packets.find((p) => p.id === petSync.id).payload)
+        assert.equal(synced.pet_infos.pets.find((p) => p.guid === f.guid).grade, after.grade)
         const update = packets.slice(0, ack).find((p) => p.id === attrSync.id)
         assert(update)
         const petData = f.protocol.decode(attrSync.rsp, update.payload).heros.find((p) => p.hero_guid === f.guid)

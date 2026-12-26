@@ -9,7 +9,7 @@ import { Tables, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
-import { createPets } from '../src/pets.js'
+import { createPets, petGrade } from '../src/pets.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { releaseLedger } from '../src/release-ledger.js'
 import {
@@ -394,8 +394,9 @@ test('real11913 charges recommended and other costs, consumes one partner and pu
         )
         assert.equal(after.releaseLedgers.pet.count, 30)
         assert.equal(itemNum(after, 402000) - itemNum(before, 402000), 1)
+        assert.equal(result.pet.grade, petGrade(f.tables, f.pet()))
         for (const key of Object.keys(old).filter((key) => key !== 'comprehension'))
-            assert.deepEqual(f.pet()[key], old[key], key)
+            assert.deepEqual(f.pet()[key], key === 'grade' ? result.pet.grade : old[key], key)
         assert.deepEqual(
             f.pet().comprehension.filter((row) => row.attr_id !== 7),
             old.comprehension.filter((row) => row.attr_id !== 7),

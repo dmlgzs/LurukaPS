@@ -14,6 +14,7 @@ import { petReleaseRewards, releaseBonus } from '../pet-release.js'
 import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
 import { petReleaseColorRewards } from '../pet-release-colors.js'
+import { petGrade } from '../pets.js'
 
 const hash = (value) => createHash('sha256').update(value).digest('hex')
 export function registerPetPotentialTraining(on, tables) {
@@ -75,6 +76,7 @@ export function registerPetPotentialTraining(on, tables) {
                 ? { ...row, level, value, cur_exp: level === plan.cap ? 0 : (row.cur_exp ?? 0) }
                 : row,
         )
+        if (level !== plan.current.level) plan.target.grade = petGrade(c.tables, plan.target)
         plan.removePartner()
         ledger.lastTime = c.now
         c.state.releaseLedgers ??= {}

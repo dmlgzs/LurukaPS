@@ -386,7 +386,12 @@ export class AdminAssets {
                     }
                     if (Object.hasOwn(changes, 'special')) check(integer(changes.special, 0, 5), '特殊类型无效')
                     const genesChanged = applyPetEdits(this.tables, state, row, changes, before.fields, rng)
-                    if (Object.hasOwn(changes, 'level') || genesChanged) row.grade = petGrade(this.tables, row)
+                    if (
+                        Object.hasOwn(changes, 'level') ||
+                        genesChanged ||
+                        Object.keys(changes).some((key) => /^potential\d+$/.test(key))
+                    )
+                        row.grade = petGrade(this.tables, row)
                 } else {
                     const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
                         .split('|')

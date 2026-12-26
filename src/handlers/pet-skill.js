@@ -8,6 +8,7 @@ import { spend } from '../inventory.js'
 import { petFavorPlan, applyPetFavorPlan } from '../pet-favor.js'
 import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
 import { cultPreviewRoster } from '../cult-preview-initialization.js'
+import { petGrade } from '../pets.js'
 export function skillFailureRate(tables, state, p) {
     const suppression = p.suppress_lv ?? 0,
         force = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 22)?.attr_val ?? '0')
@@ -31,7 +32,9 @@ export function registerPetSkill(on) {
         // Current Lua pet sync uses reason 162 to display fruit favor changes.
         const favor = petFavorPlan(c.tables, c.state, target, training.favor, 162, c.now)
         spend(c.state, training.costs, 0, c.now)
+        const raised = training.comprehension.some((row, i) => row.level !== target.comprehension[i].level)
         target.comprehension = training.comprehension
+        if (raised) target.grade = petGrade(c.tables, target)
         applyPetFavorPlan(c.state, target, favor)
         recordSuccessfulPetFruitUse(c.tables, c.state, target, training.costs, 'potential')
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
