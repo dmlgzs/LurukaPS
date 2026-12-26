@@ -77,7 +77,7 @@ test('current empty boxes can be named and swaps publish positions before ACK wi
         assert.deepEqual(state(), afterName)
         call('GMCommand', {
             command: Buffer.from('give').toString('base64'),
-            args: [5, 500126, 2].map((v) => Buffer.from(String(v)).toString('base64')),
+            args: [5, 500126, 3].map((v) => Buffer.from(String(v)).toString('base64')),
         })
         const [a, b] = state().pets,
             positions = new Map([
@@ -101,6 +101,14 @@ test('current empty boxes can be named and swaps publish positions before ACK wi
         assert.deepEqual(disk(), savedSwap)
         const packets = call('ExchangePetBoxId', request),
             cache = new Map(positions)
+        assert.deepEqual(
+            packets.filter((p) => [6517, 6547, 10006, 10009].includes(p.id)).map((p) => p.id),
+            [6517],
+        )
+        assert.deepEqual(
+            decode(packets.find((p) => p.id === 6517)).pet_infos.pets.map((p) => p.guid),
+            [a.guid, b.guid],
+        )
         let atCallback
         for (const packet of packets) {
             if (packet.id === petSync.id)

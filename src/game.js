@@ -2493,7 +2493,9 @@ export class Game {
                     }
                     if (name === 'CSProtoWorldBuffSync') preparePersonalBuffPacket(state, this.tables, value)
                     if (name === 'CSProtoPetInfoSync')
-                        value = petSyncPresentation(this.tables, state, value, syncPlan ? undefined : this.protocol)
+                        value = petSyncPresentation(this.tables, state, value, syncPlan ? undefined : this.protocol, {
+                            profilesOnly: !!value?.pet_infos?.pets && !value.record_pets,
+                        })
                     if (name === 'CSProtoSyncPlayerData' && value) {
                         if (!meta.audience && (!meta.recipient || meta.recipient === session.id))
                             value = systemUnlockPlayerPacket(state, value)
@@ -3022,24 +3024,33 @@ export class Game {
                     : roster
                 const growth = context.petGrowth
                 const updatedPet = growth && findActor(roster, growth.guid)
+                const boxMove = context.petBoxMove
                 const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
                 // A level counter can change 11020 without changing any other
                 // actor. Actual bonus changes, grants and carrier changes need
                 // the usual full sync.
                 const isolated =
-                    !!updatedPet &&
-                    !growth.favorChanged &&
+                    !!(updatedPet || boxMove) &&
+                    !growth?.favorChanged &&
                     state.petRevision === petRevision + 1 &&
                     (state.homeRevision || 0) === homeRevision &&
                     !context.battleLevelActors &&
                     !mountAcquisition &&
-                    (!growth.replaceGene || !handbookPayload) &&
+                    (!growth?.replaceGene || !handbookPayload) &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
                     petIdsBefore().length === roster.length &&
                     petIdsBefore().every((id, i) => roster[i].guid === id)
-                const profileDelta = isolated ? [updatedPet] : progressOnly ? battlePets.pets : null
+                // A move or swap does not change combat stats or create pets.
+                // Use the final roster after observers, preserving its order.
+                const profileDelta = isolated
+                    ? boxMove
+                        ? roster.filter((pet) => boxMove.guids.includes(pet.guid))
+                        : [updatedPet]
+                    : progressOnly
+                      ? battlePets.pets
+                      : null
                 const petSync = profileDelta
                     ? [
                           this.packet(
@@ -3077,6 +3088,8 @@ export class Game {
                             this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
                         ]
                       : []
+                if (isolated && boxMove?.addedBox)
+                    petSync.push(this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }))
                 if (updatedPet && petSync.length) {
                     if (!isolated || growth.attributesChanged)
                         syncBattle(
@@ -3096,7 +3109,7 @@ export class Game {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
-                } else if (petSync.length) syncBattle({ ...context, push: context.pushBefore })
+                } else if (petSync.length && !isolated) syncBattle({ ...context, push: context.pushBefore })
                 else if (context.heroGrowth) {
                     const update = { ...context, push: context.pushBefore }
                     if (

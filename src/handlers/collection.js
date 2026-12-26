@@ -69,14 +69,15 @@ export function registerCollection(on) {
             'Pet box position occupied',
             ErrorCode.PetBoxIdIsExist,
         )
-        item.box_id = r.box_id
         // The page can move to an empty box with no saved custom name yet.
-        if (!c.state.petBoxes.some((entry) => entry.id === box)) {
+        const addedBox = !c.state.petBoxes.some((entry) => entry.id === box)
+        if (item.box_id === r.box_id && !addedBox) return {}
+        item.box_id = r.box_id
+        if (addedBox) {
             c.state.petBoxes.push({ id: box, box_name: Buffer.from(`奇波小屋${box}`).toString('base64') })
-            c.pushBefore('CSProtoPetBoxInfoSync', { box_infos: c.state.petBoxes })
         }
+        c.petBoxMove = { guids: [item.guid], addedBox }
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
-        syncPets({ ...c, push: c.pushBefore })
         return {}
     })
     on('QuickChangeGroupInfo', (c, r) => {
@@ -307,12 +308,13 @@ export function registerCollection(on) {
         return {}
     })
     on('ExchangePetBoxId', (c, r) => {
-        const a = pet(c.state, r.guid),
-            b = pet(c.state, r.target_guid)
+        const a = ownedPet(c.state, r.guid),
+            b = ownedPet(c.state, r.target_guid)
         if (a.box_id !== b.box_id) {
             ;[a.box_id, b.box_id] = [b.box_id, a.box_id]
             // onDragExchangeComplete immediately reads the new source box.
             // The common revision sync publishes6517 before the success ACK.
+            c.petBoxMove = { guids: [a.guid, b.guid] }
             c.state.petRevision = (c.state.petRevision ?? 0) + 1
         }
         return {}

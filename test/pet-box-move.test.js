@@ -22,6 +22,7 @@ test('6541 moves only the selected pet to a table-bounded empty slot, updates it
     const state = () => store.load(session.id).state
     try {
         call('EnterGame', { open_id: 'pet-box-move' })
+        call('GMCommand', { command: Buffer.from('give 5 500126 2').toString('base64') })
         const maxBox = Number(tables.get('game').find((row) => row.title === 'PET_BOX_NUM').value)
         const maxSlot = Number(tables.get('game').find((row) => row.title === 'PET_BOX_LIMIT').value)
         const first = state().pets[0],
@@ -33,11 +34,23 @@ test('6541 moves only the selected pet to a table-bounded empty slot, updates it
         const target = maxBox * 100 + maxSlot
         const packets = call('SetPetBoxInfo', { guid: first.guid, box_id: target })
         assert.equal(packets.at(-1).id, 6541)
+        assert.deepEqual(
+            packets.filter((p) => [6517, 6547, 10006, 10009].includes(p.id)).map((p) => p.id),
+            [6517, 6547],
+        )
+        assert.deepEqual(
+            protocol
+                .decode('SCPetInfoSync', packets.find((p) => p.id === 6517).payload)
+                .pet_infos.pets.map((p) => p.guid),
+            [first.guid],
+        )
         assert.ok(packets.slice(0, -1).some((packet) => packet.id === protocol.byName.get('CSProtoPetInfoSync').id))
         assert.ok(packets.slice(0, -1).some((packet) => packet.id === protocol.byName.get('CSProtoPetBoxInfoSync').id))
         assert.equal(state().pets.find((row) => row.guid === first.guid).box_id, target)
         assert.equal(state().pets.find((row) => row.guid === second.guid).box_id, second.box_id)
+        const revision = state().petRevision
         call('SetPetBoxInfo', { guid: first.guid, box_id: target })
+        assert.equal(state().petRevision, revision)
         call('EnterGame', { open_id: 'pet-box-move' }, {})
         assert.equal(state().pets.find((row) => row.guid === first.guid).box_id, target)
         for (const box_id of [0, 100, maxBox * 100 + maxSlot + 1, (maxBox + 1) * 100 + 1]) {
