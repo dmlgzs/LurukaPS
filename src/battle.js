@@ -541,11 +541,12 @@ export function syncBattle(
             pets.push(actor)
         } else pets.push(shared?.(pet, slot) ?? petModules(c.tables, c.state, pet, heros, slot))
     }
+    const upgraded = c.petLevelUpdate?.leveled ? c.petLevelUpdate.guid : null
     let petLifeChanged = false
     for (const pet of pets)
         if (c.state.combat?.friendlyPets?.[pet.hero_guid]) {
             const previous = c.state.combat.friendlyPets[pet.hero_guid]
-            rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp)
+            rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp, pet.hero_guid === upgraded)
             if (c.state.combat.friendlyPets[pet.hero_guid] !== previous) {
                 petLifeChanged = true
                 requestStateWrite(c.state, 'combat.friendlyPets')
@@ -565,7 +566,7 @@ export function syncBattle(
     if (singlePet) {
         // The 6509 sample includes an unbound pet. Only publish a life
         // record we actually have, without synthesizing HP or a zero SP.
-        const info = friendlyPetBattleInfo(c.state, singlePet.guid, petSyncReason)
+        const info = friendlyPetBattleInfo(c.state, singlePet.guid, singlePet.guid === upgraded ? 0 : petSyncReason)
         if (info) c.push('CSProtoObjBattleInfoSync', { infos: [info] })
         return
     }
@@ -585,10 +586,17 @@ export function syncBattle(
                 reason: heroSyncReason,
             })),
         ...roster
-            .filter((pet) => heroIds.has(pet.hero_id) && selected(pet.guid))
+            .filter(
+                (pet) =>
+                    selected(pet.guid) &&
+                    (heroIds.has(pet.hero_id) ||
+                        (pet.guid === upgraded &&
+                            c.state.combat?.map_id === c.state.world.map_id &&
+                            c.state.combat?.friendlyPets?.[pet.guid])),
+            )
             .map(
                 (pet) =>
-                    friendlyPetBattleInfo(c.state, pet.guid, petSyncReason) ?? {
+                    friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason) ?? {
                         uuid: pet.guid,
                         sp: petSp[pet.guid] ?? 0,
                         reason: petSyncReason,

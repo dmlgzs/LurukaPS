@@ -3085,7 +3085,6 @@ export class Game {
                                 singlePet: isolated ? updatedPet : null,
                                 actorIds: isolated ? new Set([updatedPet.guid]) : null,
                                 refreshActorIds: isolated ? new Set([updatedPet.hero_id]) : null,
-                                petSyncReason: context.petLevelUpdate && isolated ? 0 : 1,
                                 geneReplacement: replacement && {
                                     guid: updatedPet.guid,
                                     isolated,

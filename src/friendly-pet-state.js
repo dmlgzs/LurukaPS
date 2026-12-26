@@ -1,6 +1,7 @@
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import policy from '../configs/friendly-pet-life-policy.json' with { type: 'json' }
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 export function friendlyPetLife(state, id) {
@@ -58,10 +59,17 @@ export function restoreFriendlyPetLife(state, id, hp, maxHp) {
     saveFriendlyPetLife(state, id, { ...row, hp, max_hp: maxHp, alive_state: 0, remaining: 0, clock: undefined })
     return true
 }
-export function rebaseFriendlyPetMax(state, id, maxHp) {
+export function rebaseFriendlyPetMax(state, id, maxHp, materialLevelUp = false) {
     const row = friendlyPetLife(state, id)
     if (!row || row.max_hp === maxHp) return
     ensure(uint(maxHp) && maxHp > 0, 'Friendly pet maximum HP is invalid', ErrorCode.GameConfig)
-    const hp = row.alive_state === 1 ? Math.floor(maxHp * (1 - row.remaining / row.duration)) : Math.min(row.hp, maxHp)
+    let hp = Math.min(row.hp, maxHp)
+    if (row.alive_state === 1) hp = Math.floor(maxHp * (1 - row.remaining / row.duration))
+    else if (materialLevelUp && policy.enabled && policy.materialLevelUp === 'preserve-ratio-round-half-up-min-one') {
+        // 6509 only. Two uint32 HP values can exceed exact Number precision
+        // when multiplied, so round the fraction once with integer arithmetic.
+        const denominator = BigInt(row.max_hp)
+        hp = Math.max(1, Number((BigInt(row.hp) * BigInt(maxHp) + denominator / 2n) / denominator))
+    }
     saveFriendlyPetLife(state, id, { ...row, hp, max_hp: maxHp })
 }

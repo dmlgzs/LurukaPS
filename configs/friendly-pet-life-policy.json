@@ -9,7 +9,9 @@
     "unbound": "stop",
     "scope": "current-combat-runtime",
     "rebornAttribute": 302,
+    "materialLevelUp": "preserve-ratio-round-half-up-min-one",
     "TODO": [
+        "6509 LOCAL: keep the HP fraction of the living upgraded pet using the final maximum. The official sample suggests a stable ratio but does not establish the rounding formula. Do not create missing life records or change recovery timers.",
         "Current client proves the HP cache/max fallback, PET_REBORN units and living-bound-hero requirement. Offline and unbound clock retention are LOCAL boundaries, not recovered official backend policy.",
         "A fresh combat runtime has no old entity HP cache and initializes from current maximum HP. Never infer old damage or defeats from raw delta/reported_hp fields.",
         "Recovery uses current injected static302 or its current table default, frozen at the accepted fall. Transient element-driven302 changes and arbitrary per-actor time scales still require separate execution support.",

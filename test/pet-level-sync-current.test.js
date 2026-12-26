@@ -6,6 +6,7 @@ import { grantRewards } from '../src/rewards.js'
 import { syncLinkPower } from '../src/currency.js'
 import { combatState } from '../src/combat-state.js'
 import { petModules, heroBattleLimits } from '../src/battle.js'
+import { rebaseFriendlyPetMax } from '../src/friendly-pet-state.js'
 
 test('6509 publishes one settled upgrade before the handbook and does not rebuild the roster for EXP only', () => {
     const f = petModelFixture('level-single-pet')
@@ -51,7 +52,11 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
             return packet.call(this, name, data, ...args)
         }
         const feed = (item_id) => f.call('LvUpPet', { pet_id: guid, items: [{ item_id, item_num: 1 }] })
+        const prior = f.state().combat.friendlyPets[guid]
         const first = feed(402001)
+        const upgraded = f.state().combat.friendlyPets[guid]
+        assert(upgraded.max_hp > prior.max_hp)
+        assert.equal(upgraded.hp, Math.round((prior.hp * upgraded.max_hp) / prior.max_hp))
         assert.deepEqual(built, [
             ['profile', [guid]],
             ['attributes', [guid]],
@@ -69,6 +74,7 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
         assert.equal(info.tasks.find((t) => t.task_id === 2490).count, 25)
         built.length = 0
         const second = feed(402000)
+        assert.deepEqual(f.state().combat.friendlyPets[guid], upgraded)
         assert.deepEqual(built, [['profile', [guid]]])
         assert.equal(f.state().pets.find((p) => p.guid === guid).exp, 265)
         assert.deepEqual(
@@ -79,4 +85,21 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
         game.packet = packet
         f.store.close()
     }
+})
+
+test('material HP scaling preserves recovery, leaves other updates absolute and never creates life', () => {
+    const row = { version: 1, uuid: '17', hp: 1, max_hp: 2, alive_state: 0, duration: 20, remaining: 0 }
+    const s = { world: { map_id: 100 }, combat: { map_id: 100, friendlyPets: { 17: row } } }
+    const resize = (max, material = true) => {
+        rebaseFriendlyPetMax(s, '17', max, material)
+        return s.combat.friendlyPets[17]
+    }
+    assert.equal(resize(5).hp, 3)
+    assert.equal(resize(10, false).hp, 3)
+    assert.equal(resize(1).hp, 1)
+    const clock = { at: 1800000000, session: 'a'.repeat(64), ready: true, running: false }
+    s.combat.friendlyPets[17] = { ...row, hp: 0, alive_state: 1, remaining: 15, clock }
+    assert.deepEqual(resize(400), { ...row, alive_state: 1, hp: 100, max_hp: 400, remaining: 15, clock })
+    rebaseFriendlyPetMax(s, '18', 500, true)
+    assert.equal(s.combat.friendlyPets[18], undefined)
 })
