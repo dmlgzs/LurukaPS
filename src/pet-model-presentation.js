@@ -6,7 +6,9 @@ import { ensure } from './handlers/common.js'
 import { petModelEligibility } from './pet-model-eligibility.js'
 import { taskPetPresentation } from './task-pet-presentation.js'
 import { preciseStationPetPresentation } from './home-station-lock.js'
-import { petDuelComprehensionPresentation } from './pet-duel-comprehension.js'
+import { withDuelComprehension } from './pet-duel-comprehension.js'
+import { presentPetFavor } from './pet-favor.js'
+import { sharedRow } from './shared-rows.js'
 
 // Set difference of the complete historical259 and current258 pet catalogs.
 // Historical sorted-ID SHA256:974c1e5087d3c0d1942d163c342ef1a55709367c96b66f0307eed96830d92e41.
@@ -105,17 +107,18 @@ export function petModelPresentation(tables, state, payload) {
 }
 
 export function petSyncPresentation(tables, state, payload, protocol) {
-    return petDuelComprehensionPresentation(
+    const result = preciseStationPetPresentation(
         tables,
-        preciseStationPetPresentation(
-            tables,
-            state,
-            starterPetSync(
-                tables,
-                state,
-                taskPetPresentation(tables, state, petModelPresentation(tables, state, payload)),
-            ),
-        ),
-        protocol,
+        state,
+        starterPetSync(tables, state, taskPetPresentation(tables, state, petModelPresentation(tables, state, payload))),
     )
+    const bag = result?.pet_infos
+    if (!bag?.pets) return result
+    // Both wire projections depend only on the pet and current tables.
+    // Keep the original sealed row as the cache key.
+    const pets = bag.pets.map((pet) => {
+        const present = () => withDuelComprehension(tables, presentPetFavor(pet))
+        return sharedRow(protocol, 'CSProtoPetInfoSync', pet, tables, present) ?? present()
+    })
+    return { ...result, pet_infos: { ...bag, pets } }
 }

@@ -1,4 +1,3 @@
-import { sharedRow } from './shared-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -70,21 +69,6 @@ export function petDuelComprehension(tables, pet) {
     })
 }
 
-export function petDuelComprehensionPresentation(tables, payload, protocol) {
-    const bag = payload?.pet_infos
-    if (!bag?.pets) return payload
-    return {
-        ...payload,
-        pet_infos: {
-            ...bag,
-            // Earlier steps replaced the row of any pet they present differently.
-            pets: bag.pets.map((pet) => {
-                const present = () =>
-                    Array.isArray(pet.comprehension)
-                        ? { ...pet, kibo_comprehension: petDuelComprehension(tables, pet) }
-                        : pet
-                return sharedRow(protocol, 'CSProtoPetInfoSync', pet, tables, present) ?? present()
-            }),
-        },
-    }
+export function withDuelComprehension(tables, pet) {
+    return Array.isArray(pet.comprehension) ? { ...pet, kibo_comprehension: petDuelComprehension(tables, pet) } : pet
 }

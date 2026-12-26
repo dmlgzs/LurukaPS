@@ -1,6 +1,20 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 const constants = new WeakMap()
+// FST_CARESS is the stored category. DailyFavorInfo.source_type is a
+// separate uint32; HomeModule_Caress.TryToImprovePetFavor queries 164.
+export const CARESS_CATEGORY = 4
+const CARESS_SOURCE = 164
+
+export function presentPetFavor(pet) {
+    if (!pet.daily_favor_val?.some((row) => row.source_type === CARESS_CATEGORY)) return pet
+    return {
+        ...pet,
+        daily_favor_val: pet.daily_favor_val.map((row) =>
+            row.source_type === CARESS_CATEGORY ? { ...row, source_type: CARESS_SOURCE } : row,
+        ),
+    }
+}
 
 export function petFavorConstant(tables, title) {
     if (!constants.has(tables)) constants.set(tables, new Map(tables.get('game').map((row) => [row.title, row])))
@@ -32,9 +46,10 @@ function daily(tables, state, pet, now) {
             'Invalid pet daily favor record',
             ErrorCode.GameConfig,
         )
-        const sum = (rows.get(row.source_type)?.favor_val ?? 0) + row.favor_val
+        const source = row.source_type === CARESS_SOURCE ? CARESS_CATEGORY : row.source_type
+        const sum = (rows.get(source)?.favor_val ?? 0) + row.favor_val
         ensure(sum <= 0xffffffff, 'Pet daily favor overflow', ErrorCode.GameConfig)
-        rows.set(row.source_type, { source_type: row.source_type, favor_val: sum })
+        rows.set(source, { source_type: source, favor_val: sum })
     }
     const old = reset ? 0 : (pet.daily_favor_count ?? 0)
     ensure(
