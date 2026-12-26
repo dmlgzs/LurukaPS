@@ -5,9 +5,25 @@ import { taskOverrideNodeIds } from './task-action-data.js'
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './dirty-rows.js'
 import { rebornDoorEnemySource } from './reborn-door-source.js'
-import { isCurrentDynamicWorldObjectId } from './world-object-aoi.js'
+import { isCurrentDynamicWorldObjectId, isActiveDynamicEgg } from './world-object-aoi.js'
 import { worldView } from './world-object-draft.js'
 const catalogs = new WeakMap()
+// EggTakeupProcessor reports dynamicRefreshPosId, not the allocated object ID.
+// Build this set at most once per relevant batch, never for static discoveries.
+function activeEggPoints(tables, state, map) {
+    const points = new Set()
+    if (state.sharedTeamRun) return points
+    const records = worldView(state)
+    for (const key in records) {
+        const record = records[key]
+        if (!isActiveDynamicEgg(tables, map, key, record)) continue
+        const dynamic = record.expand_data.dynamic_obj
+        if (dynamic.source_type !== 3 || !dynamic.refresh_pos_id) continue
+        const position = tables.find('world_reborn_pos', dynamic.refresh_pos_id)
+        if (position?.sceneId === map && position.groupId === dynamic.refresh_id) points.add(position.id)
+    }
+    return points
+}
 function definedIn(value, id, map, depth = 0) {
     if (!value || typeof value !== 'object' || depth > 12) return false
     if (value.createNpcId === id && value.sceneId === map) return true
@@ -24,6 +40,7 @@ export function recordWorldDiscovery(tables, state, ids) {
         catalogs.set(tables, (catalog = { world: new WorldObjectCatalog(tables), graphs: new TaskGraphs(tables) }))
     const map = state.world.map_id,
         unique = [...new Set(ids)]
+    let eggPoints
     for (const id of unique) {
         let known = catalog.world.find('worldmap_' + map, id)
         // OnBossEnterBattleRange sends the live group's object ID. An
@@ -44,6 +61,14 @@ export function recordWorldDiscovery(tables, state, ids) {
                 ErrorCode.CannotDiscovery,
             )
             continue
+        }
+        if (!known) {
+            const position = tables.find('world_reborn_pos', id)
+            if (position?.sceneId === map && tables.find('world_reborn_group', position.groupId)?.type === 2) {
+                eggPoints ??= activeEggPoints(tables, state, map)
+                ensure(eggPoints.has(id), 'No active egg at this discovery point', ErrorCode.CannotDiscovery)
+                continue
+            }
         }
         if (!known)
             known = (readDraftField(state, 'tasks') ?? []).some((task) => {

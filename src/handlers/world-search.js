@@ -4,11 +4,7 @@ import { ensure } from './common.js'
 import { worldSearchVisible as visible } from '../world-search-visible.js'
 import { findUncompletedWorldObject } from '../world-detectors.js'
 import { WorldObjectCatalog } from '../world-objects.js'
-import {
-    isCurrentDynamicWorldObjectId,
-    validDynamicWorldPresence,
-    worldItemServerSpawner,
-} from '../world-object-aoi.js'
+import { isActiveDynamicEgg } from '../world-object-aoi.js'
 import { configuredEnemyGroupAppearance, enemyBasePetId } from '../world-enemy-appearance.js'
 import { combatEntityView } from '../combat-enemy-lifecycle.js'
 import { worldView } from '../world-object-draft.js'
@@ -171,22 +167,8 @@ export function registerWorldSearch(on, tables) {
             const record = records[key],
                 expand = record?.expand_data
             if (!expand) continue
-            const dynamic = expand.dynamic_obj
-            if (
-                dynamicEggs &&
-                dynamic &&
-                isCurrentDynamicWorldObjectId(record.obj_id) &&
-                key === prefix + record.obj_id &&
-                record.active === true &&
-                !record.complete &&
-                !record.claims?.complete &&
-                !record.claims?.wild_egg_v1 &&
-                validDynamicWorldPresence(dynamic, record.pos)
-            ) {
-                const spawner = catalog.find('world_spawner', dynamic.spawner_id)
-                if (spawner?.objectType === 31 && worldItemServerSpawner(tables, spawner.id))
-                    add({ obj_id: record.obj_id, pos: record.pos, search_type: 1 })
-            }
+            if (dynamicEggs && isActiveDynamicEgg(tables, map, key, record))
+                add({ obj_id: record.obj_id, pos: record.pos, search_type: 1 })
             if (candidates && (expand.battle_group?.special_type || expand.random_battle_group?.special_type)) {
                 let row
                 try {

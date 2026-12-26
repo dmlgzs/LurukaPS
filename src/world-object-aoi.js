@@ -249,13 +249,29 @@ export function worldItemServerSpawner(tables, spawnerId) {
 }
 export const isCurrentDynamicWorldObjectId = (objectId) =>
     positive(objectId) && objectId >= 10000000 && objectId <= 99999999
-export function validDynamicWorldPresence(dynamic, pos) {
+function validDynamicWorldPresence(dynamic, pos) {
     return (
         object(dynamic) &&
         positive(dynamic.spawner_id) &&
         uint(dynamic.expand_id ?? 0) &&
         object(pos) &&
         ['x', 'y', 'z'].every((axis) => Number.isFinite(pos[axis]))
+    )
+}
+// Search and discovery can use the same live egg without rolling its reward.
+export function isActiveDynamicEgg(tables, map, key, record) {
+    const dynamic = record?.expand_data?.dynamic_obj
+    return (
+        !!dynamic &&
+        isCurrentDynamicWorldObjectId(record.obj_id) &&
+        key === map + ':' + record.obj_id &&
+        record.active === true &&
+        !record.complete &&
+        !record.claims?.complete &&
+        !record.claims?.wild_egg_v1 &&
+        validDynamicWorldPresence(dynamic, record.pos) &&
+        tables.find('world_spawner', dynamic.spawner_id)?.objectType === 31 &&
+        worldItemServerSpawner(tables, dynamic.spawner_id)
     )
 }
 function worldSource(tables, state, objectId, deleting) {

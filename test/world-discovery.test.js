@@ -65,6 +65,61 @@ test('9137 discovers only the current reborn door enemy without changing its enc
         f.store.close()
     }
 })
+test('9137 records the dynamic egg refresh point before 9133 and restores it with 9126 after pickup', () => {
+    const f = petModelFixture('discovery-egg')
+    const read = (packets, name) => {
+        const entry = f.protocol.byName.get('CSProto' + name)
+        return f.protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload)
+    }
+    try {
+        // Official 9103, 20261211000513 line 8229.
+        const obj_id = 10000477,
+            pos = { x: -24952, y: 16983, z: -72151 }
+        const dynamic_obj = {
+            refresh_pos_id: 150102,
+            spawner_id: 550008,
+            source_type: 3,
+            refresh_id: 1501,
+            expand_id: 0,
+        }
+        const discover = (...u32s) => f.call('WorldObjDiscovery', { u32s })
+        f.store.transact(f.session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 100
+            s.world.pos = pos
+            s.worldObjects['100:' + obj_id] = {
+                obj_id,
+                active: true,
+                complete: false,
+                pos,
+                expand_data: { dynamic_obj },
+            }
+        })
+        const before = f.state()
+        assert.throws(
+            () => discover(obj_id),
+            (e) => e.code === ErrorCode.CannotDiscovery,
+        )
+        assert.throws(
+            () => discover(150102, 150143),
+            (e) => e.code === ErrorCode.CannotDiscovery,
+        )
+        assert.deepEqual(f.state().worldDiscoveredObjects, before.worldDiscoveredObjects)
+        const packets = discover(150102)
+        assert.deepEqual(read(packets, 'WorldObjDiscovery').u32s, [150102])
+        const expected = [{ map_id: 100, obj_id: 150102 }]
+        assert.deepEqual(read(packets, 'WorldMapMarkListSync').objs, expected)
+        assert.deepEqual(f.state().petEggs, before.petEggs)
+        assert.equal(f.state().worldObjects['100:' + obj_id].complete, false)
+        f.call('WorldObjInteract', { objs: [{ obj: { obj_id, complete: true, pos, state_data: {} }, pos }] })
+        assert.equal(f.state().petEggs.length, (before.petEggs?.length ?? 0) + 1)
+        const login = f.call('EnterGame', { open_id: f.name }, {})
+        assert.deepEqual(read(login, 'WorldMapMarkListSync').objs, expected)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('logged task enemy discovery persists map/object marks without task credit and validates the whole batch', () => {
     const store = new Store(':memory:'),
         game = new Game(protocol, store, tables),
