@@ -733,6 +733,41 @@ function sharedPetSource(c, heroes) {
         )
     }
 }
+// Current owned-pet 10006 separates speed from inherent attributes.
+// Keep food, home and other runtime bonuses out of the template projection.
+function petSpeedModule(tables, pet, attrs) {
+    const base = attrs.get(35)
+    if (!(base > 0) || pet.type === 2 || pet.trial || pet.trail || pet.is_trial) return
+    const mount = tables.find('mount', pet.config_id)
+    const speed = Number.isSafeInteger(pet.speed) && pet.speed > 0 ? pet.speed : 10000
+    // LOCAL wire precision inferred from 500072 and 500297. Compute sprint
+    // from the unrounded product, never from the truncated walking speed.
+    const product = base * speed
+    const walk = mount ? Math.trunc(product * Math.fround(1 / 10000)) : base
+    const sprint = mount ? Math.trunc((product * mount.fast_move_speed) / 100000000) : base
+    ensure(
+        Number.isSafeInteger(walk) && walk > 0 && Number.isSafeInteger(sprint) && sprint > 0,
+        'Invalid pet movement attributes',
+        ErrorCode.GameConfig,
+    )
+    attrs.delete(35)
+    attrs.delete(36)
+    return {
+        module_type: 6,
+        sub_modules: [
+            {
+                sub_module_id: 0,
+                attrs: {
+                    attrs: [
+                        { attr_id: 35, attr_val: String(walk) },
+                        { attr_id: 36, attr_val: String(sprint) },
+                    ],
+                },
+                skills: { skills: [] },
+            },
+        ],
+    }
+}
 export function petModules(tables, state, pet, heroes, slot) {
     if (pet.abyss) {
         const data = state.abyssRun?.petAttrs?.[pet.guid]
@@ -743,6 +778,7 @@ export function petModules(tables, state, pet, heroes, slot) {
     const growth = requireRow(tables, 'template_value', 5001000 + pet.lv)
     const factors = parsePairs(growth.baseAttribute, false)
     const attrs = multiplyTemplates(parsePairs(baseRow.baseAttribute, false), factors)
+    const speed = petSpeedModule(tables, pet, attrs)
     const hobby = pairs(requireRow(tables, 'pet_hobby', pet.feature || 1).baseAttribute)
     const { info, groups } = inheritanceCatalog(tables)
     for (const row of tables.get('pet_learningenum')) {
@@ -834,6 +870,7 @@ export function petModules(tables, state, pet, heroes, slot) {
                     },
                 ],
             },
+            ...(speed ? [speed] : []),
             totemModule(tables, state, pet, 'pet', slot),
             gmBattleBoostModule(tables, state, pet, 'pet'),
             ...(handbook.size

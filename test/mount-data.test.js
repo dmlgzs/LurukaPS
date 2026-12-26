@@ -7,6 +7,8 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { randomMountSpeed } from '../src/mounts.js'
+import { petData } from '../src/pets.js'
+import { petModules } from '../src/battle.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -49,10 +51,12 @@ test('mount speed uses current weighted ranges and login repairs missing speed a
     try {
         const wolf = f.state().pets.find((p) => p.config_id === 500022),
             glider = f.state().pets.find((p) => p.config_id === 500297)
+        assert.equal(glider.speed, 10000)
         f.store.transact(f.session.id, 0, (s) => {
             s.pets.find((p) => p.guid === wolf.guid).roulette_pos = 2
             s.pets.find((p) => p.guid === glider.guid).roulette_pos = 1
             delete s.pets.find((p) => p.guid === wolf.guid).speed
+            delete s.pets.find((p) => p.guid === glider.guid).speed
             delete s.mountRideId
         })
         const second = {},
@@ -64,6 +68,30 @@ test('mount speed uses current weighted ranges and login repairs missing speed a
         const repaired = f.state().pets.find((p) => p.guid === wolf.guid).speed
         assert(rows.some((row) => repaired >= row.min && repaired <= row.max))
         assert(petInfo.pet_infos.pets.find((p) => p.guid === wolf.guid).speed > 0)
+        assert.equal(petInfo.pet_infos.pets.find((p) => p.guid === glider.guid).speed, 10000)
+        const state = f.state()
+        const movement = (pet) =>
+            petModules(tables, state, pet, []).modules.flatMap((m) =>
+                m.sub_modules.flatMap((sub) =>
+                    sub.attrs.attrs
+                        .filter((a) => [35, 36].includes(a.attr_id))
+                        .map((a) => [m.module_type, a.attr_id, Number(a.attr_val)]),
+                ),
+            )
+        assert.deepEqual(movement(glider), [
+            [6, 35, 34999],
+            [6, 36, 42000],
+        ])
+        const nonMount = petData(tables, 500093, '1', 1, 1001, () => 0)
+        assert.deepEqual(movement(nonMount), [
+            [6, 35, 80000],
+            [6, 36, 80000],
+        ])
+        // 500022 at 95% speed, then its configured 120% sprint.
+        assert.deepEqual(movement({ ...wolf, speed: 9500 }), [
+            [6, 35, 75999],
+            [6, 36, 91200],
+        ])
     } finally {
         f.close()
     }

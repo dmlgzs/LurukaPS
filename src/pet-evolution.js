@@ -4,7 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { initialPetSkills } from './skills.js'
 import { initialPetLabor, initialPetTalents, petGrade } from './pets.js'
-import { randomMountSpeed } from './mounts.js'
+import { initialMountSpeed } from './mounts.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 
@@ -151,8 +151,9 @@ export function planPetEvolution(tables, state, pet, random) {
     const oldDefault = Buffer.from(old.name, 'utf8').toString('base64')
     if (!pet.pet_name || pet.pet_name === oldDefault)
         update.pet_name = Buffer.from(next.name, 'utf8').toString('base64')
-    if (tables.find('mount', next.id) && !(Number.isInteger(pet.speed) && pet.speed > 0))
-        update.speed = randomMountSpeed(tables, random)
+    const mount = tables.find('mount', next.id)
+    if (mount && !(Number.isInteger(pet.speed) && pet.speed > 0))
+        update.speed = initialMountSpeed(tables, mount, random)
     update.grade = petGrade(tables, { ...pet, ...update })
     return { from: old.id, to: next.id, update, costs, gold: row.rankBreakthroughCoin }
 }

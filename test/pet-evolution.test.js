@@ -12,6 +12,7 @@ import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { setCurrency } from './helpers/valid-player-data.js'
+import { syncLinkPower } from '../src/currency.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 const rng = (min, max) => (max === undefined ? 0 : min)
@@ -281,6 +282,10 @@ test('newly rideable forms receive a table-random mount speed once without rerol
         },
     })
     try {
+        f.store.transact(f.session.id, 0, (state) => {
+            state.player.basic_info.lv = 60
+            syncLinkPower(tables, state)
+        })
         const old = structuredClone(f.pet()),
             before = draws
         assert(!tables.find('mount', 500021))

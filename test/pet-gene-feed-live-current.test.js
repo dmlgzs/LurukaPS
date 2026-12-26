@@ -125,6 +125,17 @@ test('6523 equipped replacement publishes the same gene module twice before prof
             [5],
         )
         assert.ok(full.some((m) => m.module_type === 4))
+        const movement = full.flatMap((m) =>
+            m.sub_modules.flatMap((sub) =>
+                sub.attrs.attrs
+                    .filter((a) => [35, 36].includes(a.attr_id))
+                    .map((a) => [m.module_type, a.attr_id, Number(a.attr_val)]),
+            ),
+        )
+        assert.deepEqual(movement, [
+            [6, 35, 79999],
+            [6, 36, 96000],
+        ])
         assert.deepEqual(
             delta[0],
             full.find((m) => m.module_type === 5),
@@ -155,6 +166,7 @@ test('6523 equipped replacement publishes the same gene module twice before prof
         const state = f.state()
         const saved = state.pets.find((p) => p.guid === guid)
         assert.equal(saved.grade, 10806)
+        assert.equal(saved.speed, 10000)
         assert.equal(saved.hero_id, prior.pets.find((p) => p.guid === guid).hero_id)
         assert.equal(saved.mutation_times, 31)
         assert.deepEqual(state.combat.friendlyPets[guid], prior.combat.friendlyPets[guid])

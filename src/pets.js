@@ -7,7 +7,7 @@ import { initialPetSkills } from './skills.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
 import { initialPetComprehension, repairPetComprehension } from './pet-comprehension.js'
-import { randomMountSpeed } from './mounts.js'
+import { initialMountSpeed } from './mounts.js'
 import { refreshPetCaressPeriod } from './pet-caress.js'
 import { lockedPetBoxes } from './pet-box-locks.js'
 import { initialPetSatiety } from './pet-initial-satiety.js'
@@ -152,8 +152,9 @@ export function repairPetProfiles(tables, state, now) {
             pet.talent_id = initialPetTalents(tables, pet.config_id)
             changed = true
         }
-        if (tables.find('mount', pet.config_id) && (!Number.isInteger(pet.speed) || pet.speed <= 0)) {
-            pet.speed = randomMountSpeed(tables)
+        const mount = tables.find('mount', pet.config_id)
+        if (mount && (!Number.isInteger(pet.speed) || pet.speed <= 0)) {
+            pet.speed = initialMountSpeed(tables, mount)
             changed = true
         }
     }
@@ -207,7 +208,8 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
         hero_id: '0',
         roulette_pos: 0,
     }
-    if (tables.find('mount', configId)) pet.speed = randomMountSpeed(tables, rng)
+    const mount = tables.find('mount', configId)
+    if (mount) pet.speed = initialMountSpeed(tables, mount, rng)
     pet.gene_infos = initialPetGenes(tables, config, context.geneRuleId ?? builderRuleId, rng, context.genePools)
     pet.gene_state = Math.ceil(pet.gene_infos.length / 2)
     pet.grade = petGrade(tables, pet)

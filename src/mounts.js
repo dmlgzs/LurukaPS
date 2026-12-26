@@ -87,6 +87,11 @@ export function ownedMount(tables, state, id) {
     return { mount, vehicle: false }
 }
 
+// Fixed-speed mounts use the neutral multiplier. A customized specimen
+// can still supply its own explicit mountSpeed after construction.
+export function initialMountSpeed(tables, mount, rng) {
+    return mount.isFixedspeed === 1 ? 10000 : randomMountSpeed(tables, rng)
+}
 export function randomMountSpeed(tables, rng = randomInt) {
     const rows = tables.get('mount_speed'),
         total = rows.reduce((sum, row) => sum + row.weight, 0)
