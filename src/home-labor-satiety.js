@@ -93,14 +93,17 @@ function capacityOf(tables, pet) {
     return cap
 }
 // Eats at the refill boundary. Returns false when no table has food.
-function feed(tables, state, pet) {
-    const cap = capacityOf(tables, pet),
-        budget = fullMeal(tables, state, cap)
+function feed(tables, state, pet, balance) {
+    const cap = capacityOf(tables, pet)
+    const room = cap - number(F(ceil(balance)))
+    if (room <= 0) return false
+    const budget = fullMeal(tables, state, room, cmp(balance, 0) === 0)
     if (!budget) return false
-    const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap })
+    const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
     if (!plan.satisfied) return false
     applyProductionFeeding(state, plan)
     creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
+    state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
 }
 const current = (state, guid) => petView(state).find((pet) => pet.guid === guid)
@@ -123,11 +126,15 @@ export function chargeLabor(state, record, worker, to) {
 }
 // Next moment at which this worker's own condition changes: it runs empty, or
 // it becomes tired and slower.
-export function laborEvent(tables, state, record, worker) {
+export function laborEvent(tables, state, record, worker, refillAt) {
     if (record.paused || worker.pet.work_pause || record.emptySince || worker.until !== null) return null
     const balance = currentPetSatietyBalance(state, worker.pet),
-        limit = homeConstant(tables, 'PET_HOME_TIRED_SATIETY'),
-        at = [empty(record, worker, balance), below(record, worker, balance, limit)].filter((value) => value !== null)
+        limit = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+    // Trigger only on a downward crossing. If food is absent at the boundary,
+    // the next event is fatigue, depletion or an explicit restock.
+    if (refillAt === 'PET_HOME_TIRED_SATIETY' && cmp(balance, limit) > 0)
+        return empty(record, worker, sub(balance, limit))
+    const at = [empty(record, worker, balance), below(record, worker, balance, limit)].filter((value) => value !== null)
     return at.length ? Math.min(...at) : null
 }
 // Next visible change of the integer value, for online synchronisation.
@@ -139,12 +146,20 @@ export function laborWireEvent(state, record, worker) {
 }
 // Empty workers must wait for a food or job change, never another zero-time
 // depletion event. Their crop and gathering clocks still run independently.
-export function settleLaborHunger(tables, state, record, worker, mode, at) {
+export function settleLaborHunger(
+    tables,
+    state,
+    record,
+    worker,
+    mode,
+    at,
+    refillAt = 'HOME_PET_SATIETY_RESTORE_BOUNDARY',
+) {
     const pet = current(state, worker.pet.guid),
         boundary = homeConstant(tables, 'HOME_PET_SATIETY_RESTORE_BOUNDARY')
     const balance = currentPetSatietyBalance(state, pet)
     const empty = cmp(balance, boundary) <= 0
-    const fed = empty && feed(tables, state, pet)
+    const fed = (empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) && feed(tables, state, pet, balance)
     const continued = mode === 'tired-farm-and-collection' && worker.continuesEmpty
     if (record.emptySince && (!continued || !empty || fed || worker.until !== null || pet.work_pause)) {
         stopHomeEmptyWork(tables, state, pet.guid, worker.until ?? at)

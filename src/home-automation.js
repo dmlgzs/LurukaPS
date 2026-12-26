@@ -26,6 +26,8 @@ export function validateHomeAutomationPolicy(policy) {
         policy.schemaVersion === 1 &&
             policy.origin === 'LOCAL' &&
             policy.requestedByUser === true &&
+            (policy.satiety?.refillAt === 'HOME_PET_SATIETY_RESTORE_BOUNDARY' ||
+                (policy.satiety?.refillAt === 'PET_HOME_TIRED_SATIETY' && policy.satiety.earlyMealApproved === true)) &&
             (!clock ||
                 (clock.origin === 'LOCAL' &&
                     clock.userApproved === true &&
@@ -192,7 +194,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         for (const [guid, worker] of workers) {
             const record = next.labor[guid]
             if (record?.key !== worker.key) continue
-            const at = laborEvent(tables, state, record, worker)
+            const at = laborEvent(tables, state, record, worker, next.refillAt)
             if (at !== null && at <= now && (!first || at < first.at)) first = { at, guid, record }
         }
         if (!first) break
@@ -205,7 +207,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         if (worker.until !== null) continue
         // An older ledger settles its old interval under the previous pause
         // policy. Reconciliation starts the new policy at the current time.
-        settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at)
+        settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at, next.refillAt)
         retimeRanches(tables, state, first.at)
         retimeCollections(tables, state, first.at)
     }
@@ -295,7 +297,7 @@ function publish(tables, state, next, now, policy, clientDriven) {
     for (const [guid, worker] of laborWorkers(tables, state)) {
         const record = next.labor[guid]
         if (record?.key !== worker.key) continue
-        earlier(laborEvent(tables, state, record, worker))
+        earlier(laborEvent(tables, state, record, worker, next.refillAt))
         earlier(laborWireEvent(state, record, worker))
         if (policy.satiety.displayClock && worker.continuesEmpty && advanceDisplayClock(record, worker, earlier))
             displayChanged = true
@@ -332,7 +334,13 @@ export function reconcileHomeAutomation(
         petRevision = state.petRevision ?? 0,
         source = `${homeRevision}:${petRevision}:${clientDriven}`
     const saved = readDraftField(state.home, 'automation')
-    if (saved?.version && saved.source === source && saved.emptyMode === policy.satiety.empty) return false
+    if (
+        saved?.version &&
+        saved.source === source &&
+        saved.emptyMode === policy.satiety.empty &&
+        saved.refillAt === policy.satiety.refillAt
+    )
+        return false
     // A full station stops scheduling satiety changes. A claim or capacity
     // upgrade can resume it hours later without an intervening labor tick.
     const blocked = Object.values(readDraftField(state.home, 'collectionProduction') ?? {})
@@ -345,6 +353,10 @@ export function reconcileHomeAutomation(
     const next = ledger(state, now),
         workers = laborWorkers(tables, state)
     next.emptyMode = policy.satiety.empty
+    // Settle the preceding interval under the saved rule before adopting a
+    // different threshold. Never charge historical meals on a policy change.
+    next.refillAt = policy.satiety.refillAt
+    const refillAt = homeConstant(tables, next.refillAt)
     let petChanged = false
     for (const [guid, record] of Object.entries(next.labor)) {
         if (workers.get(guid)?.key === record.key) continue
@@ -363,9 +375,9 @@ export function reconcileHomeAutomation(
             record.from = now
             delete record.emptySince
         }
-        if (record.paused || record.emptySince || worker.pet.satiety_val === 0) {
+        if (record.paused || record.emptySince || worker.pet.satiety_val <= refillAt) {
             if (record.paused) record.from = now
-            if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now)) petChanged = true
+            if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now, next.refillAt)) petChanged = true
         }
     }
     if (petChanged) {

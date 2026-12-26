@@ -76,7 +76,7 @@ function argumentsFor(balance, budget, cap) {
 
 // Satiety a hungry pet gets by filling up on whole dishes without waste. When
 // every stocked dish is larger than the pet's capacity, one dish must do.
-export function fullMeal(tables, state, cap) {
+export function fullMeal(tables, state, cap, allowOversize = true) {
     const bonus = homeBuffRate(tables, state, 1047),
         rows = sources(state).flatMap((build) =>
             [...readCanteenFoodLedger(tables, build.pet_canteen ?? emptyCanteen())].map(([itemId, count]) => {
@@ -88,7 +88,7 @@ export function fullMeal(tables, state, cap) {
     rows.sort((a, b) => b.score - a.score)
     let space = cap
     for (const { count, score } of rows) space -= Math.min(count, Math.floor(space / score)) * score
-    return cap - space || 1
+    return cap - space || (allowOversize ? 1 : 0)
 }
 
 // Review-only local whole-dish policy. This function never initializes or edits state.

@@ -498,6 +498,43 @@ test('orchard workers water away from home and harvest two sealed rounds offline
         f.close()
     }
 })
+test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 once and retain their meal on login', () => {
+    const pets = Object.fromEntries(Object.entries(farmers).map(([name, data]) => [name, { ...data, satiety_val: 11 }]))
+    const f = fixture({ pets })
+    try {
+        f.edit((s) => {
+            const canteen = s.home.builds.find((b) => b.guid === 30).pet_canteen
+            canteen.foods = [{ itemtype: 3, itemid: 9002901, itemnum: 6 }]
+            canteen.food_value = 300
+        })
+        f.farmers()
+        f.wait(719)
+        f.tick()
+        assert.equal(f.build(30).pet_canteen.food_value, 300)
+        assert.equal(f.pet('plant').satiety_val, 10, 'wire is floored before the exact threshold')
+        f.wait(1)
+        const out = f.tick()
+        const food = lastHome(out).home_builds.find((b) => b.guid === 30).pet_canteen
+        assert.equal(food.food_value, 150)
+        assert.equal(food.foods[0].itemnum, 3)
+        const wire = out.filter((p) => p.id === 6517).flatMap((p) => p.data.pet_infos.pets)
+        for (const guid of Object.values(f.guids)) {
+            const pet = wire.find((p) => p.guid === guid)
+            assert.equal(pet.satiety_val, 60)
+            assert(!pet.work_hungry && !pet.work_pause)
+            assert(!f.state().home.automation.labor[guid].emptySince)
+        }
+        f.tick()
+        f.relogin()
+        assert.equal(f.build(30).pet_canteen.food_value, 150)
+        f.wait(50 * 720)
+        f.relogin()
+        assert.equal(f.build(30).pet_canteen.food_value, 0)
+        assert.equal(f.pet('water').satiety_val, 60)
+    } finally {
+        f.close()
+    }
+})
 test('6517 farm clock follows whole periods with savings and leaves fractional billing alone', () => {
     const f = fixture({ pets: { plant: farmers.plant }, technology: { 20071: 1 } })
     const start = f.now(),

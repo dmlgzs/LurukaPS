@@ -32,12 +32,14 @@
             "savings": "billing-only"
         },
         "rate": "home_labor_capacity.satietyScore-seconds-per-point",
-        "refillAt": "HOME_PET_SATIETY_RESTORE_BOUNDARY",
+        "refillAt": "PET_HOME_TIRED_SATIETY",
+        "earlyMealApproved": true,
         "refill": "fill-up-with-whole-dishes-without-waste",
         "empty": "tired-farm-and-collection",
         "emptyPolicyApproved": true
     },
     "todo": [
+        "LOCAL: timed workers try whole dishes at the fatigue line, without overflowing a nonempty balance. Verify the official first eating threshold, travel and eating animations. Empty work still starts only at zero. Craft queues use their separate budget.",
         "LOCAL: 6517 work_start_time advances by whole satietyScore periods for farm and collection duty. Verify nonempty balances, cost savings and full-storage restart with official samples. Never use this display clock for billing or empty-work progress.",
         "LOCAL: With no food, timed farm and collection workers remain on duty at the configured tired efficiency. Refill when dishes arrive. Full storage still stops work. No retroactive credit for old pauses. Crafting and ranch harvesting keep their independent pause rules.",
         "The user asked for automatic dispatch, offline farm work and satiety. The official server cadence, building priority and feeding order are not recovered; the rules above follow current client code and tables where they exist and are local otherwise.",
