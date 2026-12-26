@@ -51,6 +51,7 @@ import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle } from '..
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
 import { acceptsMountStatus, mountSelection, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
+import { requirePlayableRide } from '../playable-mount.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
 import { repairMainHeroType } from '../main-hero.js'
 import { campaignSnapshot, entrustChestSnapshot, entrustCorpseSnapshot } from '../entrust.js'
@@ -794,12 +795,13 @@ export function registerWorld(on) {
                 ErrorCode.GameConfig,
             )
             ensure(scene.mountAvailable > 0, 'Scene cannot mount', ErrorCode.SceneCantMount)
+            entering = w.status !== 1 || previousMount !== mount.guid
+            if (entering) requirePlayableRide(c, mount)
             // A repeated 9117 for this live ride must not erase the movement
             // mode already accepted by 9116 or restart the actor's cooldowns.
             const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
             const selectionChanged = c.state.mountRideId !== mount.guid || recorded
             c.state.mountRideId = mount.guid
-            entering = w.status !== 1 || previousMount !== mount.guid
             if (!entering && isCurrentMountAction(c, mount.guid)) {
                 if (selectionChanged) c.pushBefore('CSProtoRideMountInfo', mountSelection(c.state))
                 return {}

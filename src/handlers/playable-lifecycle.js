@@ -25,6 +25,7 @@ import { WorldObjectCatalog } from '../world-objects.js'
 import { TaskGraphs, nodeConditions } from '../tasks.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { registerPlayableResetPosition } from '../playable-reset-position.js'
+import { requirePlayableEntryMount } from '../playable-mount.js'
 import { readDraftField } from '../dirty-rows.js'
 const configs = new Map(readTable('playable').map((r) => [r.id, r]))
 // Only confirmed empty rewards are listed here. Unknown missing drops still
@@ -226,6 +227,7 @@ export function registerPlayableLifecycle(on, tables) {
             sync(c, { all_sync: true })
             return {}
         }
+        requirePlayableEntryMount(c, row)
         const costs = parseRewards(row.cost, true).filter((cost) => cost.itemnum > 0)
         ensure(
             costs.every((cost) => [3, 10].includes(cost.itemtype)),

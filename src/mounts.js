@@ -9,13 +9,13 @@ import { petModelEligibility, requirePetModel } from './pet-model-eligibility.js
 import { isNormalStarterProfile } from './starter-profile.js'
 
 const config = (tables, mount) => tables.find(mount.conf_id ? 'vehicle' : 'mount', mount.conf_id ?? mount.config_id)
-function moveTypes(tables, mount) {
+export function mountMoveTypes(tables, mount) {
     return String(config(tables, mount)?.moveType ?? '')
         .split('|')
         .map(Number)
 }
 export function mountCanFly(tables, mount) {
-    return moveTypes(tables, mount).some((type) => [2, 5, 6].includes(type))
+    return mountMoveTypes(tables, mount).some((type) => [2, 5, 6].includes(type))
 }
 // 9117 establishes a live ride before the movement mode arrives. The last
 // wheel selection survives a dismount and cannot identify an active rider.
@@ -27,7 +27,7 @@ export function isRidingPet(state, guid) {
 export function acceptsMountStatus(tables, state, status) {
     const guid = state.world.mount
     const mount = findActor(petView(state), guid) ?? findActor(state.vehicles ?? [], guid)
-    return !!mount && moveTypes(tables, mount).includes(status)
+    return !!mount && mountMoveTypes(tables, mount).includes(status)
 }
 export function ownedMountSaddles(tables, state) {
     // New normal accounts unlock through actual rewards. Preserve explicit
