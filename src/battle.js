@@ -633,9 +633,12 @@ export function syncBattle(
 // Only the owner and pets inheriting that owner's attributes can change.
 // Callers retain the full snapshot on a simultaneous global-source change.
 export function syncHeroGrowthBattle(c) {
-    const { owners, attributesChanged, skillsOnly } = c.heroGrowth
+    const { owners, attributesChanged, skillsOnly, reassignedPets } = c.heroGrowth
     if (!attributesChanged) return
     const actorIds = new Set(owners)
+    // A detached pet no longer appears in linkedPets. Its inherited module
+    // must be cleared on the client in the same transaction as the owner.
+    if (reassignedPets) for (const guid of reassignedPets) actorIds.add(guid)
     if (!skillsOnly) {
         for (const pet of linkedPets(petView(c.state))) if (owners.has(pet.hero_id)) actorIds.add(pet.guid)
         for (const pet of temporaryPets(c.state)) if (owners.has(pet.hero_id)) actorIds.add(pet.guid)

@@ -1,14 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { petModelFixture } from './pet-model-fixture.js'
+import { achievementFixture } from './achievement-fixture.js'
+import { grantRewards } from '../src/rewards.js'
+import { petData } from '../src/pets.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 test('5981 validates every requested owned model before any batch swap and accepts both valid controls', () => {
-    const f = petModelFixture('pet-model-quick')
+    const f = achievementFixture('pet-model-quick', ':memory:', {
+        prepareTables(tables) {
+            // 500638 has a real unit in 1.0.0. Break only this test's foreign key.
+            const config = tables.find('pet', 500638)
+            assert(tables.find('unit', config.unitId))
+            config.unitId = Math.max(...tables.get('unit').map((row) => row.id)) + 1
+        },
+    })
     try {
-        f.legacyBad()
-        const one = f.owned(500072),
-            two = f.owned(500261),
+        f.store.transact(f.session.id, 0, (s) => {
+            grantRewards(f.tables, s, [
+                { itemtype: 1, itemid: 107002, itemnum: 1 },
+                { itemtype: 5, itemid: 500072, itemnum: 1 },
+                { itemtype: 5, itemid: 500261, itemnum: 1 },
+            ])
+            s.pets.push(petData(f.tables, 500638, '500638', 2999, undefined, () => 0))
+        })
+        const one = f.state().pets.find((p) => p.config_id === 500072),
+            two = f.state().pets.find((p) => p.config_id === 500261),
             heroes = f.state().player.heros_info.heros.slice(0, 2),
             request = {
                 type: 1,

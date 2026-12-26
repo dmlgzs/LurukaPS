@@ -37,7 +37,9 @@ test('current6011 and quick formation handovers publish both bindings, groups an
             const species = tables
                 .get('pet')
                 .find((row) => tables.find('template_value', row.id) && petModelEligibility(tables, row.id).eligible)
-            ;[p, q] = createPets(tables, draft, species.id, 2, 1001, (min) => min).map((pet) => pet.guid)
+            ;[p, q] = createPets(tables, draft, species.id, 3, 1001, (min, max) => (max === undefined ? 0 : min)).map(
+                (pet) => pet.guid,
+            )
         })
         call('EnterHome')
         const first = state().player.heros_info.heros[0].guid,
@@ -126,6 +128,41 @@ test('current6011 and quick formation handovers publish both bindings, groups an
             ],
         )
         assert(!state().home.stationPets.includes(q))
+        const swap = (a, b) => {
+            const construction = []
+            game.packet = function (name, data, ...args) {
+                if (name === 'CSProtoPetInfoSync')
+                    construction.push(['profiles', data.pet_infos.pets.map((row) => row.guid)])
+                if (name === 'CSProtoHeroAttrInfoSync')
+                    construction.push(['actors', data.heros.map((row) => row.hero_guid)])
+                return publisher.call(this, name, data, ...args)
+            }
+            try {
+                consume(
+                    call('QuickChangeGroupInfo', {
+                        type: 1,
+                        id: 1,
+                        infos: [
+                            { hero_guid: first, pet_guid: a },
+                            { hero_guid: second, pet_guid: b },
+                        ],
+                    }),
+                    5981,
+                    [
+                        [first, a],
+                        [second, b],
+                    ],
+                )
+                assert.deepEqual(construction, [
+                    ['profiles', [p, q]],
+                    ['actors', [first, second, p, q]],
+                ])
+            } finally {
+                game.packet = publisher
+            }
+        }
+        swap(q, p)
+        swap(p, q)
         consume(call('WearPet', { hero_guid: first, pet_guid: q }), 6011, [
             [first, q],
             [second, '0'],

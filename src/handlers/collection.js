@@ -1,4 +1,3 @@
-import { readDraftField } from '../dirty-rows.js'
 import { petView, editPet, editPets, heroView, editHeroes } from '../roster-draft.js'
 import { reconcileMedicineContext } from '../medicine-state.js'
 import { settleCombatEnergy } from '../combat-energy.js'
@@ -23,6 +22,50 @@ function ownedPet(state, guid) {
     ensure(row, 'Pet not owned', ErrorCode.PetNotExist)
     return row
 }
+
+// Resolve the complete request before transferring a worker. Both sides
+// then read the same final assignment even when two heroes swap pets.
+function assignPets(c, infos) {
+    const byHero = new Map(),
+        byPet = new Map()
+    for (const { hero_guid: h = '0', pet_guid: p = '0' } of infos) {
+        if (h === '0') {
+            ensure(p === '0', 'Pet assigned to empty slot')
+            continue
+        }
+        ensure(!byHero.has(h), 'Duplicate heroes', ErrorCode.SetGroupSendSameHero)
+        hero(c.state, h)
+        byHero.set(h, p)
+        if (p !== '0') {
+            ensure(!byPet.has(p), 'Duplicate pets')
+            const row = ownedPet(c.state, p)
+            requirePetModel(c.tables, row)
+            byPet.set(p, { row, owner: h })
+        }
+    }
+    ensure(byHero.size, 'Empty formation', ErrorCode.SetGroupNotSendHero)
+    for (const { row } of byPet.values()) prepareFormationPet(c, row)
+    const owners = new Set(),
+        reassignedPets = new Set()
+    editHeroes(
+        c.state,
+        (h) => byHero.has(h.guid) || byPet.has(h.pet_id),
+        (h) => {
+            owners.add(h.guid)
+            h.pet_id = byHero.get(h.guid) ?? '0'
+        },
+    )
+    editPets(
+        c.state,
+        (p) => byPet.has(p.guid) || byHero.has(p.hero_id),
+        (p) => {
+            reassignedPets.add(p.guid)
+            p.hero_id = byPet.get(p.guid)?.owner ?? '0'
+        },
+    )
+    c.heroGrowth = { owners, attributesChanged: true, reassignedPets }
+    return byHero
+}
 export function registerCollection(on) {
     const checkNormalPets = (c, formation, type) => {
         if (manager(c.state, type).type === 1 && formation.id !== 0)
@@ -37,13 +80,6 @@ export function registerCollection(on) {
     }
     const syncGroups = (c) => {
         syncFormation(c, { group_mgrs: c.state.player.group_mgrs })
-        syncBattle(c)
-    }
-    const syncEquipment = (c) => {
-        // Sending the souls must not copy them into the request.
-        const soulessence_infos = readDraftField(c.state.player, 'soulessence_infos')
-        syncPlayer(c, { heros_info: c.state.player.heros_info, soulessence_infos })
-        syncPets(c)
         syncBattle(c)
     }
     registerHeroEquipment(on)
@@ -83,43 +119,12 @@ export function registerCollection(on) {
     on('QuickChangeGroupInfo', (c, r) => {
         const g = group(c.state, r.type, r.id),
             infos = r.infos ?? []
-        ensure(infos.length >= 1 && infos.length <= 3, 'Invalid quick formation size')
-        const heroIds = infos.map((x) => x.hero_guid ?? '0').filter((x) => x !== '0'),
-            petIds = infos.map((x) => x.pet_guid ?? '0').filter((x) => x !== '0')
-        ensure(heroIds.length > 0 && new Set(heroIds).size === heroIds.length, 'Empty or duplicate heroes')
-        ensure(new Set(petIds).size === petIds.length, 'Duplicate pets')
-        for (const info of infos) {
-            if (info.hero_guid && info.hero_guid !== '0') hero(c.state, info.hero_guid)
-            else ensure(!info.pet_guid || info.pet_guid === '0', 'Pet assigned to empty slot')
-            if (info.pet_guid && info.pet_guid !== '0') requirePetModel(c.tables, pet(c.state, info.pet_guid))
-        }
-        for (const id of petIds) prepareFormationPet(c, pet(c.state, id))
-        // Clear all selected assignments first so simultaneous pet swaps cannot
-        // detach a pet that was already moved earlier in the same batch.
-        editHeroes(
-            c.state,
-            (h) => heroIds.includes(h.guid) || petIds.includes(h.pet_id),
-            (h) => (h.pet_id = '0'),
-        )
-        editPets(
-            c.state,
-            (p) => heroIds.includes(p.hero_id) || petIds.includes(p.guid),
-            (p) => (p.hero_id = '0'),
-        )
-        for (const info of infos)
-            if (info.hero_guid && info.hero_guid !== '0') {
-                const h = hero(c.state, info.hero_guid)
-                h.pet_id = info.pet_guid || '0'
-                if (h.pet_id !== '0') pet(c.state, h.pet_id).hero_id = h.guid
-            }
+        ensure(infos.length <= 3, 'Too many formation slots', ErrorCode.SetGroupSendHeroNumFail)
+        const assignments = assignPets(c, infos)
         g.heros = infos.map((info) => ({ hero_id: info.hero_guid || '0', pet_id: info.pet_guid || '0' }))
         reconcileMedicineContext(c.state, c.now)
         reconcileFormationPets(c.state)
-        if (!heroIds.includes(g.control)) g.control = heroIds[0]
-        const syncContext = { ...c, push: c.pushBefore }
-        syncFormation(syncContext, { group_mgrs: c.state.player.group_mgrs, heros_info: c.state.player.heros_info })
-        syncPets(syncContext)
-        syncBattle(syncContext)
+        if (!assignments.has(g.control)) g.control = assignments.keys().next().value
         return {}
     })
     on('ChangeHeroGroupIndex', (c, r) => {
@@ -186,26 +191,8 @@ export function registerCollection(on) {
         return {}
     })
     on('WearPet', (c, r) => {
-        const h = hero(c.state, r.hero_guid)
-        const p = r.pet_guid && r.pet_guid !== '0' ? pet(c.state, r.pet_guid) : null
-        if (p) requirePetModel(c.tables, p)
-        if (p) prepareFormationPet(c, p)
-        editPets(
-            c.state,
-            (x) => x.hero_id === h.guid,
-            (x) => (x.hero_id = '0'),
-        )
-        editHeroes(
-            c.state,
-            (x) => p && x.pet_id === p.guid,
-            (x) => (x.pet_id = '0'),
-        )
-        h.pet_id = p?.guid || '0'
-        if (p) p.hero_id = h.guid
+        assignPets(c, [r])
         reconcileFormationPets(c.state)
-        const update = { ...c, push: c.pushBefore }
-        syncEquipment(update)
-        syncFormation(update, { group_mgrs: c.state.player.group_mgrs })
         return {}
     })
     on('MoveSoulEssence', (c, r) => {

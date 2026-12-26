@@ -426,7 +426,7 @@ import {
     reconcileHomeBuildShortcuts,
     reconcileHomeCropShortcuts,
 } from './home.js'
-import { restoreLegacyHomeFormation } from './home-formation.js'
+import { restoreLegacyHomeFormation, isHomeMap } from './home-formation.js'
 import { repairMainHeroType } from './main-hero.js'
 import { upgradeEggState } from './eggs.js'
 import { registerShops } from './handlers/shops.js'
@@ -3112,6 +3112,11 @@ export class Game {
                 } else if (petSync.length && !isolated) syncBattle({ ...context, push: context.pushBefore })
                 else if (context.heroGrowth) {
                     const update = { ...context, push: context.pushBefore }
+                    const changed = context.heroGrowth.reassignedPets
+                    if (changed?.size)
+                        context.pushBefore('CSProtoPetInfoSync', {
+                            pet_infos: { pets: roster.filter((p) => changed.has(p.guid)) },
+                        })
                     if (
                         (state.homeRevision || 0) !== homeRevision ||
                         state.world.map_id !== context.previousMapId ||
@@ -3120,6 +3125,14 @@ export class Game {
                         syncBattle(update)
                     else syncHeroGrowthBattle(update)
                 } else if (!battleReport) syncHandbookAttributes(context, handbookBonusesBefore)
+                if (context.heroGrowth?.reassignedPets) {
+                    // A simultaneous home withdrawal already sent the complete
+                    // pet and attribute updates. Activate groups after either path.
+                    const groups = state.player.group_mgrs
+                    context.pushBefore('CSProtoSyncPlayerData', {
+                        group_mgrs: isHomeMap(this.tables, state) ? groups.map((m) => ({ ...m, src: 1 })) : groups,
+                    })
+                }
                 // Full pet refreshes already include unmodified speeds. A
                 // plain leave, direct swap or scene cleanup may have no such refresh.
                 if (previousMount && previousMount !== '0' && previousMount !== state.world.mount && !petSync.length) {
