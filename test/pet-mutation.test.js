@@ -23,7 +23,9 @@ test('real6539 appends one gene, debits one controlled old credit, raises gene_s
         const wire = f.protocol
             .decode('SCPetInfoSync', out.find((p) => p.id === 6517).payload)
             .pet_infos.pets.find((p) => p.guid === mutationTestGuid)
-        assert.equal(wire.gene_state, 2)
+        // The private ledger still carries two occupied pairs. Current
+        // public profiles show the configured eight open slots.
+        assert.equal(wire.gene_state, 8)
         assert.equal(wire.gene_infos.length, 3)
         assert.equal(JSON.stringify(wire).includes('baseHash'), false)
         const drawCount = f.draws.length

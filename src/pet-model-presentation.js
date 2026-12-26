@@ -9,6 +9,7 @@ import { preciseStationPetPresentation } from './home-station-lock.js'
 import { withDuelComprehension } from './pet-duel-comprehension.js'
 import { captureTalentTier } from './capture-talent-progress.js'
 import { presentLaborInfo } from './pet-labor.js'
+import { presentGeneSlots } from './pet-gene-slots.js'
 import { presentPetFavor } from './pet-favor.js'
 import { sharedRow } from './shared-rows.js'
 
@@ -131,6 +132,7 @@ export function petSyncPresentation(tables, state, payload, protocol, { profiles
             // must not manufacture a tier or overwrite an existing one.
             if (!Array.isArray(pet.comprehension)) return row
             row.talent_grade = captureTalentTier(tables, pet)
+            if (Array.isArray(pet.gene_infos)) row.gene_state = presentGeneSlots(tables, pet)
             // Hunger is independent of assignment and of the pause flag.
             if (pet.satiety_val !== undefined) row.work_hungry = pet.satiety_val === 0
             if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)

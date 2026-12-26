@@ -2,6 +2,7 @@ import policy from '../configs/pet-dna-skill-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { isElementBackedGene, petGeneProjection } from './pet-gene-projection.js'
+import { petGeneSlots } from './pet-gene-slots.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 const caches = new WeakMap()
@@ -34,22 +35,7 @@ function data(tables) {
         }
         return result
     }
-    const unlock = new Map()
-    const raw = tables.get('game').find((row) => row.title === 'PET_DNAUNLOCK_NEW')?.value
-    ensure(typeof raw === 'string', 'Gene unlock configuration unavailable', ErrorCode.GameConfig)
-    for (const token of raw.split('|')) {
-        const values = token.split('#').map(Number)
-        ensure(
-            values.length === 2 &&
-                uint(values[0]) &&
-                Number.isSafeInteger(values[1]) &&
-                values[1] >= 0 &&
-                !unlock.has(values[0]),
-            'Invalid effect DNA unlock configuration',
-            ErrorCode.GameConfig,
-        )
-        unlock.set(...values)
-    }
+    const { unlock, maximum } = petGeneSlots(tables)
     const result = {
         dna: unique(tables.get('pet_dna'), 'id'),
         skills: unique(tables.get('skill'), 'id'),
@@ -62,16 +48,11 @@ function data(tables) {
         ),
         numeric: new Set(tables.get('skillsub_attrup').map((row) => row.id)),
         unlock,
-        maximum: Number(tables.get('game').find((row) => row.title === 'PET_DNA_MAX_NUM')?.value),
+        maximum,
     }
     ensure(
         result.maximum === policy.supportedMaximum,
         'Unsupported effect DNA capacity configuration',
-        ErrorCode.GameConfig,
-    )
-    ensure(
-        Array.from({ length: result.maximum }, (_, index) => index + 1).every((pos) => unlock.has(pos)),
-        'Incomplete effect DNA unlock configuration',
         ErrorCode.GameConfig,
     )
     caches.set(tables, result)

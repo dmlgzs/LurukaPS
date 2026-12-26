@@ -1,25 +1,10 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { petGeneSlots } from './pet-gene-slots.js'
 const caches = new WeakMap()
 function data(tables) {
     if (caches.has(tables)) return caches.get(tables)
-    const unlock = new Map(),
-        raw = tables.get('game').find((r) => r.title === 'PET_DNAUNLOCK_NEW')?.value
-    ensure(typeof raw === 'string', 'Gene unlock configuration unavailable', ErrorCode.GameConfig)
-    for (const token of raw.split('|')) {
-        const a = token.split('#').map(Number)
-        ensure(
-            a.length === 2 &&
-                Number.isInteger(a[0]) &&
-                a[0] > 0 &&
-                Number.isInteger(a[1]) &&
-                a[1] >= 0 &&
-                !unlock.has(a[0]),
-            'Invalid gene unlock configuration',
-            ErrorCode.GameConfig,
-        )
-        unlock.set(...a)
-    }
+    const { unlock } = petGeneSlots(tables)
     const result = {
         unlock,
         skills: new Map(tables.get('skill').map((r) => [r.id, r])),

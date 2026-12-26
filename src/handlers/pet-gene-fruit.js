@@ -16,6 +16,7 @@ export function registerGeneFruit(on) {
             favor = petFavorPlan(c.tables, c.state, pet, plan.favor, 162, c.now)
         spend(c.state, new Map([[r.item_id, 1]]), 0, c.now)
         pet.gene_infos = plan.genes
+        pet.gene_state = Math.max(pet.gene_state ?? 0, Math.ceil(plan.genes.length / 2))
         pet.grade = plan.grade
         applyPetFavorPlan(c.state, pet, favor)
         recordSuccessfulPetFruitUse(c.tables, c.state, pet, new Map([[r.item_id, 1]]), 'gene')

@@ -56,6 +56,40 @@ function setup() {
 }
 const stock = (s, id) => s.player.sbag_infos.items.filter((i) => i.itemid === id).reduce((n, i) => n + i.itemnum, 0)
 const available = (s) => fruits.find((f) => !target(s).gene_infos.some((g) => g.gene_id === f.dnaParam))
+test('6517 shows all configured open slots before and after 6523 crosses a gene pair', () => {
+    const f = setup()
+    const wire = (packets) =>
+        packets
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload).pet_infos?.pets ?? [])
+            .find((p) => p.guid === f.guid)
+    try {
+        f.edit((s) => {
+            const pet = target(s)
+            pet.gene_infos = [
+                { pos: 1, gene_id: 533001, gene_lv: 1 },
+                { pos: 2, gene_id: 533002, gene_lv: 1 },
+            ]
+            pet.gene_state = 1
+            pet.grade = petGrade(tables, pet)
+        })
+        const first = wire(f.login())
+        assert.equal(first.gene_infos.length, 2)
+        assert.equal(first.gene_state, 8)
+        assert.equal(target(f.state()).gene_state, 1)
+        const after = wire(f.use(1750003))
+        assert.equal(after.gene_state, 8)
+        assert.deepEqual(
+            after.gene_infos.map((row) => row.pos),
+            [1, 2, 3],
+        )
+        assert.equal(after.gene_infos[2].gene_id, tables.find('pet_feed_item', 1750003).dnaParam)
+        assert.equal(target(f.state()).gene_state, 2)
+        assert.deepEqual(wire(f.login()).gene_infos, after.gene_infos)
+    } finally {
+        f.store.close()
+    }
+})
 test('6523 one gene fruit appends at next position, consumes one, preserves lock state and sends numeric module5 attributes before ACK', () => {
     const f = setup()
     try {
