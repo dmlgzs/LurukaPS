@@ -138,7 +138,16 @@ export function registerTasks(register, tables) {
             steps.flatMap((s) => drops.drops(s.reward, c.randomInt)),
         )
         task.reward_nodes.push(nodeId)
-        c.pushBefore('CSProtoSyncPlayerData', c.state.player)
+        // The dispatcher sends final bag, wallet, attribute and home changes
+        // before the reward reply. Include any nested home level-up rewards
+        // in this check and keep the full sync for other grant paths.
+        if (
+            !rewards.length ||
+            rewards.some(
+                ({ itemtype, itemid }) => itemtype !== 3 && !(itemtype === 10 && [2, 103, 1003].includes(itemid)),
+            )
+        )
+            c.pushBefore('CSProtoSyncPlayerData', c.state.player)
         return rewards
     }
     on('TaskAccept', (c, r) => {

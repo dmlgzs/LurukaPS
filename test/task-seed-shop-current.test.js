@@ -104,7 +104,18 @@ test('current main seed-shop node advances only after actual purchases and prese
         assert.equal(value(), 4)
         assert.deepEqual(f.state().player.attr_infos.attrs, initialAttrs, 'a table-defined free seed costs no currency')
         f.call('TaskClientCondAfter', { ...request, indexes: [0] })
-        f.call('TaskClientAfter', request)
+        const expBefore = BigInt(f.state().home.experienceTotal ?? 0)
+        const settled = f.call('TaskClientAfter', request)
+        const ack = settled.find((p) => p.id === f.protocol.byName.get('CSProtoTaskClientAfter').id)
+        const playerFrames = settled.filter((p) => p.id === playerSync)
+        assert.equal(playerFrames.length, 1)
+        assert(settled.indexOf(playerFrames[0]) < settled.indexOf(ack))
+        assert.equal(
+            decode(playerFrames[0]).attr_infos.attrs.find((row) => row.attr_id === 1003).attr_val,
+            String(expBefore + 200n),
+        )
+        assert(decode(ack).rewards.some((row) => row.itemtype === 10 && row.itemid === 1003 && row.itemnum === 200))
+        assert(settled.some((p) => p.id === f.protocol.byName.get('CSProtoHomeSync').id))
         const task = f.state().tasks.find((t) => t.task_id === 106010)
         assert(task.finish_nodes.includes(190))
         assert.deepEqual(
@@ -113,6 +124,7 @@ test('current main seed-shop node advances only after actual purchases and prese
         )
         const completed = f.state()
         f.call('TaskClientAfter', request)
+        assert.equal(f.state().home.experienceTotal, completed.home.experienceTotal)
         assert.equal(stock(), initialStock + 4)
         assert.deepEqual(f.state().shopPurchases, completed.shopPurchases)
         assert.deepEqual(
