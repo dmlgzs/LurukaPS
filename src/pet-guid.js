@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { petView } from './roster-draft.js'
 
 const MAX_INDEX = 0xffffff
 const MAX_OWNER = 0xffffffff
@@ -138,7 +139,7 @@ export function reservedPermanentPetGuids(state) {
             keep(id)
         }
     }
-    for (const pet of list(state.pets, 'owned roster')) keep(pet.guid)
+    for (const pet of list(petView(state), 'owned roster')) keep(pet.guid)
     for (const id of Object.keys(map(state.petStarSoulProgress?.entries, 'star-soul entries'))) keep(id)
     for (const receipt of Object.values(map(state.hatchReceipts, 'hatch receipts'))) {
         ensure(object(receipt), 'Malformed hatch identity receipt', ErrorCode.GameConfig)

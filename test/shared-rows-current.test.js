@@ -8,7 +8,8 @@ import { copyData, freezeData } from '../src/plain-data.js'
 import { Tables } from '../src/player.js'
 import { EncodedMessage } from '../src/protocol-encoder.js'
 import { Protocol } from '../src/protocol.js'
-import { editPets, managePets, petView } from '../src/roster-draft.js'
+import { editPets, managePets, petView, editedPetProfiles, petDelta } from '../src/roster-draft.js'
+import { createPets } from '../src/pets.js'
 import { sharedRow } from '../src/shared-rows.js'
 import { Store } from '../src/store.js'
 
@@ -17,6 +18,38 @@ const config = configuration(),
     tables = new Tables(config.tables),
     now = 1797359061,
     rsp = (name) => protocol.byName.get(name).rsp
+
+test('permanent pet allocation appends only new profiles and preserves existing slot edits', () => {
+    const state = { player: { basic_info: { id: 17 } }, pets: [], petBoxes: [], recordPets: [], petCatalogVersion: 2 }
+    createPets(tables, state, 500023, 2)
+    const before = freezeData(state.pets)
+    let copies = 0
+    const finish = managePets(state, (value) => {
+        copies++
+        return copyData(value)
+    })
+    editPets(
+        state,
+        (p) => p.guid === before[1].guid,
+        (p) => {
+            p.is_lock = true
+        },
+    )
+    const created = createPets(tables, state, 500023, 2)
+    created[0].catch_item = 1000002
+    const last = createPets(tables, state, 500023, 1)[0]
+    assert.equal(copies, 1)
+    assert.equal(editedPetProfiles(state), undefined)
+    assert.equal(petView(state)[0], before[0])
+    assert.equal(petView(state)[2], created[0])
+    assert.equal(new Set(petView(state).map((p) => p.guid)).size, 5)
+    assert.equal(last.box_id, 105)
+    finish()
+    assert.deepEqual([...petDelta(before, state.pets)], [1, 2, 3, 4])
+    assert.equal(state.pets[1].is_lock, true)
+    assert.equal(state.pets[2].catch_item, 1000002)
+    assert.equal(before.length, 2)
+})
 
 test('an encoded row is written, planned and decoded like the message it stands for', () => {
     const name = 'CSProtoPetInfoSync',

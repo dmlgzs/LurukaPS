@@ -1,6 +1,7 @@
 import { inferredPetGrade } from './pet-grade.js'
 import { ErrorCode } from './error-codes.js'
 import { recordPetAcquisition } from './pet-catalog.js'
+import { appendPets, petView } from './roster-draft.js'
 import { observePermanentPetAcquisition } from './pet-acquisition-context.js'
 import { randomInt } from 'node:crypto'
 import { initialPetSkills } from './skills.js'
@@ -230,12 +231,13 @@ function allocatePets(tables, state, configId, count, factory) {
         ErrorCode.GameConfig,
     )
     ensure(Number.isInteger(count) && count > 0, 'Invalid pet creation count')
-    ensure(state.pets.length + count <= boxCount * boxSize, 'Pet boxes are full', ErrorCode.BagPetFullForAdd)
-    const used = new Set(state.pets.map((p) => p.box_id)),
+    const roster = petView(state)
+    ensure(roster.length + count <= boxCount * boxSize, 'Pet boxes are full', ErrorCode.BagPetFullForAdd)
+    const used = new Set(roster.map((p) => p.box_id)),
         locked = new Set(lockedPetBoxes(tables, state)),
         slots = []
-    for (let box = 1; box <= boxCount; box++)
-        for (let slot = 1; slot <= boxSize; slot++) {
+    for (let box = 1; box <= boxCount && slots.length < count; box++)
+        for (let slot = 1; slot <= boxSize && slots.length < count; slot++) {
             const id = box * 100 + slot
             if (!locked.has(box) && !used.has(id)) slots.push(id)
         }
@@ -255,7 +257,7 @@ function allocatePets(tables, state, configId, count, factory) {
         created.map(() => configId),
     )
     state.petBoxes.push(...boxes)
-    state.pets.push(...created)
+    appendPets(state, created)
     recordPetAcquisition(tables, state, configId)
     state.petRevision = (state.petRevision || 0) + 1
     for (const pet of created) observePermanentPetAcquisition(state, pet)

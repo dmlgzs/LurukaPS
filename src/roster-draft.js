@@ -23,6 +23,20 @@ export function petProjection(state) {
 export function hasPetDraft(state) {
     return !!current(state)
 }
+// The allocator has already reserved new GUIDs. Keep the old frozen profiles
+// borrowed, and keep new rows writable for the rest of birth/egg settlement.
+export function appendPets(state, created) {
+    const draft = current(state)
+    if (!draft) {
+        state.pets.push(...created)
+        return
+    }
+    if (draft.rows === draft.base) draft.rows = draft.base.slice()
+    for (const pet of created) {
+        draft.keys.add(draft.rows.length)
+        draft.rows.push(pet)
+    }
+}
 // Only valid while all edits went through editRow. Opening/replacing the
 // list, or changing an identity, requires the complete presentation path.
 export function editedPetProfiles(state) {
