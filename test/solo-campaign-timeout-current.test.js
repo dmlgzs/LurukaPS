@@ -3,6 +3,68 @@ import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { repeatClearFixture } from './repeat-clear-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+import { currentMapFormation } from '../src/current-map-member.js'
+
+test('3009 settles only terminal solo formation deaths and allows a clean restart after reconnect', () => {
+    const f = materialServerFixture('solo-formation-wipe', { layoutVersion: 5 })
+    const encode = f.protocol.encode
+    try {
+        f.begin(30101)
+        f.advance()
+        const run = f.run()
+        const stage = f.catalog.stages(run.entrust_id, 'material').find((s) => s.index === run.stage_index)
+        const enemy = f.living(stage.row.id)[0]
+        const { heroes } = currentMapFormation(f.state())
+        assert.equal(heroes.length, 1)
+        const id = heroes[0].guid
+        const vital = () => f.state().player.heros_info.battle_infos.find((h) => h.hero_id === id)
+        const report = (elapsed, heal = false) =>
+            f.call('BattleInfoReduce', {
+                base_time: String(run.battle_start_time * 1000 + elapsed),
+                uint64_dic: [enemy.uuid, id],
+                battle_info: [
+                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: -99999 } },
+                    ...(heal ? [{ hurt_info: { from_id: '2', tar_id: '2', hp_change: 1 } }] : []),
+                ],
+            })
+        f.advanceMs(1000)
+        report(1000, true)
+        assert.equal(vital().hp, 1)
+        assert.equal(f.run().status, 2)
+        f.advanceMs(2000)
+        const baseline = f.state(),
+            stamina = f.stamina()
+        f.protocol.encode = function (type, data, ...rest) {
+            if (type === f.protocol.byId.get(9513).rsp && data.status === 5) throw Error('wipe-codec')
+            return encode.call(this, type, data, ...rest)
+        }
+        assert.throws(() => report(3000), /wipe-codec/)
+        f.protocol.encode = encode
+        assert.deepEqual(f.state(), baseline)
+        const out = report(3000)
+        assert.equal(vital().hp, 0)
+        assert.equal(f.run().status, 4)
+        const sync = f.reply('CurMultiCampaignInfoSync', out)
+        assert.equal(sync.status, 5)
+        assert.equal(sync.clearance_time, '3000')
+        const notify = out.findIndex((p) => p.id === 10706)
+        assert(notify >= 0 && notify < out.findIndex((p) => p.id === 9513))
+        assert.equal(f.stamina(), stamina)
+        assert(!f.run().battle_complete && !f.run().chest_claimed)
+        assert(!f.state().materialDungeonRecords[30101])
+        assert(!report(3000).some((p) => p.id === 9513))
+        f.login()
+        assert.equal(f.run().status, 4)
+        f.call('MultiCampaignRestart')
+        assert.notEqual(f.run().instance_id, run.instance_id)
+        assert.equal(f.run().status, 2)
+        assert(!f.run().battle_start_time)
+        assert(vital().hp > 0)
+    } finally {
+        f.protocol.encode = encode
+        f.close()
+    }
+})
 
 test('repeat timeout beats a final hit at the deadline and persists without a victory or chest', () => {
     const f = repeatClearFixture('repeat-timeout', ':memory:', {

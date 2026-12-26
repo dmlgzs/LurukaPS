@@ -93,6 +93,7 @@ import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './wor
 import { playerDamageSourceMatcher } from '../damage-owner.js'
 import { advanceEntrustCombat, syncEntrust } from './entrust.js'
 import { expireSoloCampaign } from '../material-campaign-clock.js'
+import { settleSoloFormationDefeat } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
 import { expireStoryWaveRequest, settleStoryCampaignScene } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
@@ -447,6 +448,7 @@ export function registerCombat(on) {
                 : null
         const effectCursor = {}
         let entrustDamageChanged = false,
+            fallenHeroes,
             shieldDraft,
             energyTrace,
             bossTrace,
@@ -624,8 +626,10 @@ export function registerCombat(on) {
                 observeAcceptedHeroVitals(c.state, id, saved, 'accepted-10705-row', c.now)
                 if (applyHp && hurt && previousHp > 0 && saved.hp === 0)
                     recordHeroDefeat(c, { heroId: id, definition: sourceDefinition, hurt, previousHp, hp: saved.hp })
-                if (entrustRun && entrustRun.hero_deaths !== undefined && previousHp > 0 && saved.hp === 0)
-                    entrustRun.hero_deaths++
+                if (entrustRun && previousHp > 0 && saved.hp === 0) {
+                    if (entrustRun.hero_deaths !== undefined) entrustRun.hero_deaths++
+                    if (!c.sharedBattle && applyHp && hurt) (fallenHeroes ??= new Set()).add(id)
+                }
                 changed.set(id, { uuid: id, hp: saved.hp, sp: saved.sp, alive_state: saved.alive_state, reason: 0 })
             } else {
                 const definition = prepareEnemy(id)
@@ -1198,6 +1202,12 @@ export function registerCombat(on) {
         advanceAbyssCombat(c)
         advanceEntrustCombat(c, deadGroups, ownedDeaths)
         settleStoryCampaignScene(c)
+        // Damage confirmations must reach the client before the failure UI.
+        // Keep the existing victory path for a terminal wave already settled.
+        if (fallenHeroes && settleSoloFormationDefeat(c, fallenHeroes)) {
+            syncEntrust({ ...c, pushBefore: c.push }, entrustRun)
+            return
+        }
         if (entrustDamageChanged && entrustRun.last_damage_sync_at !== c.now) {
             entrustRun.last_damage_sync_at = c.now
             c.push('SCProtoMultiCampaignPlayerDmgInfoSync', entrustDamageSnapshot(c.state, c.id))

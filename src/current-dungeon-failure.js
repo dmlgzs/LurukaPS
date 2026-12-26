@@ -1,6 +1,7 @@
 import { parseAchievementExpression as parseConditionExpression } from './achievement-expression.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { currentMapFormation } from './current-map-member.js'
 import timeoutPolicy from '../configs/solo-dungeon-timeout-policy.json' with { type: 'json' }
 
 const limits = new WeakMap()
@@ -21,6 +22,56 @@ export function soloTimeLimitSeconds(tables, dungeon) {
 
 const warned = new WeakMap(),
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
+
+function evaluateFailure(node, read) {
+    if (!node) return null
+    if (node.type === 'leaf') return read(node.tokens)
+    const a = evaluateFailure(node.left, read),
+        b = evaluateFailure(node.right, read)
+    if (node.type === 'or') return a === true || b === true ? true : a === false && b === false ? false : null
+    return a === false || b === false ? false : a === true && b === true ? true : null
+}
+
+// 3009#1 is observed only on a fresh lethal transition in the deployed
+// formation. A downed/rescuable hero or an in-batch heal is not a wipe.
+export function settleSoloFormationDefeat(c, fallen) {
+    const state = c.state,
+        run = state.entrust?.run
+    if (
+        !run ||
+        run.status !== 2 ||
+        !run.battle_start_time ||
+        run.end_time ||
+        run.battle_complete ||
+        run.map_id !== state.world.map_id ||
+        c.sharedBattle ||
+        state.sharedTeamRun ||
+        state.storyCampaign ||
+        state.abyssRun ||
+        state.cultTrial ||
+        state.combat?.npcDuel
+    )
+        return false
+    const dungeon = c.tables.find('dungeon', run.dungeon_id)
+    const expression = dungeon?.failCondition
+    if (!expression) return false
+    const tree = parseConditionExpression(expression)
+    if (
+        evaluateFailure(tree, (tokens) =>
+            tokens.length === 2 && tokens[0] === 3009 && tokens[1] === 1 ? true : null,
+        ) !== true
+    )
+        return false
+    const { heroes } = currentMapFormation(state)
+    if (!heroes.some((hero) => fallen.has(hero.guid))) return false
+    for (const hero of heroes) {
+        const saved = state.player.heros_info.battle_infos.find((row) => row.hero_id === hero.guid)
+        if (saved?.hp !== 0 || saved.alive_state !== 1) return false
+    }
+    run.status = 4
+    run.end_time = c.now
+    return true
+}
 
 // Earliest deadline which alone proves the complete expression. Unknown AND
 // branches cannot be scheduled as a timeout;an OR with a proven timer can.
@@ -54,19 +105,14 @@ export function currentTimeoutFailure(tables, dungeon, startedAt, now, { diagnos
     const expression = dungeon.failCondition ?? '',
         tree = parseConditionExpression(expression),
         unknown = new Set()
-    const visit = (node) => {
-        if (node.type === 'leaf') {
-            const [kind, seconds, ...rest] = node.tokens
-            if (kind === 2901 && seconds > 0 && rest.length === 0) return now - startedAt >= seconds
-            unknown.add(kind)
-            return null
-        }
-        const a = visit(node.left),
-            b = visit(node.right)
-        if (node.type === 'or') return a === true || b === true ? true : a === false && b === false ? false : null
-        return a === false || b === false ? false : a === true && b === true ? true : null
-    }
-    const met = expression === '' ? false : tree ? visit(tree) : null
+    const met =
+        expression === ''
+            ? false
+            : evaluateFailure(tree, ([kind, seconds, ...rest]) => {
+                  if (kind === 2901 && seconds > 0 && rest.length === 0) return now - startedAt >= seconds
+                  unknown.add(kind)
+                  return null
+              })
     if (diagnostics && (unknown.size || (!tree && expression))) {
         let seen = warned.get(tables)
         if (!seen) warned.set(tables, (seen = new Set()))
