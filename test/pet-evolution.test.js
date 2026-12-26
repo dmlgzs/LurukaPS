@@ -185,17 +185,23 @@ test('6510 keeps the uint64 identity, aptitudes, DNA and formation while publish
         f.store.close()
     }
 })
-test('a material-gated mounted evolution spends the configured item and preserves mount identity, speed and nickname', () => {
+test('6510 blocks a live ride, then spends the configured item after dismount and preserves mount identity, speed and nickname', () => {
     const f = fixture('evolve-mounted', 500025, 60)
     try {
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
         f.store.transact(f.session.id, 0, (s) => {
+            s.player.basic_info.lv = 60
+            syncLinkPower(tables, s)
             const p = s.pets.find((p) => p.guid === f.guid)
             p.pet_name = Buffer.from('自定义昵称', 'utf8').toString('base64')
             p.roulette_pos = 1
             s.mountRideId = f.guid
-            s.world.status = 1
-            s.world.mount = f.guid
-            s.world.mount_status = 2
+            grantRewards(
+                tables,
+                s,
+                [500025, 500231].map((id) => ({ itemtype: 25, itemid: tables.find('mount', id).unlock, itemnum: 1 })),
+            )
             setCurrency(s, 'gold', 1234)
         })
         const before = structuredClone(f.state()),
@@ -206,7 +212,17 @@ test('a material-gated mounted evolution spends the configured item and preserve
         )
         assert.deepEqual(f.state(), before)
         f.store.transact(f.session.id, 0, (s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 499001, itemnum: 1 }]))
+        const mount = () => f.call('WorldMapPlayerStatus', { status: 1, arg: f.guid })
+        mount()
+        const riding = structuredClone(f.state())
+        assert.equal(riding.world.mount, f.guid)
+        assert.equal(riding.world.status, 1)
+        assert.throws(() => f.call('RankUpPet', { u64: f.guid }), { code: ErrorCode.PetRankUpFail })
+        assert.deepEqual(f.state(), riding)
+        f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
+        assert.equal(f.state().mountRideId, f.guid)
         f.call('RankUpPet', { u64: f.guid })
+        mount()
         assert.equal(f.pet().config_id, 500231)
         assert.equal(f.pet().speed, old.speed)
         assert.equal(f.pet().pet_name, old.pet_name)
