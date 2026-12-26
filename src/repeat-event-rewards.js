@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { repeatDungeon, repeatModeRecord } from './repeat-event.js'
+import { repeatDungeon, repeatModeRecord, repeatExtraRewardData } from './repeat-event.js'
 import { repeatStarWireRecord } from './repeat-star-progress.js'
 import { getEntrustCatalog } from './entrust.js'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -36,6 +36,7 @@ function update(c, key, record, mode) {
         mode_save_data: record.mode_save_data.map((row) => (row.mode === mode.mode ? mode : row)),
     }
     c.pushBefore('CSProtoRepeatEventLevelModify', {
+        extra_reward_data: repeatExtraRewardData(c.state, c.activityCatalog, c.now, record.event_id),
         level_data: {
             ...ledger.levels[key],
             mode_save_data: ledger.levels[key].mode_save_data.map((row) =>
@@ -164,14 +165,21 @@ export function claimRepeatChest(c, times = 1) {
         mode.bonus_reward_fetch_time !== undefined &&
         c.activityCatalog.day(mode.bonus_reward_fetch_time) === c.activityCatalog.day(c.now)
     const oldExtra = sameDay ? (mode.bonus_reward_daily_count ?? 0) : 0
-    const maximum = info.mode === 1 ? route.level.normalExtraDropNum : route.level.hardExtraDropNum
+    const limit = c.tables.get('game').find((row) => row.title === 'REPEAT_EVENT_EXTRA_DAILY_MAX')
+    const maximum = Number(limit?.value)
     ensure(
-        Number.isSafeInteger(maximum) && maximum >= 0 && Number.isSafeInteger(oldExtra) && oldExtra >= 0,
+        limit?.type === 'int' &&
+            Number.isSafeInteger(maximum) &&
+            maximum >= 0 &&
+            maximum <= 0xffffffff &&
+            Number.isSafeInteger(oldExtra) &&
+            oldExtra >= 0,
         'Invalid repeat bonus limit',
         ErrorCode.GameConfig,
     )
-    const extras = Math.min(times, Math.max(0, maximum - oldExtra)),
-        drop = info.mode === 1 ? route.level.normalExtraDrop : route.level.hardExtraDrop
+    const used = repeatExtraRewardData(c.state, c.activityCatalog, c.now, info.activity).daily_count
+    const drop = info.mode === 1 ? route.level.normalExtraDrop : route.level.hardExtraDrop
+    const extras = drop ? Math.min(times, Math.max(0, maximum - used)) : 0
     const rolls = new WorldObjectCatalog(c.tables),
         budget = { count: 0 },
         base = [],

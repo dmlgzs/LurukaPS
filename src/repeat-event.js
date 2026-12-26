@@ -19,8 +19,45 @@ export function repeatDungeon(tables, dungeonId) {
     ensure(dungeon, 'Repeat dungeon configuration unavailable', ErrorCode.DungeonConfNotExist)
     return { level, dungeon, tables: current }
 }
+// The client displays one daily balance for the event. Each mode already
+// stores its actual bonus shares and their server timestamp, including on
+// older saves. Combine only same-day shares; no new migration or login writes.
+export function repeatExtraRewardData(state, calendar, now, eventId) {
+    if (!calendar || now === undefined) return undefined
+    const levels = readDraftField(state, 'repeatEvent')?.levels
+    if (!levels) return undefined
+    const events = calendar.tables?.get('repeat_event_activity')
+    // Only one event fits the sync field. Prefer the run on entry and
+    // use the unique configured event on login outside the dungeon.
+    const id =
+        eventId ??
+        readDraftField(state, 'entrust')?.run?.repeat_event?.activity ??
+        (events?.length === 1 ? events[0].gameEventsId : undefined)
+    if (!id) return undefined
+    const day = calendar.day(now)
+    let daily_count = 0,
+        last_time = 0
+    for (const level of Object.values(levels)) {
+        if (level.event_id !== id) continue
+        for (const mode of level.mode_save_data) {
+            const time = mode.bonus_reward_fetch_time
+            if (!time || calendar.day(time) !== day) continue
+            const shares = mode.bonus_reward_daily_count ?? 0
+            ensure(
+                Number.isSafeInteger(shares) && shares >= 0 && daily_count + shares <= 0xffffffff,
+                'Invalid repeat bonus share count',
+                ErrorCode.GameConfig,
+            )
+            daily_count += shares
+            if (shares) last_time = Math.max(last_time, time)
+        }
+    }
+    return { event_id: id, daily_count, last_time }
+}
 export function repeatSnapshot(state, calendar, now) {
+    const extra = repeatExtraRewardData(state, calendar, now)
     return {
+        ...(extra ? { extra_reward_data: extra } : {}),
         finished_level_data: Object.values(state.repeatEvent?.levels ?? {}).map((record) => ({
             ...record,
             mode_save_data: record.mode_save_data.map((mode) =>
