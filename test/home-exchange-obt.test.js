@@ -89,7 +89,35 @@ test('current fixed quotes use ceil and current external prices, while the confi
     ensureHomeExchange(tables, state, clock, (min) => min)
     assert.equal(state.homeExchange.market.eventId, 10001)
     assert.deepEqual(state.homeExchange.market.changes, { 10330011: 66, 10330031: 66, 10330021: 66 })
+    const tomorrow = state.homeExchange.market.nextEventId
+    assert(tables.get('home_exchange_event').find((row) => row.EventId === tomorrow).EventForeshowDesc)
+    state.homeExchange.market.nextEventId = 10001
+    const messages = []
+    assert.equal(
+        prepareHomeExchange({
+            tables,
+            state,
+            now: clock,
+            randomInt: (min) => min,
+            pushBefore: (name, data) => messages.push([name, data]),
+        }),
+        true,
+    )
+    assert.equal(messages.find(([name]) => name === 'CSProtoHomeExchangeNewInfo')[1].NextEventId, tomorrow)
+    assert.equal(state.homeExchange.market.eventId, 10001)
+    assert.equal(
+        prepareHomeExchange({ tables, state, now: clock, randomInt: () => assert.fail('same-day forecast rerolled') }),
+        false,
+    )
     assert.equal(exchangeCatalogue(tables).events.length, 7)
+    const reset = exchangeClock(tables, clock).settleAt
+    ensureHomeExchange(tables, state, reset - 1, (min) => min)
+    assert.equal(state.homeExchange.market.eventId, 10001)
+    ensureHomeExchange(tables, state, reset, (min) => min)
+    assert.equal(state.homeExchange.market.eventId, tomorrow)
+    assert.notEqual(state.homeExchange.market.nextEventId, 10001)
+    assert.equal(Object.keys(state.homeExchange.market.changes).length, 127)
+    assert(Object.values(state.homeExchange.market.changes).every((value) => value === 35))
 })
 
 test('current order bands are closed intervals and all seven one-day schedules offer 2/1/1 slots', () => {

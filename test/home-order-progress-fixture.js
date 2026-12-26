@@ -13,7 +13,10 @@ export function homeOrderFixture(name, file = ':memory:', options = {}) {
         session = {}
     let now = options.now ?? 1792584000,
         seq = 1
-    const game = new Game(protocol, store, tables, { clock: () => now, rng: (min) => min })
+    const game = new Game(protocol, store, tables, {
+        clock: () => now,
+        rng: (min, max) => (max === undefined ? 0 : min),
+    })
     const call = (name, data = {}) => {
         const entry = protocol.byName.get('CSProto' + name)
         return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })

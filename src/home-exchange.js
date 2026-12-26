@@ -112,7 +112,7 @@ export function settleExchangeImmediately(c) {
 }
 export function homeExchangeDue(tables, state, now) {
     const exchange = state.homeExchange
-    if (!exchange) return exchangeEligibleEvents(tables, state).length > 0
+    if (!exchange) return exchangeEligibleEvents(tables, state, now).length > 0
     return (
         exchange.marketChecked !== exchangeMarketKey(tables, state, now) ||
         (exchange.box ?? []).some((row) => row.shippingAt <= now) ||
@@ -126,9 +126,16 @@ function exchangeSettled({ tables, state, now }) {
     if (exchange.box.some((row) => row.shippingAt <= now)) return false
     if ((exchange.shipments ?? []).some((row) => row.settleAt <= now)) return false
     if (exchange.marketChecked !== exchangeMarketKey(tables, state, now)) return false
-    const eligible = exchangeEligibleEvents(tables, state)
+    const eligible = exchangeEligibleEvents(tables, state, now)
     if (!eligible.length) return exchange.marketUnavailable === true
-    return !Object.hasOwn(exchange, 'marketUnavailable') && marketCurrent(tables, exchange, eligible, now)
+    return (
+        !Object.hasOwn(exchange, 'marketUnavailable') &&
+        marketCurrent(tables, exchange, eligible, now) &&
+        forecastCurrent(exchangeCatalogue(tables), exchange.market)
+    )
+}
+function forecastCurrent(config, market) {
+    return !config.currentRanges || config.forecasts.some((row) => row.EventId === market.nextEventId)
 }
 function marketCurrent(tables, exchange, eligible, now) {
     return (
@@ -140,7 +147,7 @@ function marketCurrent(tables, exchange, eligible, now) {
 export function prepareHomeExchange(c, { publish = true, historyNotice = true } = {}) {
     if (exchangeSettled(c)) return false
     const previousMarket = c.state.homeExchange?.market
-    if (!c.state.homeExchange && !exchangeEligibleEvents(c.tables, c.state).length) return false
+    if (!c.state.homeExchange && !exchangeEligibleEvents(c.tables, c.state, c.now).length) return false
     const exchange = (c.state.homeExchange ??= { history: [], box: [], pendingNotice: { rewards: [] } })
     // The page counts down to midnight, then says the merchant is away until
     // 04:00. Its add/cancel callbacks remain available. Move departed goods
@@ -438,6 +445,7 @@ export function exchangeCatalogue(tables) {
         currency: currency.resourceID,
         items,
         events,
+        forecasts: events.filter((row) => row.EventId !== first[2] && row.EventForeshowDesc?.trim()),
         currentRanges,
         first,
         firstChanges,
@@ -472,15 +480,27 @@ export function ensureHomeExchange(tables, state, now, rng = randomInt) {
         'Invalid exchange storage',
         ErrorCode.GameConfig,
     )
-    const eligible = exchangeEligibleEvents(tables, state)
+    // A pre-migration tutorial quote is evidence of the first business day.
+    if (config.currentRanges && exchange.market?.eventId === config.first[2])
+        exchange.tutorialDay ??= exchange.market.day
+    const eligible = exchangeEligibleEvents(tables, state, now)
     if (!eligible.length) {
         exchange.marketUnavailable = true
         exchange.marketChecked = exchangeMarketKey(tables, state, now)
         return exchange
     }
     delete exchange.marketUnavailable
+    const pick = (rows) => rows[rng(0, rows.length)]
+    // PageHomeExchangeNews reads tomorrow's EventForeshowDesc. The tutorial
+    // has only today's text and can never serve as a forecast.
+    const forecast = (today) => {
+        const pool = config.currentRanges
+            ? config.forecasts.filter((row) => exchangeEventUnlocked(tables, state, row))
+            : eligible
+        ensure(pool.length, 'Exchange forecast unavailable', ErrorCode.GameConfig)
+        return pick(pool.length > 1 ? pool.filter((row) => row.EventId !== today) : pool).EventId
+    }
     if (!marketCurrent(tables, exchange, eligible, now)) {
-        const pick = (rows) => rows[rng(0, rows.length)]
         const old = exchange.market
         if (
             old &&
@@ -491,28 +511,45 @@ export function ensureHomeExchange(tables, state, now, rng = randomInt) {
         const event =
             (old?.day === clock.businessDay - 1 && eligible.find((row) => row.EventId === old.nextEventId)) ||
             pick(eligible)
-        const next = pick(eligible.length > 1 ? eligible.filter((row) => row !== event) : eligible)
+        const nextEventId = forecast(event.EventId)
         const tags = list(event.PriceIncreaseTag),
             changes = {}
-        for (const row of config.items.values())
-            if (list(row.Tag).some((tag) => tags.includes(tag)))
-                changes[row.id] = rng(config.increase[0], config.increase[1] + 1)
         if (config.currentRanges && event.EventId === config.first[2]) {
-            for (const id of Object.keys(changes)) delete changes[id]
+            exchange.tutorialDay = clock.businessDay
             for (const [id, upper, percent] of config.firstChanges) changes[id] = upper ? percent : -percent
+        } else {
+            for (const row of config.items.values())
+                if (list(row.Tag).some((tag) => tags.includes(tag)))
+                    changes[row.id] =
+                        config.increase[0] === config.increase[1]
+                            ? config.increase[0]
+                            : rng(config.increase[0], config.increase[1] + 1)
         }
-        exchange.market = { day: clock.businessDay, eventId: event.EventId, nextEventId: next.EventId, tags, changes }
+        exchange.market = { day: clock.businessDay, eventId: event.EventId, nextEventId, tags, changes }
         exchange.marketSourceVersion = exchangePolicy.resourceVersion
+    } else if (!forecastCurrent(config, exchange.market)) {
+        exchange.market = { ...exchange.market, nextEventId: forecast(exchange.market.eventId) }
     }
     exchange.marketChecked = exchangeMarketKey(tables, state, now)
     return exchange
 }
-function exchangeEligibleEvents(tables, state) {
+export function exchangeTutorialActive(tables, state) {
+    const first = exchangeCatalogue(tables).first[0]
+    return (
+        !!first &&
+        (readDraftField(state, 'tasks') ?? []).some((task) => task.task_id === first) &&
+        !(readDraftField(state, 'taskRecords') ?? []).some((task) => task.task_id === first && task.count > 0)
+    )
+}
+function exchangeEligibleEvents(tables, state, now) {
     const config = exchangeCatalogue(tables)
+    const exchange = readDraftField(state, 'homeExchange')
+    const firstDay =
+        exchange?.tutorialDay ?? (exchange?.market?.eventId === config.first[2] ? exchange?.market?.day : undefined)
     const firstActive =
-        config.first.length &&
-        (readDraftField(state, 'tasks') ?? []).some((task) => task.task_id === config.first[0]) &&
-        !(readDraftField(state, 'taskRecords') ?? []).some((task) => task.task_id === config.first[0] && task.count > 0)
+        exchangePolicy.tutorialMarket === 'first-business-day-only' && firstDay !== undefined
+            ? firstDay === exchangeClock(tables, now).businessDay
+            : exchangeTutorialActive(tables, state)
     return config.events.filter(
         (row) =>
             exchangeEventUnlocked(tables, state, row) &&
@@ -521,10 +558,7 @@ function exchangeEligibleEvents(tables, state) {
     )
 }
 function exchangeMarketKey(tables, state, now) {
-    const first = exchangeCatalogue(tables).first[0]
-    const active =
-        (readDraftField(state, 'tasks') ?? []).some((task) => task.task_id === first) &&
-        !(readDraftField(state, 'taskRecords') ?? []).some((task) => task.task_id === first && task.count > 0)
+    const active = exchangeTutorialActive(tables, state)
     return `${exchangeClock(tables, now).businessDay}:${exchangePolicy.eventUnlock}:${readDraftBranch(state, 'home')?.level ?? 1}:${readDraftField(readDraftBranch(state, 'player'), 'basic_info').lv}:${active}`
 }
 export function exchangeEventUnlocked(tables, state, row) {
