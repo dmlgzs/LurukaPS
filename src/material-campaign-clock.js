@@ -3,8 +3,11 @@ import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './dirty-rows.js'
 import { sceneModePayload } from './scene-mode.js'
 
-// MultiplePlayingData0602bf60/69 consumes MultiCampaignInfo.startTime in ms;
-// current solo commission/material/weekly/crisis producers use this mirror.
+// Single-scene commissions and repeat events (scene_mode 28) also
+// consume the campaign mirror via BasePlayTimer.get_nowClockMS.
+const singleScene = (kind) => kind === undefined || kind === 'entrust' || kind === 'repeat'
+const supportsPause = (kind) => singleScene(kind) || kind === 'material' || kind === 'weekly'
+
 // No relative or default clock is assigned to unrelated dungeon families.
 export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_pause_at_ms) {
     return (
@@ -17,22 +20,21 @@ export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_paus
 
 // One elapsed-time domain for the current result, star checks and saved
 // victory. Keep real completion timestamps and already saved records intact.
+export function campaignEndMillis(run) {
+    if (!run.end_time) return 0
+    const end = run.end_time * 1000
+    return supportsPause(run.kind) ? end - materialCampaignPausedMs(run, end) : end
+}
 export function campaignElapsedMillis(run) {
     if (!run.end_time || !run.battle_start_time) return 0
-    return Math.max(
-        0,
-        (run.end_time - run.battle_start_time) * 1000 -
-            (['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust')
-                ? materialCampaignPausedMs(run, run.end_time * 1000)
-                : 0),
-    )
+    return Math.max(0, campaignEndMillis(run) - run.battle_start_time * 1000)
 }
 
 export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 1000) {
     const run = state.entrust?.run
     if (
         !run ||
-        !['entrust', 'material', 'weekly', 'crisis'].includes(run.kind ?? 'entrust') ||
+        (!supportsPause(run.kind) && run.kind !== 'crisis') ||
         ![2, 3, 4].includes(run.status) ||
         run.map_id !== state.world.map_id ||
         state.sharedTeamRun ||
@@ -44,7 +46,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
         return null
     const city = tables.find('world_city', run.map_id)
     ensure(city, 'Material campaign clock scene is unavailable', ErrorCode.GameConfig)
-    if (city.type !== ((run.kind ?? 'entrust') === 'entrust' ? 2 : 12)) return null
+    if (city.type !== (singleScene(run.kind) ? 2 : 12)) return null
     const payload = sceneModePayload(tables, state)
     if (!payload) return null // Existing resolver records the unresolved model.
     const mode = tables.find('scene_mode', payload.mode)
@@ -54,7 +56,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
         ErrorCode.GameConfig,
     )
     ensure(
-        mode.isTimeStop === 0 || ['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust'),
+        mode.isTimeStop === 0 || supportsPause(run.kind),
         'Pausable dungeon clock is not implemented',
         ErrorCode.FunctionClosed,
     )
@@ -90,12 +92,7 @@ export function publishMaterialCampaignClock(c) {
 
 export function updateMaterialCampaignPause(c, request) {
     const saved = readDraftField(c.state, 'entrust')?.run
-    if (
-        !saved ||
-        !['entrust', 'material', 'weekly'].includes(saved.kind ?? 'entrust') ||
-        c.state.sharedTeamRun ||
-        saved.map_id !== c.state.world.map_id
-    )
+    if (!saved || !supportsPause(saved.kind) || c.state.sharedTeamRun || saved.map_id !== c.state.world.map_id)
         return false
     const mode = sceneModePayload(c.tables, c.state)
     if (!mode || c.tables.find('scene_mode', mode.mode).isTimeStop !== 1) return false

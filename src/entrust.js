@@ -23,7 +23,7 @@ import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 import { recordCrisisVictory } from './crisis-dungeons.js'
-import { materialCampaignPausedMs, campaignElapsedMillis } from './material-campaign-clock.js'
+import { campaignEndMillis, campaignElapsedMillis } from './material-campaign-clock.js'
 
 const catalogs = new WeakMap()
 export function getEntrustCatalog(tables) {
@@ -292,8 +292,10 @@ export function settleEntrustVictory(
     if (!entrustVictoryComplete(catalog, state, run.entrust_id, sharedVictory)) return false
     const config = catalog.get(run.entrust_id, run.kind)
     const { scene, entrust, dungeon } = config
-    const goals = entrustChallengeGoals(tables, run, scene, dungeon)
-    const elapsed = campaignElapsedMillis(run) / 1000
+    // Repeat events evaluate dungeon.challenge in recordRepeatVictory.
+    // Do not evaluate an unrelated scene challenge group first.
+    const goals = run.kind === 'repeat' ? [] : entrustChallengeGoals(tables, run, scene, dungeon)
+    const elapsed = goals.length ? campaignElapsedMillis(run) / 1000 : 0
     const fresh = freshMaterialVictory || freshMainVictory || freshRepeatVictory || freshActiveDungeonVictory
     // Current parser retains the condition ID. SquadAlive.OnInit reads index1
     // of that full list:60010#0#1 allows zero disabled heroes,not one.
@@ -518,7 +520,7 @@ export function campaignSnapshot(run) {
         real_start_time: run.real_start_time ?? 0,
         status: run.status,
         star: run.star_mask ?? 0,
-        total_elapse_time: campaignElapsedMillis(run) / 1000,
+        total_elapse_time: Math.floor(campaignElapsedMillis(run) / 1000),
         star_values: [],
         win_values: [],
         lose_values: [],
@@ -572,14 +574,7 @@ export function entrustMultiSnapshot(run, participants = 1) {
         // MultiplePlayingData passes these timestamps to a millisecond timer.
         // Supplying Unix seconds made the UI display roughly 20,704 days.
         start_time: String((run.battle_start_time ?? 0) * 1000),
-        end_time: String(
-            run.end_time
-                ? run.end_time * 1000 -
-                      (['entrust', 'material', 'weekly'].includes(run.kind ?? 'entrust')
-                          ? materialCampaignPausedMs(run, run.end_time * 1000)
-                          : 0)
-                : 0,
-        ),
+        end_time: String(campaignEndMillis(run)),
         dungeon_scene_id: run.map_id,
         map_id: run.map_id,
         line_id: 1,

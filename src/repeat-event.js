@@ -1,6 +1,7 @@
 import { readDraftField } from './dirty-rows.js'
 import { ActivityCatalog } from './activities.js'
 import { disabledFormationHeroCount } from './entrust-challenge-goals.js'
+import { campaignElapsedMillis } from './material-campaign-clock.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { repeatStarTrustedCount, repeatStarWireRecord, sealRepeatStarProgress } from './repeat-star-progress.js'
@@ -136,7 +137,10 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
         'Repeat run configuration mismatch',
         ErrorCode.RepeatEventLevelInvalidLevelConf,
     )
-    const elapsed = run.end_time - run.battle_start_time
+    // Compare before rounding. The client's pass_time field is whole
+    // seconds, but crossing the challenge deadline by 1 ms loses the star.
+    const elapsedMs = campaignElapsedMillis(run)
+    const elapsed = Math.floor(elapsedMs / 1000)
     const conditions = String(route.dungeon.challenge || '')
         .split('|')
         .filter(Boolean)
@@ -148,7 +152,7 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
             [kind, a, b] = parts
         const met =
             kind === 3006 && parts.length === 2
-                ? elapsed <= a
+                ? elapsedMs <= a * 1000
                 : kind === 60007 && parts.length === 3 && a === 0 && run.hero_deaths !== undefined
                   ? run.hero_deaths < b
                   : kind === 60010 && run.squad_disabled_count !== undefined
@@ -167,7 +171,10 @@ export function recordRepeatVictory(tables, state, run, { freshRepeatVictory = f
         ...previous,
         mode: data.mode,
         star_count: Math.max(run.star, previous?.star_count ?? 0),
-        pass_time: previous?.win_count ? Math.min(elapsed, previous.pass_time) : elapsed,
+        pass_time:
+            previous?.win_count && Number.isSafeInteger(previous.pass_time)
+                ? Math.min(elapsed, previous.pass_time)
+                : elapsed,
         win_count: (previous?.win_count ?? 0) + 1,
     }
     const progress = sealRepeatStarProgress(route.tables, state, run, previous, freshRepeatVictory)
