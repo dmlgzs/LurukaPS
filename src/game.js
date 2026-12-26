@@ -31,7 +31,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
-import { petView } from './roster-draft.js'
+import { heroView, petView } from './roster-draft.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
@@ -438,7 +438,7 @@ import { playerWithSoulStoryRecords } from './soul-story-records.js'
 import { registerStory } from './handlers/story.js'
 import { registerTasks } from './handlers/tasks.js'
 import { registerProgression } from './handlers/progression.js'
-import { publishMountSpeed, syncBattle } from './battle.js'
+import { publishMountSpeed, syncBattle, syncHeroGrowthBattle } from './battle.js'
 import { findActor } from './roster-index.js'
 import { upgradeSkillState } from './skills.js'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -3097,7 +3097,16 @@ export class Game {
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
                 } else if (petSync.length) syncBattle({ ...context, push: context.pushBefore })
-                else if (!battleReport) syncHandbookAttributes(context, handbookBonusesBefore)
+                else if (context.heroGrowth) {
+                    const update = { ...context, push: context.pushBefore }
+                    if (
+                        (state.homeRevision || 0) !== homeRevision ||
+                        state.world.map_id !== context.previousMapId ||
+                        ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses'))
+                    )
+                        syncBattle(update)
+                    else syncHeroGrowthBattle(update)
+                } else if (!battleReport) syncHandbookAttributes(context, handbookBonusesBefore)
                 // Full pet refreshes already include unmodified speeds. A
                 // plain leave, direct swap or scene cleanup may have no such refresh.
                 if (previousMount && previousMount !== '0' && previousMount !== state.world.mount && !petSync.length) {
@@ -3174,6 +3183,15 @@ export class Game {
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
                 if (context.battleHeroUpdates) playerDelta.heros_info = { heros: context.battleHeroUpdates }
+                if (context.heroGrowth) {
+                    const { guid } = context.heroGrowth
+                    const hero = findActor(heroView(state), guid)
+                    ensure(hero, 'Missing upgraded hero', ErrorCode.HeroNotExist)
+                    const battle = readDraftField(readDraftBranch(state.player, 'heros_info'), 'battle_infos').find(
+                        (row) => row.hero_id === guid,
+                    )
+                    playerDelta.heros_info = { heros: [hero], ...(battle ? { battle_infos: [battle] } : {}) }
+                }
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {
                     if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events

@@ -2,7 +2,7 @@ import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-s
 import { numericGeneAttributes } from './pet-gene-numeric.js'
 import { equalData } from './plain-data.js'
 import { petView } from './roster-draft.js'
-import { findActor } from './roster-index.js'
+import { findActor, linkedPets } from './roster-index.js'
 import { mountSpeedRates } from './mount-speed.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { isQueryDraft } from './query-draft.js'
@@ -628,6 +628,17 @@ export function syncBattle(
         for (const row of cooldowns) c.push('CSProtoSkillChgNtf', row)
     }
     c.push('CSProtoObjBattleInfoSync', { infos })
+}
+
+// Only the owner and pets inheriting that owner's attributes can change.
+// Callers retain the full snapshot on a simultaneous global-source change.
+export function syncHeroGrowthBattle(c) {
+    const { guid, attributesChanged } = c.heroGrowth
+    if (!attributesChanged) return
+    const actorIds = new Set([guid])
+    for (const pet of linkedPets(petView(c.state))) if (pet.hero_id === guid) actorIds.add(pet.guid)
+    for (const pet of temporaryPets(c.state)) if (pet.hero_id === guid) actorIds.add(pet.guid)
+    syncBattle(c, { actorIds, refreshActorIds: actorIds })
 }
 
 // Equipment does not change ownerless warehouse-pet attributes. A transaction

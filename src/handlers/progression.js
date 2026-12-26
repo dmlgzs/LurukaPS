@@ -3,10 +3,10 @@ import { recordLevelUpSuccess } from '../level-up-success.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetFeedable } from '../pet-ability-decay.js'
 import { recordActiveProgress } from '../daily-active.js'
-import { ensure, syncPlayer } from './common.js'
+import { ensure } from './common.js'
 import { editHero, editPet } from '../roster-draft.js'
 import { aggregateCosts, spend } from '../inventory.js'
-import { syncBattle } from '../battle.js'
+import { currentHeroAvailable } from '../hero-compatibility.js'
 import { petGrade } from '../pets.js'
 
 // Each external table array has its own lifetime. Share the same index for
@@ -84,6 +84,12 @@ export function registerProgression(on) {
             const isHero = kind === 'Hero',
                 entity = isHero ? editHero(c.state, String(r.hero_id)) : editPet(c.state, String(r.pet_id))
             ensure(entity, 'Upgrade target is not owned', isHero ? ErrorCode.HeroNotExist : ErrorCode.PetNotExist)
+            if (isHero)
+                ensure(
+                    currentHeroAvailable(c.tables, entity),
+                    'Hero unavailable in the current roster',
+                    ErrorCode.HeroNotExist,
+                )
             if (!isHero) requirePetFeedable(c.tables, c.state, entity)
             ensure(
                 r.items?.length,
@@ -121,13 +127,7 @@ export function registerProgression(on) {
             const product = BigInt(gain) * BigInt(ratio)
             const gold = Number(product / 10000n)
             ensure(Number.isSafeInteger(gold), 'Gold cost overflow')
-            const changed = spend(
-                c.state,
-                costs,
-                gold,
-                c.now,
-                isHero ? ErrorCode.HeroLvItemLack : ErrorCode.PetLvItemLack,
-            )
+            spend(c.state, costs, gold, c.now, isHero ? ErrorCode.HeroLvItemLack : ErrorCode.PetLvItemLack)
             const previousLevel = isHero ? entity.hero_lv : entity.lv
             if (isHero) {
                 markAchievementSource(c.state, 'shared-counter')
@@ -147,13 +147,9 @@ export function registerProgression(on) {
                 return { rewards: [] }
             }
             recordLevelUpSuccess(c.state, 'hero', entity, previousLevel, result.level)
-            const update = { ...c, push: c.pushBefore }
-            syncPlayer(update, {
-                basic_info: c.state.player.basic_info,
-                sbag_infos: { items: changed },
-                heros_info: c.state.player.heros_info,
-            })
-            syncBattle(update)
+            // HeroManager reads the updated hero and materials in the same
+            // success callback. Game combines both in the settled 5008.
+            c.heroGrowth = { guid: entity.guid, attributesChanged: result.level > previousLevel }
             return { rewards: [] }
         })
 }
