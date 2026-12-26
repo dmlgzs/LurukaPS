@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { requireChestMultiplier, requireChestTime } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { spendCurrency } from './inventory.js'
 import { prepareCrisisKeys } from './crisis-keys.js'
@@ -34,11 +35,7 @@ export function claimCrisisChest(c, request) {
         'Crisis chest victory is unavailable',
         ErrorCode.StaminaBoxNotExist,
     )
-    ensure(
-        positive(request.times) && request.times <= 4096,
-        'Invalid crisis reward multiplier',
-        ErrorCode.StaminaBoxTimesInvalid,
-    )
+    requireChestMultiplier(c.tables, chest, request.times)
     const previous = crisisClaimReceipt(c.state, run, chest.id)
     ensure(
         !previous ||
@@ -47,12 +44,7 @@ export function claimCrisisChest(c, request) {
         ErrorCode.GameConfig,
     )
     if (previous && policy.paidClaims === 'one-paid-claim') return []
-    const ready = run.chest_ready_time ?? run.end_time
-    ensure(
-        Number.isSafeInteger(ready) && ready >= 0 && c.now < ready + chest.time,
-        'Crisis stamina chest expired',
-        ErrorCode.StaminaBoxExpired,
-    )
+    requireChestTime(run, chest, c.now)
     const cost = config.costs[0].itemnum * request.times
     ensure(positive(cost), 'Crisis chest cost overflow', ErrorCode.GameConfig)
     // This is the configured411/412, not stamina3: no STAMINA_EXP quote, mutation-paid-stamina

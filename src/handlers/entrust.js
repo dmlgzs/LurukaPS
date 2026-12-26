@@ -42,6 +42,7 @@ import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
 import { restoreDungeonRestartHeroes } from '../actor-revival.js'
 import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
+import { requireChestMultiplier, requireChestTime } from '../stamina-chest-rules.js'
 import {
     getEntrustCatalog,
     entrustInfoSnapshot,
@@ -88,7 +89,6 @@ function notifySoloChestOpening(c, wasClaimed) {
 }
 
 function claimEntrustChest(c, times = 1) {
-    ensure(Number.isSafeInteger(times) && times > 0 && times <= 0xffffffff, 'Invalid entrust claim multiplier')
     const run = c.state.entrust?.run
     if (run?.kind === 'crisis') {
         const wasClaimed = run.chest_claimed
@@ -111,16 +111,17 @@ function claimEntrustChest(c, times = 1) {
         syncEntrustStage(c)
         return result.rewards
     }
-    ensure(run?.battle_complete && run.map_id === c.state.world.map_id, 'Entrust battle is not finished')
+    ensure(run?.battle_complete, 'Entrust battle is not finished', ErrorCode.StaminaBoxNotExist)
+    ensure(run.map_id === c.state.world.map_id, 'Not in stamina chest map', ErrorCode.NotInMap)
     ensure(!entrustChestGivenUp(c.tables, run), 'Stamina chest was given up', ErrorCode.StaminaBoxNotExist)
-    if (run.chest_claimed) return []
     const catalog = getEntrustCatalog(c.tables),
         chest = catalog.chest(run.entrust_id, run.kind)
+    requireChestMultiplier(c.tables, chest, times)
+    if (run.chest_claimed) return []
+    requireChestTime(run, chest, c.now)
     // Fixed recipients come only from the genuinely captured entry, even when
     // type12 players change their current formation before claiming.
     const personalFavor = dungeonFavorRewardContext(c.tables, c.state, 'dungeon-chest')
-    ensure(c.now <= (run.chest_ready_time ?? run.end_time) + chest.time, 'Entrust chest expired')
-    ensure(times === 1 || chest.multimes === 1, 'Chest does not support multiple claims')
     const free = firstEntrustChestFree(c.state, run, chest)
     // Native first-clear UI hides the multiplier settings. Do not interpret
     // a forged multi-share request as multiple free first rewards.
@@ -1112,7 +1113,12 @@ export function registerEntrust(on, tables) {
             syncPlayer({ ...c, push: c.pushBefore })
             syncEntrustStage(c)
         } else {
-            ensure(run && r.box_id === catalog.chest(run.entrust_id, run.kind).id, 'Invalid entrust chest claim')
+            ensure(
+                run && r.box_id === catalog.chest(run.entrust_id, run.kind).id,
+                'Invalid entrust chest claim',
+                ErrorCode.StaminaBoxNotExist,
+            )
+            ensure(run.map_id === c.state.world.map_id, 'Not in stamina chest map', ErrorCode.NotInMap)
             ensureEntrustSceneObjects(tables, c.state, c.now)
             rewards = claimEntrustChest(c, r.times)
         }
@@ -1155,18 +1161,7 @@ export function registerEntrust(on, tables) {
                 'Invalid stamina chest instance',
                 ErrorCode.GameConfig,
             )
-            ensure(
-                Number.isSafeInteger(run.chest_ready_time ?? run.end_time) &&
-                    Number.isSafeInteger(chest.time) &&
-                    chest.time > 0,
-                'Invalid stamina chest deadline',
-                ErrorCode.GameConfig,
-            )
-            ensure(
-                c.now < (run.chest_ready_time ?? run.end_time) + chest.time,
-                'Stamina chest expired',
-                ErrorCode.StaminaBoxExpired,
-            )
+            requireChestTime(run, chest, c.now)
             run.chest_given_up = { instance_id: run.instance_id, box_id: chest.id, at: c.now }
             run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
         } else

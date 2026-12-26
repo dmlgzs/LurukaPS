@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { requireChestTime } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { getEntrustCatalog, entrustChestGivenUp } from './entrust.js'
 import { prepareWeeklyQuota, weeklyQuotaView } from './weekly-dungeons.js'
@@ -31,9 +32,6 @@ export function claimWeeklyChest(c, request) {
             run.instance_id > 0 &&
             Number.isSafeInteger(c.now) &&
             c.now >= 0 &&
-            Number.isSafeInteger(run.chest_ready_time ?? run.end_time) &&
-            Number.isSafeInteger(chest.time) &&
-            chest.time > 0 &&
             chest.type === 6,
         'Invalid weekly chest instance or configuration',
         ErrorCode.GameConfig,
@@ -41,11 +39,7 @@ export function claimWeeklyChest(c, request) {
     // Existing local chest claims are replay-safe. A different request nonce
     // cannot charge or create another share from this completed instance.
     if (run.chest_claimed) return []
-    ensure(
-        c.now < (run.chest_ready_time ?? run.end_time) + chest.time,
-        'Weekly stamina chest expired',
-        ErrorCode.StaminaBoxExpired,
-    )
+    requireChestTime(run, chest, c.now)
     prepareWeeklyQuota(c.tables, c.state, c.now)
     const quota = weeklyQuotaView(c.tables, c.state, c.now),
         costs = parseRewards(chest.need)

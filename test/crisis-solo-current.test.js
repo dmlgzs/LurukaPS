@@ -15,6 +15,7 @@ import { crisisClearRule, crisisClearValue } from '../src/crisis-clear-progress.
 import { journeyModel } from '../src/journey.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current solo crisis9510 follows serial waves and mid-run story, settles once and atomically claims a paid multi-share chest', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crisis-solo-current-')),
@@ -42,7 +43,7 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         state = () => store.load(session.id).state,
         run = () => state().entrust?.run,
         balance = (id) => BigInt(state().player.attr_infos.attrs.find((r) => r.attr_id === id)?.attr_val ?? 0),
-        sql = () => store.db.prepare('SELECT revision,state FROM players WHERE account_id=?').get(session.id),
+        sql = () => savedRow(store, session.id),
         decode = (packet) => protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
         interact = (id) => {
             const row = tables.find('worldmap_' + run().map_id, id),
@@ -64,9 +65,13 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             return call('BattleInfoReduce', {
                 base_time: String(nowMs),
                 uint64_dic: [hero.guid, ...enemies.map((e) => e.uuid)],
-                battle_info: enemies.map((e, i) => ({
-                    hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -e.hp },
-                })),
+                // Each hit stops at its current HP bar; send all bars of this
+                // fresh wave to reach the actual settlement/rollback checks.
+                battle_info: enemies.flatMap((e, i) =>
+                    (e.hp_phases ?? [e.hp]).map((hp) => ({
+                        hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -hp },
+                    })),
+                ),
             })
         }
     try {
@@ -170,6 +175,10 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             completed = state(),
             paidSql = sql(),
             sequenceBefore = store.db.prepare('SELECT name,value FROM sequences ORDER BY name').all()
+        assert.throws(() => call('StaminaBoxGet', { box_id: chest.id, times: 4 }), {
+            code: ErrorCode.StaminaBoxTimesInvalid,
+        })
+        assert.deepEqual(state(), completed)
         protocol.encode = function (type, data) {
             if (type === protocol.byName.get('CSProtoStaminaBoxGet').rsp) throw Error('crisis-chest-codec')
             return encode.call(this, type, data)

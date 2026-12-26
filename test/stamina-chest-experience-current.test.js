@@ -11,6 +11,25 @@ import { ErrorCode } from '../src/error-codes.js'
 
 const tables = new Tables(configuration().tables),
     catalog = new EntrustCatalog(tables)
+test('9974 and 9979 reject the exact deadline and reject unsupported shares without spending', () => {
+    const f = materialServerFixture('material-chest-boundary-current', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        f.win()
+        const { id: box_id, time } = f.chest()
+        const get = (times) => f.call('StaminaBoxGet', { box_id, times })
+        const before = f.state()
+        assert.throws(() => get(4), { code: ErrorCode.StaminaBoxTimesInvalid })
+        assert.throws(() => get(0), { code: ErrorCode.StaminaBoxTimesInvalid })
+        assert.deepEqual(f.state(), before)
+        f.advanceMs(time * 1000)
+        assert.throws(() => get(1), { code: ErrorCode.StaminaBoxExpired })
+        assert.throws(() => f.call('StaminaBoxGiveUp', { box_id }), { code: ErrorCode.StaminaBoxExpired })
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.close()
+    }
+})
 const totalExperience = (f) => {
     const basic = f.state().player.basic_info
     let total = basic.exp

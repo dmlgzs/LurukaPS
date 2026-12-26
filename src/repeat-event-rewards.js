@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { requireChestMultiplier, requireChestTime } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { repeatDungeon, repeatModeRecord, repeatExtraRewardData, repeatLevelSnapshot } from './repeat-event.js'
 import { getEntrustCatalog } from './entrust.js'
@@ -84,28 +85,13 @@ export function claimRepeatChest(c, times = 1) {
     const { run, route, info, key } = active(c)
     const catalog = getEntrustCatalog(c.tables),
         chest = catalog.chest(run.entrust_id)
-    const options = new Set([
-        1,
-        ...String(c.tables.get('game').find((row) => row.title === 'DUNGEON_ENTRUST_STAMINA_REWARD')?.value ?? '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number),
-    ])
-    ensure(
-        Number.isSafeInteger(times) && options.has(times) && (times === 1 || chest.multimes === 1),
-        'Invalid repeat chest multiplier',
-        ErrorCode.StaminaBoxTimesInvalid,
-    )
+    requireChestMultiplier(c.tables, chest, times)
     if (run.chest_claimed) return { rewards: [], extra: [] }
     // This preflight precedes first-pass grants, random rolls and all costs.
     // Never reconstruct an old entry set from the current claim-time team.
     const baseFavor = repeatFavorRewardContext(c.tables, c.state, 'chest-base'),
         extraFavor = repeatFavorRewardContext(c.tables, c.state, 'chest-extra')
-    ensure(
-        c.now < (run.chest_ready_time ?? run.end_time) + chest.time,
-        'Repeat chest expired',
-        ErrorCode.StaminaBoxExpired,
-    )
+    requireChestTime(run, chest, c.now)
     claimRepeatFirstPass(c)
     const record = c.state.repeatEvent.levels[key],
         mode = { ...record.mode_save_data.find((row) => row.mode === info.mode) }
