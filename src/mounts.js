@@ -17,6 +17,11 @@ function moveTypes(tables, mount) {
 export function mountCanFly(tables, mount) {
     return moveTypes(tables, mount).some((type) => [2, 5, 6].includes(type))
 }
+// 9117 establishes a live ride before the movement mode arrives. The last
+// wheel selection survives a dismount and cannot identify an active rider.
+export function isRidingPet(state, guid) {
+    return state.world?.status === 1 && String(state.world.mount) === guid
+}
 // MountUtil.CheckCanMountSwitchToStatusByConfigId uses the exact movement
 // mode. A glider can fill the flight wheel slot without supporting FLY.
 export function acceptsMountStatus(tables, state, status) {

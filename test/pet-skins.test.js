@@ -11,6 +11,31 @@ const command = (f, text) => f.call('GMCommand', { command: Buffer.from(text).to
 const pet = (f, config) => f.state().pets.find((p) => p.config_id === config)
 const special = (f) => f.tables.get('pet_skin').filter((r) => r.isNormal === 0)
 
+test('6548 protects only the ridden instance while allowing a same-species pet and a dismounted selection', () => {
+    const f = petCosmeticsFixture('skin-active-mount')
+    try {
+        const row = special(f).find((r) => f.tables.find('mount', r.kiboId))
+        command(f, `give 5 ${row.kiboId} 2`)
+        command(f, `give 25 ${f.tables.find('mount', row.kiboId).unlock} 1`)
+        command(f, `give 37 ${row.id} 1`)
+        const [active, other] = f.state().pets.filter((p) => p.config_id === row.kiboId)
+        const wear = (p) => f.call('WearPetSkin', { pet_guid: p.guid, skin_id: row.id })
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
+        f.call('WorldMapPlayerStatus', { status: 1, arg: active.guid })
+        const before = structuredClone(f.state())
+        assert.throws(() => wear(active), { code: ErrorCode.InvalidLogic })
+        assert.deepEqual(f.state(), before)
+        assert.equal(f.decode(wear(other), 6517).pet_infos.pets[0].guid, other.guid)
+        assert.equal(f.state().world.mount, active.guid)
+        f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
+        assert.equal(f.state().mountRideId, active.guid)
+        assert.equal(f.decode(wear(active), 6517).pet_infos.pets[0].wear_skin_id, row.id)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('all configured special skins unlock through shared type 37 awards and emit real 6549 before acknowledgement', () => {
     const f = petCosmeticsFixture('skin-grants')
     try {

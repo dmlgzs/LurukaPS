@@ -1,6 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { editPet } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
+import { isRidingPet } from './mounts.js'
 
 export function petSkinIds(tables, state) {
     const ids = state.petSkins ?? []
@@ -39,6 +40,7 @@ export function grantPetSkin(tables, state, id) {
 export function wearPetSkin(c, r) {
     const pet = editPet(c.state, String(r.pet_guid))
     ensure(pet, 'Pet not owned', ErrorCode.PetNotExist)
+    ensure(!isRidingPet(c.state, pet.guid), 'Cannot change the currently ridden pet skin', ErrorCode.InvalidLogic)
     const requested = r.skin_id ?? 0
     ensure(
         Number.isInteger(requested) && requested >= 0 && requested <= 0xffffffff,
