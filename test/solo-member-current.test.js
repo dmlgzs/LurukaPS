@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+import { heroSkillSlotBindings } from '../src/battle.js'
 
 test('solo material member follows control and accepted damage without duplicating an unchanged report', () => {
     const f = materialServerFixture('solo-member-current', { layoutVersion: 5 })
@@ -78,6 +79,35 @@ test('solo material member follows control and accepted damage without duplicati
         f.advanceMs(5000)
         assert.deepEqual(rows(f.tick(), 9577), [{ ...damage[0], sp: damage[0].max_sp }])
         assert.deepEqual(rows(f.tick(), 9577), [])
+        const [ultimate] = [...heroSkillSlotBindings(f.tables, f.state(), hero)].find(([, slots]) => slots.has(4))
+        const cast = () =>
+            f.call('SkillStart', {
+                unit_id: hero.guid,
+                skill: { skill_id: ultimate, slot: 0, begin_time: '1800000005000', cd_time_p: '1800000005000' },
+                op_time: '1800000005000',
+                verify_info: {
+                    source_type: 0,
+                    source_id: '0',
+                    op_time: '1800000005000',
+                    battle_index: String((BigInt(player_id) << 32n) + 1n),
+                    related_index: '0',
+                },
+            })
+        const beforeUltimate = structuredClone(f.state())
+        try {
+            f.protocol.encode = function (name, ...args) {
+                if (name === this.byId.get(9577).rsp) throw Error('ultimate-notice-codec')
+                return encode.call(this, name, ...args)
+            }
+            assert.throws(cast, /ultimate-notice-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), beforeUltimate)
+        const spent = cast()
+        assert.deepEqual(rows(spent, 9577), [{ ...damage[0], sp: 0 }])
+        assert(rows(spent, 10009).some((p) => p.infos.some((i) => i.uuid === hero.guid && i.sp === 0)))
+        assert.deepEqual(rows(cast(), 9577), [])
         const quit = f.call('MultiCampaignQuit')
         assert.deepEqual(rows(quit, 9605), [{ player_id, status: 3 }])
         assert(quit.findIndex((p) => p.id === 9605) < quit.findIndex((p) => p.id === 9511))

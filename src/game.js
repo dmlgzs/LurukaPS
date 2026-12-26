@@ -895,6 +895,9 @@ function forkBattleReport(base, lazy = false) {
     })
     return markBorrowedState(draft)
 }
+function settlesFastEnergy(name) {
+    return name === 'CSProtoSkillStart' || fastCombatReplies.has(name)
+}
 function forkFastCombat(base, name, request) {
     if (name === 'CSProtoReportSKillVector3') return { ...base, world: { ...base.world } }
     const battle = base.combat ? forkCombatJournal(base.combat, true) : undefined,
@@ -928,7 +931,7 @@ function forkFastCombat(base, name, request) {
         if (battle) battle.entities = { ...battle.entities }
     }
     // Both settle energy, which writes SP and its remainders in place.
-    const settles = name === 'CSProtoSkillStart' || fastCombatReplies.has(name)
+    const settles = settlesFastEnergy(name)
     if (settles && base.player?.heros_info?.battle_infos)
         state.player = {
             ...base.player,
@@ -2331,6 +2334,9 @@ export class Game {
                                 ),
                             ),
                     }
+                    // Fast skill, relation and revive requests bypass the
+                    // ordinary member observer. Movement does not settle SP.
+                    const memberBefore = petLifeEvent || settlesFastEnergy(e.name) ? soloMemberBefore(state) : undefined
                     reconcileMedicine(context)
                     if (petLifeEvent) settleFriendlyPetLife(context)
                     if (mountEvent) observeMountNoFood(context)
@@ -2351,6 +2357,7 @@ export class Game {
                         }
                     }
                     if (petLifeEvent) settleFriendlyPetLife(context)
+                    if (memberBefore) publishSoloMemberChange(context, memberBefore)
                     if ((state.petRevision ?? 0) !== petRevision) markAchievementSource(state, 'pet-roster')
                     syncMedicineExpiry(context)
                     const cleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
