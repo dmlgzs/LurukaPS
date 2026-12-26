@@ -252,7 +252,19 @@ export function journeyModel(tables) {
         unlockRules: compileJourneyUnlocks(tables, row.unlockCondition),
     }))
     const regularStage = journeyRegularStage(tables)
-    const completionDependencies = new Set()
+    // Only task-to-task 12096 edges can be projected incrementally. Other
+    // consumers (tabs, page visibility, target rules) need the full snapshot.
+    const completionChildren = new Map()
+    for (const task of byTask.values())
+        for (const [kind, parent] of task.unlockRules) {
+            if (kind !== 12096) continue
+            if (!completionChildren.has(parent)) completionChildren.set(parent, [])
+            completionChildren.get(parent).push(task.id)
+        }
+    const fullOnCompletion =
+        [...compiledTabs.map((t) => t.unlockRules), regularStage].some((rules) =>
+            rules.some(([kind]) => kind === 12096),
+        ) || targets.some((t) => t.supported && t.tokens[0] === 12096)
     const sourceTasks = new Set(),
         sourceNodes = new Map(),
         sourceEntrusts = new Set(),
@@ -261,7 +273,6 @@ export function journeyModel(tables) {
         sourceTimes = new Set(),
         sourceActiveTasks = new Set()
     const index = ([kind, id, node]) => {
-        if (kind === 12096) completionDependencies.add(id)
         if (kind === 13044) sourceEntrusts.add(id)
         if (kind === 61001) sourceReputations.add(id)
         if (kind === 12042) sourceSystems.add(id)
@@ -279,7 +290,8 @@ export function journeyModel(tables) {
     for (const row of targets) if (row.supported) index(row.tokens)
     const model = {
         regularStage,
-        completionDependencies,
+        completionChildren,
+        fullOnCompletion,
         targets,
         tasks: [...byTask.values()],
         tabs: compiledTabs,
@@ -686,6 +698,15 @@ function wireTarget(row, saved) {
         target_reward_status: saved?.claimed ? 2 : saved?.complete ? 1 : 0,
     }
 }
+function wireTask(row, resolver, ledger) {
+    const unlocked = resolver.isUnlocked(row.id)
+    return {
+        task_id: row.id,
+        task_progress: resolver.progress(row.unlockRules),
+        task_is_unlock: unlocked,
+        task_reward_status: ledger.tasks[row.id]?.claimed ? 2 : row.taskReward && resolver.isComplete(row.id) ? 1 : 0,
+    }
+}
 export function journeySnapshot(tables, state, now, facts, { entry = false } = {}) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
@@ -699,18 +720,9 @@ export function journeySnapshot(tables, state, now, facts, { entry = false } = {
             group_is_unlock: resolver.tabUnlocked(row.id),
         })),
         journey_task: model.tasks.map((row) => {
-            const unlocked = resolver.isUnlocked(row.id)
-            if (unlocked) visible.push(row.id)
-            return {
-                task_id: row.id,
-                task_progress: resolver.progress(row.unlockRules),
-                task_is_unlock: unlocked,
-                task_reward_status: ledger.tasks[row.id]?.claimed
-                    ? 2
-                    : row.taskReward && resolver.isComplete(row.id)
-                      ? 1
-                      : 0,
-            }
+            const task = wireTask(row, resolver, ledger)
+            if (task.task_is_unlock) visible.push(row.id)
+            return task
         }),
         // Login initializes all task locks but only their currently visible
         // targets. A later unlock sends the accumulated values in the same sync.
@@ -1009,19 +1021,49 @@ export function notifyBattleJourney(c, { favorChanged, bossChanged, crisisChange
     const ledger = journeyLedger(c.state)
     ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }
-// Only a single observed target revision may use a partial update. A new
-// completion can change a chapter reward or unlock a dependent task (12096).
-function targetDelta(model, ledger, changed) {
+// A single observed target revision can also unlock a chain of 12096
+// successors. Include progress earned before each card first became visible.
+function targetDelta(model, ledger, changed, c, facts) {
     const targets = readDraftField(ledger, 'targets')
-    const rows = []
+    const ids = new Set(),
+        affected = new Set()
     for (const id of changed) {
         const owner = model.owner.get(id)
         if (owner === undefined) continue
-        const saved = targets[id]
-        if (saved?.complete && (model.completionDependencies.has(owner) || model.byTask.get(owner).taskReward)) return
-        rows.push(wireTarget(model.byTarget.get(id), saved))
+        ids.add(id)
+        if (!targets[id]?.complete) continue
+        if (model.fullOnCompletion) return
+        if (model.completionChildren.has(owner) || model.byTask.get(owner).taskReward) affected.add(owner)
     }
-    if (rows.length) return { journey_target: rows, trace_id: ledger.traceId }
+    if (!ids.size) return
+    const delta = { trace_id: ledger.traceId }
+    if (affected.size) {
+        if (typeof ledger.visibleTaskIds !== 'string') return
+        const visible = new Set(ledger.visibleTaskIds.split(',').filter(Boolean).map(Number))
+        const resolver = evaluation(model, c.state, c.now, facts)
+        const revision = ledger.unlockRevision
+        const tasks = []
+        // Set iteration visits newly added children once, including when a
+        // child already had enough target progress to unlock its own children.
+        for (const id of affected) {
+            const row = model.byTask.get(id)
+            const task = wireTask(row, resolver, ledger)
+            tasks.push(task)
+            if (task.task_is_unlock && !visible.has(id)) {
+                visible.add(id)
+                for (const target of row.ids) ids.add(target)
+            } else if (!task.task_is_unlock && visible.has(id)) return
+            if (resolver.isComplete(id)) for (const child of model.completionChildren.get(id) ?? []) affected.add(child)
+        }
+        if (ledger.unlockRevision !== revision) return
+        ledger.visibleTaskIds = model.tasks
+            .filter((row) => visible.has(row.id))
+            .map((row) => row.id)
+            .join(',')
+        delta.journey_task = tasks
+    }
+    delta.journey_target = Array.from(ids, (id) => wireTarget(model.byTarget.get(id), targets[id]))
+    return delta
 }
 export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.state, c.now), changed) {
     const ledger = journeyLedger(c.state)
@@ -1032,7 +1074,7 @@ export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.
         changed?.length &&
         ledger.sourceSignature === syncKey(ledger, facts, ledger.traceId, ledger.targetRevision - 1)
     ) {
-        const delta = targetDelta(journeyModel(c.tables), ledger, changed)
+        const delta = targetDelta(journeyModel(c.tables), ledger, changed, c, facts)
         if (delta) {
             c.pushBefore('SCProtoJourneySync', delta)
             ledger.sourceSignature = key

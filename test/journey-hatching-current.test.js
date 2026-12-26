@@ -50,6 +50,12 @@ test('current hatching journey restores retained success facts and counts a real
         assert.equal(progress().count, 9, 'start and cancellation are not successes')
         f.advance(job.seconds)
         assert.equal(progress().count, 9, 'completion without receiving the pet does not count')
+        // A pending handbook milestone must affect the existing roster in
+        // the same settlement. The sandbox worker's random aptitude alone
+        // cannot guarantee that the new hatch raises the species maximum.
+        f.store.transact(f.session.id, 0, (state) => {
+            state.petHandbookCasts = { ...state.petHandbookCasts, 500023: 50 }
+        })
         const request = { guid: f.build().guid, product_guids: [job.guid] },
             frame = f.frame('ProductFinish', request),
             before = f.state(),
