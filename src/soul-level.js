@@ -1,6 +1,29 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
+const curves = new WeakMap()
+export function soulExperienceCurve(tables, rarity) {
+    const rows = tables.get('soulessence_level')
+    let index = curves.get(rows)
+    if (!index) curves.set(rows, (index = new Map()))
+    if (!index.has(rarity)) {
+        const levels = rows.filter((row) => row.rarity === rarity).sort((a, b) => a.lv - b.lv)
+        ensure(
+            levels.every(
+                (row, i) =>
+                    row.lv === i + 1 &&
+                    Number.isSafeInteger(row.exp_all) &&
+                    row.exp_all >= 0 &&
+                    (!i || row.exp_all > levels[i - 1].exp_all),
+            ),
+            'Invalid soul experience curve',
+            ErrorCode.GameConfig,
+        )
+        index.set(rarity, levels)
+    }
+    return index.get(rarity)
+}
+
 // 1.0 SoulEssenceManager0600f66a/0600f66b derives the level cap from
 // player-unlocked rank conditions, not from the legacy item.rank field.
 export function soulLevelLimit(tables, state, item) {

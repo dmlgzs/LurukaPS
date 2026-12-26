@@ -10,6 +10,7 @@ import { mountPayload, repairMountSelection } from '../mounts.js'
 import { ensure, textValue, hero, pet, manager, group, syncPlayer, syncPets, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordSoulWear } from '../open-page-progress.js'
+import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPet } from '../formation-pet-transfer.js'
@@ -224,14 +225,10 @@ export function registerCollection(on) {
         return {}
     })
     on('SetLockSoulEssence', (c, r) => {
-        const ids = r.guids?.length ? r.guids : [r.guid]
-        ensure(ids.length > 0)
-        for (const id of ids) {
-            const e = c.state.player.soulessence_infos.soulessences.find((e) => e.guid === id)
-            ensure(e, 'Soul essence not owned')
-            e.lock = !!r.lock
-        }
-        syncPlayer(c, { soulessence_infos: c.state.player.soulessence_infos })
+        const ids = new Set(r.guids?.length ? r.guids : [r.guid])
+        const selected = selectedSouls(c.state, ids)
+        ensure(selected.size === ids.size, 'Soul essence not owned', ErrorCode.SoulEssenceNotExist)
+        for (const item of selected.values()) item.lock = !!r.lock
         return {}
     })
     on('PetChangeName', (c, r) => {

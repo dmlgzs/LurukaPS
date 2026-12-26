@@ -18,7 +18,7 @@ import { heroSkillUpgrade } from '../hero-skill-upgrades.js'
 import { nextHeroGrade } from '../hero-grade.js'
 import { nextHeroRank } from '../hero-rank.js'
 import { nextSoulRank } from '../soul-rank.js'
-import { soulLevelLimit } from '../soul-level.js'
+import { soulExperienceCurve, soulLevelLimit } from '../soul-level.js'
 import { planSoulStar } from '../soul-star.js'
 import { soulDecomposePlan } from '../soul-decompose.js'
 import { soulMaterials } from '../soul-materials.js'
@@ -539,18 +539,19 @@ export function registerHeroEquipment(on, publishEquipment) {
         }
     })
     on('ComposeSoulEssence', (c, r) => {
-        ensure((r.cost_items ?? []).length <= 100 && (r.costs ?? []).length <= 100, 'Too many soul materials')
+        // ModuleSoulEssenceLevelUp counts four display slots. A blue stack
+        // occupies one but getAdvancedSelectItem sends every instance GUID.
+        const maxSlots = 4
+        ensure((r.cost_items ?? []).length <= maxSlots, 'Too many soul material slots')
         const all = c.state.player.soulessence_infos.soulessences,
             target = all.find((x) => x.guid === r.guid)
         ensure(target, 'Soul essence not owned', ErrorCode.SoulEssenceNotExist)
         ensure(!target.zombie, 'Preview soul essence cannot be upgraded', ErrorCode.SoulEssenceNotExist)
         const cfg = c.tables.find('soulessence', target.id)
         ensure(cfg, 'Soul essence configuration unavailable', ErrorCode.SoulEssenceConfNotExist)
-        const levels = c.tables
-            .get('soulessence_level')
-            .filter((row) => row.rarity === cfg.rarity)
-            .sort((a, b) => a.lv - b.lv)
-        const current = levels.find((row) => row.lv === target.lv)
+        ensure((r.costs ?? []).length <= all.length, 'Insufficient soul materials', ErrorCode.SoulEssenceCostNotEnough)
+        const levels = soulExperienceCurve(c.tables, cfg.rarity)
+        const current = levels[target.lv - 1]
         ensure(current, 'Soul level unavailable', ErrorCode.SoulEssenceComCostSame)
         const limit = soulLevelLimit(c.tables, c.state, target)
         ensure(
@@ -597,6 +598,8 @@ export function registerHeroEquipment(on, publishEquipment) {
             gold += Math.trunc(exp * goldRatio) * line.num
         }
         const materials = soulMaterials(c.state, r.costs ?? [])
+        let slots = bag.size,
+            blue = false
         for (const guid of r.costs ?? []) {
             ensure(guid !== target.guid && !used.has(guid), 'Duplicate or self soul material')
             const item = materials.items.get(guid)
@@ -606,9 +609,11 @@ export function registerHeroEquipment(on, publishEquipment) {
             ensure(!item.zombie, 'Soul material is a preview', ErrorCode.SoulEssenceComCostEmpty)
             const source = c.tables.find('soulessence', item.id)
             ensure(source, 'Soul material configuration unavailable', ErrorCode.SoulEssenceCostConfNot)
-            const row = c.tables
-                .get('soulessence_level')
-                .find((level) => level.rarity === source.rarity && level.lv === item.lv)
+            const stackable = source.rarity === 2 && item.lv === 1 && item.advance === 1 && item.exp === 0
+            if (!stackable || !blue) slots++
+            if (stackable) blue = true
+            ensure(slots <= maxSlots, 'Too many soul material slots', ErrorCode.InvalidArgument)
+            const row = soulExperienceCurve(c.tables, source.rarity)[item.lv - 1]
             ensure(row, 'Soul material level unavailable', ErrorCode.SoulEssenceComCostSame)
             ensure(
                 Number.isSafeInteger(source.reishiExp) &&

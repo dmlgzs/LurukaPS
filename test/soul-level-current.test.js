@@ -92,6 +92,53 @@ test('current1.0 condition ladder replaces saved-rank cap for every actual soul 
         }
 })
 
+test('6047 accepts 101 blue instance GUIDs in one displayed slot and rejects an extra fifth group', () => {
+    const f = fixture()
+    try {
+        const list = () => f.state().player.soulessence_infos.soulessences
+        const guid = list().find((s) => s.id === config.id).guid
+        f.edit((s) => (s.player.basic_info.lv = 20))
+        f.call('GMCommands', {
+            cmds: ['give 9 10066 101', 'give 9 10044 4', 'give 10 2 50000'].map((x) => ({
+                command: Buffer.from(x).toString('base64'),
+            })),
+        })
+        const costs = list()
+            .filter((s) => s.id === 10066)
+            .map((s) => s.guid)
+        const singles = list()
+            .filter((s) => s.guid !== guid && s.id === 10044)
+            .map((s) => s.guid)
+        assert.equal(costs.length, 101)
+        assert.equal(singles.length, 4)
+        f.call('SetLockSoulEssence', { guids: [...costs, ...singles], lock: false })
+        const before = f.state()
+        assert.throws(() => f.call('ComposeSoulEssence', { guid, costs: [...costs, ...singles] }), /material slots/)
+        assert.deepEqual(f.state(), before)
+        const frames = f.call('ComposeSoulEssence', { guid, costs })
+        const ack = frames.findIndex((p) => p.id === 6047)
+        assert(ack > 0)
+        const delta = frames
+            .slice(0, ack)
+            .filter((p) => p.id === 5008)
+            .map((p) => protocol.decode('PlayerData', p.payload))
+            .find((p) => p.soulessence_infos).soulessence_infos
+        assert.deepEqual(delta.del_pos, costs)
+        assert.deepEqual(
+            delta.soulessences.map((s) => s.guid),
+            [guid],
+        )
+        assert.deepEqual(
+            list().map((s) => s.guid),
+            [guid, ...singles],
+        )
+        const current = soul(f, guid)
+        assert.equal(curve.find((row) => row.lv === current.lv).exp_all + current.exp, 20200)
+        assert.equal(before.player.basic_info.gold - f.state().player.basic_info.gold, 4040)
+    } finally {
+        f.close()
+    }
+})
 test('actual6047 client material vector advances beyond old30 cap and charges exact material/XP gold only', () => {
     const f = fixture()
     try {
