@@ -541,7 +541,7 @@ export function syncBattle(
             pets.push(actor)
         } else pets.push(shared?.(pet, slot) ?? petModules(c.tables, c.state, pet, heros, slot))
     }
-    const upgraded = c.petLevelUpdate?.leveled ? c.petLevelUpdate.guid : null
+    const upgraded = c.petGrowth?.leveled ? c.petGrowth.guid : null
     let petLifeChanged = false
     for (const pet of pets)
         if (c.state.combat?.friendlyPets?.[pet.hero_guid]) {

@@ -38,6 +38,7 @@ export function registerPetSkill(on) {
         applyPetFavorPlan(c.state, target, favor)
         recordSuccessfulPetFruitUse(c.tables, c.state, target, training.costs, 'potential')
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
+        c.petGrowth = { guid: target.guid, favorChanged: favor.levels > 0, attributesChanged: raised }
         return {}
     })
     on(

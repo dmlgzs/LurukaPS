@@ -23,6 +23,8 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
             grantRewards(tables, s, [
                 { itemtype: 3, itemid: 402000, itemnum: 2 },
                 { itemtype: 3, itemid: 402001, itemnum: 1 },
+                { itemtype: 3, itemid: 1700001, itemnum: 1 },
+                { itemtype: 3, itemid: 1750038, itemnum: 1 },
             ])
             return p.guid
         })
@@ -81,6 +83,21 @@ test('6509 publishes one settled upgrade before the handbook and does not rebuil
             second.map((p) => p.id).filter((id) => [10006, 11020, 6517, 5008, 6509].includes(id)),
             [6517, 5008, 6509],
         )
+        const checkFruit = (name, request, ack) => {
+            built.length = 0
+            const ids = f.call(name, request).map((p) => p.id)
+            assert.deepEqual(built, [
+                ['profile', [guid]],
+                ['attributes', [guid]],
+            ])
+            assert(
+                ids.indexOf(6517) >= 0 &&
+                    ids.indexOf(6517) < ids.indexOf(10006) &&
+                    ids.indexOf(10006) < ids.indexOf(ack),
+            )
+        }
+        checkFruit('LvUpComprehension', { pet_id: guid, items: [{ item_id: 1700001, item_num: 1 }] }, 6533)
+        checkFruit('UseGeneFruitReq', { pet_id: guid, item_id: 1750038, slot_pos: 0 }, 6523)
     } finally {
         game.packet = packet
         f.store.close()

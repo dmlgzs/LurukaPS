@@ -115,7 +115,8 @@ export function registerProgression(on) {
             if (!isHero) {
                 // Game settles handbook bonuses and the inventory delta before
                 // publishing 6509. A second, earlier snapshot can be stale.
-                c.petLevelUpdate = { guid: entity.guid, leveled: result.level > previousLevel }
+                const leveled = result.level > previousLevel
+                c.petGrowth = { guid: entity.guid, leveled, attributesChanged: leveled }
                 return { rewards: [] }
             }
             recordLevelUpSuccess(c.state, 'hero', entity, previousLevel, result.level)

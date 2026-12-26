@@ -23,7 +23,12 @@ export function registerGeneFruit(on) {
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         // Explicit slots replace a full gene list. Appending to an empty
         // slot keeps the existing profile-first notification contract.
-        if (r.slot_pos) c.geneReplacement = { guid: pet.guid, favorChanged: favor.levels > 0 }
+        c.petGrowth = {
+            guid: pet.guid,
+            replaceGene: !!r.slot_pos,
+            favorChanged: favor.levels > 0,
+            attributesChanged: true,
+        }
         return {}
     })
 }

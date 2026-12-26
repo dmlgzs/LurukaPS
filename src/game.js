@@ -3020,20 +3020,20 @@ export class Game {
                 const notifiedPets = sourceOnlyPets
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
                     : roster
-                const replacement = context.geneReplacement
-                const petUpdate = replacement ?? context.petLevelUpdate
-                const updatedPet = petUpdate && findActor(roster, petUpdate.guid)
+                const growth = context.petGrowth
+                const updatedPet = growth && findActor(roster, growth.guid)
+                const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
                 // A level counter can change 11020 without changing any other
                 // actor. Actual bonus changes, grants and carrier changes need
                 // the usual full sync.
                 const isolated =
                     !!updatedPet &&
-                    !replacement?.favorChanged &&
+                    !growth.favorChanged &&
                     state.petRevision === petRevision + 1 &&
                     (state.homeRevision || 0) === homeRevision &&
                     !context.battleLevelActors &&
                     !mountAcquisition &&
-                    (!replacement || !handbookPayload) &&
+                    (!growth.replaceGene || !handbookPayload) &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
@@ -3078,14 +3078,14 @@ export class Game {
                         ]
                       : []
                 if (updatedPet && petSync.length) {
-                    if (!isolated || replacement || context.petLevelUpdate.leveled)
+                    if (!isolated || growth.attributesChanged)
                         syncBattle(
                             { ...context, push: context.pushBefore },
                             {
                                 singlePet: isolated ? updatedPet : null,
                                 actorIds: isolated ? new Set([updatedPet.guid]) : null,
                                 refreshActorIds: isolated ? new Set([updatedPet.hero_id]) : null,
-                                geneReplacement: replacement && {
+                                geneReplacement: growth.replaceGene && {
                                     guid: updatedPet.guid,
                                     isolated,
                                     prime: (value) => before.unshift(statePacket('CSProtoHeroAttrInfoSync', value)),
@@ -3246,8 +3246,8 @@ export class Game {
                         : this.systemUnlocks.observe(state)
                 publishSoloMemberChange(context, memberBefore)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
-                // 6509 and 6523 need settled attributes before the new
-                // profile and inventory are consumed by the success callback.
+                // Level gains and full-slot replacements prime attributes
+                // first. Fruit appends and aptitude changes keep profile-first.
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -3270,14 +3270,14 @@ export class Game {
                     ...((state.worldPointRewardRevision ?? 0) !== worldPointRewardRevision
                         ? [this.packet('CSProtoWorldMapPointSync', { u32s: state.world.points })]
                         : []),
-                    ...(updatedPet ? before : playerSync),
+                    ...(attributesFirst ? before : playerSync),
                     ...bookSync,
                     ...handbookSync,
                     ...reportSync,
                     ...petSync,
                     ...(petExploration ? [this.packet('CSProtoWorldExplorationSync', petExploration)] : []),
                     ...saddleSync,
-                    ...(updatedPet ? playerSync : before),
+                    ...(attributesFirst ? playerSync : before),
                     ...eggSync,
                     ...ornamentSync,
                     ...homeSync,
