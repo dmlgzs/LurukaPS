@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
+import { tableExportManifest } from './table-source.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { enemyDefinition } from './enemy-state.js'
 import { serverBreakSnapshot } from './combat-break.js'
@@ -937,7 +938,19 @@ export function dynamicWorldObjectSnapshot(tables, state, mapId) {
     return { map_id: mapId, objs }
 }
 
-// Current ServerMap.ShouldQueryObjectInfo0602893e only queues basicType2.
+// Validate static position data once per unchanged row. 9170 does not need
+// actor creation, a combat lookup, or another position for every poll.
+const checkedPositions = new WeakMap()
+function queryStaticSpawner(world, map, id, row) {
+    ensure(row.cityId === map, 'Object is not in current map')
+    if (!checkedPositions.has(row) || checkedPositions.get(row) !== row.position) {
+        const source = world.object(map, id)
+        checkedPositions.set(row, row.position)
+        return source.spawner
+    }
+    return world.find('world_spawner', row.spawnerId)
+}
+// Current ServerMap.ShouldQueryObjectInfo only queues basicType2.
 // These are completion facts, not AOI presence or appearance permissions:
 // QueryObjState_Invalid0,UnComplete1,Complete2. An unsolved/solved local
 // CommonState is separate from the server WorldObj.complete collection fact.
@@ -949,13 +962,17 @@ export function queryWorldObjectStates(tables, state, requested = []) {
     )
     ensure(!state.sharedTeamRun, 'Shared world-object queries are deferred', ErrorCode.FunctionClosed)
     valid(positive(state.world.map_id), 'World-object query map is malformed')
-    valid(state.worldObjects === undefined || object(state.worldObjects), 'World-object query storage is malformed')
+    const records = worldView(state)
+    valid(records === undefined || object(records), 'World-object query storage is malformed')
     const sources = scopedTables(tables, state),
         world = catalog(sources),
-        map = state.world.map_id
+        map = state.world.map_id,
+        name = 'worldmap_' + map,
+        manifest = !sources.abyss_scope && tableExportManifest(sources),
+        noStaticTable = manifest && !manifest.names.has(name) && sources.find('world_city', map)?.type === 1
     return {
         data_list: [...new Set(requested)].map((id) => {
-            const record = state.worldObjects?.[map + ':' + id]
+            const record = records?.[map + ':' + id]
             valid(record === undefined || object(record), 'Queried world-object record is malformed')
             if (record) {
                 valid(record.obj_id === undefined || record.obj_id === id, 'Queried world-object identity is malformed')
@@ -969,22 +986,23 @@ export function queryWorldObjectStates(tables, state, requested = []) {
                     'Queried world-object expansion is malformed',
                 )
             }
-            const row = world.find('worldmap_' + map, id),
-                dynamic = record?.expand_data?.dynamic_obj
+            const dynamic = record?.expand_data?.dynamic_obj
             valid(dynamic === undefined || object(dynamic), 'Queried dynamic world-object definition is malformed')
+            const row = dynamic || noStaticTable ? undefined : world.find(name, id)
             // An orphan/retired saved record does not revive an absent definition.
             // Include a typed0 entry so the client can release this batch waiter.
             if (!row && dynamic === undefined) return { obj_id: id, state: 0 }
-            const source = worldSource(sources, state, id, true),
-                spawner = source.spawner
+            const spawner = dynamic
+                ? worldSource(sources, state, id, true).spawner
+                : queryStaticSpawner(world, map, id, row)
             ensure(spawner, 'Queried world-object spawner is unavailable', ErrorCode.SpawnerConfIsNull)
             valid(uint(spawner.basicType), 'Queried world-object spawner class is malformed')
             if (spawner.basicType !== 2) return { obj_id: id, state: 0 }
             valid(
-                dynamic !== undefined || [0, 1].includes(source.row.initialCompleteState),
+                dynamic !== undefined || [0, 1].includes(row.initialCompleteState),
                 'Queried world-object initial completion is malformed',
             )
-            return { obj_id: id, state: (record?.complete ?? source.row.initialCompleteState === 1) ? 2 : 1 }
+            return { obj_id: id, state: (record?.complete ?? row?.initialCompleteState === 1) ? 2 : 1 }
         }),
     }
 }

@@ -8,6 +8,51 @@ import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
+import { queryWorldObjectStates } from '../src/world-object-aoi.js'
+import { tableExportManifest } from '../src/table-source.js'
+
+test('9170 separates dynamic records from undeclared maps and checks the current static definition without combat', () => {
+    const tables = new Tables(configuration().tables)
+    const data = tableExportManifest(tables)
+    assert(!data.names.has('worldmap_904') && data.names.has('worldmap_100'))
+    const obj_id = 10000000
+    const state = {
+        world: { map_id: 904 },
+        worldObjects: {
+            '904:10000000': {
+                obj_id,
+                active: true,
+                complete: false,
+                pos: { x: 1, y: 2, z: 3 },
+                expand_data: { dynamic_obj: { spawner_id: 550008 } },
+            },
+        },
+        get combat() {
+            assert.fail('object-state lookup must not inspect enemy actors')
+        },
+    }
+    const query = (ids) => queryWorldObjectStates(tables, state, ids).data_list
+    assert.deepEqual(query([obj_id, 111]), [
+        { obj_id, state: 1 },
+        { obj_id: 111, state: 0 },
+    ])
+    state.world.map_id = 100
+    const get = tables.get.bind(tables)
+    tables.get = (name) => {
+        if (name === 'worldmap_100') throw Object.assign(new Error('declared map missing'), { code: 'ENOENT' })
+        return get(name)
+    }
+    assert.throws(() => query([400613]), /declared map missing/)
+    tables.get = get
+    assert.deepEqual(query([400613]), [{ obj_id: 400613, state: 1 }])
+    state.worldObjects['100:400613'] = { obj_id: 400613, complete: true }
+    assert.deepEqual(query([400613]), [{ obj_id: 400613, state: 2 }])
+    tables.find('worldmap_100', 400613).position = 'invalid'
+    assert.throws(
+        () => query([400613]),
+        (e) => e.code === ErrorCode.GameConfig,
+    )
+})
 
 test('9170 first query at daily reset publishes the new life before the reply and resumes read-only polling', () => {
     const f = petModelFixture('first-query-refresh')
