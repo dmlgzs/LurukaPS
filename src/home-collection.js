@@ -414,7 +414,7 @@ export function retimeCollections(tables, state, now) {
             plan.pet &&
             plan.pet.work_build === build.guid &&
             [1, 2].includes(plan.pet.work_status) &&
-            // An empty stomach stops the clocks with their progress kept.
+            // An explicit pause stops the clock. Empty active workers use the tired rate.
             !plan.pet.work_pause
         if (!active) {
             if ((job?.pet !== undefined && job.pet !== '0') || build.collect_build_data.start_time) {

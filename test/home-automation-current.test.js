@@ -20,7 +20,15 @@ const config = configuration(),
     SMELTER = stationOf(5),
     LUMBER = tables.get('home_building_homecollection').find((row) => row.groupId === 13001)
 
-function fixture({ pets = {}, food = 0, seeds = 0, builds = [], fields = 3, technology = {} } = {}) {
+function fixture({
+    pets = {},
+    food = 0,
+    seeds = 0,
+    builds = [],
+    fields = 3,
+    technology = {},
+    legacyPause = false,
+} = {}) {
     let now = 1800000000,
         seq = 1,
         roll = 9999
@@ -30,7 +38,12 @@ function fixture({ pets = {}, food = 0, seeds = 0, builds = [], fields = 3, tech
             clock: () => now,
             rng,
             productionWorkPolicy: config.productionWorkPolicy,
-            homeAutomationPolicy: config.homeAutomationPolicy,
+            homeAutomationPolicy: legacyPause
+                ? {
+                      ...config.homeAutomationPolicy,
+                      satiety: { ...config.homeAutomationPolicy.satiety, empty: 'pause-until-food' },
+                  }
+                : config.homeAutomationPolicy,
         })
     let session = {}
     const decode = (packets) =>
@@ -400,8 +413,9 @@ test('tree surprise progresses at harvest by seed, keeps the ordinary yield, and
     }
 })
 
-function orchard(food) {
+function orchard(food, legacyPause = false) {
     const f = fixture({
+        legacyPause,
         fields: 0,
         pets: { water: farmers.water, harvest: farmers.harvest },
         food,
@@ -482,8 +496,84 @@ test('orchard workers water away from home and harvest two sealed rounds offline
         f.close()
     }
 })
-test('orchard maturation does not employ hungry workers or backfill a legacy cursor', () => {
+test('empty timed farm work keeps the true depletion time across login, threshold and automatic harvest', () => {
     const f = orchard(0)
+    const base = f.now(),
+        start = base + 720 * 100
+    const check = (out) => {
+        const hub = out.find((p) => p.id === 6102 && p.data.home_hub)?.data.home_hub
+        const wire = out.find((p) => p.id === 6517 && p.data.pet_infos?.pets?.length)?.data.pet_infos.pets
+        for (const name of ['water', 'harvest']) {
+            const pet = wire.find((p) => p.guid === f.guids[name])
+            assert.equal(pet.work_hungry, true)
+            assert.equal(pet.auto_state, 1)
+            assert.equal(!!pet.work_pause, false)
+            assert.equal(hub.satiety_zero_work_pets.find((r) => r.pet_guid === pet.guid).start_time, start)
+        }
+    }
+    try {
+        f.wait(25 * 3600)
+        check(f.relogin())
+        assert.equal(f.state().homeEmptyWorkProgress.nextAt, start + 86400)
+        assert(!f.state().achievements.entries[2060021]?.finishTime)
+        f.wait(start + 86400 - f.now())
+        f.tick()
+        assert(f.state().achievements.entries[2060021].finishTime)
+        assert.equal(f.state().homeEmptyWorkProgress.nextAt, null)
+        f.wait(base + 49 * 3600 - f.now())
+        check(f.relogin())
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 2)
+        assert.equal(f.state().home.cropOutcomes[104].cycle, 2)
+        assert(f.build(20).auto_info.crops.length > 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('empty timed gathering resumes a legacy pause only from now and removes its hub timer on refill', () => {
+    const f = fixture({
+        legacyPause: true,
+        pets: { cutter: { satiety_val: 0, labor_infos: [{ labor_id: 3, labor_grade: 1 }] } },
+    })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        assert.equal(f.pet('cutter').work_pause, true)
+        f.wait(90000)
+        f.game.homeAutomationPolicy = config.homeAutomationPolicy
+        const first = f.relogin(),
+            guid = f.guids.cutter,
+            start = f.now()
+        const hub = (out) => out.find((p) => p.id === 6102 && p.data.home_hub)?.data.home_hub
+        assert.equal(f.pet('cutter').work_pause, false)
+        assert.deepEqual(hub(first).satiety_zero_work_pets, [{ pet_guid: guid, start_time: start }])
+        assert.equal(f.state().homeEmptyWorkProgress.active[guid].start, start)
+        assert.equal(f.build(wood).collect_build_data.items.length, 0)
+        const clock = f.state().home.collectionProduction[wood].clocks[0]
+        f.wait(Math.ceil(clock.next - start) + 1)
+        f.relogin()
+        assert(f.build(wood).collect_build_data.items.length > 0)
+        assert.equal(f.state().homeEmptyWorkProgress.active[guid].start, start)
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 306000, itemnum: 40 }]))
+        const after = f.call('AddPetFood', {
+            build_guid: 30,
+            operate_type: 1,
+            items: [{ itemid: 306000, itemnum: 40 }],
+        })
+        assert.equal(f.pet('cutter').satiety_val, 40)
+        assert.equal(
+            after.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === guid).work_hungry,
+            false,
+        )
+        assert.deepEqual(hub(after).satiety_zero_work_pets, [])
+        assert.equal(f.state().homeEmptyWorkProgress.active[guid], undefined)
+        assert(!f.state().achievements.entries[2060021]?.finishTime)
+    } finally {
+        f.close()
+    }
+})
+test('legacy pause policy does not employ hungry orchard workers or backfill a legacy cursor', () => {
+    const f = orchard(0, true)
     try {
         f.wait(72 * 3600)
         f.relogin()
@@ -719,8 +809,8 @@ test('idle hub pets staff a running queue, follow the client ranking and leave w
     }
 })
 
-test('timed work uses satiety, eats from the table, stops when hungry and resumes after feeding', () => {
-    const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
+test('legacy pause policy uses satiety, eats from the table, stops when hungry and resumes after feeding', () => {
+    const f = fixture({ legacyPause: true, pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
     try {
         // Every new home already owns a wood station.
         const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid

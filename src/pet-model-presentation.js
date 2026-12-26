@@ -131,6 +131,8 @@ export function petSyncPresentation(tables, state, payload, protocol, { profiles
             // must not manufacture a tier or overwrite an existing one.
             if (!Array.isArray(pet.comprehension)) return row
             row.talent_grade = captureTalentTier(tables, pet)
+            // Hunger is independent of assignment and of the pause flag.
+            if (pet.satiety_val !== undefined) row.work_hungry = pet.satiety_val === 0
             if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)
             return row
         }

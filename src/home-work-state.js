@@ -149,6 +149,17 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
                 if (!pet || pet.work_status !== 5 || pet.work_build !== build.guid || pet.capacity_id !== capacity)
                     continue
                 const target = slot === 'water_pet' ? byBuild.get(build.auto_info.water_target) : null
+                const automation = state.home.automation,
+                    labor = automation?.labor?.[pet.guid]
+                // The farm duty survives individual actions. A client-only
+                // water action still requires a live connection without it.
+                if (
+                    automation?.emptyMode === 'tired-farm-and-collection' &&
+                    labor?.key === `5:${build.guid}:${capacity}`
+                ) {
+                    offer(pet, pet.work_pause || labor.paused ? states.pause : states.work)
+                    continue
+                }
                 // WaterStart/WaterFinish is a client-owned action, unlike the
                 // durable production clocks. It cannot bridge a disconnected client.
                 offer(pet, target?.crop_info?.water_pet === pet.guid ? states.work : states.normal, {
@@ -206,6 +217,8 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             keep = value !== undefined
         if (keep) nextManaged[pet.guid] = next
         if (keep && owned.has(pet.guid)) {
+            const automation = state.home.automation
+            const timed = automation?.emptyMode === 'tired-farm-and-collection' && automation.labor?.[pet.guid]
             const interval = intervals.get(pet.guid) ?? {},
                 scope =
                     interval.clientAction && typeof connectionKey === 'string' && connectionKey
@@ -214,7 +227,8 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             workers.push({
                 pet,
                 key: `${pet.work_status}:${pet.work_build}:${pet.capacity_id}${scope}`,
-                active: next === states.work && (!interval.clientAction || !!scope),
+                // A wire value of zero may still hide a positive fraction.
+                active: next === states.work && (!interval.clientAction || !!scope) && (!timed || !!timed.emptySince),
                 ...interval,
             })
         }

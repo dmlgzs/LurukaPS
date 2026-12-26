@@ -2722,7 +2722,7 @@ export class Game {
                 const calendar = !battleReport && this.appendWorldCalendar(context, statePacket, before)
                 if (creating) prepareWorldAppearance(context)
                 if (!battleReport) observeMountNoFood(context)
-                if (!battleReport && state.homeEmptyWorkProgress?.nextAt)
+                if (!battleReport && homeEmptyWorkDue(state, now))
                     refreshHomeWorkState(this.tables, state, now, session.token)
                 const response = invokeResourceHandler(handler, context, r)
                 if (battleReport) flushEntrustCorpses(context)
@@ -3822,6 +3822,9 @@ export class Game {
                     this.packet('CSProtoWorldBuffSync', value),
                 )
                 packets.unshift(...medicineCleanup)
+                // A late tick can contain both depletion and the actual
+                // warehouse stop. Observe their receipt before settling either.
+                const emptyWorkRevision = state.homeEmptyWorkProgress?.revision ?? 0
                 const work = homeDue && this.productionWorkPolicy ? this.reviewProduction(state, now) : null,
                     productionChanged = work ? work.homeChanged : homeDue && refreshProduction(state, now),
                     productionPetChanged = !!work?.petChanged
@@ -3866,7 +3869,6 @@ export class Game {
                 }
                 const ranchChanged = ranchReady && settleRanches(this.tables, state, now, this.rng)
                 const collectionChanged = collectionReady && settleCollections(this.tables, state, now, this.rng)
-                const emptyWorkRevision = state.homeEmptyWorkProgress?.revision ?? 0
                 const workStateChanged =
                     (homeDue || ranchReady || collectionReady || emptyWorkReady || automationReady) &&
                     refreshHomeWorkState(this.tables, state, now, session?.token)

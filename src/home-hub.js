@@ -71,7 +71,16 @@ export function homeHubPayload(tables, state, builds) {
         // back by the client. Removed buildings are absent; new ones append.
         pos_infos.push({ build_type: type, builds: ordered.map((build_guid, i) => ({ pos: i + 1, build_guid })) })
     }
-    return { pos_infos, station_pets: homeHubStationPets(state) }
+    const station_pets = homeHubStationPets(state)
+    const labor = state.home.automation?.labor
+    const working = state.home.workStates?.managed
+    const satiety_zero_work_pets = []
+    for (const pet_guid of station_pets) {
+        const record = labor?.[pet_guid]
+        if (working?.[pet_guid] === 1 && record && !record.paused && uint(record.emptySince) && record.emptySince > 0)
+            satiety_zero_work_pets.push({ pet_guid, start_time: record.emptySince })
+    }
+    return { pos_infos, station_pets, satiety_zero_work_pets }
 }
 export function changeHomeHubPosition(state, request, hub) {
     ensure([1, 2, 3, 4].includes(request.type), 'Unknown home-hub tab', ErrorCode.HomeHubPosErr)

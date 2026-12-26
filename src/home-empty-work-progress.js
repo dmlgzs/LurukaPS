@@ -127,6 +127,36 @@ function credit(next, row, at, pet) {
         next.witness = { pet, startedAt: row.start, endedAt: Math.floor(end), key: row.key }
     }
 }
+// A worker can run out and hit a full warehouse in the same offline pass.
+// Open just this worker at the real depletion boundary, without advancing
+// any other work clocks or inferring time from the original station date.
+export function startTimedEmptyWork(tables, state, pet, key, at) {
+    if (
+        !enabled() ||
+        !positive(at) ||
+        pet.satiety_val !== 0 ||
+        pet.type !== 1 ||
+        pet.trial ||
+        pet.trail ||
+        pet.is_trial ||
+        pet.abyss
+    )
+        return
+    try {
+        const previous = saved(state)
+        if (!previous || !thresholds(tables).some((limit) => limit > previous.maxSeconds)) return
+        const identity = parsePetGuid(pet.guid)
+        if (identity.type !== 2 || identity.ownerId !== previous.owner || identity.guid !== pet.guid) return
+        const existing = previous.active[pet.guid]
+        if (existing?.key === key && existing.start <= at && existing.until === null) return
+        publish(tables, state, previous, {
+            ...previous,
+            active: { ...previous.active, [pet.guid]: { key, start: at, until: null } },
+        })
+    } catch {
+        warn('unavailable-timed-work-start')
+    }
+}
 // Called by existing producers at the actual event time, including offline
 // catch-up. This prevents a later observer from extending through food/fullness.
 export function stopHomeEmptyWork(tables, state, pet, at) {

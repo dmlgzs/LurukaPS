@@ -27,9 +27,11 @@
         "rate": "home_labor_capacity.satietyScore-seconds-per-point",
         "refillAt": "HOME_PET_SATIETY_RESTORE_BOUNDARY",
         "refill": "fill-up-with-whole-dishes-without-waste",
-        "empty": "pause-until-food"
+        "empty": "tired-farm-and-collection",
+        "emptyPolicyApproved": true
     },
     "todo": [
+        "LOCAL: With no food, timed farm and collection workers remain on duty at the configured tired efficiency. Refill when dishes arrive. Full storage still stops work. No retroactive credit for old pauses. Crafting and ranch harvesting keep their independent pause rules.",
         "The user asked for automatic dispatch, offline farm work and satiety. The official server cadence, building priority and feeding order are not recovered; the rules above follow current client code and tables where they exist and are local otherwise.",
         "HOME_PET_OFFLINE_WORK_INTERVAL and HOME_PET_AUTO*_COST have no recovered consumer or unit and are not used.",
         "LOCAL: off-scene tree work follows the same deadlines, food, storage and per-pass action cap as fields. Validate official offline timing, excess yields and drought effects separately."

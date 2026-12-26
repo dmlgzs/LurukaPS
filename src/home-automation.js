@@ -25,6 +25,9 @@ export function validateHomeAutomationPolicy(policy) {
         policy.schemaVersion === 1 &&
             policy.origin === 'LOCAL' &&
             policy.requestedByUser === true &&
+            (policy.satiety?.empty === 'pause-until-food' ||
+                (policy.satiety?.empty === 'tired-farm-and-collection' &&
+                    policy.satiety.emptyPolicyApproved === true)) &&
             Array.isArray(policy.freeStation?.types) &&
             policy.freeStation.types.every((type) => [2, 8, 10, 12, 24].includes(type)) &&
             Number.isSafeInteger(policy.farm?.maxActionsPerPass) &&
@@ -72,7 +75,7 @@ export function checkpointFarmDeparture(state, now) {
 }
 
 // state.home.automation = { version, nextAt, farm: { from, next, driven },
-//   labor: { [pet]: { key, from, paused } }, free: { [build]: pet } }
+//   labor: { [pet]: { key, from, paused, emptySince? } }, free: { [build]: pet } }
 function ledger(state, now) {
     const saved = state.home.automation
     if (!saved?.version)
@@ -98,7 +101,17 @@ function ledger(state, now) {
         // A pre-upgrade annual farm cursor is not proof of past tree work.
         treeFrom: saved.treeFrom ?? now,
         farm: { ...saved.farm, next: { ...saved.farm.next } },
-        labor: Object.fromEntries(Object.entries(saved.labor).map(([guid, row]) => [guid, { ...row }])),
+        labor: Object.fromEntries(
+            Object.entries(saved.labor).map(([guid, row]) => {
+                ensure(
+                    row.emptySince === undefined ||
+                        (uint(row.emptySince) && row.emptySince > 0 && row.emptySince <= row.from),
+                    'Invalid empty labor interval',
+                    ErrorCode.GameConfig,
+                )
+                return [guid, { ...row }]
+            }),
+        ),
     }
 }
 export function homeAutomationDue(state, now, policy) {
@@ -117,7 +130,7 @@ function satietySignature(state, guids) {
 
 // Plays all timed home work forward to `now`: satiety events in time order, with
 // collections, ranches and background farming settled up to each of them, so a
-// pet that ran out of food stops earning at that moment and not later.
+// worker changes speed or stops at the actual boundary.
 export function settleHomeAutomation(tables, state, now, rng, policy, { clientDriven = false } = {}) {
     if (!policy || !state.home?.builds) return { changed: false, homeChanged: false, petChanged: false }
     const next = ledger(state, now),
@@ -166,14 +179,20 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         const worker = laborWorkers(tables, state).get(first.guid)
         if (!worker) continue
         chargeLabor(state, first.record, worker, first.at)
-        settleLaborHunger(tables, state, first.record, worker)
+        // An older ledger settles its old interval under the previous pause
+        // policy. Reconciliation starts the new policy at the current time.
+        settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at)
         retimeRanches(tables, state, first.at)
         retimeCollections(tables, state, first.at)
     }
     if (stoppedAt === undefined) settleTo(now)
     for (const [guid, worker] of laborWorkers(tables, state)) {
         const record = next.labor[guid]
-        if (record?.key === worker.key) chargeLabor(state, record, worker, Math.max(record.from, stoppedAt ?? now))
+        if (record?.key !== worker.key) continue
+        chargeLabor(state, record, worker, Math.max(record.from, stoppedAt ?? now))
+        // settleCollections has already closed the achievement interval at
+        // the exact fill time. A later withdrawal starts a new interval.
+        if (worker.until !== null && record.emptySince) delete record.emptySince
     }
     const petChanged = satietySignature(state, Object.keys(next.labor)) !== before
     if (petChanged) state.petRevision = (state.petRevision ?? 0) + 1
@@ -262,11 +281,12 @@ export function reconcileHomeAutomation(tables, state, now, policy, { clientDriv
         petRevision = state.petRevision ?? 0,
         source = `${homeRevision}:${petRevision}:${clientDriven}`
     const saved = readDraftField(state.home, 'automation')
-    if (saved?.version && saved.source === source) return false
+    if (saved?.version && saved.source === source && saved.emptyMode === policy.satiety.empty) return false
     const stationed = reconcileFreeStations(tables, state, now, policy)
     if (stationed) retimeCollections(tables, state, now)
     const next = ledger(state, now),
         workers = laborWorkers(tables, state)
+    next.emptyMode = policy.satiety.empty
     let petChanged = false
     for (const [guid, record] of Object.entries(next.labor)) {
         if (workers.get(guid)?.key === record.key) continue
@@ -280,9 +300,9 @@ export function reconcileHomeAutomation(tables, state, now, policy, { clientDriv
     }
     for (const [guid, worker] of workers) {
         const record = (next.labor[guid] ??= { key: worker.key, from: now, paused: false })
-        if (record.paused || worker.pet.satiety_val === 0) {
+        if (record.paused || record.emptySince || worker.pet.satiety_val === 0) {
             if (record.paused) record.from = now
-            if (settleLaborHunger(tables, state, record, worker)) petChanged = true
+            if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now)) petChanged = true
         }
     }
     if (petChanged) {

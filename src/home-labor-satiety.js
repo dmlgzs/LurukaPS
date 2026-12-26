@@ -6,6 +6,7 @@ import { collectionStation } from './home-collection.js'
 import { editPet, petView } from './roster-draft.js'
 import { currentPetSatietyBalance, debitMountPetSatiety, creditMountPetSatiety } from './production-work.js'
 import { applyProductionFeeding, fullMeal, planProductionFeeding } from './production-work-food.js'
+import { startTimedEmptyWork, stopHomeEmptyWork } from './home-empty-work-progress.js'
 import {
     workFraction as F,
     workSub as sub,
@@ -53,6 +54,7 @@ export function laborWorkers(tables, state) {
         result.set(pet.guid, {
             pet,
             until,
+            continuesEmpty: context[2033] === 16 || context[2033] === 24,
             key: `${pet.work_status}:${build}:${pet.capacity_id}`,
             rate: mul(perSecond, F(Math.max(0, Math.floor(10000 - saving)), 10000)),
         })
@@ -114,38 +116,58 @@ function below(record, worker, balance, limit) {
 }
 export function chargeLabor(state, record, worker, to) {
     const end = worker.until === null ? to : Math.min(to, Math.max(record.from, worker.until))
-    if (end > record.from && cmp(worker.rate, 0) > 0)
+    if (!record.emptySince && !worker.pet.work_pause && end > record.from && cmp(worker.rate, 0) > 0)
         debitMountPetSatiety(state, worker.pet.guid, mul(worker.rate, end - record.from))
     record.from = to
 }
 // Next moment at which this worker's own condition changes: it runs empty, or
 // it becomes tired and slower.
 export function laborEvent(tables, state, record, worker) {
-    if (record.paused || worker.until !== null) return null
-    const balance = currentPetSatietyBalance(state, current(state, worker.pet.guid)),
+    if (record.paused || worker.pet.work_pause || record.emptySince || worker.until !== null) return null
+    const balance = currentPetSatietyBalance(state, worker.pet),
         limit = homeConstant(tables, 'PET_HOME_TIRED_SATIETY'),
         at = [empty(record, worker, balance), below(record, worker, balance, limit)].filter((value) => value !== null)
     return at.length ? Math.min(...at) : null
 }
 // Next visible change of the integer value, for online synchronisation.
 export function laborWireEvent(state, record, worker) {
-    if (record.paused || worker.until !== null) return null
-    const balance = currentPetSatietyBalance(state, current(state, worker.pet.guid))
+    if (record.paused || worker.pet.work_pause || record.emptySince || worker.until !== null) return null
+    const balance = currentPetSatietyBalance(state, worker.pet)
     if (cmp(balance, 0) <= 0) return record.from
     return below(record, worker, balance, F(floor(balance)))
 }
-// Refills an empty worker or stops it; feeds a stopped worker once food exists.
-export function settleLaborHunger(tables, state, record, worker) {
+// Empty workers must wait for a food or job change, never another zero-time
+// depletion event. Their crop and gathering clocks still run independently.
+export function settleLaborHunger(tables, state, record, worker, mode, at) {
     const pet = current(state, worker.pet.guid),
         boundary = homeConstant(tables, 'HOME_PET_SATIETY_RESTORE_BOUNDARY')
-    if (cmp(currentPetSatietyBalance(state, pet), boundary) > 0) {
-        if (!record.paused) return false
-        resumeLabor(state, record, pet.guid)
-        return true
+    const balance = currentPetSatietyBalance(state, pet)
+    const empty = cmp(balance, boundary) <= 0
+    const fed = empty && feed(tables, state, pet)
+    const continued = mode === 'tired-farm-and-collection' && worker.continuesEmpty
+    if (record.emptySince && (!continued || !empty || fed || worker.until !== null || pet.work_pause)) {
+        stopHomeEmptyWork(tables, state, pet.guid, worker.until ?? at)
+        delete record.emptySince
+        record.from = at
+        state.homeRevision = (state.homeRevision ?? 0) + 1
     }
-    if (feed(tables, state, pet)) {
+    if (!empty || fed || continued) {
+        const resumed = record.paused
         if (record.paused) resumeLabor(state, record, pet.guid)
-        return true
+        if (
+            continued &&
+            !fed &&
+            cmp(balance, 0) === 0 &&
+            !record.emptySince &&
+            worker.until === null &&
+            (!pet.work_pause || resumed)
+        ) {
+            record.emptySince = at
+            record.from = at
+            startTimedEmptyWork(tables, state, pet, record.key, at)
+            state.homeRevision = (state.homeRevision ?? 0) + 1
+        }
+        return fed || resumed
     }
     if (record.paused) return false
     record.paused = true
