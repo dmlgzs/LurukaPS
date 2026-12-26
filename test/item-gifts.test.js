@@ -54,6 +54,30 @@ function withFreeSlots(c, accessories, souls, run) {
     }
 }
 
+function equipmentReply(packets, id) {
+    const result = reply(packets, id)
+    const sync = packets
+        .slice(
+            0,
+            packets.findIndex((p) => p.id === id),
+        )
+        .find((p) => p.id === 6029)
+    assert(sync, 'the accessory cache must be ready before the gift callback')
+    const { ornaments } = protocol.decode(protocol.byId.get(6029).rsp, sync.payload)
+    assert.equal(ornaments.length, result.rewards.length)
+    for (const reward of result.rewards) {
+        const item = ornaments.find((row) => String(row.guid) === reward.guid)
+        assert.equal(item.id, reward.itemid)
+        const config = tables.find('accessory', item.id)
+        assert.equal(reward.sort_arg1, config.rarity)
+        assert.equal(reward.sort_arg2, config.type)
+        assert.equal(reward.display_items.length, 1)
+        const [card] = reward.display_items
+        assert.deepEqual([card.itemtype, card.itemid, card.itemnum], [15, item.id, 1])
+        assert(!card.guid || card.guid === '0')
+    }
+    return result
+}
 test('6030 and 6038 count all five equipment groups and protect the last slot across selections', () => {
     const c = setup([
         { itemid: 1520011, itemnum: 1 },
@@ -61,7 +85,7 @@ test('6030 and 6038 count all five equipment groups and protect the last slot ac
     ])
     try {
         withFreeSlots(c, 6, 1, () => {
-            const opened = reply(c.call('UseItem', { itemid: 1520011, num: 1 }), 6030)
+            const opened = equipmentReply(c.call('UseItem', { itemid: 1520011, num: 1 }), 6030)
             assert.equal(opened.rewards.length, 5)
             assert(opened.rewards.every((row) => row.itemtype === 15))
             const choices = tables
@@ -72,7 +96,7 @@ test('6030 and 6038 count all five equipment groups and protect the last slot ac
             const before = structuredClone(c.state())
             assert.throws(() => c.call('BatchUseItem', { items: choices }), { code: ErrorCode.OrnamentBagFull })
             assert.deepEqual(c.state(), before)
-            const one = reply(c.call('BatchUseItem', { items: choices.slice(0, 1) }))
+            const one = equipmentReply(c.call('BatchUseItem', { items: choices.slice(0, 1) }), 6038)
             assert.equal(one.rewards.length, 1)
             assert.equal(c.state().ornaments.length, before.ornaments.length + 1)
         })
@@ -101,9 +125,23 @@ test('random memory boxes occupy one soul slot each and an overfull batch change
                 { code: ErrorCode.SoulEssenceBagFull },
             )
             assert.deepEqual(c.state(), before)
-            const result = reply(c.call('UseItem', { itemid: 1810001, num: 1 }), 6030)
+            const packets = c.call('UseItem', { itemid: 1810001, num: 1 })
+            const result = reply(packets, 6030)
             assert.equal(result.rewards.length, 1)
             assert.equal(result.rewards[0].itemtype, 9)
+            const prior = packets
+                .slice(
+                    0,
+                    packets.findIndex((p) => p.id === 6030),
+                )
+                .filter((p) => p.id === 5008)
+                .map((p) => protocol.decode(protocol.byId.get(5008).rsp, p.payload))
+            const instances = prior.flatMap((row) => row.soulessence_infos?.soulessences ?? [])
+            assert.deepEqual(
+                instances.map((row) => String(row.guid)),
+                [result.rewards[0].guid],
+            )
+            assert(prior.every((row) => !row.heros_info))
             assert.equal(
                 c.state().player.soulessence_infos.soulessences.length,
                 before.player.soulessence_infos.soulessences.length + 1,

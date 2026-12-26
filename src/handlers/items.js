@@ -9,6 +9,7 @@ import { grantRewards, parseRewards } from '../rewards.js'
 import { detectorTarget, consumeDetector } from '../world-detectors.js'
 import { isGiftItem, itemGiftRewards } from '../item-gifts.js'
 import { rewardSource } from '../reward-source.js'
+import { displayRewards } from '../reward-display.js'
 import { grantCustomHeroGift } from '../custom-hero-gift.js'
 import { syncBattle } from '../battle.js'
 import { useManualPetFood } from '../manual-pet-food.js'
@@ -108,9 +109,7 @@ export function registerItems(on, store) {
         }
         if (staminaItems.length) rewards.push(...stamina(c, staminaItems).rewards)
         const giftPlans = gifts.map(({ item, request }) => itemGiftRewards(c.tables, item, request, c.randomInt))
-        const customSoulGift = gifts.some(({ item }) => item.useType === 28)
         if (giftPlans.length) requireGiftCapacity(c.tables, c.state, giftPlans)
-        const customHeroGift = gifts.some(({ item }) => item.useType === 29)
         let newHero = false
         for (let index = 0; index < giftPlans.length; index++) {
             const plan = giftPlans[index]
@@ -120,19 +119,21 @@ export function registerItems(on, store) {
                 newHero ||= granted.newHero
             } else rewards.push(...grantRewards(c.tables, c.state, plan))
         }
-        const early = customSoulGift || customHeroGift ? { ...c, push: c.pushBefore } : c
-        // Snapshot after every entry has settled. A stamina entry must not
-        // enqueue an older full-player snapshot behind a new unique reward.
-        if (gifts.length || pointItems.length || staminaItems.length) syncPlayer(early)
-        if (newHero) syncBattle({ ...c, push: c.pushBefore })
-        return { rewards, src: rewardSource(c.tables, 'commonItemUse') }
+        // Game dispatch sends the settled inventory, currency, soul and
+        // accessory deltas before the ACK. Only a new hero needs a profile.
+        if (newHero) {
+            c.pushBefore('CSProtoSyncPlayerData', { heros_info: c.state.player.heros_info })
+            syncBattle({ ...c, push: c.pushBefore })
+        }
+        return { rewards: displayRewards(c.tables, rewards), src: rewardSource(c.tables, 'commonItemUse') }
     }
     on('UseItem', (c, r) => {
-        if (c.tables.find('common_item', r.itemid)?.useType === 8)
+        const item = c.tables.find('common_item', r.itemid)
+        if (item?.useType === 8)
             return r.args?.[0] === 0 || r.args?.[0] === '0' ? useHeroFood(c, r, store) : useManualPetFood(c, r)
-        if (isEntitlementTicket(c.tables.find('common_item', r.itemid))) return useEntitlementTicket(c, r, store)
-        if (c.tables.find('common_item', r.itemid)?.useType === 17) return useMedicine(c, r, store)
-        if (c.tables.find('common_item', r.itemid)?.useType !== 18) return use(c, [r])
+        if (isEntitlementTicket(item)) return useEntitlementTicket(c, r, store)
+        if (item?.useType === 17) return useMedicine(c, r, store)
+        if (item?.useType !== 18) return use(c, [r])
         ensure(r.num === 1 && !r.args?.length, 'Detector use requires one item and no arguments', ErrorCode.ParamError)
         // Local MapObjectDetect caches the target then sends6030 without its
         // includeTaskObjects flag. Admit either native-legal search mode; the
