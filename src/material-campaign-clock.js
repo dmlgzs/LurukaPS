@@ -2,11 +2,65 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './dirty-rows.js'
 import { sceneModePayload } from './scene-mode.js'
+import { currentTimeoutDeadline } from './current-dungeon-failure.js'
+import timeoutPolicy from '../configs/solo-dungeon-timeout-policy.json' with { type: 'json' }
 
 // Single-scene commissions and repeat events (scene_mode 28) also
 // consume the campaign mirror via BasePlayTimer.get_nowClockMS.
 const singleScene = (kind) => kind === undefined || kind === 'entrust' || kind === 'repeat'
 const supportsPause = (kind) => singleScene(kind) || kind === 'material' || kind === 'weekly'
+const limits = new WeakMap()
+
+// Cached per actual table row. A 2901 inside an unresolved conjunction
+// does not by itself prove that the dungeon failed.
+export function soloTimeoutDue(tables, state, nowMs) {
+    const run = readDraftField(state, 'entrust')?.run
+    if (
+        !run ||
+        run.status !== 2 ||
+        !supportsPause(run.kind) ||
+        !run.battle_start_time ||
+        run.battle_complete ||
+        run.end_time ||
+        run.map_id !== state.world.map_id ||
+        state.sharedTeamRun ||
+        state.abyssRun ||
+        state.cultTrial ||
+        state.storyCampaign ||
+        state.combat?.npcDuel
+    )
+        return
+    const dungeon = tables.find('dungeon', run.dungeon_id)
+    if (!dungeon) return
+    let entry = limits.get(dungeon)
+    if (!entry || entry.expression !== dungeon.failCondition) {
+        ensure(
+            timeoutPolicy.cutoff === 'server-receipt-at-or-after-deadline',
+            'Invalid solo timeout policy',
+            ErrorCode.GameConfig,
+        )
+        entry = { expression: dungeon.failCondition, seconds: currentTimeoutDeadline(tables, dungeon, 0) }
+        limits.set(dungeon, entry)
+    }
+    if (!entry.seconds) return
+    const deadline = (run.battle_start_time + entry.seconds) * 1000 + (run.campaign_paused_ms ?? 0)
+    if (nowMs < deadline) return
+    const pausedAt =
+        run.campaign_pause_at_ms ??
+        (state.world.pause?.operate ? (state.world.pause.updated_at ?? 0) * 1000 : undefined)
+    if (pausedAt !== undefined && pausedAt < deadline) return
+    return deadline
+}
+
+export function expireSoloCampaign(tables, state, nowMs) {
+    const deadline = soloTimeoutDue(tables, state, nowMs)
+    if (!deadline) return false
+    const run = state.entrust.run
+    run.status = 4
+    run.campaign_timeout_at_ms = deadline
+    run.end_time = Math.floor(deadline / 1000)
+    return true
+}
 
 // No relative or default clock is assigned to unrelated dungeon families.
 export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_pause_at_ms) {
@@ -22,7 +76,7 @@ export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_paus
 // victory. Keep real completion timestamps and already saved records intact.
 export function campaignEndMillis(run) {
     if (!run.end_time) return 0
-    const end = run.end_time * 1000
+    const end = run.campaign_timeout_at_ms ?? run.end_time * 1000
     return supportsPause(run.kind) ? end - materialCampaignPausedMs(run, end) : end
 }
 export function campaignElapsedMillis(run) {
@@ -63,7 +117,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
     ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid material campaign clock anchor', ErrorCode.GameConfig)
     const pausable = mode.isTimeStop === 1,
         stopped = pausable && !!run.end_time,
-        atMs = stopped ? run.end_time * 1000 : nowMs,
+        atMs = stopped ? (run.campaign_timeout_at_ms ?? run.end_time * 1000) : nowMs,
         pausedAt =
             run.campaign_pause_at_ms ??
             (state.world.pause?.operate

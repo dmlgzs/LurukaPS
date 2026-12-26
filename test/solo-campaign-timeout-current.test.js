@@ -1,0 +1,103 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { materialServerFixture } from './material-blueprint-current-fixture.js'
+import { repeatClearFixture } from './repeat-clear-fixture.js'
+import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+
+test('repeat timeout beats a final hit at the deadline and persists without a victory or chest', () => {
+    const f = repeatClearFixture('repeat-timeout', ':memory:', {
+        storeOptions: { layoutVersion: 5 },
+        currentReportClock: true,
+    })
+    try {
+        f.edit((s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            fundCurrentCombatActors(f.tables, s)
+            s.player.basic_info.lv = 80
+            s.taskRecords.push({ task_id: 108016, count: 1, time: 1 })
+        })
+        f.login()
+        const last = f.readyLast(10101)
+        const attempt = f.run()
+        const enemies = structuredClone(f.state().combat.entities)
+        f.time(attempt.battle_start_time + 360)
+        const late = f.kill(last)
+        assert.equal(f.run().status, 4)
+        const summary = f.protocol.decode(f.protocol.byId.get(9505).rsp, late.find((p) => p.id === 9505).payload)
+        assert.equal(summary.status, 4)
+        assert.equal(Number(summary.total_elapse_time), 360)
+        assert.deepEqual(f.state().combat.entities, enemies)
+        assert.ok(!f.run().battle_complete)
+        assert.equal(f.state().repeatEvent?.levels?.['10001:10101'], undefined)
+        assert.ok(!late.some((p) => [10706, 10508, 9518].includes(p.id)))
+        assert.ok(!f.kill(last).some((p) => [9505, 10706].includes(p.id)))
+        const login = f.login()
+        assert.equal(
+            f.protocol.decode(f.protocol.byId.get(9505).rsp, login.find((p) => p.id === 9505).payload).status,
+            4,
+        )
+        f.call('StartDungeonClientOk')
+        f.call('CampaignRestart')
+        assert.equal(f.run().instance_id, attempt.instance_id + 1)
+        assert.ok(!f.run().end_time)
+    } finally {
+        f.close()
+    }
+})
+
+test('solo material timeout excludes pause, rolls back a failed 9513 and stops once on an idle tick', () => {
+    const f = materialServerFixture('material-idle-timeout', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        const stamina = f.stamina()
+        f.advanceMs(370000)
+        f.tick()
+        assert.equal(f.run().status, 2, 'loading the marker does not start the timer')
+        f.advance()
+        const start = f.run().battle_start_time * 1000
+        const pause = (operate) =>
+            f.call('GamePause', { operate, game_time: String(start + (operate ? 1000 : 401500)) })
+        f.advanceMs(1000)
+        pause(true)
+        f.advanceMs(400500)
+        f.tick()
+        assert.equal(f.run().status, 2)
+        pause(false)
+        f.advanceMs(358999)
+        f.tick()
+        assert.equal(f.run().status, 2)
+        f.advanceMs(1)
+        const before = structuredClone(f.state())
+        const encode = f.protocol.encode.bind(f.protocol)
+        try {
+            f.protocol.encode = (type, value, ...args) => {
+                if (type === f.protocol.byId.get(9513).rsp && value.status === 5) throw Error('failed timeout encode')
+                return encode(type, value, ...args)
+            }
+            assert.throws(() => f.tick(), /failed timeout encode/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        f.advanceMs(2750)
+        const failure = f.tick()
+        const sync = f.reply('CurMultiCampaignInfoSync', failure)
+        assert.equal(sync.status, 5)
+        assert.equal(sync.clearance_time, '360000')
+        assert.equal(BigInt(sync.end_time) - BigInt(sync.start_time), 360000n)
+        assert.equal(f.run().status, 4)
+        assert.equal(f.stamina(), stamina)
+        assert.ok(!f.state().materialDungeonRecords[30101])
+        assert.ok(!f.tick().some((p) => p.id === 9513))
+        f.call('MultiCampaignPlayerLoadFinish')
+        f.call('MultiCampaignRestart')
+        assert.equal(f.run().status, 2)
+        assert.ok(!f.run().end_time)
+        f.win()
+        f.advanceMs(370000)
+        f.tick()
+        assert.equal(f.run().status, 3)
+    } finally {
+        f.close()
+    }
+})

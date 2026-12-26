@@ -1,0 +1,6 @@
+{
+    "origin": "LOCAL",
+    "userApproved": true,
+    "cutoff": "server-receipt-at-or-after-deadline",
+    "todo": "同帧胜负的官服顺序未确认。以真正开战后的副本有效时间为准，达到表定失败时限即失败。只处理整式已确定的超时，不以未知条件、客户端伤害时间或重登时间推算胜利。已结算胜利不回退。"
+}

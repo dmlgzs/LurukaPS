@@ -91,7 +91,8 @@ import { recordGuidedKill } from '../task-kills.js'
 import { notifyActive } from '../daily-active.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
 import { playerDamageSourceMatcher } from '../damage-owner.js'
-import { advanceEntrustCombat } from './entrust.js'
+import { advanceEntrustCombat, syncEntrust } from './entrust.js'
+import { expireSoloCampaign } from '../material-campaign-clock.js'
 import { entrustDamageSnapshot } from '../entrust.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
@@ -1205,6 +1206,14 @@ export function registerCombat(on) {
     on('BattleInfoReduce', (c, r) => {
         if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)
             return c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
+        const run = c.state.entrust?.run
+        if (run && run.map_id === c.state.world.map_id) {
+            if (run.status === 4) return {}
+            if (expireSoloCampaign(c.tables, c.state, c.receivedAtMs ?? c.arena_now_ms ?? c.now * 1000)) {
+                syncEntrust(c, run)
+                return {}
+            }
+        }
         // All consumers in this report see the same activation guards.
         c.fixedSpawns = c.battleResident?.spawns ?? new Map()
         try {

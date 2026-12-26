@@ -1,4 +1,4 @@
-import { publishMaterialCampaignClock } from '../material-campaign-clock.js'
+import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-campaign-clock.js'
 import { requireCrisisOpening } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
@@ -238,7 +238,7 @@ export function syncEntrustStage(
 
 export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects = () => {}) {
     const run = c.state.entrust?.run
-    if (!run || run.map_id !== c.state.world.map_id || c.state.combat?.map_id !== run.map_id) return
+    if (!run || run.status === 4 || run.map_id !== c.state.world.map_id || c.state.combat?.map_id !== run.map_id) return
     ensure(!c.state.sharedTeamRun, 'Shared NPC control requires its canonical adapter', ErrorCode.FunctionClosed)
     const enemies = Object.values(c.state.combat.entities ?? {}).filter(
         (enemy) => worldView(c.state)?.[`${run.map_id}:${enemy.object_id}`]?.active,
@@ -1009,7 +1009,8 @@ export function registerEntrust(on, tables) {
             c.pushBefore('CSProtoMultiCampaignPlayerLoadingPageCompleteNtf', { u32: c.id })
             return
         }
-        ensure([2, 3].includes(run.status) && c.state.world.map_id === run.map_id, 'No active entrust loading')
+        ensure([2, 3, 4].includes(run.status) && c.state.world.map_id === run.map_id, 'No active entrust loading')
+        expireSoloCampaign(tables, c.state, c.receivedAtMs ?? c.now * 1000)
         ensureEntrustSceneObjects(tables, c.state, c.now)
         run.loading_complete_at ??= c.now
         sync(c, run)
@@ -1042,6 +1043,10 @@ export function registerEntrust(on, tables) {
         }
         if (run.status === 3) {
             claimRepeatFirstPass(c)
+            return {}
+        }
+        if (expireSoloCampaign(tables, c.state, c.receivedAtMs ?? c.now * 1000)) {
+            sync(c, run)
             return {}
         }
         if (run.status === 4) {

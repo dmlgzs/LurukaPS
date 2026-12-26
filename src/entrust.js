@@ -288,7 +288,7 @@ export function settleEntrustVictory(
     } = {},
 ) {
     const run = state.entrust?.run
-    if (!run || run.battle_complete || !run.end_time || !run.battle_start_time) return false
+    if (!run || run.status === 4 || run.battle_complete || !run.end_time || !run.battle_start_time) return false
     const catalog = getEntrustCatalog(tables)
     if (!entrustVictoryComplete(catalog, state, run.entrust_id, sharedVictory)) return false
     const config = catalog.get(run.entrust_id, run.kind)

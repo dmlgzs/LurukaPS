@@ -33,7 +33,7 @@ import {
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
 import { petView } from './roster-draft.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
-import { materialCampaignClockSnapshot } from './material-campaign-clock.js'
+import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { prepareDnaTrees, dnaTreesDue, refreshDnaTrees, dnaTreePersistence } from './dna-fruit-trees.js'
@@ -309,7 +309,7 @@ import { registerChat, chatSnapshots } from './handlers/chat.js'
 import { registerPlayableEnemies } from './handlers/playable-enemies.js'
 import { registerGM } from './handlers/gm.js'
 import { registerWorldEvents } from './handlers/world-events.js'
-import { registerEntrust, entrustCorpsesDue, flushEntrustCorpses } from './handlers/entrust.js'
+import { registerEntrust, entrustCorpsesDue, flushEntrustCorpses, syncEntrust } from './handlers/entrust.js'
 import {
     registerStoryCampaign,
     settleStoryCampaignScene,
@@ -1693,6 +1693,7 @@ export class Game {
                 ensureAppearance(this.tables, state)
                 recoverRetiredAbyssRun(this.tables, state, now)
                 prepareTaskScenes(this.tables, state, { login: true })
+                expireSoloCampaign(this.tables, state, arenaNowMs)
                 ensureEntrustSceneObjects(this.tables, state, now)
                 recoverSupersededStoryCampaign({
                     tables: this.tables,
@@ -2539,6 +2540,7 @@ export class Game {
                     sharedTeamRuns: this.teamV2.runs,
                     requestKey: frame.seq ? session.token + ':' + frame.id + ':' + frame.seq : null,
                     requestSequence: frame.seq,
+                    receivedAtMs: session.receivedAtMs ?? arenaNowMs,
                     activityCatalog: this.activities,
                     state,
                     now,
@@ -3544,6 +3546,11 @@ export class Game {
         const breakReady = serverBreakDue(current, arenaNowMs)
         const energyReady = !!session?.entered && combatEnergyDue(this.tables, current, arenaNowMs)
         const entrustCorpseReady = !!session?.entered && entrustCorpsesDue(current, arenaNowMs)
+        const soloExpired =
+            !!session?.entered &&
+            session.id === id &&
+            this.abyssTickOwners.get(id) === session &&
+            soloTimeoutDue(this.tables, current, session.receivedAtMs ?? arenaNowMs)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
             currentTransition = current.world.scene_transition,
@@ -3582,6 +3589,7 @@ export class Game {
                 taskStuckReady ||
                 achievementReady ||
                 entrustCorpseReady ||
+                !!soloExpired ||
                 emptyWorkReady ||
                 mountNoFoodReady ||
                 rebornDoorReady ||
@@ -3622,6 +3630,7 @@ export class Game {
             achievementReady,
             energyReady,
             entrustCorpseReady,
+            soloExpired,
             emptyWorkReady,
             mountNoFoodReady,
             rebornDoorReady,
@@ -3684,6 +3693,7 @@ export class Game {
             achievementReady,
             energyReady,
             entrustCorpseReady,
+            soloExpired,
             emptyWorkReady,
             mountNoFoodReady,
             rebornDoorReady,
@@ -3729,6 +3739,18 @@ export class Game {
                         combatSessionId: session.token,
                         push: (name, data) => packets.push(this.packet(name, data)),
                     })
+                if (soloExpired && expireSoloCampaign(this.tables, state, soloExpired))
+                    syncEntrust(
+                        {
+                            id,
+                            state,
+                            tables: this.tables,
+                            now,
+                            arena_now_ms: arenaNowMs,
+                            pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                        },
+                        state.entrust.run,
+                    )
                 if (entrustCorpseReady)
                     flushEntrustCorpses({
                         id,

@@ -428,6 +428,9 @@ export async function startServer(config, logger = console) {
         }
         socket.on('data', async (chunk) => {
             if (session.expelled) return
+            // Frames completed by this chunk have already arrived, even
+            // if the account has to yield for another player's disk flush.
+            session.receivedAtMs = Date.now()
             const received = performance.now(),
                 { count, writing } = store.saves
             let activeFrame
@@ -693,6 +696,7 @@ export async function startServer(config, logger = console) {
                 logger.warn(`Framing: ${err.message}`)
                 drop(socket, 'framing-error')
             } finally {
+                session.receivedAtMs = undefined
                 if (paused && !socket.destroyed && !closing && !session.close) socket.resume()
             }
         })

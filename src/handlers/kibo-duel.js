@@ -551,7 +551,7 @@ export function registerKiboDuel(on, tables, protocol) {
             return {}
         }
         const entrust = c.state.entrust?.run
-        if (entrust && [2, 3].includes(entrust.status)) {
+        if (entrust && [2, 3, 4].includes(entrust.status)) {
             ensure(c.state.world.map_id === entrust.map_id, 'Entrust scene is not active')
             ensureEntrustSceneObjects(tables, c.state, c.now)
             entrust.loading_complete_at ??= c.now
@@ -565,7 +565,7 @@ export function registerKiboDuel(on, tables, protocol) {
         return {}
     })
     on('MultiCampaignPlayerLoadingPageComplete', (c) => {
-        if ([2, 3].includes(c.state.entrust?.run?.status) && c.state.entrust.run.map_id === c.state.world.map_id)
+        if ([2, 3, 4].includes(c.state.entrust?.run?.status) && c.state.entrust.run.map_id === c.state.world.map_id)
             return {}
         const info = c.state.multiCampaign
         ensure(
