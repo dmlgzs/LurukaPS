@@ -8,7 +8,8 @@ import {
 } from './world-enemy-respawn-state.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { combatState } from './combat-state.js'
-import { activateCombatGroup, combatEntityStates } from './combat-enemy-lifecycle.js'
+import { activateCombatGroup, combatEntityView } from './combat-enemy-lifecycle.js'
+import { worldView, putWorld } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { deleteWorldObjectAoi } from './world-object-aoi.js'
 import { publishCombatEnemyActivations } from './handlers/world-combat.js'
@@ -83,10 +84,10 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
         }
         if (entry.due > c.now) {
             next = next ? Math.min(next, entry.due) : entry.due
-            if (pending.has(map)) updates.push(state.worldObjects[key])
+            if (pending.has(map)) updates.push(worldView(state)[key])
             continue
         }
-        const previous = state.worldObjects[key]
+        const previous = worldView(state)[key]
         if (
             !worldSearchVisible(source.row, { ...previous, active: true, complete: false }, state, { tables: c.tables })
         ) {
@@ -94,13 +95,13 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
             continue
         }
         const battle = combatState(state, c.now),
-            activation = battle.enemyActivations?.[source.root],
-            lives = combatEntityStates(battle)
+            activation = battle.enemyActivations?.[source.root]
         if (
             (activation?.sourceKind === 'explicit' && activation.scopeKey !== entry.death_scope) ||
-            source.members.some(
-                (id, slot) => lives[id]?.hp > 0 || (lives[id]?.pack_id && lives[id].pack_id !== source.packIds[slot]),
-            )
+            source.members.some((id, slot) => {
+                const life = combatEntityView(battle, id)
+                return life?.hp > 0 || (life?.pack_id && life.pack_id !== source.packIds[slot])
+            })
         ) {
             console.warn(
                 '[world-enemy-respawn]',
@@ -135,20 +136,17 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
         } else {
             retire()
             const { battle_group, ...expand } = previous.expand_data ?? {}
-            state.worldObjects = {
-                ...state.worldObjects,
-                [key]: {
-                    ...previous,
-                    obj_id: entry.object_id,
-                    pos: previous.pos ?? source.pos,
-                    active: true,
-                    complete: false,
-                    time: c.now,
-                    next_time: 0,
-                    state_data: { step: 0, complete: false, children: [] },
-                    expand_data: expand,
-                },
-            }
+            putWorld(state, key, {
+                ...previous,
+                obj_id: entry.object_id,
+                pos: previous.pos ?? source.pos,
+                active: true,
+                complete: false,
+                time: c.now,
+                next_time: 0,
+                state_data: { step: 0, complete: false, children: [] },
+                expand_data: expand,
+            })
             activateCombatGroup(state, {
                 root: source.root,
                 scopeKey: 'world-life:' + entry.death_key,
@@ -159,7 +157,7 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
                 sourceKind: 'explicit',
             })
         }
-        updates.push(state.worldObjects[key])
+        updates.push(worldView(state)[key])
         retireClock(key, objectId)
         mutation = true
         born = true

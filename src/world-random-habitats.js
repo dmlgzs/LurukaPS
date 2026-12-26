@@ -162,7 +162,7 @@ export function inactiveRandomHabitatGroup(tables, state, id) {
         runtime = state.worldHabitatRuntime
     if (!root || state.sharedTeamRun || runtime?.map_id !== state.world.map_id) return null
     const objectId = Number(BigInt(id) & 0xffffffffn),
-        row = mapRows(tables, runtime.map_id).find((row) => row.id === objectId)
+        row = mapRows(tables, runtime.map_id).byId.get(objectId)
     if (!row) return null
     const record = worldView(state)?.[`${runtime.map_id}:${objectId}`]
     if (!record?.claims?.random_habitat || record.claims.random_habitat.scene_epoch !== runtime.scene_epoch) return null
@@ -196,7 +196,8 @@ function mapRows(tables, map) {
         if (error.code !== 'ENOENT') throw error
         rows = []
     }
-    const result = rows.filter((row) => tables.find('world_spawner', row.spawnerId)?.objectType === 51)
+    const entries = rows.filter((row) => tables.find('world_spawner', row.spawnerId)?.objectType === 51)
+    const result = { entries, byId: new Map(entries.map((row) => [row.id, row])) }
     cache.set(map, result)
     return result
 }
@@ -334,7 +335,13 @@ export function refreshRandomHabitats(
     const state = c.state,
         map = state.world.map_id
     if (state.sharedTeamRun || c.tables.find('world_city', map)?.type !== 1) return []
-    const rows = mapRows(c.tables, map)
+    const index = mapRows(c.tables, map)
+    // A timed respawn owns one known habitat. Preserve table order for
+    // multi-object and general refreshes because it determines RNG order.
+    const rows =
+        rebirthIds?.size === 1 && !sceneReset
+            ? [index.byId.get(rebirthIds.values().next().value)].filter(Boolean)
+            : index.entries
     if (!rows.length) return []
     const oldRuntime = readDraftField(state, 'worldHabitatRuntime')
     valid(

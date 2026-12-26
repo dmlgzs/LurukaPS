@@ -1,14 +1,15 @@
 import {
     bossRespawnLedger,
-    bossRespawnSource,
     bossRespawnAvailableAt,
-    ownedBossRespawn,
+    ownedBossSource,
     bossRespawnRecordHash,
     worldBossRespawnDue,
     bossUint,
 } from './world-boss-respawn-state.js'
 import { combatState } from './combat-state.js'
-import { activateCombatGroup, combatEntityStates } from './combat-enemy-lifecycle.js'
+import { activateCombatGroup, combatEntityView } from './combat-enemy-lifecycle.js'
+import { worldView, putWorld } from './world-object-draft.js'
+import { readDraftField } from './dirty-rows.js'
 import { enemyDefinition } from './enemy-state.js'
 import { deleteWorldObjectAoi } from './world-object-aoi.js'
 import { worldCondition } from './handlers/world-objects.js'
@@ -54,10 +55,9 @@ function selfState(c, id) {
 }
 
 export function refreshWorldBossRespawns(c, { force = false, publish = true, onBorn } = {}) {
-    if (c.state.sharedTeamRun || !c.state.worldBossRespawns) return false
-    const queued =
-        Array.isArray(c.state.worldBossRespawns.pending_maps) &&
-        c.state.worldBossRespawns.pending_maps.includes(c.state.world.map_id)
+    const known = readDraftField(c.state, 'worldBossRespawns')
+    if (c.state.sharedTeamRun || !known) return false
+    const queued = Array.isArray(known.pending_maps) && known.pending_maps.includes(c.state.world.map_id)
     if (!force && !queued && !worldBossRespawnDue(c.state, c.now)) return false
     const old = bossRespawnLedger(c.state),
         map = c.state.world.map_id,
@@ -65,32 +65,39 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
         changed = [],
         born = [],
         pending = new Set(old.pending_maps)
+    // Older pending batches identified only a map. New records identify
+    // the exact objects, so a second death never republishes prior timers.
+    const legacyBatch = queued && !Object.values(old.entries).some((row) => row.map_id === map && row.pending_update)
     let mutation = false,
         next = 0
     for (const [key, entry] of Object.entries(old.entries)) {
         if (entry.map_id !== map || entry.phase !== 'cooling') continue
-        const source = bossRespawnSource(c.tables, c.state, map, entry.object_id),
-            owned = ownedBossRespawn(c.tables, c.state, map, entry.object_id, entry.pack_id, entry.enemy_id)
-        if (!source || !owned) {
-            entries[key] = { ...entry, phase: 'retired', reason: 'source-or-owner-changed' }
+        const source = ownedBossSource(c.tables, c.state, entry)
+        if (entry.pending_update) {
+            entries[key] = { ...entry }
+            delete entries[key].pending_update
+            mutation = true
+        }
+        if (!source) {
+            entries[key] = { ...entries[key], phase: 'retired', reason: 'source-or-owner-changed' }
             diagnostic(entry, 'source-or-owner-changed')
             mutation = true
             continue
         }
         const at = bossRespawnAvailableAt(c.tables, c.state, entry, c.now),
-            previous = c.state.worldObjects[key]
+            previous = worldView(c.state)[key]
         if (at > c.now) {
             next = next ? Math.min(next, at) : at
             if (at !== entry.available_at) {
-                c.state.worldObjects = { ...c.state.worldObjects, [key]: { ...previous, next_time: at } }
+                const updated = putWorld(c.state, key, { ...previous, next_time: at })
                 entries[key] = {
-                    ...entry,
+                    ...entries[key],
                     available_at: at,
-                    owned_record_hash: bossRespawnRecordHash(c.state.worldObjects[key]),
+                    owned_record_hash: bossRespawnRecordHash(updated),
                 }
-                changed.push(c.state.worldObjects[key])
+                changed.push(updated)
                 mutation = true
-            }
+            } else if (legacyBatch || entry.pending_update) changed.push(previous)
             continue
         }
         if (
@@ -100,15 +107,15 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
             continue
         const battle = combatState(c.state, c.now),
             activation = battle.enemyActivations?.[source.guid],
-            existing = combatEntityStates(battle)[source.guid]
+            existing = combatEntityView(battle, source.guid)
         if (existing?.hp > 0) {
-            entries[key] = { ...entry, phase: 'retired', reason: 'another-live-owner' }
+            entries[key] = { ...entries[key], phase: 'retired', reason: 'another-live-owner' }
             diagnostic(entry, 'another-live-owner')
             mutation = true
             continue
         }
         if (activation && activation.scopeKey !== entry.death_scope && activation.sourceKind === 'explicit') {
-            entries[key] = { ...entry, phase: 'retired', reason: 'another-activation-owner' }
+            entries[key] = { ...entries[key], phase: 'retired', reason: 'another-activation-owner' }
             diagnostic(entry, 'another-activation-owner')
             mutation = true
             continue
@@ -128,7 +135,7 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
             const { battle_group, ...rest } = fresh.expand_data
             fresh.expand_data = rest
         }
-        c.state.worldObjects = { ...c.state.worldObjects, [key]: fresh }
+        putWorld(c.state, key, fresh)
         const scopeKey = JSON.stringify(['boss-life', map, entry.object_id, entry.death_key, entry.cycle])
         const current = activateCombatGroup(c.state, {
             root: source.guid,
@@ -161,7 +168,7 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
             },
         }
         entries[key] = {
-            ...entry,
+            ...entries[key],
             phase: 'alive',
             available_at: 0,
             born_at: c.now,
@@ -172,22 +179,12 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
         born.push({ uuid: source.guid, hp: definition.max_hp, sp: 0, alive_state: 0, reason: 0 })
         mutation = true
     }
-    if (old.pending_maps.includes(map)) {
-        for (const [key, row] of Object.entries(entries))
-            if (
-                row.map_id === map &&
-                row.phase === 'cooling' &&
-                ownedBossRespawn(c.tables, c.state, map, row.object_id, row.pack_id, row.enemy_id) &&
-                !changed.some((o) => o.obj_id === row.object_id)
-            )
-                changed.push(c.state.worldObjects[key])
-    }
     if (changed.length) pending.add(map)
     else if (old.pending_maps.includes(map)) pending.delete(map)
     if (publish && changed.length) {
         const objs = changed.map(({ claims, ...row }) => row),
             defaults = born.map((r) => Number(BigInt(r.uuid) & 0xffffffffn))
-        c.push('CSProtoWorldMapSync', {
+        const message = {
             cmd: 38,
             map_id: map,
             map_info: {
@@ -198,7 +195,9 @@ export function refreshWorldBossRespawns(c, { force = false, publish = true, onB
                 objs,
                 ...(defaults.length ? { default_objs: defaults } : {}),
             },
-        })
+        }
+        if (c.pushWorldObjects) c.pushWorldObjects(message)
+        else c.push('CSProtoWorldMapSync', message)
         if (born.length) publishCombatEnemyActivations({ ...c, pushBefore: c.push })
         pending.delete(map)
     } else if (!publish && changed.length) {

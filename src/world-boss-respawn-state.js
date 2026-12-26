@@ -4,6 +4,8 @@ import { timedSpawnerRebirth } from './world-rebirth-rule.js'
 import { worldBossMarkedSource, worldBossDailyExhausted, worldBossQuotaResetAt } from './world-boss-daily.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { worldView, putWorld } from './world-object-draft.js'
+import { readDraftField } from './dirty-rows.js'
 
 export const bossUint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => bossUint(n) && n > 0,
@@ -25,7 +27,7 @@ ensure(
 )
 
 export function bossRespawnLedger(state) {
-    const root = state.worldBossRespawns
+    const root = readDraftField(state, 'worldBossRespawns')
     if (root === undefined)
         return { version: 1, revision: 0, entries: {}, next_check: 0, observed_map: 0, pending_maps: [] }
     ensure(
@@ -85,12 +87,8 @@ export function bossRespawnRecordHash(record) {
 }
 export function bossRespawnSource(tables, state, map, objectId) {
     if (state.sharedTeamRun || tables.find('world_city', map)?.type !== 1) return null
-    if (
-        !tables
-            .get('world_filter_mark')
-            .some((r) => [11, 96, 15].includes(r.markType) && r.worldId === map && r.worldmapId === objectId)
-    )
-        return null
+    // worldBossMarkedSource below indexes the exact map, marker types,
+    // object, pack and enemy. Do not rescan the marker table per timer.
     const row = tables.find('worldmap_' + map, objectId),
         spawner = row && tables.find('world_spawner', row.spawnerId),
         group = row && tables.find('world_enemy_group', row.expandId),
@@ -114,7 +112,7 @@ export function bossRespawnSource(tables, state, map, objectId) {
     )
         return null
     const pack = tables.find('enemy_pack', ids[0]),
-        record = state.worldObjects?.[`${map}:${objectId}`]
+        record = worldView(state)?.[`${map}:${objectId}`]
     if (
         !pack ||
         record?.expand_data?.dynamic_obj ||
@@ -152,14 +150,22 @@ export function bossRespawnAvailableAt(tables, state, row, now) {
 export function ownedBossRespawn(tables, state, map, objectId, packId, enemyId) {
     const row = bossRespawnLedger(state).entries[`${map}:${objectId}`]
     if (!row || row.phase !== 'cooling' || row.pack_id !== packId || row.enemy_id !== enemyId) return null
+    return ownedBossSource(tables, state, row) ? row : null
+}
+// The refresh loop has already validated the complete ledger. Resolve and
+// verify this source once, without validating every sibling a second time.
+export function ownedBossSource(tables, state, row) {
+    const { map_id: map, object_id: objectId } = row
     const source = bossRespawnSource(tables, state, map, objectId),
-        record = state.worldObjects?.[`${map}:${objectId}`]
+        record = worldView(state)?.[`${map}:${objectId}`]
     return source?.signature === row.signature &&
+        source.pack.id === row.pack_id &&
+        source.pack.enemyId === row.enemy_id &&
         record?.active === false &&
         record.time === row.death_time &&
         record.next_time === row.available_at &&
         bossRespawnRecordHash(record) === row.owned_record_hash
-        ? row
+        ? source
         : null
 }
 export function recordWorldBossRespawn(tables, state, fact) {
@@ -180,7 +186,7 @@ export function recordWorldBossRespawn(tables, state, fact) {
         'Boss respawn clock exhausted',
         ErrorCode.GameConfig,
     )
-    const record = state.worldObjects?.[key],
+    const record = worldView(state)?.[key],
         row = {
             map_id: fact.map_id,
             object_id: fact.object_id,
@@ -195,15 +201,19 @@ export function recordWorldBossRespawn(tables, state, fact) {
             available_at: fact.time + seconds,
             cycle: (old.entries[key]?.cycle ?? 0) + 1,
             phase: 'cooling',
+            pending_update: true,
             previous_record: record === undefined ? null : structuredClone(record),
         }
     row.available_at = bossRespawnAvailableAt(tables, state, row, fact.time)
     ensure(positive(row.cycle), 'Boss respawn cycle exhausted', ErrorCode.GameConfig)
-    state.worldObjects = {
-        ...state.worldObjects,
-        [key]: { ...record, obj_id: fact.object_id, active: false, time: fact.time, next_time: row.available_at },
-    }
-    row.owned_record_hash = bossRespawnRecordHash(state.worldObjects[key])
+    const next = putWorld(state, key, {
+        ...record,
+        obj_id: fact.object_id,
+        active: false,
+        time: fact.time,
+        next_time: row.available_at,
+    })
+    row.owned_record_hash = bossRespawnRecordHash(next)
     state.worldBossRespawns = {
         ...old,
         revision: old.revision + 1,
@@ -215,6 +225,6 @@ export function recordWorldBossRespawn(tables, state, fact) {
     return true
 }
 export function worldBossRespawnDue(state, now) {
-    const root = state.worldBossRespawns
+    const root = readDraftField(state, 'worldBossRespawns')
     return !!root && (root.observed_map !== state.world.map_id || (root.next_check > 0 && root.next_check <= now))
 }

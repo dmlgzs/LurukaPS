@@ -8,6 +8,8 @@ import { worldBossQuotaDay, worldBossDailySnapshot } from '../src/world-boss-dai
 import { timedSpawnerRebirth } from '../src/world-rebirth-rule.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
+import { recordWorldBossRespawn } from '../src/world-boss-respawn-state.js'
+import { refreshWorldBossRespawns } from '../src/world-boss-respawn.js'
 
 test('a real marked boss death uses its current spawner cooldown, births one new generation and retains quota and global hurt history atomically', () => {
     const f = petModelFixture('world-boss-respawn-current'),
@@ -101,6 +103,43 @@ test('a real marked boss death uses its current spawner cooldown, births one new
             .find((o) => o.obj_id === objectId)
         assert(scheduled && scheduled.active === false && scheduled.next_time === now + seconds)
         assert(!Object.hasOwn(scheduled, 'owned_record_hash'), 'private ownership stays outside WorldObj')
+        assert(!death.some((p) => p.id === 11055), 'the quota and cooldown are same-map deltas')
+        // A second table-backed cooldown in a private copy isolates the
+        // publication boundary. It must not send the first timer again.
+        const copy = structuredClone(f.state()),
+            other = 201079,
+            sent = []
+        const pack = f.tables.find(
+            'enemy_pack',
+            Number(f.tables.find('world_enemy_group', f.tables.find('worldmap_100', other).expandId).enemyList),
+        )
+        assert(
+            recordWorldBossRespawn(f.tables, copy, {
+                map_id: map,
+                object_id: other,
+                enemy_pack_id: pack.id,
+                enemy_id: pack.enemyId,
+                actor_guid: String((3n << 56n) | BigInt(other)),
+                runtime_epoch: copy.combat.runtimeEpoch,
+                generation: 1,
+                scope_key: 'runtime',
+                time: now,
+            }),
+        )
+        const context = {
+            tables: f.tables,
+            state: copy,
+            id: f.session.id,
+            now,
+            pushWorldObjects: (message) => sent.push(message),
+        }
+        assert(refreshWorldBossRespawns(context))
+        assert.deepEqual(
+            sent.flatMap((message) => message.map_info.objs.map((obj) => obj.obj_id)),
+            [other],
+        )
+        assert(!refreshWorldBossRespawns(context))
+        assert.equal(sent.length, 1)
         const firstDue = entry().available_at
         now = firstDue - 1
         const early = f.game.tick(f.session.id, f.session)

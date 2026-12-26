@@ -2,6 +2,7 @@ import policy from '../configs/world-boss-daily-policy.json' with { type: 'json'
 import { createHash } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './dirty-rows.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
     positive = (n) => uint(n) && n > 0,
@@ -57,7 +58,7 @@ export function worldBossQuotaResetAt(tables, now) {
     return at
 }
 function ledger(state) {
-    const value = state.worldBossDaily
+    const value = readDraftField(state, 'worldBossDaily')
     if (value === undefined) return { version: 1, revision: 0, records: {}, pending_maps: [] }
     ensure(
         value &&
@@ -192,11 +193,13 @@ export function worldBossDailyExhausted(tables, state, map, definition, now, obj
 }
 
 export function publishWorldBossDaily(c, force = false, heldObjects = []) {
-    const old = ledger(c.state),
-        map = c.state.world.map_id
+    const map = c.state.world.map_id
+    const known = readDraftField(c.state, 'worldBossDaily')
+    if (!force && (!known || (Array.isArray(known.pending_maps) && !known.pending_maps.includes(map)))) return
+    const old = ledger(c.state)
     const pending = old.pending_maps.includes(map)
     if (!pending && !force) return
-    c.push('CSProtoWorldMapSync', {
+    const value = {
         cmd: 47,
         map_id: map,
         map_info: {
@@ -207,6 +210,8 @@ export function publishWorldBossDaily(c, force = false, heldObjects = []) {
             ...(heldObjects.length ? { objs: heldObjects } : {}),
         },
         boss_refresh_infos: worldBossDailySnapshot(c.tables, c.state, map, c.now),
-    })
+    }
+    if (c.pushWorldObjects) c.pushWorldObjects(value)
+    else c.push('CSProtoWorldMapSync', value)
     if (pending) c.state.worldBossDaily = { ...old, pending_maps: old.pending_maps.filter((id) => id !== map) }
 }
