@@ -175,7 +175,10 @@ test('stable empty query and same-period dismissal preserve state/revision/reque
     try {
         f.call('MallReddotSet', { diamond_reddot: [{ goods_id: monthly.goodsId, status: 2 }] })
         // Settle all ordinary observer catchup before measuring steady queries.
-        f.call('MallReddotSet')
+        assert.deepEqual(
+            f.call('MallReddotSet').map((p) => p.id),
+            [18046, 18045],
+        )
         const raw = f.raw(),
             changes = f.store.db.prepare('SELECT total_changes() AS n').get().n,
             logs = f.store.db.prepare('SELECT count(*) AS n FROM request_log').get().n

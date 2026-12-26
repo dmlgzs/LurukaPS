@@ -158,11 +158,27 @@ test('18041 daily boundary uses configured refresh4 in server timezone8, not UTC
     try {
         buy(f)
         assert.equal(bonus(f).login_days, 1)
+        const transact = f.store.transact.bind(f.store)
+        let transactions = 0
+        f.store.transact = (...args) => {
+            transactions++
+            return transact(...args)
+        }
+        f.call('PlayerMallGetDiamondGoodsList', { diamond_shop_id: 201 })
+        assert.equal(transactions, 0)
         f.setNow(boundary)
-        f.call('PlayerMallGetPayGoodsList', { pay_shop_id: 202 })
+        const packets = f.call('PlayerMallGetPayGoodsList', { pay_shop_id: 202 })
+        assert.equal(transactions, 1)
+        assert.deepEqual(
+            packets.map((p) => p.id).filter((id) => id === 18040 || id === 18032),
+            [18040, 18032],
+        )
+        assert.equal(packets.find((p) => p.id === 18040).data.login_days, 2)
+        assert.equal(f.state().mall.novicePack.loginDays.length, 2)
         assert.equal(bonus(f).login_days, 2)
         f.setNow(boundary + 3600)
         f.call('PlayerMallGetPayGoodsList', { pay_shop_id: 202 })
+        assert.equal(transactions, 1)
         assert.equal(bonus(f).login_days, 2)
     } finally {
         f.close()

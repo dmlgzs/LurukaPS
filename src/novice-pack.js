@@ -97,35 +97,22 @@ function paidOrder(data, state) {
     )
     return orders.sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))[0]
 }
-export function prepareNovicePack(tables, state, now) {
-    const data = catalog(tables),
-        order = paidOrder(data, state)
-    const unbought = {
-        id: data.id,
-        group_id: data.groupId,
-        bought: false,
-        login_days: 0,
-        already_fetched: [],
-        status: 0,
-    }
-    if (!order) return { payload: unbought, changed: false }
+// Plan without touching a borrowed session snapshot. An unchanged entitlement
+// keeps its identity, including when all configured login days were observed.
+function nextEntitlement(data, state, now) {
+    const order = paidOrder(data, state)
+    if (!order) return undefined
     const key = dayKey(data, now),
         purchased = dayKey(data, order.created_at)
     ensure(key >= purchased, 'Novice pack payment lies in the future', ErrorCode.GameConfig)
-    let ledger = state.mall.novicePack,
-        changed = false
-    if (!ledger) {
-        ledger = {
-            id: data.id,
-            groupId: data.groupId,
-            goodsId: data.goods.goodsId,
-            orderId: order.id,
-            status: 1,
-            loginDays: [purchased],
-            claimedIds: [],
-        }
-        state.mall.novicePack = ledger
-        changed = true
+    const ledger = state.mall.novicePack ?? {
+        id: data.id,
+        groupId: data.groupId,
+        goodsId: data.goods.goodsId,
+        orderId: order.id,
+        status: 1,
+        loginDays: [purchased],
+        claimedIds: [],
     }
     ensure(
         ledger.id === data.id &&
@@ -160,9 +147,31 @@ export function prepareNovicePack(tables, state, now) {
     // Observe actual signed-in activity, never count untouched offline dates.
     // Old receipts prove the purchase day; missing historical logins are not invented.
     if (ledger.status === 1 && ledger.loginDays.length < data.maxDay && !ledger.loginDays.includes(key)) {
-        ledger.loginDays.push(key)
-        changed = true
+        return { ...ledger, loginDays: [...ledger.loginDays, key] }
     }
+    return ledger
+}
+export function novicePackObservationDue(tables, state, now) {
+    const next = nextEntitlement(catalog(tables), state, now)
+    return next !== undefined && next !== state.mall.novicePack
+}
+export function prepareNovicePack(tables, state, now) {
+    const data = catalog(tables),
+        ledger = nextEntitlement(data, state, now)
+    if (!ledger)
+        return {
+            payload: {
+                id: data.id,
+                group_id: data.groupId,
+                bought: false,
+                login_days: 0,
+                already_fetched: [],
+                status: 0,
+            },
+            changed: false,
+        }
+    const changed = ledger !== state.mall.novicePack
+    if (changed) state.mall.novicePack = ledger
     return {
         payload: {
             id: data.id,

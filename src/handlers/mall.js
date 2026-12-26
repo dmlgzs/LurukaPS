@@ -108,8 +108,8 @@ export function registerMall(on, tables) {
         const dots = mallReddotUpdate(catalog, c.state.mall?.reddots, r, c.now)
         if ((r.diamond_reddot?.length ?? 0) || (r.pay_reddot?.length ?? 0)) {
             c.state.mall = { ...c.state.mall, reddots: dots }
-        }
-        c.pushBefore('SCProtoMallReddotSync', dots)
+            c.pushBefore('SCProtoMallReddotSync', dots)
+        } else c.push('SCProtoMallReddotSync', dots)
         return {}
     })
 }

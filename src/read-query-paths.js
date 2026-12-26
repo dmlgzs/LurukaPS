@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { invokeResourceHandler } from './currency-spending-context.js'
+import { novicePackObservationDue } from './novice-pack.js'
 
 // Audited handler/helper reads, not a name-based classification. Keep writers
 // such as GachaData (initialization/inheritance), GetTrialGroup and technology
@@ -20,6 +21,20 @@ export const readOnlyQueryNames = new Set([
     'CSProtoGachaHistory',
 ])
 export const mailboxQueryNames = new Set(['CSProtoGetMailboxSummary', 'CSProtoListMails', 'CSProtoSyncMailbox'])
+// A list may be the first activity after reset. Keep 18040 and the login-day
+// write together, just as red-dot edits and receipt consumption stay durable.
+export const conditionalMallQueries = new Map([
+    ['CSProtoPlayerMallGetPayGoodsList', novicePackObservationDue],
+    ['CSProtoPlayerMallGetDiamondGoodsList', novicePackObservationDue],
+    [
+        'CSProtoMallReddotSet',
+        (_tables, _state, _now, request) => !!(request.diamond_reddot?.length || request.pay_reddot?.length),
+    ],
+    [
+        'CSProtoGetRechargePopupData',
+        (_tables, state) => !!state.mall?.popupQueue?.length || state.mall?.pendingPopup != null,
+    ],
+])
 
 function mailboxDraft(base) {
     const root = base.mailboxV1
@@ -32,12 +47,14 @@ function mailboxDraft(base) {
 
 export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
     const mailbox = mailboxQueryNames.has(entry.name)
-    if (!mailbox && !readOnlyQueryNames.has(entry.name)) return null
+    const needsMallTransaction = conditionalMallQueries.get(entry.name)
+    if (!mailbox && !needsMallTransaction && !readOnlyQueryNames.has(entry.name)) return null
     const historySource = entry.name === 'CSProtoGachaHistory' && game.store.historySource?.(session.id)
     const basicsOnly =
         entry.name === 'CSProtoPlayerInfo' && game.store.layoutVersion === 5 && !request.dungeon_query_list?.length
     const projection = mailbox && game.store.mailboxSource?.(session.id, entry.name === 'CSProtoSyncMailbox')
     const invoke = (base) => {
+        if (needsMallTransaction?.(game.tables, base, now, request)) return null
         const state = mailbox ? mailboxDraft(base) : base
         if (!state && !historySource && !basicsOnly) return null
         const before = [],

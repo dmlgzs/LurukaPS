@@ -2,7 +2,7 @@
 // Both an online delivery and the client's follow-up query consume the same FIFO.
 export function takeRechargePopup(state) {
     const mall = state.mall,
-        popup = mall?.popupQueue?.shift()
+        popup = mall?.popupQueue?.length ? mall.popupQueue.shift() : undefined
     if (popup != null) return popup
     // This pre-existing single-receipt fallback has no known historical producer.
     // If present, return its exact payload once; otherwise CBT3 keeps querying it.

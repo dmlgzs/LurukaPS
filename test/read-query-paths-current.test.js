@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
-import { readOnlyQueryNames, mailboxQueryNames } from '../src/read-query-paths.js'
+import { readOnlyQueryNames, mailboxQueryNames, conditionalMallQueries } from '../src/read-query-paths.js'
 
 function freeze(value) {
     if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
@@ -64,13 +64,21 @@ test('audited current query routes preserve ordered wire output on frozen pendin
                 ['SCProtoDynamicObjInfosReq', { u32: current.world.map_id }],
                 ['ShopInfoReq', { shop_id: shop }],
                 ['ListShopArrayItems', { shop_ids: [shop] }],
+                ['PlayerMallGetRechargeDiamond', {}],
+                ['PlayerMallGetDiamondGoodsList', { diamond_shop_id: 201 }],
+                ['PlayerMallGetPayGoodsList', { pay_shop_id: 202 }],
+                ['MallReddotSet', {}],
+                ['GetRechargePopupData', {}],
                 ['GachaHistory', { gacha_type: tables.get('gacha')[0].gachaType, cursor: '0', select_num: 1 }],
                 ['GetMailboxSummary', { known_mailbox_version: version }],
                 ['ListMails', { list_type: 1, limit: 1, known_mailbox_version: version }],
                 ['SyncMailbox', { since_version: version, max_deltas: 1 }],
             ]
         const routed = new Set(cases.map(([name]) => protocol.byName.get(name)?.name ?? `CSProto${name}`))
-        assert.deepEqual(routed, new Set([...readOnlyQueryNames, ...mailboxQueryNames]))
+        assert.deepEqual(
+            routed,
+            new Set([...readOnlyQueryNames, ...mailboxQueryNames, ...conditionalMallQueries.keys()]),
+        )
         game.queryReadOptimization = false
         const baseline = cases.map(([name, request]) => wire(call(name, request)))
         game.queryReadOptimization = true

@@ -3,13 +3,27 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 const catalogs = new WeakMap()
+function membershipCounts(shops, field) {
+    const counts = new Map()
+    for (const shop of shops) {
+        const ids = new Set(
+            String(shop[field] ?? '')
+                .split('|')
+                .filter(Boolean)
+                .map(Number),
+        )
+        for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return counts
+}
 function soldOut(tables, state, type, goodsId) {
     let catalog = catalogs.get(tables)
     if (!catalog) {
         catalog = {
             diamond: new Map(tables.get('mall_goods').map((row) => [row.goodsId, row])),
             pay: new Map(tables.get('mall_pay_goods').map((row) => [row.goodsId, row])),
-            shops: tables.get('mall_shop'),
+            diamondShops: membershipCounts(tables.get('mall_shop'), 'goodsList'),
+            payShops: membershipCounts(tables.get('mall_shop'), 'goodsListPurchase'),
         }
         catalogs.set(tables, catalog)
     }
@@ -20,14 +34,8 @@ function soldOut(tables, state, type, goodsId) {
         'Mall prerequisite goods category or reference is invalid',
         ErrorCode.MallConfigError,
     )
-    const memberships = catalog.shops.filter((shop) =>
-        String(isPay ? shop.goodsListPurchase : shop.goodsList)
-            .split('|')
-            .map(Number)
-            .includes(goodsId),
-    )
     ensure(
-        memberships.length === 1,
+        (isPay ? catalog.payShops : catalog.diamondShops).get(goodsId) === 1,
         'Mall prerequisite shop reference is unavailable or ambiguous',
         ErrorCode.MallConfigError,
     )
