@@ -597,7 +597,7 @@ export function registerWorldObjects(on, tables) {
             const exploration = observeRegionalPuzzleExploration(c.tables, c.state, c.now)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
-        settleStoryCampaignScene(c)
+        settleStoryCampaignScene(c, { interaction: true })
         return { objs: output }
     })
 }

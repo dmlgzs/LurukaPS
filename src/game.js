@@ -34,6 +34,7 @@ import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.j
 import { heroView, petView } from './roster-draft.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
+import { storyWaveTimeoutDue, expireStoryWaves } from './story-wave-timeout.js'
 import { crisisRevision, crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { preparePerennialCrops, perennialWaterDue, refreshPerennialWater } from './perennial-crops.js'
 import { prepareDnaTrees, dnaTreesDue, refreshDnaTrees, dnaTreePersistence } from './dna-fruit-trees.js'
@@ -1714,6 +1715,7 @@ export class Game {
                 recoverRetiredAbyssRun(this.tables, state, now)
                 prepareTaskScenes(this.tables, state, { login: true })
                 expireSoloCampaign(this.tables, state, arenaNowMs)
+                expireStoryWaves(state, arenaNowMs)
                 ensureEntrustSceneObjects(this.tables, state, now)
                 recoverSupersededStoryCampaign({
                     tables: this.tables,
@@ -3661,11 +3663,10 @@ export class Game {
         const breakReady = serverBreakDue(current, arenaNowMs)
         const energyReady = !!session?.entered && combatEnergyDue(this.tables, current, arenaNowMs)
         const entrustCorpseReady = !!session?.entered && entrustCorpsesDue(current, arenaNowMs)
-        const soloExpired =
-            !!session?.entered &&
-            session.id === id &&
-            this.abyssTickOwners.get(id) === session &&
-            soloTimeoutDue(this.tables, current, session.receivedAtMs ?? arenaNowMs)
+        const ownsTimer = !!session?.entered && session.id === id && this.abyssTickOwners.get(id) === session
+        const timerAt = session?.receivedAtMs ?? arenaNowMs
+        const soloExpired = ownsTimer && soloTimeoutDue(this.tables, current, timerAt)
+        const waveExpired = ownsTimer && storyWaveTimeoutDue(current, timerAt)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
             currentTransition = current.world.scene_transition,
@@ -3705,6 +3706,7 @@ export class Game {
                 achievementReady ||
                 entrustCorpseReady ||
                 !!soloExpired ||
+                !!waveExpired ||
                 emptyWorkReady ||
                 mountNoFoodReady ||
                 rebornDoorReady ||
@@ -3746,6 +3748,7 @@ export class Game {
             energyReady,
             entrustCorpseReady,
             soloExpired,
+            waveExpired,
             emptyWorkReady,
             mountNoFoodReady,
             rebornDoorReady,
@@ -3809,6 +3812,7 @@ export class Game {
             energyReady,
             entrustCorpseReady,
             soloExpired,
+            waveExpired,
             emptyWorkReady,
             mountNoFoodReady,
             rebornDoorReady,
@@ -3854,6 +3858,8 @@ export class Game {
                         combatSessionId: session.token,
                         push: (name, data) => packets.push(this.packet(name, data)),
                     })
+                if (waveExpired && expireStoryWaves(state, waveExpired))
+                    packets.push(this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state)))
                 if (soloExpired && expireSoloCampaign(this.tables, state, soloExpired))
                     syncEntrust(
                         {

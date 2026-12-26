@@ -2,14 +2,12 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './dirty-rows.js'
 import { sceneModePayload } from './scene-mode.js'
-import { currentTimeoutDeadline } from './current-dungeon-failure.js'
-import timeoutPolicy from '../configs/solo-dungeon-timeout-policy.json' with { type: 'json' }
+import { soloTimeLimitSeconds } from './current-dungeon-failure.js'
 
 // Single-scene commissions and repeat events (scene_mode 28) also
 // consume the campaign mirror via BasePlayTimer.get_nowClockMS.
 const singleScene = (kind) => kind === undefined || kind === 'entrust' || kind === 'repeat'
 const supportsPause = (kind) => singleScene(kind) || kind === 'material' || kind === 'weekly'
-const limits = new WeakMap()
 
 // Cached per actual table row. A 2901 inside an unresolved conjunction
 // does not by itself prove that the dungeon failed.
@@ -31,19 +29,9 @@ export function soloTimeoutDue(tables, state, nowMs) {
     )
         return
     const dungeon = tables.find('dungeon', run.dungeon_id)
-    if (!dungeon) return
-    let entry = limits.get(dungeon)
-    if (!entry || entry.expression !== dungeon.failCondition) {
-        ensure(
-            timeoutPolicy.cutoff === 'server-receipt-at-or-after-deadline',
-            'Invalid solo timeout policy',
-            ErrorCode.GameConfig,
-        )
-        entry = { expression: dungeon.failCondition, seconds: currentTimeoutDeadline(tables, dungeon, 0) }
-        limits.set(dungeon, entry)
-    }
-    if (!entry.seconds) return
-    const deadline = (run.battle_start_time + entry.seconds) * 1000 + (run.campaign_paused_ms ?? 0)
+    const seconds = soloTimeLimitSeconds(tables, dungeon)
+    if (!seconds) return
+    const deadline = (run.battle_start_time + seconds) * 1000 + (run.campaign_paused_ms ?? 0)
     if (nowMs < deadline) return
     const pausedAt =
         run.campaign_pause_at_ms ??

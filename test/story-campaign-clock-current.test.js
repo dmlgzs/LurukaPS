@@ -8,6 +8,101 @@ import { finishStoryClock } from '../src/world-campaign-clock.js'
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 
+test('380 starts only on investigation, excludes pause, rejects the deadline hit and resets on restart', () => {
+    const f = petModelFixture('trial-first-wave-timeout')
+    let now = 1800000000000
+    f.game.clock = () => Math.floor(now / 1000)
+    f.game.arenaClockMs = () => now
+    const tick = () => f.game.tick(f.session.id, f.session)
+    const info = (packets) =>
+        f.protocol.decode(f.protocol.byId.get(9505).rsp, packets.find((p) => p.id === 9505).payload)
+    const pause = (operate) => f.call('GamePause', { operate, game_time: String(now) })
+    const start = () => {
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.pos = { ...s.worldObjects['6501:3'].pos }
+        })
+        f.call('WorldObjInteract', {
+            objs: [{ obj: { obj_id: 3, complete: true, state_data: { step: 1, complete: true } } }],
+        })
+        assert.equal(f.state().storyCampaign.stage_index, 1)
+        assert.equal(f.state().worldObjects['6501:5'].active, true)
+    }
+    try {
+        const task = new TaskGraphs(f.tables).get(400202)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.player.basic_info.lv = 50
+            s.tasks = [
+                {
+                    task_id: 400202,
+                    nodes: [makeNode(task, 6, s)],
+                    finish_nodes: [3],
+                    reward_nodes: [],
+                    client_trace: true,
+                    start_time: 1,
+                },
+            ]
+            s.taskRecords = [{ task_id: 400201, count: 1, time: 1 }]
+            Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10001)))
+        })
+        f.call('CampaignCreate', { group_id: 380, difficulty: 1 })
+        f.call('MapLoadFinish')
+        now += 370000
+        tick()
+        assert.equal(f.state().storyCampaign.status, 2)
+        assert.equal(f.state().storyCampaign.wave_deadline_ms, undefined)
+        start()
+        const run = f.state().storyCampaign
+        assert.equal(run.wave_deadline_ms, now + 360000)
+        now += 350000
+        pause(true)
+        now += 34000
+        tick()
+        assert.equal(f.state().storyCampaign.status, 2)
+        pause(false)
+        now += 9999
+        tick()
+        const s = f.state()
+        assert.equal(s.storyCampaign.status, 2)
+        const target = Object.values(s.combat.entities).find((e) => e.object_id === 5 && e.hp > 0)
+        const hit = () =>
+            f.call('BattleInfoReduce', {
+                base_time: String(now),
+                uint64_dic: [s.player.heros_info.heros[0].guid, target.uuid],
+                battle_info: [
+                    {
+                        hurt_info: {
+                            from_id: '1',
+                            tar_id: '2',
+                            hp_change: -target.hp,
+                            dmg_inc_id: 1,
+                            verify_info: { op_time: '0' },
+                        },
+                    },
+                ],
+            })
+        now++
+        const failed = info(hit())
+        assert.equal(failed.status, 4)
+        assert.equal(failed.end_time, run.wave_deadline_ms / 1000)
+        assert.equal(f.state().storyCampaign.wave_timeout_at_ms, now)
+        assert.deepEqual(f.state().combat.entities, s.combat.entities)
+        assert(!hit().some((p) => p.id === 9505))
+        assert.equal(f.state().storyCampaignClears?.[31720], undefined)
+        f.call('CampaignRestart')
+        assert.equal(f.state().storyCampaign.instance_id, run.instance_id + 1)
+        assert.equal(f.state().storyCampaign.wave_deadline_ms, undefined)
+        f.call('MapLoadFinish')
+        start()
+        now += 361000
+        assert.equal(info(tick()).status, 4)
+        assert.equal(f.state().storyCampaign.wave_timeout_at_ms, now - 1000)
+        assert(!tick().some((p) => p.id === 9505))
+        assert.equal(f.state().storyCampaignClears?.[31720], undefined)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('10082 keeps 9505 on the campaign clock after a delayed end confirmation', () => {
     const tables = new Tables(configuration().tables)
     const run = {

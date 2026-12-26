@@ -1,6 +1,23 @@
 import { parseAchievementExpression as parseConditionExpression } from './achievement-expression.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import timeoutPolicy from '../configs/solo-dungeon-timeout-policy.json' with { type: 'json' }
+
+const limits = new WeakMap()
+export function soloTimeLimitSeconds(tables, dungeon) {
+    if (!dungeon) return
+    let entry = limits.get(dungeon)
+    if (!entry || entry.expression !== dungeon.failCondition) {
+        ensure(
+            timeoutPolicy.cutoff === 'server-receipt-at-or-after-deadline',
+            'Invalid solo timeout policy',
+            ErrorCode.GameConfig,
+        )
+        entry = { expression: dungeon.failCondition, seconds: currentTimeoutDeadline(tables, dungeon, 0) }
+        limits.set(dungeon, entry)
+    }
+    return entry.seconds
+}
 
 const warned = new WeakMap(),
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff

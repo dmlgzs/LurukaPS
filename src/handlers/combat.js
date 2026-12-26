@@ -94,7 +94,7 @@ import { playerDamageSourceMatcher } from '../damage-owner.js'
 import { advanceEntrustCombat, syncEntrust } from './entrust.js'
 import { expireSoloCampaign } from '../material-campaign-clock.js'
 import { entrustDamageSnapshot } from '../entrust.js'
-import { settleStoryCampaignScene } from './story-campaign.js'
+import { expireStoryWaveRequest, settleStoryCampaignScene } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat } from '../cult-trial.js'
 import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
@@ -1204,6 +1204,13 @@ export function registerCombat(on) {
         }
     }
     on('BattleInfoReduce', (c, r) => {
+        const story = c.state.storyCampaign
+        if (
+            story?.wave_deadline_ms &&
+            story.map_id === c.state.world.map_id &&
+            (story.status === 4 || expireStoryWaveRequest(c))
+        )
+            return {}
         if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)
             return c.sharedTeamRuns.reduceBattle(c, r, reduceBattleInfo)
         const run = c.state.entrust?.run
