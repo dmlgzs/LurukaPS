@@ -1,4 +1,4 @@
-import { editHero, editHeroes } from '../roster-draft.js'
+import { editHero, editHeroes, heroView } from '../roster-draft.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { ownedEntity, patchEntity } from '../request-entities.js'
 import { requestStateWrite } from '../request-writes.js'
@@ -32,6 +32,13 @@ function ownedHero(state, id) {
     const result = editHero(state, String(id))
     ensure(result, 'Hero not owned', ErrorCode.HeroNotExist)
     return result
+}
+// Battle attributes resolve the spirit through the hero's wguid. Inventory
+// changes are emitted separately and never require an entire player snapshot.
+function refreshSoulOwners(c, item) {
+    const owners = new Set()
+    for (const hero of heroView(c.state)) if (hero.wguid === item.guid) owners.add(hero.guid)
+    if (owners.size) c.heroGrowth = { owners, attributesChanged: true, skipHeroProfile: true }
 }
 function takeOff(state, ornament) {
     editHeroes(
@@ -140,9 +147,7 @@ export function registerHeroEquipment(on, publishEquipment) {
             (item) => !plan.consumed.has(item.guid),
         )
         plan.target.advance = plan.advance
-        const before = { ...c, push: c.pushBefore }
-        syncPlayer(before, { soulessence_infos: { soulessences: [plan.target], del_pos: [...plan.consumed] } })
-        syncBattle(before)
+        refreshSoulOwners(c, plan.target)
         return { rewards: [] }
     })
     on('RankUpSoulEssence', (c, r) => {
@@ -169,7 +174,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         markAchievementSource(c.state, 'hero-rank')
         hero.hero_rank = next.rank
         hero.rune_ids = Array(next.slots).fill(0)
-        c.heroGrowth = { guid: hero.guid, attributesChanged: true }
+        c.heroGrowth = { owners: new Set([hero.guid]), attributesChanged: true }
         return { atrrs: next.attrs, skills: [] }
     })
     on('GradeUpHero', (c, r) => {
@@ -179,7 +184,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         spend(c.state, next.costs, 0, c.now)
         const rewards = grantRewards(c.tables, c.state, parseRewards(next.reward))
         hero.hero_grade = next.grade
-        c.heroGrowth = { guid: hero.guid, attributesChanged: true }
+        c.heroGrowth = { owners: new Set([hero.guid]), attributesChanged: true }
         return { rewards, src: rewardSource(c.tables, 'heroGradeUpgrade') }
     })
     on('LvUpSkill', (c, r) => {
@@ -196,7 +201,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         spend(c.state, bag, upgrade.gold, c.now)
         upgrade.levels[upgrade.slot] = upgrade.nextLevel
         hero.system_skill_levels = upgrade.levels
-        c.heroGrowth = { guid: hero.guid, attributesChanged: true, skillsOnly: true }
+        c.heroGrowth = { owners: new Set([hero.guid]), attributesChanged: true, skillsOnly: true }
         return {}
     })
     on('HeroRankReward', (c, r) => {
@@ -526,7 +531,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         }
         spend(c.state, bag, 0, c.now)
         for (const slot of fresh) h.rune_ids[slot] = runes[slot].id
-        c.heroGrowth = { guid: h.guid, attributesChanged: true }
+        c.heroGrowth = { owners: new Set([h.guid]), attributesChanged: true }
         const system = String(c.tables.find('hero', h.conf_id).skillSystem).split('|').map(Number)
         return {
             atrrs: [...attrs].map(([attr_id, attr_val]) => ({ attr_id, attr_val })),
@@ -623,8 +628,10 @@ export function registerHeroEquipment(on, publishEquipment) {
         }
         ensure(Number.isSafeInteger(added) && added > 0 && Number.isSafeInteger(gold), 'Invalid soul experience total')
         spend(c.state, bag, gold, c.now)
-        retainSoulessenceAcquisitions(c.state)
-        c.state.player.soulessence_infos.soulessences = all.filter((x) => !used.has(x.guid))
+        if (used.size) {
+            retainSoulessenceAcquisitions(c.state)
+            c.state.player.soulessence_infos.soulessences = all.filter((x) => !used.has(x.guid))
+        }
         const previousLevel = target.lv
         const total = current.exp_all + target.exp + added
         const next = levels.filter((x) => x.lv <= cap && x.exp_all <= total).at(-1)
@@ -634,14 +641,7 @@ export function registerHeroEquipment(on, publishEquipment) {
         target.exp = total - next.exp_all
         ensure(Number.isSafeInteger(target.exp) && target.exp <= 0xffffffff, 'Soul experience overflow')
         recordLevelUpSuccess(c.state, 'soul', target, previousLevel, next.lv)
-        syncPlayer(
-            { ...c, push: c.pushBefore },
-            {
-                ...c.state.player,
-                soulessence_infos: { ...c.state.player.soulessence_infos, del_pos: [...used] },
-            },
-        )
-        syncBattle({ ...c, push: c.pushBefore })
+        if (next.lv !== previousLevel) refreshSoulOwners(c, target)
         return { rewards: [] }
     })
 }

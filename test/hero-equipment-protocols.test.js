@@ -332,6 +332,11 @@ test('logged soul XP item consumes the table XP and gold, rejects self/locked fo
         )
         assert.equal(f.state().player.basic_info.gold, before - 20)
         assert.equal(packets.at(-1).id, 6047)
+        assert(
+            !packets.some((packet) => [10006, 10009].includes(packet.id)),
+            'an unworn soul cannot change combat actors',
+        )
+        assert.equal(packets.filter((packet) => packet.id === 5008).length, 1)
         assert.ok(packets.slice(0, -1).some((x) => x.id === p.byName.get('CSProtoSyncPlayerData').id))
         assert.throws(() => f.call('ComposeSoulEssence', { guid: f.guid(10044), costs: [f.guid(10044)] }), /self soul/)
         assert.throws(

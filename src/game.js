@@ -3183,14 +3183,15 @@ export class Game {
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
                 if (context.battleHeroUpdates) playerDelta.heros_info = { heros: context.battleHeroUpdates }
-                if (context.heroGrowth) {
-                    const { guid } = context.heroGrowth
-                    const hero = findActor(heroView(state), guid)
-                    ensure(hero, 'Missing upgraded hero', ErrorCode.HeroNotExist)
-                    const battle = readDraftField(readDraftBranch(state.player, 'heros_info'), 'battle_infos').find(
-                        (row) => row.hero_id === guid,
-                    )
-                    playerDelta.heros_info = { heros: [hero], ...(battle ? { battle_infos: [battle] } : {}) }
+                if (context.heroGrowth && !context.heroGrowth.skipHeroProfile) {
+                    const { owners } = context.heroGrowth
+                    const heros = heroView(state).filter((hero) => owners.has(hero.guid))
+                    ensure(heros.length === owners.size, 'Missing upgraded hero', ErrorCode.HeroNotExist)
+                    const battle_infos = readDraftField(
+                        readDraftBranch(state.player, 'heros_info'),
+                        'battle_infos',
+                    ).filter((row) => owners.has(row.hero_id))
+                    playerDelta.heros_info = { heros, battle_infos }
                 }
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {

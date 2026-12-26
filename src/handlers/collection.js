@@ -203,12 +203,16 @@ export function registerCollection(on) {
         const h = hero(c.state, r.hero_id)
         const es = c.state.player.soulessence_infos.soulessences
         const e = r.guid ? es.find((e) => e.guid === r.guid) : null
-        ensure(!r.guid || e, 'Soul essence not owned')
+        ensure(!r.guid || e, 'Soul essence not owned', ErrorCode.SoulEssenceNotExist)
+        const owners = new Set([h.guid])
         for (const x of es) if (x.wear_hero === h.guid) x.wear_hero = '0'
         editHeroes(
             c.state,
             (x) => e && x.wguid === e.guid,
-            (x) => (x.wguid = 0),
+            (x) => {
+                owners.add(x.guid)
+                x.wguid = 0
+            },
         )
         h.wguid = e?.guid || 0
         if (e) e.wear_hero = h.guid
@@ -216,7 +220,7 @@ export function registerCollection(on) {
         // Current SoulEssenceManager's successful6046 callback refreshes its
         // page immediately. Publish both hero ownership and battle attributes
         // before that callback, as accessory equipment already does.
-        syncEquipment({ ...c, push: c.pushBefore })
+        c.heroGrowth = { owners, attributesChanged: true }
         return {}
     })
     on('SetLockSoulEssence', (c, r) => {

@@ -149,7 +149,7 @@ export function registerProgression(on) {
             recordLevelUpSuccess(c.state, 'hero', entity, previousLevel, result.level)
             // HeroManager reads the updated hero and materials in the same
             // success callback. Game combines both in the settled 5008.
-            c.heroGrowth = { guid: entity.guid, attributesChanged: result.level > previousLevel }
+            c.heroGrowth = { owners: new Set([entity.guid]), attributesChanged: result.level > previousLevel }
             return { rewards: [] }
         })
 }
