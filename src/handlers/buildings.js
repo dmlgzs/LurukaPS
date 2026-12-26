@@ -7,6 +7,7 @@ import { detachDisplayedPet, displayedPetGuid } from '../home-pet-show-state.js'
 import { syncBattle } from '../battle.js'
 import { homeBuildingLevel, selectHomeBuildingLevel } from '../home-building-levels.js'
 import { ErrorCode } from '../error-codes.js'
+import { syncElementStorage } from '../element-storage.js'
 function inactive(build) {
     return (
         build.status === 1 &&
@@ -64,6 +65,7 @@ export function registerBuildingPlacement(on, tables) {
         ensureHomeFarmHouses(tables, c.state)
         ensureHomeDormitories(tables, c.state)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
+        if (group.type === 17) syncElementStorage(tables, c.state)
         if (group.type === 65) syncBattle({ ...c, tables, push: c.pushBefore })
         // The direct6105 ACK bypasses the home6102 presenter. Apply the same
         // resolved level without rewriting a legacy instance just to reply.
@@ -78,7 +80,7 @@ export function registerBuildingPlacement(on, tables) {
         ensure(inactive(build), 'Building is busy')
         const config = tables.find('home_building', build.build_id),
             group = tables.get('home_building_group').find((g) => g.groupId === config.groupId)
-        ensure(group?.isStorable === 1, 'Building cannot be stored')
+        ensure(group?.isStorable === 1, 'Building cannot be stored', ErrorCode.HomeBuildCannotUnlocate)
         ensure(activeDormVisit(tables, c.state)?.build_guid !== build.guid, 'Cannot store the dormitory being visited')
         const inventory = home.inventory.find((x) => x.build_id === build.build_id)
         ensure(inventory && inventory.used_num > 0, 'Invalid building inventory')
@@ -98,6 +100,7 @@ export function registerBuildingPlacement(on, tables) {
         }
         delete stored.locate
         home.storedBuilds.push(stored)
+        if (group.type === 17) syncElementStorage(tables, c.state)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return {}
     })

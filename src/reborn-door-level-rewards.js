@@ -1,6 +1,7 @@
 import { parseRewards, grantRewards } from './rewards.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { levelDropCapacity } from './element-storage.js'
 
 const upperBounds = new WeakMap(),
     uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -67,7 +68,7 @@ export function grantRebornDoorLevelRewards(c, pack, level, catalogue) {
             ErrorCode.GameConfig,
         )
         const held = BigInt(attrs[0]?.attr_val ?? '0'),
-            available = BigInt(currency.holdLimit) - held,
+            available = levelDropCapacity(c.tables, currency, attrs[0]) - held,
             amount = available <= 0n ? 0 : Number(available < BigInt(item.itemnum) ? available : BigInt(item.itemnum))
         // LOCAL cap timing: accept the real kill, credit only available space,
         // preserve an old over-cap balance and never fabricate a later claim.

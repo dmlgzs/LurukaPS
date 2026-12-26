@@ -274,6 +274,7 @@ import { repairCharacterCreationMarker } from './character-creation.js'
 import { reconcileFormationPets } from './formation-pets.js'
 import { repairPetModelBindings } from './pet-model-eligibility.js'
 import { syncCurrencyMirrors, restoreMissingStamina, syncLinkPower } from './currency.js'
+import { syncElementStorage } from './element-storage.js'
 import { registerGacha } from './handlers/gacha.js'
 import {
     registerTrialGroups,
@@ -1821,6 +1822,7 @@ export class Game {
                 ensureHome(this.tables, state)
                 ensureHomeCanteens(this.tables, state)
                 ensureHomeFarmHouses(this.tables, state)
+                syncElementStorage(this.tables, state)
                 prepareCropOutcomes(this.tables, state, this.rng)
                 preparePerennialCrops(this.tables, state, now)
                 yield
