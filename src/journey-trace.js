@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { guidedConditionValue } from './guided-conditions.js'
-import { journeyModel, journeyLedger, journeyUnlocked, observeJourney, publishJourney } from './journey.js'
+import { journeyModel, journeyLedger, journeyUnlocked, observeJourney } from './journey.js'
 
 export function setJourneyTrace(c, r) {
     const model = journeyModel(c.tables),
@@ -16,10 +16,11 @@ export function setJourneyTrace(c, r) {
         'Invalid journey trace request',
         ErrorCode.InvalidArgument,
     )
+    // Publish once in notifyJourney, after automatic task acceptance.
+    c.previousJourneyTrace = ledger.traceId
     if (!isTrace) {
         // A stale cancel must not cancel a more recently selected card.
         if (!journeyId || journeyId === ledger.traceId) ledger.traceId = 0
-        publishJourney(c)
         return {}
     }
     const target = model.byTarget.get(journeyId),
@@ -49,6 +50,5 @@ export function setJourneyTrace(c, r) {
     }
     ensure(ledger.traceId !== target.id, 'Journey card is already traced', ErrorCode.JourneyTraceIsSame)
     ledger.traceId = target.id
-    publishJourney(c)
     return {}
 }

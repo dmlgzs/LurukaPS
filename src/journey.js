@@ -2,7 +2,7 @@ import { petView } from './roster-draft.js'
 import { readDraftField } from './query-draft.js'
 import { requestProgressWrite } from './request-writes.js'
 import { petFruitUseFacts, petFruitUseRule, petFruitUseValue } from './pet-fruit-use-progress.js'
-import { observeRows, writableRows, sealProgressRows } from './dirty-rows.js'
+import { observeRows, writableRows, sealProgressRows, readDraftBranch } from './dirty-rows.js'
 import { mutationChoiceRule, mutationChoiceValue, mutationChoiceRevision } from './mutation-choice-progress.js'
 import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-progress.js'
 import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
@@ -488,12 +488,12 @@ function sourceFacts(model, state, now) {
     ].join(',')
     return { completed, nodes, entrusts, level, homeLevel, reputations, systems, activeTasks, times, key }
 }
-function syncKey(ledger, facts) {
+function syncKey(ledger, facts, trace = ledger.traceId) {
     return [
         facts.key,
         ledger.targetRevision,
         ledger.claimRevision,
-        ledger.traceId,
+        trace,
         ledger.pointMask,
         ledger.windowShow,
         ledger.unlockRevision,
@@ -697,7 +697,7 @@ export function journeySnapshot(tables, state, now, facts) {
     ledger.sourceSignature = syncKey(ledger, resolver.facts)
     return snapshot
 }
-export const journeyVisibility = (state) => readDraftField(state, 'journey')?.visibleTaskIds
+export const journeyVisibility = (state) => readDraftField(readDraftBranch(state, 'journey'), 'visibleTaskIds')
 
 // A single request may rebuild 11880 after a system unlock. Compare the
 // final projection with the pre-transaction baseline, not intermediate views.
@@ -858,6 +858,18 @@ export function journeyPeriod(tables, now) {
     const times = [...journeyModel(tables).timeFacts(now).values()]
     return `${activeAbyssRotation(abyssTables(tables), now)?.id}:${times.map(Number).join('')}`
 }
+function publishTraceOnly(c, model, ledger) {
+    const facts = sourceFacts(model, c.state, c.now)
+    if (ledger.sourceSignature !== syncKey(ledger, facts, c.previousJourneyTrace)) return false
+    c.stageProjection?.('journey.facts', facts)
+    if (ledger.traceId !== c.previousJourneyTrace) {
+        // ReceiveJourneySync checks proto2 presence, including explicit zero on cancel.
+        c.pushBefore('SCProtoJourneySync', { trace_id: ledger.traceId })
+        // The observer reads a projection. Update the writable header only.
+        journeyLedger(c.state).sourceSignature = syncKey(ledger, facts)
+    }
+    return true
+}
 export function notifyJourney(c, protocolName) {
     const model = journeyModel(c.tables)
     const saved = readDraftField(c.state, 'journey'),
@@ -918,7 +930,15 @@ export function notifyJourney(c, protocolName) {
         const unlockChanged =
             ledger.observedSources?.activeTasks !== revisions.activeTasks ||
             ledger.observedSources?.conditionTimes !== revisions.conditionTimes
-        if (!kinds.length && !/Journey/.test(protocolName) && !unlockChanged) return
+        if (!kinds.length && !unlockChanged) {
+            if (!/Journey/.test(protocolName)) return
+            if (
+                protocolName === 'CSProtoJourneyClientTrace' &&
+                c.previousJourneyTrace !== undefined &&
+                publishTraceOnly(c, model, ledger)
+            )
+                return
+        }
         observeJourney(c.tables, c.state, /Journey|GM/.test(protocolName) ? model.supportedKinds : kinds, c.now)
     }
     // Lifetime migration may initialize the chest aggregate during evaluation.
@@ -945,12 +965,10 @@ export function notifyCrisisJourney(c) {
     ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
 }
 export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.state, c.now)) {
-    const model = journeyModel(c.tables),
-        ledger = journeyLedger(c.state)
+    const ledger = journeyLedger(c.state)
     c.stageProjection?.('journey.facts', facts)
     if (ledger.sourceSignature === syncKey(ledger, facts)) return
-    const snapshot = journeySnapshot(c.tables, c.state, c.now, facts)
-    c.pushBefore('SCProtoJourneySync', snapshot)
+    c.pushBefore('SCProtoJourneySync', journeySnapshot(c.tables, c.state, c.now, facts))
 }
 export function selectedJourneySnapshot(c, facts = c.readProjection?.('journey.facts')) {
     facts ??= sourceFacts(journeyModel(c.tables), c.state, c.now)
