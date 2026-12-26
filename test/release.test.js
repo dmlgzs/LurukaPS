@@ -60,6 +60,60 @@ test('pet release returns configured experience materials and deletion precedes 
         store.close()
     }
 })
+test('6512 pays current color and star-color rewards even after daily XP runs out, atomically and once', () => {
+    const { store, session, call } = setup(5)
+    const encode = p.encode
+    const sand = (player) => BigInt(player.attr_infos.attrs.find((row) => row.attr_id === 150)?.attr_val ?? 0)
+    try {
+        const ids = store.transact(session.id, 0, (s) => {
+            const rows = grantRewards(t, s, [{ itemtype: 5, itemid: 500002, itemnum: 3 }])
+            const colors = [
+                { color: 1, special: 3 },
+                { colorful: t.get('pet_color')[0].starcolorId, special: 4 },
+                { special: 2 },
+            ]
+            rows.forEach((row, i) =>
+                Object.assign(
+                    s.pets.find((pet) => pet.guid === row.guid),
+                    colors[i],
+                    { is_lock: false },
+                ),
+            )
+            s.releaseLedgers = { pet: { ...releaseLedger(s, 'pet', 1800000000), count: 30 } }
+            return rows.map((row) => row.guid)
+        })
+        const before = store.load(session.id)
+        const release = () => call('DelPet', { pet_list: ids })
+        p.encode = function (type, data, ...rest) {
+            if (type === this.byId.get(6512).rsp && data.rewards?.some((row) => row.itemid === 150))
+                throw Error('release-ack-failure')
+            return encode.call(this, type, data, ...rest)
+        }
+        assert.throws(release, /release-ack-failure/)
+        p.encode = encode
+        assert.deepEqual(store.load(session.id), before)
+        const packets = release()
+        const reply = p.decode('Rewards', packets.find((row) => row.id === 6512).payload)
+        assert.deepEqual(
+            reply.rewards.map((row) => [row.itemtype, row.itemid, row.itemnum]),
+            [[10, 150, 400]],
+        )
+        const after = store.load(session.id)
+        assert.equal(sand(after.state.player) - sand(before.state.player), 400n)
+        assert.equal(after.state.releaseLedgers.pet.count, 30)
+        const attrs = packets
+            .filter((row) => row.id === 5008)
+            .flatMap((row) => p.decode(p.byId.get(5008).rsp, row.payload).attr_infos?.attrs ?? [])
+        assert.equal(BigInt(attrs.find((row) => row.attr_id === 150).attr_val), sand(after.state.player))
+        assert(!after.state.pets.some((pet) => ids.includes(pet.guid)))
+        assert.throws(release, { code: ErrorCode.PetNotExist })
+        assert.deepEqual(store.load(session.id), after)
+    } finally {
+        p.encode = encode
+        store.close()
+    }
+})
+
 test('daily bonus caps at 30 eligible releases and resets on a new server day', () => {
     const { store, session, call, advance } = setup()
     try {

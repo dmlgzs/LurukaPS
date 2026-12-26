@@ -4,6 +4,7 @@ import { petInActiveNpcDuel } from '../npc-kibo-duel.js'
 import { ensure } from './common.js'
 import { grantRewards } from '../rewards.js'
 import { petReleaseRewards, releaseBonus } from '../pet-release.js'
+import { batchReleaseColorRewards } from '../pet-release-colors.js'
 import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
 import { cancelRemovedMutationPet } from '../pet-mutation-state.js'
@@ -17,40 +18,56 @@ export function registerRelease(on, tables) {
         unique(r.pet_list)
         const pets = r.pet_list.map((id) => {
             const pet = c.state.pets.find((p) => p.guid === id)
-            ensure(pet, 'Pet not owned')
+            ensure(pet, 'Pet not owned', ErrorCode.PetNotExist)
             ensurePetNotInKiboTour(c.state, pet.guid)
             ensure(!petInActiveNpcDuel(c.state, pet.guid), 'Pet is in the active duel roster', ErrorCode.PetInBattle)
             const config = tables.find('pet', pet.config_id)
-            ensure(config?.isRelease === 1 && !pet.can_not_release, 'Pet cannot be released')
-            ensure(!pet.is_lock, 'Pet is locked')
+            ensure(config, 'Pet configuration missing', ErrorCode.PetConfNotExist)
+            ensure(config.isRelease === 1 && !pet.can_not_release, 'Pet cannot be released', ErrorCode.PetCanNotRelease)
+            ensure(!pet.is_lock, 'Pet is locked', ErrorCode.PetIsLock)
             ensure(
                 (!pet.hero_id || pet.hero_id === '0') &&
                     !c.state.player.heros_info.heros.some((h) => h.pet_id === pet.guid),
                 'Pet is equipped',
+                ErrorCode.PetInHero,
             )
-            ensure(!pet.roulette_pos && String(c.state.world.mount) !== pet.guid, 'Pet is assigned as a mount')
+            ensure(
+                !pet.roulette_pos && String(c.state.world.mount) !== pet.guid,
+                'Pet is assigned as a mount',
+                ErrorCode.PetInRoultte,
+            )
             ensure(
                 !pet.work_status &&
                     !pet.work_build &&
                     !pet.station_lock &&
                     !c.state.home?.builds.some((b) => b.station_pet_guid === pet.guid),
                 'Pet is stationed',
+                ErrorCode.PetIsWorking,
             )
             return pet
         })
         const ledger = releaseLedger(c.state, 'pet', c.now, hour),
-            rewards = []
+            rewards = new Map()
+        const merge = (rows) => {
+            for (const row of rows) {
+                const key = row.itemtype + ':' + row.itemid
+                const existing = rewards.get(key)
+                if (existing) existing.itemnum += row.itemnum
+                else rewards.set(key, { ...row })
+            }
+        }
         let eligible = 0
         for (const pet of pets) {
             const result = petReleaseRewards(tables, pet)
-            rewards.push(...result.rewards)
+            merge(result.rewards)
             if (result.bonusEligible) eligible++
         }
-        rewards.push(...releaseBonus(tables, 'pet', ledger, eligible))
+        merge(batchReleaseColorRewards(tables, pets))
+        merge(releaseBonus(tables, 'pet', ledger, eligible))
         // Migrate surviving trained instances before removal on a legacy
         // account's first request; already recorded attainments remain intact.
         initializePetStarSoulProgress(tables, c.state)
-        const granted = grantRewards(tables, c.state, rewards)
+        const granted = grantRewards(tables, c.state, [...rewards.values()])
         const ids = new Set(r.pet_list)
         for (const id of ids) if (detachDisplayedPet(c, id)) c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
         c.state.pets = c.state.pets.filter((p) => !ids.has(p.guid))
