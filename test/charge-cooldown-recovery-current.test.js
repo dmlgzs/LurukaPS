@@ -92,6 +92,16 @@ test('charged11100 keeps the first recharge phase and restores0/1/full through w
         const pending = f.state()
         assert(f.store.pending.has(pending.player.basic_info.id))
         assert(pending.combat.heroCooldowns.pending_charges[guid])
+        const unrelated = {
+            attribute_list: {
+                infos: [
+                    { uuid: '1', attributes: [{ key: 1, i32_value: 1 }] },
+                    { uuid: guid, attributes: [] },
+                ],
+            },
+        }
+        assert.equal(row(f.call('StateUpdate', unrelated)), undefined)
+        assert(f.state().combat.heroCooldowns.pending_charges[guid])
         assert.throws(
             () =>
                 f.call('StateUpdate', {
@@ -105,6 +115,7 @@ test('charged11100 keeps the first recharge phase and restores0/1/full through w
             'rejected movement must not consume the queued recovery',
         )
         assert.equal(row(f.call('StateUpdate', report)).segment, max - 1)
+        assert.equal(f.state().combat.heroCooldowns.pending_charges, undefined)
         assert.equal(row(f.call('StateUpdate', report)), undefined)
         const before = structuredClone(f.state()),
             encode = f.protocol.encode

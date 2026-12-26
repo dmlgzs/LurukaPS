@@ -1,7 +1,8 @@
 import { readDraftField } from './dirty-rows.js'
 import { matchesHeroSkillEvidence } from './hero-skill-evidence.js'
 import { heroSkillSlotBindings, petSkillSlotBindings } from './battle.js'
-import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { readFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { findActor } from './roster-index.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
 import { sceneModePayload } from './scene-mode.js'
 import { boundedSet } from './combat-state.js'
@@ -73,7 +74,7 @@ export function recordHeroCooldown(c, hero, request, proof) {
 
 export function recordPetCooldown(c, pet, request) {
     if (!pet || c.state.sharedTeamRun || c.state.combat?.npcDuel) return false
-    const manager = activeFormationManager(c.state),
+    const manager = readFormationManager(c.state),
         group = manager?.groups.find((g) => g.id === manager.cur_group)
     if (!group?.heros.some((slot) => slot.pet_id === pet.guid && slot.hero_id !== '0')) return false
     const slots = petBindings(c, pet)?.get(request.skill?.skill_id)
@@ -228,11 +229,24 @@ export function publishHeroCooldowns(c) {
 
 // Hero11904 and post-initialization attribute watchers are native warm signals.
 // Never compensate a cold snapshot by adding one: warm10800 consumes it as-is.
-export function publishReadyChargeCooldowns(c, ids, pendingOnly = false) {
-    const saved = ledger(c)
-    if (!saved) return 0
-    const ready = new Set([...ids].map(String).filter((id) => !pendingOnly || saved.pending_charges?.[id]))
+export function publishReadyChargeCooldowns(c, ids) {
+    const ready = ids instanceof Set ? ids : new Set([...ids].map(String))
     return ready.size ? publishCooldowns(c, ready) : 0
+}
+
+// The movement draft must detach combat iff a watcher can consume a notice.
+// Ordinary movement and unrelated attribute updates never open the ledger.
+export function pendingChargeActors(state, request) {
+    const infos = request.attribute_list?.infos
+    if (!infos?.length || (request.move_msg && request.move_msg.map_id !== state.world.map_id)) return
+    const pending = state.combat?.heroCooldowns?.pending_charges
+    if (!pending || state.combat.map_id !== state.world.map_id || state.sharedTeamRun || state.combat.npcDuel) return
+    let actors
+    for (let i = 0; i < Math.min(infos.length, 256); i++) {
+        const info = infos[i]
+        if (info.attributes?.length && pending[info.uuid] === true) (actors ??= new Set()).add(String(info.uuid))
+    }
+    return actors
 }
 
 function publishCooldowns(c, readyActors) {
@@ -241,19 +255,18 @@ function publishCooldowns(c, readyActors) {
     if (!saved) return 0
     const nowMs = c.arena_now_ms ?? c.now * 1000
     ensure(uint(nowMs), 'Hero cooldown sync anchor is malformed', ErrorCode.GameConfig)
-    const manager = activeFormationManager(c.state),
+    const manager = readFormationManager(c.state),
         group = manager?.groups.find((g) => g.id === manager.cur_group),
-        known = new Map([...heroView(c.state), ...temporaryHeroes(c.state)].map((h) => [h.guid, h])),
-        pets = new Map([...petView(c.state), ...temporaryPets(c.state)].map((pet) => [pet.guid, pet])),
         shift = saved.paused_at_ms === undefined ? 0n : BigInt(Math.max(0, nowMs - saved.paused_at_ms))
-    const pending = { ...saved.pending_charges }
+    let pending
     let count = 0
     for (const guid of new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))) {
         if (readyActors && !readyActors.has(guid)) continue
-        if (!saved.actors[guid] || (!known.has(guid) && !pets.has(guid))) continue
-        const bindings = known.has(guid)
-            ? heroSkillSlotBindings(c.tables, c.state, known.get(guid))
-            : petBindings(c, pets.get(guid))
+        if (!saved.actors[guid]) continue
+        const hero = findActor(temporaryHeroes(c.state), guid) ?? findActor(heroView(c.state), guid)
+        const pet = hero ? undefined : (findActor(temporaryPets(c.state), guid) ?? findActor(petView(c.state), guid))
+        if (!hero && !pet) continue
+        const bindings = hero ? heroSkillSlotBindings(c.tables, c.state, hero) : petBindings(c, pet)
         if (!bindings) continue
         const skill_info = []
         for (const value of Object.values(saved.actors[guid])) {
@@ -268,7 +281,8 @@ function publishCooldowns(c, readyActors) {
             )
                 continue
             if (charged && !readyActors) {
-                boundedSet(pending, guid, true, 64)
+                if (!(pending ?? saved.pending_charges)?.[guid])
+                    boundedSet((pending ??= { ...saved.pending_charges }), guid, true, 64)
                 continue
             }
             const end = BigInt(current.cd_time_p),
@@ -293,9 +307,16 @@ function publishCooldowns(c, readyActors) {
             c.push('CSProtoSkillChgNtf', { guid, force_flush: false, skill_info })
             count++
         }
-        if (readyActors) delete pending[guid]
+        if (readyActors && saved.pending_charges?.[guid]) {
+            pending ??= { ...saved.pending_charges }
+            delete pending[guid]
+        }
     }
-    if (JSON.stringify(pending) !== JSON.stringify(saved.pending_charges ?? {}))
-        c.state.combat.heroCooldowns = { ...saved, pending_charges: pending }
+    if (pending) {
+        const next = { ...saved }
+        if (Object.keys(pending).length) next.pending_charges = pending
+        else delete next.pending_charges
+        c.state.combat.heroCooldowns = next
+    }
     return count
 }

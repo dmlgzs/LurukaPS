@@ -3,6 +3,7 @@ import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { addedRows, hasNewRow, removedIds } from './roster-delta.js'
 import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
+import { pendingChargeActors } from './hero-cooldowns.js'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
 import { markBorrowedState } from './borrowed-state.js'
 import { BattleResident } from './battle-resident.js'
@@ -737,8 +738,7 @@ function forkCombatNotice(base, lazy = false) {
 function forkMovement(base, request) {
     const draft = { ...base, world: { ...base.world, pos: { ...base.world.pos } } }
     // Attribute readiness may consume a charge notice before movement is validated.
-    if (request.attribute_list?.infos?.length && base.combat?.heroCooldowns?.pending_charges)
-        draft.combat = forkCombatJournal(base.combat, true)
+    if (pendingChargeActors(base, request)) draft.combat = forkCombatJournal(base.combat, true)
     return draft
 }
 // StateUpdate replaces these roots when it also publishes a cooldown,
