@@ -61,6 +61,31 @@ test('6220 and 6228 chart the preceding seven business days and recover an exact
         f.close()
     }
 })
+test('6220 projects the entire pre-reset day when the last of several manual sales was before reset', () => {
+    const f = homeOrderFixture('early-sales-report', ':memory:', { now: 1798315201 })
+    try {
+        const entry = { history_time: 1798315200, profit: 170410, settle_num: 1160, extra_num: 0 }
+        f.edit((s) => {
+            s.homeExchange = {
+                history: [entry],
+                box: [],
+                settlementReceipt: { kind: 'manual', day: 20814, time: 1798314464, principal: 37, extra: 0 },
+            }
+        })
+        const report = () =>
+            f.protocol.decode(
+                f.protocol.byId.get(6220).rsp,
+                f.call('CSHistoryReport').find((p) => p.id === 6220).payload,
+            ).info
+        assert.deepEqual(report().at(-1), { ...entry, history_time: 1798214400 })
+        f.edit((s) => {
+            s.homeExchange.settlementReceipt.time = 1798315201
+        })
+        assert.equal(report().at(-1).profit, 0)
+    } finally {
+        f.close()
+    }
+})
 test('6220 returns a genuine empty report for an account without exchange activity', () => {
     const f = fixture()
     try {

@@ -657,10 +657,11 @@ function priorEarlySale(exchange, resetHour) {
         !(receipt.principal > 0)
     )
         return
-    // A legacy receipt did not record quantity. Only an exact whole-row
-    // match proves the number of units. Do not infer it from inventory.
+    // Each settlement replaces the receipt. If the LAST one was before the
+    // reset, all sales on that calendar day were early. Scheduled batches
+    // belong to an earlier shipping day. Never split an ambiguous mixed day.
     const row = exchange.history?.find((row) => row.history_time === midnight(receipt.day) + resetHour * 3600)
-    if (row && row.profit === receipt.principal && row.extra_num === 0 && row.settle_num > 0)
+    if (row && row.profit >= receipt.principal && row.extra_num === 0 && row.settle_num > 0)
         return { day: receipt.day, profit: row.profit, settle_num: row.settle_num }
 }
 
