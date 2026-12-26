@@ -124,6 +124,19 @@ test('current map enemies310369/311145 resolve exact customized IDs and retain o
     for (const source of customized) {
         const f = fixture('source-' + source.enemy, source.map, source.object)
         try {
+            // The starter story group is hidden until its task activates it.
+            // Exercise the current visibility guard before the isolated active fixture.
+            if (f.row.initStatus === 1) {
+                assert.deepEqual(f.query().pets, [])
+                f.store.transact(f.session.id, 0, (s) => {
+                    s.worldObjects[source.map + ':' + source.object] = {
+                        obj_id: source.object,
+                        active: true,
+                        complete: false,
+                    }
+                })
+            }
+            f.game.rng = () => 0
             assert.equal(enemyDefinition(f.tables, f.state(), f.uuid).config_id, source.enemy)
             const before = f.state(),
                 preview = f.query().pets[0],
@@ -160,7 +173,13 @@ test('current map enemies310369/311145 resolve exact customized IDs and retain o
             assert.equal(pet.speed, definition.config.mountSpeed)
             assert.deepEqual(pet.talent_id, [definition.config.homeTalent])
             assert.equal(pet.can_not_release, definition.config.isRelease === 0)
-            assert.deepEqual(ownedWire.labor_infos, definition.labor)
+            // Keep the local ceiling on disk. The official untrained wire value is zero.
+            assert.deepEqual(
+                ownedWire.labor_infos,
+                definition.labor.map((row) => ({ ...row, upper_labor_grade: 0 })),
+            )
+            assert.equal(ownedWire.original_type, f.tables.find('enemy', source.enemy).enemyType)
+            assert.equal(ownedWire.suppress_lv, pet.base_lv)
             assert.deepEqual(ownedWire.talent_id, [definition.config.homeTalent])
             assert.equal(ownedWire.speed, definition.config.mountSpeed)
             assert.equal(!!ownedWire.can_not_release, definition.config.isRelease === 0)

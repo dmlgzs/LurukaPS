@@ -1,8 +1,22 @@
 import { ErrorCode } from './error-codes.js'
+import policy from '../configs/pet-labor-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
+const efficiencies = new WeakMap()
+
+function covered(tables, minimum, maximum) {
+    const rows = tables.get('home_labor_efficiency')
+    let scores = efficiencies.get(rows)
+    if (!scores) {
+        scores = new Set(rows.map((row) => row.id).filter(positive))
+        efficiencies.set(rows, scores)
+    }
+    if (maximum - minimum + 1 > scores.size) return false
+    for (let score = minimum; score <= maximum; score++) if (!scores.has(score)) return false
+    return true
+}
 
 export function petLaborDefinitions(tables, configId) {
     const row = tables.find('pet_home_talent', configId)
@@ -38,19 +52,26 @@ export function petLaborDefinitions(tables, configId) {
             ErrorCode.GameConfig,
         )
         // Efficiency IDs are scores in the current client, not a training cap.
-        const scores = new Set(
-            tables
-                .get('home_labor_efficiency')
-                .filter((entry) => positive(entry.id) && entry.id >= minimum && entry.id <= maximum)
-                .map((entry) => entry.id),
-        )
         ensure(
-            scores.size === maximum - minimum + 1,
+            covered(tables, minimum, maximum),
             'Pet labor score has no efficiency configuration',
             ErrorCode.GameConfig,
         )
         return { laborId, minimum, maximum }
     })
+}
+
+// The local untrained profile stores its initial score as a placeholder
+// ceiling. Current 6517 samples use zero. Never erase distinct trained data.
+export function presentLaborInfo(rows) {
+    if (!Array.isArray(rows)) return rows
+    let result = rows
+    for (const [i, row] of rows.entries()) {
+        if (row?.labor_exp !== 0 || !positive(row.labor_grade) || row.upper_labor_grade !== row.labor_grade) continue
+        if (result === rows) result = rows.slice()
+        result[i] = { ...row, upper_labor_grade: policy.untrainedWireUpperGrade }
+    }
+    return result
 }
 
 // Explicit local policy: no official creation distribution or training ceiling
@@ -67,6 +88,7 @@ function requireLocalPolicy(policy) {
             policy.initialGrade === 'configured-minimum' &&
             policy.wildCatchGrade === 'uniform-configured-range' &&
             policy.upperGrade === 'initial-grade' &&
+            policy.untrainedWireUpperGrade === 0 &&
             policy.initialExp === 0 &&
             policy.existingRecords === 'preserve',
         'Pet labor initialization policy is unavailable',

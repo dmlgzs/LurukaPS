@@ -68,8 +68,12 @@ function model(tables) {
         'Capture potential tier configuration is malformed',
         ErrorCode.GameConfig,
     )
+    const levels = new Map(attributes.map((id, i) => [id, { bit: 1 << i, allowed: new Set() }]))
+    for (const row of tables.get('pet_talent_upgrade')) levels.get(row.attrId)?.allowed.add(row.level)
     const value = {
         attributes,
+        levels,
+        recommendations: new WeakMap(),
         tiers,
         average: integer('KIBO_AVERAGE_POTENTIAL_LEVEL'),
         minimum: integer('KIBO_MIN_POTENTIAL_LEVEL'),
@@ -83,6 +87,24 @@ function model(tables) {
 
 // Current petState.lua uses effective comprehension.level, not init_level,
 // pet.grade, species rarity, evolution stars, home talents or gene rarity.
+function recommendedAttributes(rules, species) {
+    const saved = rules.recommendations.get(species)
+    if (saved && saved.text === species.attrRecommend) return saved.ids
+    const ids = String(species.attrRecommend || '')
+        .split('|')
+        .filter(Boolean)
+        .map(Number)
+    ensure(
+        new Set(ids).size === ids.length && ids.every((id) => rules.levels.has(id)),
+        'Captured pet recommended dimensions are malformed',
+        ErrorCode.GameConfig,
+    )
+    rules.recommendations.set(species, { text: species.attrRecommend, ids })
+    return ids
+}
+function weight(level, config) {
+    return config[1][config[0].findIndex((upper) => level <= upper)] ?? config[1].at(-1)
+}
 function calculateTalent(tables, pet) {
     const rules = model(tables),
         species = tables.find('pet', pet.config_id)
@@ -91,35 +113,24 @@ function calculateTalent(tables, pet) {
         'Captured pet potential profile is unavailable',
         ErrorCode.GameConfig,
     )
-    const recommended = String(species.attrRecommend || '')
-        .split('|')
-        .filter(Boolean)
-        .map(Number)
+    const recommended = recommendedAttributes(rules, species)
     ensure(
-        new Set(recommended).size === recommended.length && recommended.every((id) => rules.attributes.includes(id)),
-        'Captured pet recommended dimensions are malformed',
-        ErrorCode.GameConfig,
-    )
-    ensure(
-        pet.comprehension.length === rules.attributes.length &&
-            new Set(pet.comprehension.map((row) => row.attr_id)).size === rules.attributes.length &&
-            rules.attributes.every((id) =>
-                pet.comprehension.some(
-                    (row) =>
-                        row.attr_id === id &&
-                        positive(row.level) &&
-                        tables
-                            .get('pet_talent_upgrade')
-                            .some((upgrade) => upgrade.attrId === id && upgrade.level === row.level),
-                ),
-            ),
+        pet.comprehension.length === rules.attributes.length,
         'Captured pet potential levels are malformed',
         ErrorCode.GameConfig,
     )
-    const weight = (level, config) => config[1][config[0].findIndex((upper) => level <= upper)] ?? config[1].at(-1)
-    let total = 0
-    for (const id of rules.attributes) {
-        const level = pet.comprehension.find((row) => row.attr_id === id).level
+    let total = 0,
+        seen = 0
+    for (const row of pet.comprehension) {
+        const id = row?.attr_id,
+            level = row?.level
+        const dimension = rules.levels.get(id)
+        ensure(
+            positive(level) && dimension?.allowed.has(level) && !(seen & dimension.bit),
+            'Captured pet potential levels are malformed',
+            ErrorCode.GameConfig,
+        )
+        seen |= dimension.bit
         total +=
             id === recommended[0]
                 ? (level - rules.average) * weight(level, recommended.length === 1 ? rules.only : rules.main)

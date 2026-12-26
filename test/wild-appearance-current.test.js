@@ -58,6 +58,9 @@ test('published wild slot keeps its star color from preview through 6517 and cap
         assert.equal(result.success, true)
         const pet = read('PetInfoSync', packets).pet_infos.pets.find((p) => p.guid === result.guid)
         assert.deepEqual([pet.special, pet.colorful], [4, 1014])
+        assert.equal(pet.original_type, 3)
+        assert.equal(pet.suppress_lv, before.base_lv)
+        assert.equal(pet.talent_grade, f.state().captureTalentProgress.captures[result.guid].talent_id)
         assert.equal(f.state().captureTalentProgress.captures[result.guid].appearance.colorful, 1014)
         assert.equal(f.state().wildDefeats, undefined)
     } finally {

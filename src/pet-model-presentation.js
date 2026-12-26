@@ -7,6 +7,8 @@ import { petModelEligibility } from './pet-model-eligibility.js'
 import { taskPetPresentation } from './task-pet-presentation.js'
 import { preciseStationPetPresentation } from './home-station-lock.js'
 import { withDuelComprehension } from './pet-duel-comprehension.js'
+import { captureTalentTier } from './capture-talent-progress.js'
+import { presentLaborInfo } from './pet-labor.js'
 import { presentPetFavor } from './pet-favor.js'
 import { sharedRow } from './shared-rows.js'
 
@@ -120,10 +122,18 @@ export function petSyncPresentation(tables, state, payload, protocol, { profiles
     )
     const bag = result?.pet_infos
     if (!bag?.pets) return result
-    // Both wire projections depend only on the pet and current tables.
+    // Wire projections depend only on the pet and current tables.
     // Keep the original sealed row as the cache key.
     const pets = bag.pets.map((pet) => {
-        const present = () => withDuelComprehension(tables, presentPetFavor(pet))
+        const present = () => {
+            const row = withDuelComprehension(tables, presentPetFavor(pet))
+            // Full profiles have a fresh duel projection. Partial updates
+            // must not manufacture a tier or overwrite an existing one.
+            if (!Array.isArray(pet.comprehension)) return row
+            row.talent_grade = captureTalentTier(tables, pet)
+            if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)
+            return row
+        }
         return sharedRow(protocol, 'CSProtoPetInfoSync', pet, tables, present) ?? present()
     })
     return { ...result, pet_infos: { ...bag, pets } }

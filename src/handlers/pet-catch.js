@@ -341,14 +341,17 @@ export function registerPetCatch(on, policy = catchPolicy) {
         // Keep the actually paid card as this instance's capture origin. The
         // current PetData/duel card view reads PetbaseInfo.catch_item directly.
         pet.catch_item = card.item_id
+        // The source enemy can differ for two captures of the same species.
+        // Freeze its class and this specimen's birth level before training.
+        pet.original_type = c.tables.find('enemy', enemy.config_id).enemyType
+        pet.suppress_lv = pet.base_lv ?? pet.lv
         if (c.state.petCatchPreviews) delete c.state.petCatchPreviews[id]
         card.state = 'used'
         card.target_id = id
         card.result_guid = pet.guid
         if (recordCaptureProbability(c, r.catch_key)) notifyConditionAchievements(c, 'capture-probability')
         recordNoviceCounter(c.state, 'captures', 1)
-        if ([1, 2].includes(c.tables.find('enemy', enemy.config_id)?.enemyType))
-            recordActiveProgress(c.tables, c.state, 15014, 1, c.now)
+        if ([1, 2].includes(pet.original_type)) recordActiveProgress(c.tables, c.state, 15014, 1, c.now)
         c.state.petCaptureResults ??= {}
         const previous = c.state.petCaptureResults[id]
         if (previous) {
