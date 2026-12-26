@@ -5,6 +5,7 @@ import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { ErrorCode } from '../src/error-codes.js'
 const config = configuration(),
     protocol = new Protocol(config.base),
     tables = new Tables(config.tables)
@@ -67,21 +68,48 @@ test('monthly cards renew beyond the official maximum with no accumulated-day ca
 test('monthly daily grants are once per reset period and survive repeated renewals', () => {
     const f = fixture()
     try {
+        assert.throws(() => f.call('MonthlyCardReward'), { code: ErrorCode.MonthlyCardNotPurchase })
         f.call('NonMallCreatePayOrder', purchase)
-        const first = f.call('MonthlyCardReward').at(-1).data
+        const claim = () => f.call('MonthlyCardReward')
+        const result = (packets) => packets.find((p) => p.id === 18021).data
+        const before = f.state(),
+            encode = protocol.encode
+        try {
+            protocol.encode = function (schema, ...args) {
+                if (schema === protocol.byId.get(18020).rsp) throw Error('monthly-sync-codec')
+                return encode.call(this, schema, ...args)
+            }
+            assert.throws(claim, /monthly-sync-codec/)
+            assert.deepEqual(f.state(), before)
+        } finally {
+            protocol.encode = encode
+        }
+        const packets = claim()
+        const first = result(packets)
+        assert.deepEqual(
+            packets.filter((p) => [5008, 18021, 18020].includes(p.id)).map((p) => p.id),
+            [5008, 18021, 18020],
+        )
+        assert.equal(
+            packets.find((p) => p.id === 18020).data.monthly_card_info.monthly_card_client_reward_endtime,
+            String(f.state().monthlyCard.claim_until),
+        )
         assert(first.rewards.length > 0)
         const diamond = f.state().player.basic_info.diamond
         assert.equal(diamond, 90)
-        assert.deepEqual(f.call('MonthlyCardReward').at(-1).data.rewards, [])
+        assert.deepEqual(result(claim()).rewards, [])
         const until = f.state().monthlyCard.claim_until
         f.call('NonMallCreatePayOrder', purchase)
         assert.equal(f.state().monthlyCard.claim_until, until)
-        assert.deepEqual(f.call('MonthlyCardReward').at(-1).data.rewards, [])
+        assert.deepEqual(result(claim()).rewards, [])
         f.setTime(until)
         f.call('MonthlyCardReward')
         assert.equal(f.state().player.basic_info.diamond, 180)
         f.setTime(f.state().monthlyCard.end_time)
-        assert.throws(() => f.call('MonthlyCardReward'), /not active/)
+        assert.throws(() => f.call('MonthlyCardReward'), {
+            message: /not active/,
+            code: ErrorCode.MonthlyCardNotPurchase,
+        })
     } finally {
         f.store.close()
     }
