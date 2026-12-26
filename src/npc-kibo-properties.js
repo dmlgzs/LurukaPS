@@ -33,6 +33,10 @@ function propertyCatalog(tables) {
     return catalog
 }
 
+export function combatPropertyConfig(tables, id) {
+    return propertyCatalog(tables).get(id)
+}
+
 export function arenaBaseProperties(tables, attrs) {
     const catalog = propertyCatalog(tables),
         properties = {}

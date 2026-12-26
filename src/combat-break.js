@@ -3,7 +3,8 @@ import { recordEnemyBreak } from './enemy-break-progress.js'
 import { notifyEnemyBreakAchievements } from './achievements.js'
 import model from '../configs/current-break-effects.json' with { type: 'json' }
 import catalogue from '../configs/current-break-catalog.json' with { type: 'json' }
-import { breakActor, breakProperty } from './combat-break-properties.js'
+import { breakActor, breakProperty, enemyBreakBases } from './combat-break-properties.js'
+import { combatPropertyConfig } from './npc-kibo-properties.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
 import { isBreakCombineHeld, breakCombineDue, tickBreakCombines } from './combat-break-combine.js'
 import {
@@ -12,7 +13,7 @@ import {
     jointStrikeDue,
     tickJointStrikes,
 } from './combat-joint-strike.js'
-import { pairs, specialAttributes } from './battle.js'
+import { pairs } from './battle.js'
 import { enemyDefinition } from './enemy-state.js'
 import { activeSceneRun } from './scene-mode.js'
 import { combatEnemyRoot, combatEnemyReportIsCurrent } from './combat-enemy-lifecycle.js'
@@ -125,18 +126,12 @@ export function enemyBreakProperties(tables, definition) {
             (3000 + (pack?.templateID || enemy?.enemyType)) * 1000 + definition.level,
         )
     ensure(base && growth, 'Enemy break templates unavailable', ErrorCode.GameConfig)
-    const a = pairs(base.baseAttribute),
-        b = pairs(growth.baseAttribute)
+    const bases = enemyBreakBases(base, growth)
     const value = (id, normalized) => {
-        const row = tables.get('battle_info').find((r) => r.attrVal === id)
+        const row = combatPropertyConfig(tables, id)
         ensure(row, 'Enemy break attribute unavailable', ErrorCode.GameConfig)
         const ratio = normalized ? (row.isCalRatio === 1 ? 10000 : row.isCalRatio === 2 ? 1000 : 1) : 1,
-            raw =
-                a.has(id) && b.has(id)
-                    ? F(F(a.get(id) * b.get(id)) / (specialAttributes.has(id) ? 10000 : 1))
-                    : row.attrDefault === -10000
-                      ? 0
-                      : row.attrDefault
+            raw = bases[id]?.base ?? (row.attrDefault === -10000 ? 0 : row.attrDefault)
         let result = F(raw / ratio)
         if (row.useMininumValue) result = Math.max(result, F(row.minimumValue / ratio))
         if (row.useMaximumValue) result = Math.min(result, F(row.maximumValue / ratio))
@@ -176,9 +171,11 @@ function publish(c, id, record, weakState, value, ms, oneBreak = false, attacker
         ...(record.count ? { weak_break_times: record.count } : {}),
         ...(oneBreak ? { use_one_break: true } : {}),
     }
-    c.state.combat.breakValues = {
-        ...c.state.combat.breakValues,
-        [id]: { ...val, generation: record.generation, pack_id: record.pack_id, updated_at: c.now },
+    writableRecordMap(c, 'breakValues').map[id] = {
+        ...val,
+        generation: record.generation,
+        pack_id: record.pack_id,
+        updated_at: c.now,
     }
     c.push('CSProtoFightBreakNtf', { infos: [{ tarId: id, attackerId, val }] })
 }
@@ -534,7 +531,7 @@ function breakRecord(c, id) {
     }
 }
 function saveRecord(c, id, record) {
-    c.state.combat.serverBreaks = { ...c.state.combat.serverBreaks, [id]: record }
+    writableRecordMap(c, 'serverBreaks').map[id] = record
 }
 function enterBreaking(c, id, record, ms, oneBreak) {
     const definition = enemyDefinition(c.tables, c.state, id, c.fixedSpawns),
@@ -542,10 +539,7 @@ function enterBreaking(c, id, record, ms, oneBreak) {
         oldRate = dynamicRate(c, id, definition, record.generation, record.count ?? 0),
         newRate = dynamicRate(c, id, definition, record.generation, count),
         max = Math.trunc(F(F(record.max / F(1 + oldRate / 10000)) * F(1 + newRate / 10000)))
-    c.state.combat.serverBreakCounts = {
-        ...c.state.combat.serverBreakCounts,
-        [id]: { generation: record.generation, count },
-    }
+    writableRecordMap(c, 'serverBreakCounts').map[id] = { generation: record.generation, count }
     return {
         ...record,
         max,
@@ -754,12 +748,16 @@ export function tickServerBreaks(c, force = false) {
         records = battle && readDraftField(battle, 'serverBreaks')
     if (!records) return
     const ms = c.arena_now_ms
-    if (!force && Object.values(records).every((record) => ms < record.next_ms)) return
-    for (const [id, record] of Object.entries(battle.serverBreaks)) {
+    // Borrow the published rows until the first due timer. Only one map per
+    // transaction is detached, even when many enemies recover together.
+    let timers
+    for (const id in records) {
+        if (!Object.hasOwn(records, id)) continue
+        const record = records[id]
         if (!force && ms < record.next_ms) continue
-        battle.serverBreaks = { ...battle.serverBreaks }
+        timers ??= writableRecordMap(c, 'serverBreaks').map
         if (!current(c.state, id, record)) {
-            delete battle.serverBreaks[id]
+            delete timers[id]
             continue
         }
         if (c.state.world.pause?.operate || (isBreakCombineHeld(c.state, id) && [1, 3].includes(record.weak_state))) {
@@ -772,7 +770,7 @@ export function tickServerBreaks(c, force = false) {
                 }
             for (const key of ['start_ms', 'end_ms', 'finish_ms'])
                 if (record[key] !== undefined) shifted[key] += elapsed
-            battle.serverBreaks[id] = shifted
+            timers[id] = shifted
             continue
         }
         const view = projected(record, ms),
@@ -781,9 +779,9 @@ export function tickServerBreaks(c, force = false) {
             publish(c, id, record, ending, Math.trunc(view.value), ms)
         if (view.state !== ending || record.weak_state !== (ending === 2 ? 1 : 3))
             publish(c, id, record, view.state, Math.trunc(view.value), ms)
-        if (view.state === 0 && view.value === record.max) delete battle.serverBreaks[id]
+        if (view.state === 0 && view.value === record.max) delete timers[id]
         else
-            battle.serverBreaks[id] = {
+            timers[id] = {
                 ...record,
                 value: view.value,
                 weak_state: view.state,
