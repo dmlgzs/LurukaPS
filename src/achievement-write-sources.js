@@ -71,6 +71,7 @@ for (const [field, key] of [
     ['playerDamageProgress', 'player-damage-total'],
     ['playerDamagePeakProgress', 'player-damage-peak'],
     ['heroDefeatProgress', 'hero-defeat'],
+    ['wildDefeats', 'wild-defeat'],
     ['petDefeatProgress', 'pet-defeat'],
     ['worldBossKillProgress', 'world-boss'],
     ['bossBreakKillProgress', 'boss-break-kill'],

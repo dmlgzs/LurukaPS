@@ -12,6 +12,7 @@ import {
 // counters; reading ordinary player state must never open the battle ledgers.
 const notices = [
     ['heroDefeatProgress', 'hero-defeat', 'revision'],
+    ['wildDefeats', 'wild-defeat', 'revision'],
     ['petDefeatProgress', 'pet-defeat', 'revision'],
     ['bossBreakKillProgress', 'boss-break-kill', 'revision'],
     ['bossLowHpProgress', 'boss-low-hp', 'revision'],

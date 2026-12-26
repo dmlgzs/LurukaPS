@@ -1,6 +1,15 @@
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const warned = new Set()
 
+// Both PetSpecialCatch and PetSpecialKill use the approved mixed-class rule.
+export function incrementSpecialClasses(counts, special) {
+    counts[special]++
+    if (special === 3 || special === 5) {
+        counts[special === 3 ? 1 : 4]++
+        counts[2]++
+    }
+}
+
 // Raw evidence only: whether mixed appearances count toward their components
 // belongs to a separately approved condition policy, not this snapshot writer.
 export function captureAppearanceSnapshot(pet) {

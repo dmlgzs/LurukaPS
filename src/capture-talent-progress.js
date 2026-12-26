@@ -2,7 +2,7 @@ import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import policy from '../configs/capture-talent-progress-policy.json' with { type: 'json' }
-import { captureAppearanceSnapshot } from './capture-appearance-snapshot.js'
+import { captureAppearanceSnapshot, incrementSpecialClasses } from './capture-appearance-snapshot.js'
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -301,14 +301,7 @@ export function captureTalentProgressValue(tables, state, tokens, facts = new Ma
             if (row.appearance?.version !== 1) continue
             const saved = captureAppearanceSnapshot({ ...row.appearance, config_id: row.pet_id })
             if (!saved || !saved.special) continue
-            appearance[saved.special]++
-            if (saved.special === 3) {
-                appearance[1]++
-                appearance[2]++
-            } else if (saved.special === 5) {
-                appearance[4]++
-                appearance[2]++
-            }
+            incrementSpecialClasses(appearance, saved.special)
         }
         facts.set(key, { talent, appearance })
     }

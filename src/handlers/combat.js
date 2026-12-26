@@ -84,6 +84,7 @@ import {
 } from '../npc-kibo-sp.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { recordHeroDefeat } from '../hero-defeat-progress.js'
+import { recordWildDefeat } from '../wild-defeat-progress.js'
 import { recordTrackingDeath } from '../pet-tracking.js'
 import { recordGuidedKill } from '../task-kills.js'
 import { notifyActive } from '../daily-active.js'
@@ -664,7 +665,10 @@ export function registerCombat(on) {
                     )
                         cultScoreDirty = true
                     if (died) deadGroups.add(id)
-                    if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) (ownedDeaths ??= new Set()).add(id)
+                    if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) {
+                        ;(ownedDeaths ??= new Set()).add(id)
+                        recordWildDefeat(c, value)
+                    }
                     if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
                     if (died && source && source !== '0') value.final_blow_guid = source
                     if (died)

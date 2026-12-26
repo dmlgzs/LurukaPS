@@ -1,0 +1,7 @@
+{
+    "version": 1,
+    "source": "LOCAL",
+    "condition": 15046,
+    "comparison": "base-and-mixed-classes",
+    "TODO": "待官服确认混合击败是否同时计基础类别。仅记当前玩家归属的真实致死伤害，使用当时的敌群外观，不用捕捉、改色或历史记录补数。"
+}
