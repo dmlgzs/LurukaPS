@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { materialDungeonUnlocked } from './material-dungeons.js'
 import { parseRewards } from './rewards.js'
-import { WorldObjectCatalog } from './world-objects.js'
+import { WorldObjectCatalog, dropRowsFor } from './world-objects.js'
 import { customOrnamentConfiguration } from './ornaments.js'
 import { productionSeconds } from './production-time.js'
 import { productionMaterialRows } from './production-materials.js'
@@ -14,16 +14,12 @@ function catalog(tables) {
 }
 export function accessoryProductionChoices(tables, dropId) {
     const drops = catalog(tables),
-        byDrop = new Map(),
+        source = drops.get('drop'),
         leaves = new Map()
-    for (const row of drops.get('drop')) {
-        if (!byDrop.has(row.dropId)) byDrop.set(row.dropId, [])
-        byDrop.get(row.dropId).push(row)
-    }
     const walk = (id, path = []) => {
         ensure(path.length < 16 && !path.includes(id), 'Recursive accessory production drop', ErrorCode.GameConfig)
-        const rows = byDrop.get(id)
-        ensure(rows?.length, 'Accessory production drop unavailable', ErrorCode.GameConfig)
+        const rows = dropRowsFor(source, id)
+        ensure(rows.length, 'Accessory production drop unavailable', ErrorCode.GameConfig)
         ensure(
             new Set(rows.map((row) => row.dropGroupId)).size === 1,
             'Accessory production multi-output pool is not implemented',
