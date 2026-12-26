@@ -5,6 +5,7 @@ import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { ActivityCatalog } from '../activities.js'
 import { grantRewards, parseRewards } from '../rewards.js'
+import { queueGrantedHeroes } from '../hero-change-sources.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { submitActivityItems } from '../activity-submit-items.js'
 import { rewardSource } from '../reward-source.js'
@@ -24,8 +25,7 @@ export function registerActivities(on, tables, options = {}) {
     const publish = (c) => catalog.notify(c, true)
     const grant = (c, items) => {
         const rewards = grantRewards(tables, c.state, items)
-        if (rewards.some((x) => x.itemtype === 1))
-            c.pushBefore('CSProtoSyncPlayerData', { heros_info: c.state.player.heros_info })
+        queueGrantedHeroes(c, rewards)
         return rewards
     }
     on('ActivityConditionOpen', (c, r) => {

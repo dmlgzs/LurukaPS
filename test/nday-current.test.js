@@ -147,6 +147,16 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
         assert.deepEqual(f.state().activities[70001], before)
         assert(!f.state().player.heros_info.heros.some((h) => h.conf_id === 101008))
         const packets = f.call('GetNDayReward', total)
+        assert.equal(
+            packets.filter(
+                (p) =>
+                    p.id === 5008 &&
+                    protocol
+                        .decode(protocol.byId.get(5008).rsp, p.payload)
+                        .heros_info?.heros?.some((h) => h.conf_id === 101008),
+            ).length,
+            1,
+        )
         const owner = f.state().player.heros_info.heros.find((h) => h.conf_id === 101008).guid
         const vitals = f.state().player.heros_info.battle_infos.find((h) => h.hero_id === owner)
         assert(vitals.hp > 0)

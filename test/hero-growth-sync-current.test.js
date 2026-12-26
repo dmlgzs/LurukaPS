@@ -27,6 +27,7 @@ test('a GM grant initializes the new permanent hero before ACK and leaves the or
         }
         assert.deepEqual(f.state(), before)
         const packets = grant()
+        assert.equal(packets.filter((p) => p.id === 5008).length, 1)
         const profiles = f.state().player.heros_info
         const hero = profiles.heros.find((h) => h.conf_id === 107002)
         const life = profiles.battle_infos.find((h) => h.hero_id === hero.guid)
@@ -40,6 +41,10 @@ test('a GM grant initializes the new permanent hero before ACK and leaves the or
             (p) => p.id === 5008 && decode(p).heros_info?.heros?.some((h) => h.guid === hero.guid),
         )
         const attr = packets.findIndex((p) => p.id === 10006)
+        assert.deepEqual(
+            decode(packets[info]).heros_info.heros.map((h) => h.guid),
+            [hero.guid],
+        )
         const vitals = packets.findIndex((p) => p.id === 10009)
         assert(info >= 0 && info < attr && attr < vitals && vitals < packets.findIndex((p) => p.id === 19901))
         assert.deepEqual(

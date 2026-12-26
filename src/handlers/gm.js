@@ -1,4 +1,5 @@
 import { markAchievementSource } from '../dirty-rows.js'
+import { queueGrantedHeroes } from '../hero-change-sources.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { ErrorCode } from '../error-codes.js'
 import { purchaseMonthly, monthlyPayload } from '../monthly-card.js'
@@ -197,7 +198,8 @@ export function createGMRunner({ enabled = true } = {}) {
                     applyGMPetAppearance(c.tables, pet, appearance)
                     if (finalizeFlashBirthGenes(c.tables, pet)?.changed) pet.grade = petGrade(c.tables, pet)
                 }
-            syncPlayer({ ...c, push: c.pushBefore })
+            if (reward.itemtype === 1 && c.combatSnapshotsHandled) queueGrantedHeroes(c, granted)
+            else syncPlayer({ ...c, push: c.pushBefore })
             result = `Granted ${reward.itemtype}:${reward.itemid} x${reward.itemnum}`
             if (appearance) result += ` · ${appearance.name}`
         } else if (name === 'monthcard') {
