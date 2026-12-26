@@ -1,4 +1,5 @@
 import { editPet, petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { endMountActionLifecycle } from './mount-action-lifecycle.js'
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
@@ -8,11 +9,20 @@ import { petModelEligibility } from './pet-model-eligibility.js'
 import { isNormalStarterProfile } from './starter-profile.js'
 
 const config = (tables, mount) => tables.find(mount.conf_id ? 'vehicle' : 'mount', mount.conf_id ?? mount.config_id)
-export function mountCanFly(tables, mount) {
+function moveTypes(tables, mount) {
     return String(config(tables, mount)?.moveType ?? '')
         .split('|')
         .map(Number)
-        .some((type) => [2, 5, 6].includes(type))
+}
+export function mountCanFly(tables, mount) {
+    return moveTypes(tables, mount).some((type) => [2, 5, 6].includes(type))
+}
+// MountUtil.CheckCanMountSwitchToStatusByConfigId uses the exact movement
+// mode. A glider can fill the flight wheel slot without supporting FLY.
+export function acceptsMountStatus(tables, state, status) {
+    const guid = state.world.mount
+    const mount = findActor(petView(state), guid) ?? findActor(state.vehicles ?? [], guid)
+    return !!mount && moveTypes(tables, mount).includes(status)
 }
 export function ownedMountSaddles(tables, state) {
     // New normal accounts unlock through actual rewards. Preserve explicit

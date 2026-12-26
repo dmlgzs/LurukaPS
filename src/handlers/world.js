@@ -44,7 +44,7 @@ import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.j
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
 import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle } from '../battle.js'
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
-import { mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
+import { acceptsMountStatus, mountPayload, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
 import { restoreLegacyHomeFormation } from '../home-formation.js'
 import { repairMainHeroType } from '../main-hero.js'
@@ -157,6 +157,10 @@ export function reconcileSceneMountState(state, tables) {
     // Current scene policy still applies on reconnect. The retired
     // mountSyncVersion marker is not permission to discard valid riding.
     if (tables?.find('world_city', w.map_id)?.mountAvailable === 0) return clearSceneMount(state)
+    if (tables && w.mount_status && (w.status !== 1 || !acceptsMountStatus(tables, state, w.mount_status))) {
+        w.mount_status = 0
+        return true
+    }
     return false
 }
 export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = true, options = {}) {
@@ -733,10 +737,13 @@ export function registerWorld(on) {
         return { weather: r.weather }
     })
     on('WorldMapPlayerMountStatus', (c, r) => {
-        ensure(r.u32 <= 10)
+        ensure(Number.isInteger(r.u32) && r.u32 >= 0 && r.u32 < 7, 'Invalid mount status', ErrorCode.FailMountStatus)
         const w = c.state.world,
             mounted = w.status === 1 && w.mount && w.mount !== '0',
             previous = w.mount_status ?? 0
+        // 9116 has no mount GUID. An old flight report can arrive after a
+        // switch to a land mount. Acknowledge it without changing the new ride.
+        if (mounted && r.u32 && r.u32 !== previous && !acceptsMountStatus(c.tables, c.state, r.u32)) return {}
         // A report can arrive after a successful leave. It must not restore
         // FLY/GLIDE on foot or leak that old movement mode into the next ride.
         w.mount_status = mounted ? r.u32 : 0
@@ -747,7 +754,11 @@ export function registerWorld(on) {
         return {}
     })
     on('WorldMapPlayerStatus', (c, r) => {
-        ensure(Number.isInteger(r.status) && r.status >= 0 && r.status < 6, 'Invalid player status')
+        ensure(
+            Number.isInteger(r.status) && r.status >= 0 && r.status < 6,
+            'Invalid player status',
+            ErrorCode.FailPlayerStatus,
+        )
         const w = c.state.world,
             arg = String(r.arg ?? '0'),
             previousMount = w.mount,

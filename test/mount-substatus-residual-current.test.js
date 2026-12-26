@@ -1,6 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mountLifecycleFixture, mountProtocol as protocol } from './mount-lifecycle-fixture.js'
+import { mountLifecycleFixture, mountProtocol as protocol, mountTables } from './mount-lifecycle-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { reconcileSceneMountState } from '../src/handlers/world.js'
+
+test('9116 ignores a delayed flight report on a land mount and repairs only the incompatible mode at login', () => {
+    const f = mountLifecycleFixture('mount-switch-stale-status')
+    try {
+        const report = (u32) => f.call('WorldMapPlayerMountStatus', { u32 })
+        f.mount()
+        report(2)
+        f.mount(500820)
+        report(1)
+        const late = report(2)
+        assert(late.some((p) => p.id === 9116))
+        assert(!late.some((p) => p.id === 9103))
+        assert.equal(f.state().world.mount_status, 1)
+        assert.throws(
+            () => report(7),
+            (e) => e.code === ErrorCode.FailMountStatus,
+        )
+        assert.throws(
+            () => f.call('WorldMapPlayerStatus', { status: 6 }),
+            (e) => e.code === ErrorCode.FailPlayerStatus,
+        )
+        const state = structuredClone(f.state())
+        assert.equal(reconcileSceneMountState(state, mountTables), false)
+        state.world.mount_status = 2
+        assert.equal(reconcileSceneMountState(state, mountTables), true)
+        assert.equal(state.world.mount_status, 0)
+        assert.equal(state.world.mount, f.guid(500820))
+        assert.equal(state.world.status, 1)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('late movement reports cannot survive dismount or seed the next ride', () => {
     const f = mountLifecycleFixture('mount-substatus-residual-current')
