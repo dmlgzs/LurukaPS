@@ -1,6 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
 import { matchesHeroSkillEvidence } from './hero-skill-evidence.js'
-import { heroSkillSlotBindings, petSkillSlotBindings } from './battle.js'
+import { heroSkillSlotBindings, pairs, petSkillSlotBindings } from './battle.js'
 import { readFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { findActor } from './roster-index.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
@@ -74,12 +74,44 @@ export function recordHeroCooldown(c, hero, request, proof) {
 
 export function recordPetCooldown(c, pet, request) {
     if (!pet || c.state.sharedTeamRun || c.state.combat?.npcDuel) return false
-    const manager = readFormationManager(c.state),
-        group = manager?.groups.find((g) => g.id === manager.cur_group)
-    if (!group?.heros.some((slot) => slot.pet_id === pet.guid && slot.hero_id !== '0')) return false
-    const slots = petBindings(c, pet)?.get(request.skill?.skill_id)
+    const riding = c.state.world.status === 1 && c.state.world.mount === pet.guid && ownedPetMount(c, pet)
+    if (!riding) {
+        const manager = readFormationManager(c.state),
+            group = manager?.groups.find((g) => g.id === manager.cur_group)
+        if (!group?.heros.some((slot) => slot.pet_id === pet.guid && slot.hero_id !== '0')) return false
+    }
+    const slots = (riding ? mountBindings(c, pet) : petBindings(c, pet))?.get(request.skill?.skill_id)
     if (!slots?.size || (request.skill.slot && !slots.has(request.skill.slot))) return false
     return recordCooldown(c, pet.guid, request)
+}
+
+function ownedPetMount(c, pet) {
+    return (
+        pet?.type === 1 &&
+        !pet.trial &&
+        !pet.trail &&
+        !pet.is_trial &&
+        !pet.abyss &&
+        c.tables.find('mount', pet.config_id)
+    )
+}
+
+function mountBindings(c, pet) {
+    const bindings = petBindings(c, pet)
+    if (!bindings) return
+    const config = c.tables.find('pet', pet.config_id)
+    // initialPetSkills also seeds duel-only passives. Do not expose those
+    // slots as riding skills or publish their cooldowns to the world actor.
+    for (const [slot, id] of pairs(config?.kiboBPropertyskillList)) {
+        const slots = bindings.get(id)
+        if (slots?.delete(slot) && !slots.size) bindings.delete(id)
+    }
+    for (const [slot, id] of pairs(config?.mountSkill)) {
+        if (!uint(slot) || !slot || !uint(id) || !id) continue
+        if (!bindings.has(id)) bindings.set(id, new Set())
+        bindings.get(id).add(slot)
+    }
+    return bindings
 }
 
 function petBindings(c, pet) {
@@ -223,6 +255,61 @@ function projectCharge(value, now) {
         : { segment, cd_time_p: String(end + gained * period) }
 }
 
+// The same actor can change between a formation pet and a mount. Unknown
+// deadlines must not reset local skills. Charge skills need a warm entity.
+export function publishMountCooldowns(c, guid) {
+    if (!guid || guid === '0' || c.state.sharedTeamRun || c.state.combat?.npcDuel) return
+    const pet = findActor(petView(c.state), guid)
+    if (!ownedPetMount(c, pet)) return
+    const bindings = mountBindings(c, pet)
+    if (!bindings) return
+    const saved = ledger(c)
+    const nowMs = c.arena_now_ms ?? c.now * 1000
+    const skill_info = []
+    for (const id of bindings.keys()) {
+        const logic = arenaSkillLogic(c.tables, id)
+        if (logic?.coolDownCount !== 0) continue
+        const current = saved?.actors[guid]?.[id]
+        if (current) {
+            if (row(current).skill_id === id && current.charge_count === undefined)
+                skill_info.push(projectCooldown(current, saved, nowMs))
+        } else if (
+            logic.coolDown === 0 &&
+            logic.mountCoolDown === 0 &&
+            logic.coolDownDefault === 0 &&
+            logic.coolDownCountDefault === 0 &&
+            logic.rndCoolDownMax === 0 &&
+            logic.rndCoolDownDefaultMax === 0 &&
+            logic.coolDownHint === 0
+        ) {
+            skill_info.push({ skill_id: id, begin_time: '0', cd: 0, cd_time_p: '0', segment: 0 })
+        }
+    }
+    if (skill_info.length) c.pushBefore('CSProtoSkillChgNtf', { guid, force_flush: false, skill_info })
+}
+
+function projectCooldown(current, saved, nowMs) {
+    const end = BigInt(current.cd_time_p)
+    const adjusted =
+        saved.paused_at_ms !== undefined && (current.charge_count !== undefined || end > BigInt(saved.paused_at_ms))
+            ? end + BigInt(Math.max(0, nowMs - saved.paused_at_ms))
+            : end
+    ensure(adjusted <= 0xffffffffffffffffn, 'Hero cooldown sync overflow', ErrorCode.GameConfig)
+    const charge =
+        current.charge_count !== undefined
+            ? projectCharge({ ...current, cd_time_p: String(adjusted) }, BigInt(nowMs))
+            : null
+    const deadline = charge?.cd_time_p ?? String(adjusted)
+    const ready = deadline === '0' || BigInt(deadline) <= BigInt(nowMs)
+    return {
+        skill_id: current.skill_id,
+        begin_time: ready ? '0' : current.begin_time,
+        cd: ready ? 0 : current.cd,
+        cd_time_p: ready ? '0' : deadline,
+        segment: charge?.segment ?? 0,
+    }
+}
+
 export function publishHeroCooldowns(c) {
     return publishCooldowns(c)
 }
@@ -256,8 +343,7 @@ function publishCooldowns(c, readyActors) {
     const nowMs = c.arena_now_ms ?? c.now * 1000
     ensure(uint(nowMs), 'Hero cooldown sync anchor is malformed', ErrorCode.GameConfig)
     const manager = readFormationManager(c.state),
-        group = manager?.groups.find((g) => g.id === manager.cur_group),
-        shift = saved.paused_at_ms === undefined ? 0n : BigInt(Math.max(0, nowMs - saved.paused_at_ms))
+        group = manager?.groups.find((g) => g.id === manager.cur_group)
     let pending
     let count = 0
     for (const guid of new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))) {
@@ -285,21 +371,7 @@ function publishCooldowns(c, readyActors) {
                     boundedSet((pending ??= { ...saved.pending_charges }), guid, true, 64)
                 continue
             }
-            const end = BigInt(current.cd_time_p),
-                adjusted =
-                    end +
-                    (saved.paused_at_ms !== undefined && (charged || end > BigInt(saved.paused_at_ms)) ? shift : 0n)
-            ensure(adjusted <= 0xffffffffffffffffn, 'Hero cooldown sync overflow', ErrorCode.GameConfig)
-            const charge = charged ? projectCharge({ ...current, cd_time_p: String(adjusted) }, BigInt(nowMs)) : null
-            const deadline = charge?.cd_time_p ?? String(adjusted),
-                ready = deadline === '0' || BigInt(deadline) <= BigInt(nowMs)
-            skill_info.push({
-                skill_id: current.skill_id,
-                begin_time: current.begin_time,
-                cd: current.cd,
-                ...(ready ? { begin_time: '0', cd_time_p: '0', cd: 0 } : { cd_time_p: deadline }),
-                segment: charge?.segment ?? 0,
-            })
+            skill_info.push(projectCooldown(current, saved, nowMs))
         }
         if (skill_info.length) {
             // Current060007cc consumes cdTimeP/segment; forceFlush would also

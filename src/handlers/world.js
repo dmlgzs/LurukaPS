@@ -11,7 +11,7 @@ import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishWorldCampaignClock } from '../world-campaign-clock.js'
-import { pendingChargeActors, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
+import { pendingChargeActors, publishMountCooldowns, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
 import { worldPositionPayload } from '../world-position-payload.js'
 import { beginMountActionLifecycle, endMountActionLifecycle, isExitedMountAction } from '../mount-action-lifecycle.js'
@@ -768,7 +768,10 @@ export function registerWorld(on) {
             beginMountActionLifecycle(c, mount)
             syncGroupControl(c)
             w.mount = mount.guid
-            if (!vehicle && mount.guid !== previousMount) publishMountSpeed(c, mount)
+            if (!vehicle && mount.guid !== previousMount) {
+                publishMountSpeed(c, mount)
+                publishMountCooldowns(c, mount.guid)
+            }
             // DEFAULT until this ride's client reports its movement mode.
             w.mount_status = 0
             const recorded = r.doRecord && recordMountChoice(c.tables, c.state, mount)
@@ -791,6 +794,7 @@ export function registerWorld(on) {
         const statusContext = syncBefore ? { ...c, push: c.pushBefore } : c
         if (w.mount !== previousMount || (syncBefore && r.status !== 1)) playerStatusSync(statusContext, 17)
         playerStatusSync(statusContext, 25)
+        if (previousMount !== w.mount) publishMountCooldowns(c, previousMount)
         return {}
     })
     on('WorldMapPlayerPlayerAction', (c, r) => {
