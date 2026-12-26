@@ -12,7 +12,7 @@ const catalogues = new WeakMap(),
 // The current room packs use ordinary material drops. Keep the existing drop
 // parser's grouping, random source and recursion limits; never infer a new
 // difficulty multiplier or spend/claim request from the big-map preview.
-export function grantRebornDoorKillRewards(c, uid, actor, generation) {
+export function grantRebornDoorKillRewards(c, uid, actor, generation, operation = 'rebornEnemyKill') {
     const pack = c.tables.find('enemy_pack', actor.pack_id)
     ensure(pack, 'Reborn kill pack is missing', ErrorCode.NoEnemyConf)
     ensure(pack.worldDifDrop === 0, 'Reborn difficulty drop selection is not implemented', ErrorCode.FunctionClosed)
@@ -41,7 +41,7 @@ export function grantRebornDoorKillRewards(c, uid, actor, generation) {
     )
     const rewards = grantRewards(c.tables, c.state, rolled),
         levelRewards = grantRebornDoorLevelRewards(c, pack, actor.level, catalogue),
-        source = rewards.length || levelRewards?.granted.length ? rewardSource(c.tables, 'worldEnemyKill') : undefined
+        source = rewards.length || levelRewards?.granted.length ? rewardSource(c.tables, operation) : undefined
     return {
         receipt: {
             uid,
@@ -68,7 +68,7 @@ export function grantRebornDoorCaptureRewards(c, uid, actor, generation) {
     ensure(pack, 'Reborn catch pack is missing', ErrorCode.NoEnemyConf)
     if (!catalogues.has(c.tables)) catalogues.set(c.tables, new WorldObjectCatalog(c.tables))
     const levelRewards = grantRebornDoorLevelRewards(c, pack, actor.level, catalogues.get(c.tables)),
-        source = levelRewards?.granted.length ? rewardSource(c.tables, 'worldEnemyKill') : undefined
+        source = levelRewards?.granted.length ? rewardSource(c.tables, 'rebornEnemyKill') : undefined
     return {
         receipt: {
             uid,
@@ -94,5 +94,6 @@ export function grantRebornDoorCaptureRewards(c, uid, actor, generation) {
 // state. Ownership and exactly-once outcome acceptance belong to the caller.
 // Keep historical exports for the door engine; ordinary groups share the
 // same parser, LOCAL level bands and currency capacity semantics.
-export const grantWorldEnemyKillRewards = grantRebornDoorKillRewards
-export const grantWorldEnemyCaptureRewards = grantRebornDoorCaptureRewards
+export function grantWorldEnemyLoot(c, uid, actor, generation) {
+    return grantRebornDoorKillRewards(c, uid, actor, generation, 'worldEnemyKill')
+}

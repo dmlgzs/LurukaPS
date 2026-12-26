@@ -224,6 +224,7 @@ import {
 } from './cult-trial-query.js'
 import { hiddenTaskPetGuids } from './task-pet-presentation.js'
 import { petSyncPresentation } from './pet-model-presentation.js'
+import { refreshFightFavor } from './battle-actor-progress.js'
 import { migratePetGuidIdentity } from './pet-guid-migration.js'
 import { initializeFreshStoryClearProofState, bootstrapStoryClearProofs } from './story-clear-proof-migration.js'
 import { reconcileTaskPackageScope } from './task-package-scope.js'
@@ -1710,6 +1711,7 @@ export class Game {
                 syncLinkPower(this.tables, state)
                 restoreMissingStamina(this.tables, state)
                 repairPetProfiles(this.tables, state, now)
+                refreshFightFavor(this.tables, state, now)
                 repairCaptureCardOrigins(this.tables, state)
                 yield
                 repairPetCatalog(this.tables, state)
@@ -2892,13 +2894,13 @@ export class Game {
                         ((state.petRevision ?? 0) !== petRevision &&
                             petView(state).some((pet) => !petIdsBefore().includes(pet.guid))))
                 if (mountAcquisition) initializeFlightMount(this.tables, state)
-                // Only a pure battle favor change can skip acquisition, box
+                // Only a pure battle progress change can skip acquisition, box
                 // and deletion projections. Keep the normal path for mixed grants.
-                const favorSync = context.dungeonFavorSync
-                const favorOnly =
-                    battleReport && favorSync?.beforeRevision === petRevision && state.petRevision === petRevision + 1
+                const battlePets = context.battlePetSync
+                const progressOnly =
+                    battleReport && battlePets?.beforeRevision === petRevision && state.petRevision === petRevision + 1
                 const petExploration =
-                    !favorOnly && (state.petRevision ?? 0) !== petRevision
+                    !progressOnly && (state.petRevision ?? 0) !== petRevision
                         ? observePetExploration(this.tables, state, now)
                         : null
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
@@ -2950,14 +2952,14 @@ export class Game {
                 const notifiedPets = sourceOnlyPets
                     ? roster.filter((pet) => sourcePetSync.guids.includes(pet.guid))
                     : roster
-                const petSync = favorOnly
+                const petSync = progressOnly
                     ? [
                           this.packet(
                               'CSProtoPetInfoSync',
                               petSyncPresentation(
                                   this.tables,
                                   state,
-                                  { pet_infos: { pets: favorSync.pets } },
+                                  { pet_infos: { pets: battlePets.pets } },
                                   this.protocol,
                                   { profilesOnly: true },
                               ),
@@ -2980,8 +2982,8 @@ export class Game {
                             this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
                         ]
                       : []
-                if (favorOnly) {
-                    const { actorIds } = favorSync
+                if (progressOnly || (!petSync.length && context.battleLevelActors)) {
+                    const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
                 } else if (petSync.length) syncBattle({ ...context, push: context.pushBefore })
@@ -3055,6 +3057,7 @@ export class Game {
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
+                if (context.battleHeroUpdates) playerDelta.heros_info = { heros: context.battleHeroUpdates }
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {
                     if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
@@ -3751,6 +3754,9 @@ export class Game {
                         abyssDue,
                     )
                 if (dailyActiveDue) {
+                    const reset = refreshFightFavor(this.tables, state, now)
+                    if (reset.length && !dormDue)
+                        packets.push(this.packet('CSProtoSyncPlayerData', { heros_info: { heros: reset } }))
                     observeActiveSession(this.tables, state, now)
                     notifyActive({
                         tables: this.tables,

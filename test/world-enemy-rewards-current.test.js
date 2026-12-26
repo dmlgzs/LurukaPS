@@ -10,6 +10,7 @@ import { WorldObjectCatalog } from '../src/world-objects.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
+import { favorDay } from '../src/pet-favor.js'
 
 test('ordinary static world kills and capture use current reward packets once per life with owned pet credit, atomic persistence and new-generation claims', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'world-enemy-rewards-')),
@@ -59,6 +60,16 @@ test('ordinary static world kills and capture use current reward packets once pe
         f.store.transact(f.session.id, now, (s) => {
             qualifyCurrentCombatWorld(f.tables, s)
             fundCurrentCombatActors(f.tables, s, { pet: true })
+            const m = s.player.group_mgrs.find((row) => row.type === 1)
+            const group = m.groups.find((row) => row.id === m.cur_group)
+            const partner = s.player.heros_info.heros.find((h) => h.conf_id === 107002)
+            group.heros = [
+                { hero_id: group.control, pet_id: '0' },
+                { hero_id: partner.guid, pet_id: '0' },
+            ]
+            Object.assign(partner, { hero_lv: 1, hero_exp: 9, fight_favorability_exp: 99, favorability_exp: 0 })
+            s.fightFavorDay = favorDay(f.tables, now)
+            s.pets.find((r) => r.config_id === 500001).exp = 9
             // A below-cap resource qualification, not invented drop history.
             const row = s.player.attr_infos.attrs.find((r) => r.attr_id === 706)
             if (row) row.attr_val = '0'
@@ -107,13 +118,36 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.equal(paid.length, 1)
         assert.equal(paid[0].obj_id, ids[0])
         assert.equal(paid[0].reason, 0)
+        const actor = (s) => s.player.heros_info.heros.find((h) => h.conf_id === 107002)
+        const carrier = (s) => s.pets.find((row) => row.guid === pet)
+        const gain = paid[0].rewards.rewards.find((r) => r.itemid === 11).itemnum
+        assert.equal(gain, enemyDefinition(f.tables, f.state(), ids[0]).level <= 5 ? 4 : 8)
         assert.deepEqual(paid[0].rewards.rewards.map(fields), [
+            { itemtype: 10, itemid: 5, itemnum: 10 },
+            { itemtype: 10, itemid: 2, itemnum: 8 },
+            { itemtype: 10, itemid: 11, itemnum: gain },
+            { itemtype: 10, itemid: 14, itemnum: gain },
+            { itemtype: 10, itemid: 4, itemnum: 1 },
             { itemtype: 3, itemid: 302025, itemnum: 2 },
             { itemtype: 3, itemid: 302024, itemnum: 2 },
             { itemtype: 3, itemid: 360005, itemnum: 1 },
         ])
         assert.deepEqual(paid[0].element_rewards.rewards.map(fields), [{ itemtype: 10, itemid: 706, itemnum: 4 }])
-        assert.equal(paid[0].rewards.src, undefined, 'unknown source ID is omitted, not guessed')
+        assert.equal(paid[0].rewards.src, 79)
+        assert.equal(paid[0].element_rewards.src, 79)
+        assert.equal(f.state().player.basic_info.gold, before.state.player.basic_info.gold + 8)
+        assert.equal(actor(f.state()).fight_favorability_exp, 100)
+        assert.equal(actor(f.state()).favorability_exp, 1)
+        assert.deepEqual([actor(f.state()).hero_lv, actor(f.state()).hero_exp], [2, gain - 1])
+        assert.deepEqual(
+            [carrier(f.state()).lv, carrier(f.state()).exp, carrier(f.state()).favor_val],
+            [2, gain - 1, 10],
+        )
+        assert.equal(f.state().player.heros_info.heros.find((h) => h.guid === hero).fight_favorability_exp ?? 0, 0)
+        const personalBalances = (s) => s.player.attr_infos.attrs.filter((a) => [4, 5, 11, 14].includes(a.attr_id))
+        assert.deepEqual(personalBalances(f.state()), personalBalances(before.state))
+        assert(frames.some((p) => p.id === 6517))
+        assert(frames.some((p) => p.id === 10006))
         assert.deepEqual(
             wallet().items,
             start.items.map((n, i) => n + [2, 2, 1][i]),
@@ -124,6 +158,18 @@ test('ordinary static world kills and capture use current reward packets once pe
         const persisted = committedPlayer(f.store, f.session.id).persisted
         assert.deepEqual(persisted.combat.enemyActivations[ids[0]].world_rewards['0'], receipt)
         assert.equal(persisted.combat.entities[ids[0]].hp, 0)
+        assert.equal(actor(persisted).fight_favorability_exp, 100)
+        assert.equal(carrier(persisted).favor_val, 10)
+        const credited = frames
+            .filter((frame) => frame.id === 5008)
+            .map((frame) => p.decode(p.byId.get(5008).rsp, frame.payload))
+            .filter((data) => data.heros_info?.heros?.some((hero) => hero.guid === actor(persisted).guid))
+        assert.equal(credited.length, 1)
+        assert.equal(
+            credited[0].heros_info.heros.find((h) => h.guid === actor(persisted).guid).fight_favorability_exp,
+            100,
+        )
+        assert.equal(credited[0].basic_info.gold, persisted.player.basic_info.gold)
         assert.deepEqual(persisted.player.sbag_infos.items, f.state().player.sbag_infos.items)
         assert.deepEqual(persisted.player.attr_infos.attrs, f.state().player.attr_infos.attrs)
         const once = wallet(),
@@ -170,11 +216,22 @@ test('ordinary static world kills and capture use current reward packets once pe
             caught = decode(caughtFrames, 'CSProtoCatchPet'),
             catchReward = rewards(caughtFrames)
         assert.equal(caught.success, true)
+        assert.equal(caught.rewards.src, 80)
         assert.equal(catchReward.length, 1)
         assert.equal(catchReward[0].reason, 1)
-        assert.deepEqual(catchReward[0].rewards.rewards, [])
+        assert.equal(catchReward[0].rewards.src, 79)
+        assert.deepEqual(
+            catchReward[0].rewards.rewards.filter((r) => r.itemtype === 3).map(fields),
+            paid[0].rewards.rewards.filter((r) => r.itemtype === 3).map(fields),
+        )
         assert.equal(catchReward[0].element_rewards.rewards[0].itemnum, 4)
-        assert.deepEqual(wallet().items, materialBeforeCapture)
+        assert.deepEqual(
+            wallet().items,
+            materialBeforeCapture.map((n, i) => n + [2, 2, 1][i]),
+        )
+        assert.equal(carrier(f.state()).favor_val, 30)
+        assert.equal(actor(f.state()).favorability_exp, 1)
+        assert.equal(f.state().pets.find((p) => p.guid === caught.guid).favor_val, 0)
         assert.equal(dust(), start.dust + 12n)
         const cooling = f.state().worldEnemyRespawns.entries['100:' + objectId],
             currentGeneration = f.state().combat.enemyActivations[ids[0]].generation
@@ -206,8 +263,39 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.deepEqual(wallet(), afterCapture)
         const fresh = rewards(f.call('BattleInfoReduce', hit(ids[0])))
         assert.equal(fresh.length, 1, 'a real new-life kill receives its own configured reward')
+        assert.equal(carrier(f.state()).favor_val, 40)
         assert.equal(dust(), start.dust + 16n)
         assert.equal(rewards(f.call('CatchPet', { tar_id: ids[2], item_id: 1000001, catch_key: key })).length, 0)
+        // Cross the configured reset in the same session. Two deaths in one
+        // request share the roster update, not the per-life reward or receipt.
+        const hour = Number(f.tables.get('game').find((row) => row.title === 'DAILY_REFRESH_TIME').value)
+        now = (favorDay(f.tables, now) + 1) * 86400 - (8 - hour) * 3600
+        f.game.tick(f.session.id, f.session)
+        assert.equal(actor(f.state()).fight_favorability_exp, 0)
+        assert.equal(actor(f.state()).favorability_exp, 1)
+        const remaining = ids.slice(1)
+        const frames2 = f.call('BattleInfoReduce', {
+            base_time: String(now * 1000),
+            uint64_dic: [hero, ...remaining],
+            battle_info: remaining.map((id, i) => ({
+                hurt_info: {
+                    from_id: '1',
+                    tar_id: String(i + 2),
+                    hp_change: -enemyDefinition(f.tables, f.state(), id).max_hp,
+                    dmg_inc_id: damage++,
+                },
+            })),
+        })
+        assert.deepEqual(
+            rewards(frames2).map((r) => r.obj_id),
+            remaining,
+        )
+        assert.equal(frames2.filter((r) => r.id === 6517).length, 1)
+        assert.equal(actor(f.state()).fight_favorability_exp, 2)
+        assert.equal(actor(f.state()).favorability_exp, 3)
+        assert.equal(carrier(f.state()).daily_favor_count, 20)
+        assert.equal(carrier(f.state()).favor_lv, 2)
+        assert.equal(carrier(f.state()).favor_val, 10)
     } finally {
         p.encode = encode
         f.store.close()

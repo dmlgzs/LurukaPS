@@ -3,18 +3,24 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { enemyDefinition } from './enemy-state.js'
-import { combatEnemyRoot, combatEntityStates } from './combat-enemy-lifecycle.js'
+import { combatEnemyRoot, combatEntityView } from './combat-enemy-lifecycle.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
-import { grantWorldEnemyKillRewards, grantWorldEnemyCaptureRewards } from './reborn-door-rewards.js'
+import { grantWorldEnemyLoot } from './reborn-door-rewards.js'
+import { grantBattleProgress } from './battle-actor-progress.js'
+import { petFavorConstant } from './pet-favor.js'
+import { grantRewards } from './rewards.js'
+import { rewardSource } from './reward-source.js'
 
 const catalogs = new WeakMap()
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 ensure(
-    policy.version === 1 &&
+    policy.version === 2 &&
         policy.origin === 'LOCAL' &&
         policy.source === 'single-player-permanent-world-static-normal-groups' &&
-        policy.material === 'enemy_pack.dropId-on-accepted-owned-death' &&
-        policy.capture === 'levelStepDrop-only' &&
+        policy.material === 'enemy_pack.dropId-on-kill-or-catch' &&
+        policy.capture === 'same-world-loot-as-kill' &&
+        policy.progress === 'active-permanent-formation-each' &&
+        policy.heroFightFavor === 'per-hero-daily-HERO_FAVORABILITY_MAX' &&
         policy.levelModel === 'reuse-existing-LOCAL-ENEMY_LEVEL_STEP-upper-bounds',
     'Ordinary world reward policy is malformed',
     ErrorCode.GameConfig,
@@ -57,10 +63,63 @@ function source(c, id) {
         !pack ||
         pack.ECampType === 2 ||
         pack.specialCreateType === 1 ||
+        (!pack.dropId && !pack.levelStepDrop) ||
         activation.packIds[slot] !== definition.pack_id
     )
         return null
-    return { root, slot, activation, actor: { ...definition, uuid: id }, battle }
+    return { root, slot, activation, actor: { ...definition, uuid: id }, battle, catalog }
+}
+
+// Each 10729 has its own nominal reward. Individual balances and level-ups
+// are calculated once for the entire accepted report, never as wallet IDs.
+const personal = new Map([
+    [4, 'heroFavor'],
+    [5, 'petFavor'],
+    [11, 'heroExp'],
+    [14, 'petExp'],
+])
+function worldRewards(c, value, kind, progress) {
+    const { actor, catalog, activation } = value
+    const result = grantWorldEnemyLoot(c, actor.uuid, actor, activation.generation)
+    const type = c.tables.find('enemy', actor.config_id)?.enemyType
+    const rows = c.tables
+        .get('world_difficulty_drop')
+        .filter((row) => row.monsterType === type && row.lowLevel <= actor.level && actor.level <= row.topLevel)
+    ensure(rows.length <= 1, 'Overlapping world enemy reward bands', ErrorCode.GameConfig)
+    const bonus = []
+    const amount = petFavorConstant(c.tables, 'BATTLE_DROP_PET_FAVORABILITY')
+    if (amount) bonus.push({ itemtype: 10, itemid: 5, itemnum: amount })
+    if (rows.length) {
+        const drops = catalog.drops(rows[0].drop, c.randomInt)
+        const wallet = []
+        for (const item of drops) {
+            ensure(
+                item.itemtype === 3 || (item.itemtype === 10 && (item.itemid === 2 || personal.has(item.itemid))),
+                'Unsupported world enemy level reward',
+                ErrorCode.FunctionClosed,
+            )
+            if (item.itemtype === 3 || item.itemid === 2) wallet.push(item)
+            bonus.push(item)
+        }
+        if (wallet.length) grantRewards(c.tables, c.state, wallet)
+        result.receipt.difficultyDrop = rows[0].drop
+    }
+    for (const item of bonus) {
+        const key = item.itemtype === 10 && personal.get(item.itemid)
+        if (key) progress[key] = (progress[key] ?? 0) + item.itemnum
+    }
+    const items = [...bonus, ...result.receipt.rewards]
+    result.receipt.rewards = items
+    const display = (item) => {
+        const row = item.itemtype === 10 ? { ...item, sort_arg1: 2 } : item
+        return { ...row, display_items: [row] }
+    }
+    const src = result.packet.rewards.src ?? rewardSource(c.tables, 'worldEnemyKill')
+    result.packet.reason = kind === 'capture' ? 1 : 0
+    result.packet.rewards = { src, rewards: items.map(display) }
+    if (result.packet.element_rewards)
+        result.packet.element_rewards.rewards = result.packet.element_rewards.rewards.map(display)
+    return result
 }
 function settled(value, outcome) {
     const previous = value.activation.world_rewards?.[value.slot]
@@ -89,19 +148,14 @@ function settled(value, outcome) {
     )
     return true
 }
-function accept(c, id, value, kind) {
+function accept(c, id, value, kind, progress) {
     ensure(
         value.activation.world_rewards === undefined || object(value.activation.world_rewards),
         'Ordinary world reward slot ledger is malformed',
         ErrorCode.GameConfig,
     )
     if (settled(value, kind)) return false
-    const result = (kind === 'kill' ? grantWorldEnemyKillRewards : grantWorldEnemyCaptureRewards)(
-        c,
-        id,
-        value.actor,
-        value.activation.generation,
-    )
+    const result = worldRewards(c, value, kind, progress)
     const revision = value.battle.worldRewardRevision ?? 0
     ensure(
         Number.isSafeInteger(revision) && revision >= 0 && revision < 0xffffffff,
@@ -128,12 +182,12 @@ function accept(c, id, value, kind) {
 }
 export function settleWorldEnemyKills(c, ownedDeaths) {
     if (!ownedDeaths?.size) return false
-    const lives = combatEntityStates(c.state.combat)
+    const progress = {}
     let changed = false
     for (const id of ownedDeaths) {
         const value = source(c, String(id)),
             terminal = c.state.combat?.enemyTerminals?.[id],
-            actor = lives[id]
+            actor = combatEntityView(c.state.combat, id)
         if (
             !value ||
             !actor ||
@@ -144,12 +198,16 @@ export function settleWorldEnemyKills(c, ownedDeaths) {
             terminal?.generation !== value.activation.generation
         )
             continue
-        changed = accept(c, String(id), value, 'kill') || changed
+        changed = accept(c, String(id), value, 'kill', progress) || changed
     }
+    if (changed) grantBattleProgress(c, progress)
     return changed
 }
 export function settleWorldEnemyCapture(c, id) {
     const value = source(c, String(id))
     if (!value || !currentCaptureResult(c.state, String(id))) return false
-    return accept(c, String(id), value, 'capture')
+    const progress = {}
+    if (!accept(c, String(id), value, 'capture', progress)) return false
+    grantBattleProgress(c, progress)
+    return true
 }

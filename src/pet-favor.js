@@ -22,18 +22,18 @@ export function petFavorConstant(tables, title) {
     ensure(Number.isSafeInteger(value) && value >= 0, 'Invalid ' + title, ErrorCode.GameConfig)
     return value
 }
-function period(tables, now) {
+export function favorDay(tables, now) {
     const hour = petFavorConstant(tables, 'DAILY_REFRESH_TIME')
     ensure(hour <= 23 && Number.isSafeInteger(now) && now >= 0, 'Invalid pet favor clock', ErrorCode.GameConfig)
     return Math.floor((now + (8 - hour) * 3600) / 86400)
 }
 function daily(tables, state, pet, now) {
-    const day = period(tables, now),
+    const day = favorDay(tables, now),
         saved = state.petCaressPeriods?.[pet.guid]
     ensure(saved === undefined || Number.isSafeInteger(saved), 'Invalid pet favor period', ErrorCode.GameConfig)
     const timestamp = pet.daily_favor_time ?? 0
     ensure(Number.isSafeInteger(timestamp) && timestamp >= 0, 'Invalid pet favor timestamp', ErrorCode.GameConfig)
-    const previous = saved ?? (timestamp ? period(tables, timestamp) : day),
+    const previous = saved ?? (timestamp ? favorDay(tables, timestamp) : day),
         reset = previous !== day
     const rows = new Map()
     for (const row of reset ? [] : (pet.daily_favor_val ?? [])) {

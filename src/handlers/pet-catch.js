@@ -2,6 +2,7 @@ import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import { recordWorldEnemyRetirement, inactiveWorldEnemyRespawnGroup } from '../world-enemy-respawn-state.js'
 import { settleWorldEnemyCapture } from '../world-enemy-rewards.js'
+import { rewardSource } from '../reward-source.js'
 import { recordNoviceCounter } from '../novice-counters.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
@@ -379,13 +380,14 @@ export function registerPetCatch(on, policy = catchPolicy) {
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
         // This response only starts the client's catch animation. The actor is
         // removed by the 10009 that answers CatchPetPlayOver.
-        const rewards = [{ itemtype: 5, itemid: petId, itemnum: 1, guid: pet.guid }]
+        const item = { itemtype: 5, itemid: petId, itemnum: 1 }
+        const rewards = [{ ...item, guid: pet.guid, display_items: [item] }]
         return {
             tar_id: id,
             success: outcome.success,
             guid: pet.guid,
             rand_rate: outcome.randRate,
-            rewards: { rewards },
+            rewards: { rewards, src: rewardSource(c.tables, 'capturePet') },
         }
     })
     on('CatchPetCard', (c, r) => {
