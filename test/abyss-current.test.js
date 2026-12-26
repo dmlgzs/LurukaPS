@@ -58,6 +58,72 @@ function fixture(name, levelId = 101001) {
         }
     return { ...f, time, request, level, decode }
 }
+test('rotation boundary closes an idle old room once without an empty 11456 or a new-season receipt', () => {
+    const f = fixture('abyss-end-live')
+    try {
+        const [season, next] = f.tables.get('abbys_time')
+        const end = configTime(season.endTime)
+        f.time.now = end - 2
+        f.call('AbyssChallenge', f.request)
+        start(f)
+        if (f.state().abyssRun.phase === 'intro')
+            f.call('AbyssBossIntroDone', { stage_id: f.state().abyssRun.intro.stage_id })
+        assert.equal(f.state().abyssRun.phase, 'running')
+        const saved = structuredClone(f.state().abyss.rotation)
+        f.time.now = end
+        const tick = () => f.game.tick(f.session.id, f.session)
+        const encode = f.protocol.encode
+        f.protocol.encode = function (type, data, ...args) {
+            if (type === f.protocol.byId.get(11450).rsp) throw Error('rotation-refresh-codec')
+            return encode.call(this, type, data, ...args)
+        }
+        try {
+            assert.throws(tick, /rotation-refresh-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.equal(f.state().abyssRun.phase, 'running')
+        const frames = tick()
+        assert.equal(f.decode(frames, 'CSProtoAbyssDungeonEndSync').state, 4)
+        assert(!frames.some((p) => p.id === 11456))
+        const fresh = f.decode(frames, 'SCProtoAbyssData')
+        assert.equal(fresh.rotation_id, next.id)
+        assert(fresh.rotation_mode_info.every((x) => !x.passed && !x.star_num))
+        assert.deepEqual(f.state().abyss.rotation, saved)
+        assert(!tick().some((p) => p.id === 11461))
+        assert.throws(() => f.call('AbyssChallengeRetry'), { code: ErrorCode.AbyssRotationChange })
+        f.call('AbyssChallengeQuit')
+        assert(!f.state().abyssRun)
+    } finally {
+        f.store.close()
+    }
+})
+test('rotation boundary extends an unchanged offline season without defeating the current party', () => {
+    const f = fixture('abyss-end-extended', 101101)
+    try {
+        const season = f.tables.get('abbys_time').at(-1)
+        const end = configTime(season.endTime)
+        f.time.now = end - 2
+        f.call('AbyssChallenge', f.request)
+        start(f)
+        if (f.state().abyssRun.phase === 'intro')
+            f.call('AbyssBossIntroDone', { stage_id: f.state().abyssRun.intro.stage_id })
+        const startTime = f.state().abyssRun.real_start_time
+        f.time.now = end
+        const frames = f.game.tick(f.session.id, f.session)
+        assert(!frames.some((p) => p.id === 11461))
+        const refresh = f.decode(frames, 'SCProtoAbyssData')
+        assert.equal(refresh.rotation_id, season.id)
+        assert(refresh.rotation_mode_end_time > end)
+        const run = f.state().abyssRun
+        assert.equal(run.rotation_end, refresh.rotation_mode_end_time)
+        assert.equal(run.real_start_time, startTime)
+        assert.equal(run.phase, 'running')
+        assert(!f.game.tick(f.session.id, f.session).some((p) => p.id === 11450))
+    } finally {
+        f.store.close()
+    }
+})
 function start(f) {
     f.call('MultiCampaignPlayerLoaded')
     f.call('StartDungeonClientOk')

@@ -6,7 +6,7 @@ import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle } from '../battle.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
-import { startAbyssBattle, advanceAbyssCombat, abyssTaskTags } from '../abyss-battle.js'
+import { startAbyssBattle, advanceAbyssCombat, abyssTaskTags, requireAbyssRun } from '../abyss-battle.js'
 import { publishAbyssClock } from '../abyss-clock.js'
 import { clearAbyssEnemyPresence } from '../abyss-presence.js'
 import { nextAbyssRoom, clearAbyssRuntime, retryAbyssRoom } from '../abyss-flow.js'
@@ -50,6 +50,7 @@ export function enterAbyssScene(c, r = {}) {
         'Abyss scene is not active',
         ErrorCode.AbyssInvalidDungeonID,
     )
+    requireAbyssRun(c)
     publishAbyssEntry(c)
     publishAbyssIntro(c)
     advanceAbyssCombat(c)

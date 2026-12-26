@@ -32,6 +32,9 @@ function heroStates(state) {
 export function abyssRunTime(run, now) {
     return run.total_battle_time + (['running', 'intro'].includes(run.phase) ? abyssRoomElapsed(run, now) : 0)
 }
+function rotationBoundary(run, now) {
+    return run.mode === 3 && run.rotation_end > 0 && now >= run.rotation_end
+}
 export function abyssTimeoutDue(external, state, now) {
     const run = state.abyssRun
     if (!run || run.map_id !== state.world.map_id || run.phase !== 'running') return false
@@ -40,7 +43,8 @@ export function abyssTimeoutDue(external, state, now) {
         'Abyss timer state is malformed',
         ErrorCode.GameConfig,
     )
-    if (abyssRunTime(run, now) < abyssBattlePlan(external, run.dungeon_id).limit) return false
+    if (!rotationBoundary(run, now) && abyssRunTime(run, now) < abyssBattlePlan(external, run.dungeon_id).limit)
+        return false
     return {
         instance_id: run.instance_id,
         map_id: run.map_id,
@@ -190,7 +194,7 @@ export function updateAbyssPetHealth(c, id, delta, hurt) {
     recordPetDefeat(c, { actorId: id, previousHp: previous.hp, hp, delta, hurt, lifecycle: 'abyss-formation' })
     return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
-function settleAbyssRoom(c, win) {
+function settleAbyssRoom(c, win, expiredRotation = false) {
     forkAbyssScene(c)
     const run = c.state.abyssRun,
         states = heroStates(c.state),
@@ -217,7 +221,9 @@ function settleAbyssRoom(c, win) {
     const final = win && run.part_index === run.rooms.length - 1
     run.task_tags = abyssTaskTags(c.tables, run, c.now, final)
     if (!win) run.task_tags = run.task_tags.map((x) => ({ ...x, status: 3 }))
-    const improved = saveAbyssProgress(c)
+    // 11456 dereferences level_info on the client. An expired room no
+    // longer belongs to the snapshot and must never replace the new ledger.
+    const improved = !expiredRotation && saveAbyssProgress(c)
     syncAbyssBattleScene(c)
     c.push('CSProtoAbyssDungeonEndSync', {
         type: run.mode,
@@ -229,6 +235,7 @@ function settleAbyssRoom(c, win) {
         last_dungeon: run.part_index === run.rooms.length - 1,
         task_tags_list: run.task_tags,
     })
+    if (expiredRotation) c.push('SCProtoAbyssData', abyssDataSnapshot(abyssTables(c.tables), c.state, c.now))
     if (improved) notifyConditionAchievements({ ...c, pushBefore: c.push }, 'abyss-level-stars')
 }
 function forkAbyssScene(c) {
@@ -243,15 +250,23 @@ function forkAbyssScene(c) {
 export function advanceAbyssCombat(c) {
     const run = c.state.abyssRun
     if (!run || run.map_id !== c.state.world.map_id || run.phase !== 'running') return false
+    if (rotationBoundary(run, c.now)) {
+        const tables = abyssTables(c.tables)
+        const current = activeAbyssRotation(tables, c.now)
+        if (current?.id !== run.rotation_id) {
+            settleAbyssRoom(c, false, true)
+            return true
+        }
+        // The offline schedule can extend the same season. Its new deadline
+        // does not reset the running room's battle clock.
+        run.rotation_end = current.effectiveEnd
+        c.push('SCProtoAbyssData', abyssDataSnapshot(tables, c.state, c.now))
+    }
     const plan = abyssBattlePlan(c.tables, run.dungeon_id),
         states = heroStates(c.state),
         ids = run.challenges[run.part_index].heros.map((x) => x.hero.hero_guid).filter((x) => x !== '0')
     for (const id of ids) if (states.get(id)?.hp === 0 && !run.dead_hero_ids.includes(id)) run.dead_hero_ids.push(id)
-    if (
-        (run.rotation_end && c.now >= run.rotation_end) ||
-        abyssRunTime(run, c.now) >= plan.limit ||
-        ids.every((id) => states.get(id)?.hp === 0)
-    ) {
+    if (abyssRunTime(run, c.now) >= plan.limit || ids.every((id) => states.get(id)?.hp === 0)) {
         settleAbyssRoom(c, false)
         return true
     }
