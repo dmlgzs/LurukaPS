@@ -650,11 +650,10 @@ export function observeJourney(tables, state, kinds, now) {
     return changed
 }
 export function journeyPoints(model, state) {
-    const ledger = journeyLedger(state)
-    return model.targets.reduce(
-        (n, r) => n + (readDraftField(ledger, 'targets')[r.id]?.claimed ? r.completePoint : 0),
-        0,
-    )
+    return claimedJourneyPoints(model.targets, readDraftField(journeyLedger(state), 'targets'))
+}
+export function claimedJourneyPoints(rows, targets) {
+    return rows.reduce((n, r) => n + (targets?.[r.id]?.claimed ? r.completePoint : 0), 0)
 }
 export function journeySnapshot(tables, state, now, facts) {
     const model = journeyModel(tables),

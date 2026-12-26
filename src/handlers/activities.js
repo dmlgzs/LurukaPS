@@ -245,7 +245,7 @@ export function registerActivities(on, tables, options = {}) {
             for (const target of activityTables.get('seven_day_target').filter((x) => x.group === group.group)) {
                 if (snapshot.target_infos.find((x) => x.id === target.id)?.state !== 1) continue
                 rewards.push(...grant(c, parseRewards(target.reward)))
-                entry.nday_claims.push(target.id)
+                entry.nday_claims = [...entry.nday_claims, target.id]
             }
         } else {
             ensure(r.reward_type === 1, 'Unknown seven-day reward type')
@@ -254,7 +254,7 @@ export function registerActivities(on, tables, options = {}) {
             if (!entry.nday_totals.includes(reward.id)) {
                 ensure(snapshot.total_count >= reward.count, 'Seven-day total requirement not reached')
                 rewards.push(...grant(c, parseRewards(reward.reward)))
-                entry.nday_totals.push(reward.id)
+                entry.nday_totals = [...entry.nday_totals, reward.id]
             }
         }
         publish(c)

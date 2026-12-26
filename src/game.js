@@ -2467,7 +2467,16 @@ export class Game {
                     }
                     return this.packet(name, value, meta, syncPlan)
                 }
+                let ndaySourceChanged = false
                 const emit = (target, name, value, meta) => {
+                    if (
+                        name === 'CSProtoTeachInfoSync' ||
+                        name === 'SCProtoKiboDuelArenaResultInfoSync' ||
+                        name === 'SCProtoAbyssLevelInfoUpdate' ||
+                        name === 'CSProtoAbyssDungeonEndSync' ||
+                        name === 'CSProtoEntrustInfoSync'
+                    )
+                        ndaySourceChanged = true
                     // Same-scene pose/object deltas do not replay mode or encounters.
                     // Keep this publishing option out of the delivery envelope.
                     const { worldPoseOnly, worldObjectsOnly, ...packetMeta } = meta ?? {}
@@ -2618,6 +2627,7 @@ export class Game {
                 const worldPointRewardRevision = state.worldPointRewardRevision ?? 0
                 const explorationKillRevision = state.explorationKillRevision ?? 0
                 const progressBefore = battleReport ? battleProgress(state) : undefined
+                const eliteBefore = readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
@@ -2895,6 +2905,17 @@ export class Game {
                         ))
                 )
                     this.activities.notify(context)
+                else if (
+                    !pendingDirectory &&
+                    (ndaySourceChanged ||
+                        e.name === 'CSProtoJourneyTaskFinish' ||
+                        e.name === 'CSProtoFieldPlant' ||
+                        e.name === 'CSProtoCollectBuildCreate' ||
+                        readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures !== eliteBefore ||
+                        (battleReport &&
+                            (readDraftField(state, 'crisisDungeons')?.revision ?? 0) !== progressBefore.crisis))
+                )
+                    this.activities.nday(state, now, (snapshot) => context.pushBefore('SCProtoNDayInfoSync', snapshot))
                 const reportSync = battleReport
                     ? []
                     : takePetHandbookReports(state, session.petHandbookReportReady).map((value) =>
@@ -4257,16 +4278,16 @@ export class Game {
             ...permanentSync,
         )
         yield
+        const activitySnapshot = this.activities.snapshot(state, now, { id: session.id })
+        const sevenDay = this.activities.nday(state, now)
         packets.push(
-            this.packet('CSProtoActivitySync', this.activities.snapshot(state, now, { id: session.id })),
+            this.packet('CSProtoActivitySync', activitySnapshot),
             this.packet('CSProtoShareFirstRewardSync', firstShareSnapshot(state)),
             this.packet('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(this.activities, state)),
             ...(state.cultTrial?.map_id === state.world.map_id
                 ? [this.packet('CSProtoCampaignInfoSync', cultTrialSnapshot(state, { entering: true }))]
                 : []),
-            ...(this.activities.nday(state, now)
-                ? [this.packet('SCProtoNDayInfoSync', this.activities.nday(state, now))]
-                : []),
+            ...(sevenDay ? [this.packet('SCProtoNDayInfoSync', sevenDay)] : []),
             // 1.0 uses the new mailbox protocol family. Do not send the old
             // payload under a reused numeric ID or clear saved mail contents.
             ...(this.protocol.retiredNames?.has('CSProtoMailSync')

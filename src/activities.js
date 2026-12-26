@@ -1,4 +1,9 @@
-import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
+import {
+    compileCurrentFinishCondition,
+    evaluateCurrentFinishCondition,
+    currentFinishEvaluator,
+} from './finish-condition-service.js'
+import { ndayRule, readNday } from './nday-conditions.js'
 import { finishConditionLeaves } from './finish-condition-engine.js'
 import { KiboTourSystem } from './kibo-tours.js'
 import { createHash } from 'node:crypto'
@@ -211,7 +216,7 @@ export class ActivityCatalog {
         }
         return (this.finishRewardIndex.get(tokens.join('#')) ?? []).filter((row) => row.groupId === activityId)
     }
-    readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false) {
+    readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false, facts = new Map()) {
         const [kind, a, b] = tokens
         if (kind === 16083) return activityLoginDayValue(this, state, tokens, activityId, now, strict)
         if (kind === 13123) return activityAbyssStarValue(this.external, state, tokens)
@@ -224,12 +229,18 @@ export class ActivityCatalog {
         }
         if (kind === 61014) return Number(activityTeachingComplete(this.external, state, a, b, activityId))
         if (kind === 13044) return (readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
-        if (kind === 12046)
-            return new Set(
-                Object.values(readDraftField(state, 'petCaptureResults') ?? {})
-                    .map((x) => x.pet_id)
-                    .filter((id) => this.tables.find('pet', id)),
-            ).size
+        if (kind === 12046) {
+            if (!facts.has(kind))
+                facts.set(
+                    kind,
+                    new Set(
+                        Object.values(readDraftField(state, 'petCaptureResults') ?? {})
+                            .map((x) => x.pet_id)
+                            .filter((id) => this.tables.find('pet', id)),
+                    ).size,
+                )
+            return facts.get(kind)
+        }
         if (kind === 13025) {
             const key = `${a}:${b}`
             if (!this.productionTargets.has(key)) {
@@ -443,25 +454,72 @@ export class ActivityCatalog {
             }
         }
     }
-    nday(state, now) {
+    ndayModel(row) {
+        if (this.sevenDayModel) return this.sevenDayModel
+        const days = new Map(
+            this.tables
+                .get('seven_day_target_group')
+                .filter((g) => g.event_id === row.id)
+                .map((g) => [g.group, g.day]),
+        )
+        const targets = this.tables
+            .get('seven_day_target')
+            .filter((x) => days.has(x.group))
+            .map((x) => ({
+                ...x,
+                day: days.get(x.group),
+                program: x.isTop
+                    ? null
+                    : compileCurrentFinishCondition(this.external, x.condition, {
+                          scope: 'event-reward',
+                          activityId: row.id,
+                          target: x.param,
+                          resolveScoped: (tokens) => ndayRule(this.external, tokens) ?? this.resolveFinishLeaf(tokens),
+                      }),
+            }))
+        this.sevenDayModel = { targets, lastDay: Math.max(...days.values()) }
+        return this.sevenDayModel
+    }
+    nday(state, now, onChange) {
         const row = this.rows.find((x) => x.type === 70)
         if (!row || !this.active(row, state, now)) return null
-        const entry = this.entry(state, row.id)
-        entry.opened ||= now
-        entry.nday_claims ??= []
-        entry.nday_totals ??= []
-        entry.nday_finished ??= []
-        entry.nday_progress ??= {}
-        const groups = this.tables.get('seven_day_target_group').filter((x) => x.event_id === row.id)
-        const unlock_day = Math.min(Math.max(...groups.map((x) => x.day)), this.day(now) - this.day(entry.opened) + 1)
-        const targets = this.tables.get('seven_day_target').filter((x) => groups.some((g) => g.group === x.group))
+        const activities = readDraftField(state, 'activities')
+        const old = activities?.[row.id]
+        const entry = {
+            ...(old ?? { claims: [], sign: { count: 0, time: 0, reward_count: 0 } }),
+            opened: old?.opened || now,
+            nday_claims: old?.nday_claims ?? [],
+            nday_totals: old?.nday_totals ?? [],
+            nday_finished: [...(old?.nday_finished ?? [])],
+            nday_progress: { ...old?.nday_progress },
+        }
+        let changed = !old?.opened || !old.nday_progress || !old.nday_finished || !old.nday_claims || !old.nday_totals
+        const { targets, lastDay } = this.ndayModel(row)
+        const unlock_day = Math.min(lastDay, this.day(now) - this.day(entry.opened) + 1)
+        const evaluate = currentFinishEvaluator(
+            {
+                tables: this.external,
+                state,
+                activityId: row.id,
+                now,
+                readScoped: (ctx, leaf) =>
+                    leaf.sourceKey === 'nday'
+                        ? readNday(ctx, leaf.tokens)
+                        : this.readFinishLeaf(leaf.tokens, state, row.id, undefined, now, false, ctx.facts),
+            },
+            'event-reward',
+        )
         const target_infos = targets.map((x) => {
-            const unlocked = groups.find((g) => g.group === x.group).day <= unlock_day
-            const value = this.condition(x.condition, state)
-            const progress = unlocked ? Math.max(entry.nday_progress[x.id] ?? 0, value ?? 0) : 0
-            if (progress > 0) entry.nday_progress[x.id] = progress
-            if (unlocked && value !== null && progress >= x.param && !x.isTop && !entry.nday_finished.includes(x.id))
-                entry.nday_finished.push(x.id)
+            const unlocked = x.day <= unlock_day
+            const done = entry.nday_finished.includes(x.id)
+            const value = unlocked && !done && !x.isTop ? evaluate(x.program).rawValue : null
+            const previous = entry.nday_progress[x.id] ?? 0
+            const progress = unlocked ? Math.max(previous, value ?? 0) : 0
+            if (progress > previous) {
+                entry.nday_progress[x.id] = progress
+                changed = true
+            }
+            if (value !== null && progress >= x.param) entry.nday_finished.push(x.id)
             return {
                 id: x.id,
                 progress,
@@ -480,7 +538,14 @@ export class ActivityCatalog {
         const total_infos = this.tables
             .get('seven_day_target_reward')
             .map((x) => ({ id: x.id, state: entry.nday_totals.includes(x.id) ? 2 : total_count >= x.count ? 1 : 0 }))
-        return { unlock_day, total_count, target_infos, total_infos }
+        const snapshot = { unlock_day, total_count, target_infos, total_infos }
+        if (changed || old.nday_finished.length !== entry.nday_finished.length) {
+            // Open the writable branch before publishing the row. Spreading
+            // the borrowed view would leave sibling activity records frozen.
+            state.activities = { ...state.activities, [row.id]: entry }
+            onChange?.(snapshot)
+        }
+        return snapshot
     }
     requireGuideConfiguration(row) {
         const issues = this.guideIssues.get(row.id) ?? []

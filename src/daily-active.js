@@ -143,6 +143,13 @@ export function recordActiveProgress(tables, state, kind, amount, now) {
         ledger = ensureActivePeriods(tables, state, now)
     recordBattlePassProgress(tables, state, kind, amount, now)
     let next = ledger
+    // Keep the accepted kill/catch source across daily and weekly resets.
+    // Historical period buckets overlap and cannot reconstruct this count.
+    if (kind === 15014) {
+        const previous = ledger.eliteDefeatsOrCaptures ?? 0
+        ensure(Number.isSafeInteger(previous) && previous >= 0, 'Invalid elite progress', ErrorCode.GameConfig)
+        next = { ...ledger, eliteDefeatsOrCaptures: Math.min(0xffffffff, previous + amount) }
+    }
     for (const [name, type] of [
         ['day', 1],
         ['week', 2],
