@@ -13,6 +13,10 @@ ensure(
         policy.userApproved === true &&
         policy.officiallyVerified === false &&
         policy.condition === 15086 &&
+        policy.friendText.condition === 15089 &&
+        policy.friendText.source === 'accepted-private-text-to-current-friend' &&
+        policy.friendText.measure === 'maximum-single-message-unicode-code-points' &&
+        policy.friendText.threshold === 'finishCondition' &&
         policy.worldText === 'condition-selector-1-content-0-to-network-world-2-text-0' &&
         policy.emoji === 'condition-selector-0-content-2-to-any-existing-legal-channel' &&
         policy.source === 'successfully-inserted-current-AddChat-message-order' &&
@@ -43,6 +47,13 @@ function progress(state) {
     return value
 }
 export function chatBehaviorRule(tables, tokens) {
+    if (tokens?.[0] === policy.friendText.condition)
+        return (
+            Array.isArray(tokens) &&
+            tokens.length === 2 &&
+            positive(tokens[1]) &&
+            tables.find('common_condition', tokens[0])?.name === 'SayFriend'
+        )
     return (
         Array.isArray(tokens) &&
         tokens.length === 4 &&
@@ -56,12 +67,23 @@ export function chatBehaviorRule(tables, tokens) {
 export function chatBehaviorValue(tables, state, tokens) {
     if (!chatBehaviorRule(tables, tokens)) return null
     const saved = progress(state)
+    if (tokens[0] === policy.friendText.condition) {
+        const length = saved?.longest_friend_text ?? 0
+        return saved && uint(length) ? Math.min(tokens[1], length) : null
+    }
     return saved ? Math.min(tokens[3], saved[tokens[2] === 2 ? 'emoji' : 'world_text']) : null
 }
 // info is the original appendChat result, after channel, receiver, cosmetic
 // and emoji validation. Its AUTOINCREMENT order is reused, never regenerated.
-export function recordAcceptedChatBehavior(c, channel, info) {
-    const field = info.type === 2 ? 'emoji' : channel === 2 && info.type === 0 ? 'world_text' : null
+export function recordAcceptedChatBehavior(c, channel, info, peer, text) {
+    const privateText = channel === 0 && info.type === 0 && typeof text === 'string'
+    const field = privateText
+        ? 'longest_friend_text'
+        : info.type === 2
+          ? 'emoji'
+          : channel === 2 && info.type === 0
+            ? 'world_text'
+            : null
     if (!field) return false
     if (![0, 1, 2, 3].includes(channel) || !positive(info.order) || info.player_id !== c.id) {
         diagnose('missing-accepted-chat-source')
@@ -69,7 +91,21 @@ export function recordAcceptedChatBehavior(c, channel, info) {
     }
     const saved = progress(c.state)
     if (!saved || info.order <= saved.last_order) return false
-    const value = Math.min(0xffffffff, saved[field] + 1)
+    let value
+    if (privateText) {
+        const friends = readDraftField(c.state, 'friends')
+        if (!positive(peer) || peer === c.id || !Array.isArray(friends) || !friends.includes(peer)) return false
+        const previous = saved[field] ?? 0
+        if (!uint(previous)) {
+            diagnose('invalid-friend-text-length')
+            return false
+        }
+        // The private chat input walks UTF-8 characters. Its UI budget
+        // charges two units per code point, while 15089 counts characters.
+        value = 0
+        for (const _ of text) value++
+        if (value <= previous) return false
+    } else value = Math.min(0xffffffff, saved[field] + 1)
     c.state.chatBehaviorProgress = { ...saved, [field]: value, last_order: info.order }
     if (value !== saved[field]) markAchievementSource(c.state, 'chat-behavior')
     return true

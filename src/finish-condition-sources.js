@@ -156,7 +156,7 @@ function registry() {
         }
     }
     const all = ['achievement', 'daily', 'event-reward']
-    bind('chat-behavior', [15086], chatBehaviorRule, chatBehaviorValue)
+    bind('chat-behavior', [15086, 15089], chatBehaviorRule, chatBehaviorValue)
     bind('chat-special-meme', [16025], chatSpecialMemeRule, chatSpecialMemeValue)
     bind('friend-acquisition', [15088], friendAcquisitionRule, friendAcquisitionValue)
     bind('youyou-heavy-hit', [16058], youyouHeavyHitRule, youyouHeavyHitValue)

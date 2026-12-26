@@ -122,7 +122,7 @@ export function registerChat(on, store, { runGM } = {}) {
             c.state.chatEmoji = { ...c.state.chatEmoji, recent: [...emojiSync.lately_collects] }
             c.pushBefore('CSProtoChatEmojiSync', emojiSync)
         }
-        recordAcceptedChatBehavior(c, type, info)
+        recordAcceptedChatBehavior(c, type, info, Number(target), text)
         if (emojiUse && type === 0) recordAcceptedSpecialMeme(c, type, Number(target), info, emojiUse.id)
         const value = { target: { tid: target, chat_type: type }, chat: info }
         c.push('CSProtoChatInfoChange', value)

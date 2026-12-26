@@ -4,11 +4,18 @@
     "userApproved": true,
     "officiallyVerified": false,
     "condition": 15086,
+    "friendText": {
+        "condition": 15089,
+        "source": "accepted-private-text-to-current-friend",
+        "measure": "maximum-single-message-unicode-code-points",
+        "threshold": "finishCondition"
+    },
     "worldText": "condition-selector-1-content-0-to-network-world-2-text-0",
     "emoji": "condition-selector-0-content-2-to-any-existing-legal-channel",
     "source": "successfully-inserted-current-AddChat-message-order",
     "history": "new-accepted-messages-only-no-backfill",
     "TODO": [
+        "15089 LOCAL: confirm the server length unit and whitespace treatment. Count the accepted text once per Unicode code point, using the configured target, without scanning prior messages.",
         "User selected A from the current text: world text for the world-speaking goal, emoji in any existing legal channel for the emoji goal.",
         "Official condition selector semantics are not recovered; do not equate selector1 with network team channel1.",
         "Do not count executed GM commands, server notices, refused messages or old history; unknown optional statistics stay preserved."

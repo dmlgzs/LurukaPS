@@ -32,6 +32,57 @@ test('LOCAL15086 separates its condition selectors from network channels and cou
     assert.equal(recordAcceptedChatBehavior(c, 2, { order: 5, player_id: 1, type: 0 }), false)
     assert.strictEqual(state.chatBehaviorProgress, null)
 })
+test('9933 counts the longest accepted friend text by code point and rolls back 15089 with the message', () => {
+    const f = fixture('nday-friend-text', ':memory:')
+    const peer = {}
+    try {
+        const goal = 4030017
+        const send = (text) =>
+            f.call('AddChat', {
+                target: { chat_type: 0, tid: String(peer.id) },
+                type: 0,
+                msg: Buffer.from(text).toString('base64'),
+            })
+        const length = () => chatBehaviorValue(f.tables, f.state(), [15089, 35])
+        const short = '字'.repeat(33) + '🌱'
+        f.call('EnterGame', { open_id: 'nday-friend-text-peer' }, peer)
+        send(short + 'a')
+        assert.equal(length(), 0)
+        f.call('OpFriend', { optype: 2, op: 1, id: peer.id })
+        f.call('OpFriend', { optype: 1, op: 1, id: f.session.id }, peer)
+        send(short)
+        send('abc')
+        assert.equal(length(), 34)
+        assert(!f.state().achievements.entries[goal]?.finishTime)
+        const sync = f.protocol.byName.get('CSProtoAchievementSync')
+        const encode = f.protocol.encode
+        const count = () => f.store.db.prepare('select count(*) as n from chat_messages').get().n
+        const previous = count()
+        f.protocol.encode = function (type, data, ...rest) {
+            if (type === sync.rsp && data.achievements.some((r) => r.id === goal)) throw Error('friend-text-rollback')
+            return encode.call(this, type, data, ...rest)
+        }
+        try {
+            assert.throws(() => send(short + 'a'), /friend-text-rollback/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.equal(count(), previous)
+        assert.equal(length(), 34)
+        const packets = send(short + 'a')
+        assert(
+            packets.some(
+                (p) =>
+                    p.id === sync.id &&
+                    f.protocol.decode(sync.rsp, p.payload).achievements.some((r) => r.id === goal && r.count[0] === 35),
+            ),
+        )
+        assert(f.state().achievements.entries[goal].finishTime > 0)
+        assert.equal(chatBehaviorValue(f.tables, f.store.load(peer.id).state, [15089, 35]), 0)
+    } finally {
+        f.store.close()
+    }
+})
 function fixture(name, file) {
     const old = process.env.LURUKAPS_TEST_LAYOUT
     process.env.LURUKAPS_TEST_LAYOUT = '5'
