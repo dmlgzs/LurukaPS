@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { itemGiftRewards } from '../src/item-gifts.js'
+import { grantRewards } from '../src/rewards.js'
 import { bagItems, setCurrency } from './helpers/valid-player-data.js'
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -32,6 +33,48 @@ function reply(packets, id = 6038) {
     assert.ok(index >= 0)
     return protocol.decode('Rewards', packets[index].payload)
 }
+
+test('a reward batch scans each GUID namespace once, then checks both bags afresh on the next call', () => {
+    let accessoryReads = 0,
+        soulReads = 0
+    const ornaments = [
+        {
+            get guid() {
+                accessoryReads++
+                return 71
+            },
+        },
+    ]
+    const soullist = [
+        {
+            id: 10196,
+            get guid() {
+                soulReads++
+                return 31
+            },
+        },
+    ]
+    const state = {
+        ornaments,
+        nextOrnamentGuid: 2,
+        nextEssenceGuid: 80,
+        player: { soulessence_infos: { soulessences: soullist } },
+    }
+    const soul = { itemtype: 9, itemid: 10196, itemnum: 1 }
+    const accessory = { itemtype: 33, itemid: 91110111, itemnum: 1 }
+    const grant = () =>
+        grantRewards(tables, state, [soul, accessory, soul, accessory], 0, { randomInt: () => 0 }).map(
+            (row) => row.guid,
+        )
+    assert.deepEqual(grant(), ['80', '72', '81', '73'])
+    assert.deepEqual([soulReads, accessoryReads], [1, 1])
+    ornaments.push({ guid: 101 })
+    soullist.push({ guid: 201, id: 10196 })
+    assert.deepEqual(grant(), ['202', '102', '203', '103'])
+    assert.deepEqual([soulReads, accessoryReads], [2, 2])
+    assert.equal(state.nextEssenceGuid, 204)
+    assert.equal(state.nextOrnamentGuid, 104)
+})
 // Exercise real grants and rollback near capacity without creating thousands
 // of unrelated instances. Only this fixture sees the smaller game-table caps.
 function withFreeSlots(c, accessories, souls, run) {

@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
+import { equipmentGuidStart } from './equipment-guid.js'
 import policy from '../configs/forge-quality-policy.json' with { type: 'json' }
 
 function qualityEntries(text) {
@@ -68,7 +69,7 @@ export function rollForgeQuality(tables, id, score, rng = randomInt) {
     return { customId: id, laborScore: score, quality: quality(entries, rng) }
 }
 
-export function createCustomOrnaments(tables, state, id, count, rng = randomInt, forgeQuality) {
+export function createCustomOrnaments(tables, state, id, count, rng = randomInt, forgeQuality, checkedBags) {
     const { custom, accessory, qualities } = customOrnamentConfiguration(tables, id)
     if (forgeQuality !== undefined)
         ensure(
@@ -83,8 +84,7 @@ export function createCustomOrnaments(tables, state, id, count, rng = randomInt,
         Number.isInteger(count) && count > 0 && count <= 1000 && state.ornaments.length + count <= 10000,
         'Ornament bag limit',
     )
-    let next = Math.max(state.nextOrnamentGuid || 1, ...state.ornaments.map((entry) => entry.guid + 1))
-    ensure(next + count - 1 <= 0xffffffff, 'Ornament identity space exhausted')
+    let next = equipmentGuidStart(state.ornaments, state.nextOrnamentGuid, count, checkedBags)
     const created = []
     for (let i = 0; i < count; i++)
         created.push({

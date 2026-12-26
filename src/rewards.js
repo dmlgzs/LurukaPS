@@ -15,6 +15,7 @@ import { ensure } from './handlers/common.js'
 import { addItems } from './inventory.js'
 import { createEggs } from './eggs.js'
 import { createCustomOrnaments } from './ornaments.js'
+import { equipmentGuidStart } from './equipment-guid.js'
 import { syncCurrencyMirrors, syncLinkPower, creditLinkPower } from './currency.js'
 import { heroData } from './player.js'
 import { mainHeroConfigId } from './main-hero.js'
@@ -62,7 +63,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
     const granted = []
     // Detach once per grant batch, and only on a real addition. The caller
     // keeps the old reference for notification and rollback.
-    let books, saddles
+    let books, saddles, checkedBags
     for (const original of rewards) {
         const reward = starterEchoReward(tables, state, original)
         const { itemtype, itemid, itemnum } = reward
@@ -127,8 +128,8 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             const lock = context.soulessenceLock !== false
             const bag = state.player.soulessence_infos.soulessences
             ensure(itemnum <= 1000 && bag.length + itemnum <= 10000, 'Equipment bag limit')
-            let next = Math.max(state.nextEssenceGuid ?? 1, ...bag.map((e) => e.guid + 1))
-            ensure(next + itemnum - 1 <= 0xffffffff, 'Equipment identity space exhausted')
+            if (rewards.length > 1) checkedBags ??= new Set()
+            let next = equipmentGuidStart(bag, state.nextEssenceGuid, itemnum, checkedBags)
             recordSoulessenceAcquisition(state, itemid)
             for (let i = 0; i < itemnum; i++) {
                 const guid = next++
@@ -180,6 +181,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             granted.push(...eggs.map((e) => ({ itemtype: 14, itemid, itemnum: 1, guid: String(e.guid) })))
             continue
         } else if (itemtype === 33) {
+            if (rewards.length > 1) checkedBags ??= new Set()
             const ornaments = createCustomOrnaments(
                 tables,
                 state,
@@ -187,6 +189,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                 itemnum,
                 context.randomInt,
                 context.forgeQuality,
+                checkedBags,
             )
             // Type 33 is the generation recipe. The acquired item is an accessory
             // instance (type 15); CBT3 only initializes its card details in that branch.

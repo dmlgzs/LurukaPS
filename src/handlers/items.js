@@ -111,13 +111,18 @@ export function registerItems(on, store) {
         const giftPlans = gifts.map(({ item, request }) => itemGiftRewards(c.tables, item, request, c.randomInt))
         if (giftPlans.length) requireGiftCapacity(c.tables, c.state, giftPlans)
         let newHero = false
-        for (let index = 0; index < giftPlans.length; index++) {
-            const plan = giftPlans[index]
-            if (gifts[index].item.useType === 29) {
-                const granted = grantCustomHeroGift(c.tables, c.state, plan)
-                rewards.push(...granted.rewards)
-                newHero ||= granted.newHero
-            } else rewards.push(...grantRewards(c.tables, c.state, plan))
+        if (giftPlans.length > 1 && !gifts.some(({ item }) => item.useType === 29)) {
+            // Resolve ordinary selections in order with a single GUID scan.
+            rewards.push(...grantRewards(c.tables, c.state, giftPlans.flat()))
+        } else {
+            for (let index = 0; index < giftPlans.length; index++) {
+                const plan = giftPlans[index]
+                if (gifts[index].item.useType === 29) {
+                    const granted = grantCustomHeroGift(c.tables, c.state, plan)
+                    rewards.push(...granted.rewards)
+                    newHero ||= granted.newHero
+                } else rewards.push(...grantRewards(c.tables, c.state, plan))
+            }
         }
         // Game dispatch sends the settled inventory, currency, soul and
         // accessory deltas before the ACK. Only a new hero needs a profile.
