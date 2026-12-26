@@ -58,6 +58,51 @@ function fixture(name, levelId = 101001) {
         }
     return { ...f, time, request, level, decode }
 }
+test('online rotation notice invalidates old teams before the new list, survives encode failure and keeps same-season teams', () => {
+    const f = petModelFixture('abyss-rotation-notice')
+    try {
+        const [old, fresh] = f.tables.get('abbys_time')
+        let now = configTime(old.endTime) - 1
+        f.game.clock = () => now
+        const session = {}
+        f.call('EnterGame', { open_id: f.name }, session)
+        const tick = () => f.game.tick(session.id, session).filter((p) => p.id === 11450 || p.id === 11455)
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        assert.deepEqual(tick(), [])
+        now++
+        const encode = f.protocol.encode
+        f.protocol.encode = function (type, ...args) {
+            if (type === f.protocol.byId.get(11455).rsp) throw Error('rotation-notice-codec')
+            return encode.call(this, type, ...args)
+        }
+        try {
+            assert.throws(tick, /rotation-notice-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const frames = tick()
+        assert.deepEqual(
+            frames.map((p) => p.id),
+            [11455, 11450],
+        )
+        assert.equal(decode(frames[0]).rotation_id, fresh.id)
+        assert.deepEqual(
+            decode(frames[1]).rotation_mode_info.map((r) => r.cur_level),
+            fresh.level.split('|').map(Number),
+        )
+        assert.deepEqual(tick(), [])
+        now = configTime(fresh.endTime)
+        const extended = tick()
+        assert.deepEqual(
+            extended.map((p) => p.id),
+            [11450],
+        )
+        assert(decode(extended[0]).rotation_mode_end_time > now)
+        assert.deepEqual(tick(), [])
+    } finally {
+        f.store.close()
+    }
+})
 test('rotation boundary closes an idle old room once without an empty 11456 or a new-season receipt', () => {
     const f = fixture('abyss-end-live')
     try {

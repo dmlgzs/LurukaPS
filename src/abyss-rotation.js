@@ -3,6 +3,17 @@ import abyssPolicy from '../configs/abyss-policy.json' with { type: 'json' }
 import { configTime } from './shops.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+// Used only on login and when a published calendar boundary is reached.
+// A scheduled future season also takes precedence over a LOCAL extension.
+export function abyssRotationWatch(tables, now) {
+    const current = activeAbyssRotation(tables, now)
+    let next = current?.effectiveEnd ?? Infinity
+    for (const row of tables.get('abbys_time')) {
+        const start = configTime(row.startTime)
+        if (start > now) next = Math.min(next, start)
+    }
+    return { id: current?.id ?? 0, next }
+}
 export function activeAbyssRotation(tables, now, policy = abyssPolicy) {
     const rows = tables
             .get('abbys_time')

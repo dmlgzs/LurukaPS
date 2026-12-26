@@ -169,6 +169,8 @@ import { recordLoginDay } from './login-day-progress.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot } from './abyss-data.js'
+import { abyssRotationView } from './abyss-global-view.js'
+import { abyssRotationWatch } from './abyss-rotation.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
 import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
@@ -1864,6 +1866,7 @@ export class Game {
                 { managedRows: true },
             )
             session.entered = true
+            session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
             recordEntryWork(this, session, now)
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
@@ -3534,7 +3537,23 @@ export class Game {
             current = this.store.read(id, (state) => state, { cacheKey: session }),
             token = session && this.store.layoutVersion === 5 && this.store.readCacheToken?.(id),
             plan = this.maintenancePlan(current, session, id, now, arenaNowMs, token)
-        if (!plan) return []
+        // The rotation is a client cache transition, independent of a save
+        // mutation. Prepare both packets before any due maintenance commits.
+        let refresh, watch
+        if (session?.entered && now >= session.abyssRotationWatch?.next && this.abyssTickOwners.get(id) === session) {
+            watch = abyssRotationWatch(this.tables, now)
+            const data = abyssDataSnapshot(this.tables, current, now)
+            refresh = []
+            // 11455 removes rotation teams. A clock extension alone must
+            // preserve them. 11450 replaces the actual list of levels.
+            if (watch.id !== session.abyssRotationWatch.id)
+                refresh.push(this.packet('SCProtoAbyssGlobalView', abyssRotationView(data)))
+            refresh.push(this.packet('SCProtoAbyssData', data))
+        }
+        if (!plan) {
+            if (watch) session.abyssRotationWatch = watch
+            return refresh ?? []
+        }
         const {
             taskStuckReady,
             achievementReady,
@@ -3567,7 +3586,7 @@ export class Game {
             dnaReady,
             durable,
         } = plan
-        return this.store.transact(
+        const result = this.store.transact(
             id,
             0,
             (state) => {
@@ -3993,6 +4012,14 @@ export class Game {
                     : undefined,
             }),
         )
+        if (!watch) return result
+        session.abyssRotationWatch = watch
+        // Expiring a running room may already have emitted the full list.
+        // Keep its post-settlement state, preceded by the 11455 invalidation.
+        const full = result.findIndex((packet) => packet.id === refresh.at(-1).id)
+        if (full < 0) return [...result, ...refresh]
+        if (refresh.length > 1) result.splice(full, 0, refresh[0])
+        return result
     }
     loginPackets(state, session, r, frame, id) {
         const { packets, shared } = complete(this.loginStages(state, session, r, frame, id))
@@ -4421,6 +4448,7 @@ export class Game {
             output = this.syncOptimization ? prepareSyncPackets(this.protocol, session, reply, entry.name) : reply
         if (!work.commit(entry.id, () => this.legacyMatchTeams.onLogin(session.id))) return
         session.entered = true
+        session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
         recordEntryWork(this, session, now)
         return output
     }

@@ -39,7 +39,6 @@ export function abyssGlobalView(external, state, now, policy) {
     const tables = abyssTables(external),
         data = abyssDataSnapshot(tables, state, now, policy)
     const rows = modeFields.map((field) => data[field + '_mode_info']),
-        progress = rows.map(requirePrefix),
         passed = new Set(
             rows
                 .flat()
@@ -51,6 +50,8 @@ export function abyssGlobalView(external, state, now, policy) {
         'Abyss overview level configuration missing',
         ErrorCode.AbyssInvalidLevel,
     )
+    requirePrefix(rows[0])
+    requirePrefix(rows[1])
     let mode = 1
     for (let candidate = 1; candidate <= 3; candidate++) {
         const config = tables.find('abbys_mode', candidate)
@@ -58,10 +59,14 @@ export function abyssGlobalView(external, state, now, policy) {
         if ((candidate === 3 && !data.rotation_id) || !isModeOpen(tables, passed, config)) break
         mode = candidate
     }
-    // Rotation metadata describes the active season independently of challenge
-    // unlock conditions, just like 11449. Do not invent a new map visibility gate.
+    return { ...abyssRotationView(data), mode }
+}
+// 11455 updates just the rotation cache. The separate 11454 query also
+// checks the permanent mode prerequisites and reports the entry mode.
+export function abyssRotationView(data) {
+    const rows = data.rotation_mode_info
     const rotationOpen = data.rotation_id > 0,
-        totalStar = rotationOpen ? rows[2].reduce((sum, row) => sum + (row.passed ? row.star_num : 0), 0) : 0
+        totalStar = rotationOpen ? rows.reduce((sum, row) => sum + (row.passed ? row.star_num : 0), 0) : 0
     ensure(
         Number.isSafeInteger(totalStar) && totalStar >= 0 && totalStar <= 0xffffffff,
         'Invalid abyss overview star total',
@@ -73,9 +78,8 @@ export function abyssGlobalView(external, state, now, policy) {
     return {
         rotation_id: rotationOpen ? data.rotation_id : 0,
         rotation_mode_end_time: rotationOpen ? data.rotation_mode_end_time : 0,
-        cur_level: rotationOpen ? progress[2] : 0,
+        cur_level: rotationOpen ? requirePrefix(rows) : 0,
         total_star: totalStar,
-        inherit_notify_flag: state.abyss?.inheritNotify === true,
-        mode,
+        inherit_notify_flag: data.inherit_notify_flag,
     }
 }
