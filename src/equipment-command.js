@@ -6,7 +6,13 @@ import { petView } from './roster-draft.js'
 import { linkedPets } from './roster-index.js'
 import { carryAchievementObservation, forkAchievementSources, observeRows } from './dirty-rows.js'
 import { achievementCatalogue, notifyAchievementSelection, publishSelectedAchievements } from './achievements.js'
-import { journeyModel, observeJourney, selectedJourneySnapshot } from './journey.js'
+import {
+    journeyModel,
+    observeJourney,
+    selectedJourneySnapshot,
+    insertJourneyUnlock,
+    journeyVisibility,
+} from './journey.js'
 import { activeCatalogue, notifyActive } from './daily-active.js'
 import { notifyChangedBattlePassTasks } from './battle-pass-tasks.js'
 import { refreshTaskProgress, taskVisibleAtLevel } from './tasks.js'
@@ -235,6 +241,7 @@ export function createEquipmentCommand(game) {
             }
             const packets = Object.keys(player).length ? [game.packet('CSProtoSyncPlayerData', player, {}, c.plan)] : []
             for (const key of order) packets.push(...(c.before.get(key) ?? []))
+            if (c.before.has('journey')) insertJourneyUnlock(game, packets, c.priorJourney, c.state)
             if (entry.rsp)
                 packets.push(game.packet(entry.id, result || {}, { seq: frame.seq, pushSeq: frame.pushSeq }, c.plan))
             packets.push(...c.after)
@@ -288,6 +295,7 @@ export function tryEquipmentCommand(game, session, entry, frame, request, handle
         randomInt: game.rng,
         combatSessionId: session.token,
         deferEquipmentSync: true,
+        priorJourney: journeyVisibility(base),
         before,
         after,
         plan,

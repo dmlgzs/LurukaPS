@@ -153,6 +153,8 @@ import { registerJourney } from './handlers/journey.js'
 import {
     journeyNamed,
     journeyPeriod,
+    journeyVisibility,
+    insertJourneyUnlock,
     journeySnapshot,
     observeJourney,
     notifyJourney,
@@ -2450,6 +2452,7 @@ export class Game {
                         ? new SyncPlan(this.protocol, session)
                         : null
                 const battleReport = e.name === 'CSProtoBattleInfoReduce'
+                const priorJourney = journeyVisibility(state)
                 const resident =
                     battleReport && published && this.store.layoutVersion === 5
                         ? battleResident(session, state, published)
@@ -2771,10 +2774,6 @@ export class Game {
                 if (notifySystems) check('social-wheel', notifySocialWheel)
                 if (notifySystems) notifyPamiMail(context, e.name)
                 if (!battleReport) notifyNovicePack(context, e.name)
-                if (notifySystems) {
-                    if (journeyNamed(e.name)) notifyJourney(context, e.name)
-                    else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
-                }
                 if (!battleReport) {
                     observeActiveCounters(context, activeCountersBefore)
                     observeRepeatStamina(context, activeCountersBefore)
@@ -2881,6 +2880,12 @@ export class Game {
                         )
                         .map((task) => task.task_id)
                     context.push('CSProtoTaskSync', { ...taskSnapshot(this.tables, state), new_task_ids: newlyVisible })
+                }
+                // Task triggers can satisfy GetTask (2008) on this very request.
+                // Observe once, after the automatic accept list is final.
+                if (notifySystems) {
+                    if (journeyNamed(e.name)) notifyJourney(context, e.name)
+                    else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
                 }
                 if (readDraftField(state.player, 'basic_info').lv !== playerLevelBefore && state.home?.technology) {
                     technologyPoints(this.tables, state)
@@ -3188,6 +3193,7 @@ export class Game {
                     this.packet(name, value),
                 )
                 this.appendJourneySystemUnlock(delivered, context, systemPlan?.ids ?? [])
+                insertJourneyUnlock(this, delivered, priorJourney, state)
                 notifyPamiSystemUnlock(
                     { ...context, push: (name, value) => delivered.push(this.packet(name, value)) },
                     systemPlan?.ids ?? [],
@@ -3642,6 +3648,7 @@ export class Game {
             0,
             (state) => {
                 const packets = [],
+                    priorJourney = journeyVisibility(state),
                     eggRevision = state.eggRevision || 0,
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
@@ -4047,6 +4054,7 @@ export class Game {
                     this.packet(name, value),
                 )
                 this.appendJourneySystemUnlock(delivered, { state, tables: this.tables, now }, systemPlan?.ids ?? [])
+                insertJourneyUnlock(this, delivered, priorJourney, state)
                 notifyPamiSystemUnlock(
                     {
                         state,

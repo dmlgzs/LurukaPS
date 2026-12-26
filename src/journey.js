@@ -659,16 +659,21 @@ export function journeySnapshot(tables, state, now, facts) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
         resolver = evaluation(model, state, now, facts)
+    const visible = []
     const snapshot = {
         journey_group: model.tabs.map((row) => ({
             group_id: row.id,
             group_is_unlock: resolver.tabUnlocked(row.id),
         })),
-        journey_task: model.tasks.map((row) => ({
-            task_id: row.id,
-            task_is_unlock: resolver.isUnlocked(row.id),
-            task_reward_status: ledger.tasks[row.id]?.claimed ? 2 : resolver.isComplete(row.id) ? 1 : 0,
-        })),
+        journey_task: model.tasks.map((row) => {
+            const unlocked = resolver.isUnlocked(row.id)
+            if (unlocked) visible.push(row.id)
+            return {
+                task_id: row.id,
+                task_is_unlock: unlocked,
+                task_reward_status: ledger.tasks[row.id]?.claimed ? 2 : resolver.isComplete(row.id) ? 1 : 0,
+            }
+        }),
         journey_target: model.referencedTargets.map((row) => ({
             target_id: row.id,
             target_progress: [
@@ -686,8 +691,28 @@ export function journeySnapshot(tables, state, now, facts) {
         window_show: ledger.windowShow,
         ...(ledger.specialItem ? { special_item: ledger.specialItem } : {}),
     }
+    // Derived presentation baseline only. Login replaces it silently, and
+    // neither reward eligibility nor the unlock rules consult this field.
+    ledger.visibleTaskIds = visible.join(',')
     ledger.sourceSignature = syncKey(ledger, resolver.facts)
     return snapshot
+}
+export const journeyVisibility = (state) => readDraftField(state, 'journey')?.visibleTaskIds
+
+// A single request may rebuild 11880 after a system unlock. Compare the
+// final projection with the pre-transaction baseline, not intermediate views.
+export function insertJourneyUnlock(game, packets, before, state) {
+    const after = journeyVisibility(state)
+    if (typeof before !== 'string' || !after || after === before) return
+    const sync = game.protocol.byName.get('SCProtoJourneySync').id
+    const at = packets.findLastIndex((p) => p.id === sync && !p.recipient && !p.audience)
+    if (at < 0) return
+    const previous = new Set(before.split(','))
+    const sub_type = after
+        .split(',')
+        .filter((id) => !previous.has(id))
+        .map(Number)
+    if (sub_type.length) packets.splice(at, 0, game.packet('CSProtoTaskJourneyTypeUnlock', { sub_type }))
 }
 export function claimJourney(c, request) {
     const model = journeyModel(c.tables),
