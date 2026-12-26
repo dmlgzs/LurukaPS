@@ -5,10 +5,9 @@ import { clearProductionPetSlots } from './handlers/production-workers.js'
 import { clearFarmPetSlots } from './handlers/farm-workers.js'
 import { clearRanchPetSlots } from './ranch.js'
 
-// Current formationManager_net.checkCanChangeFormationPet confirms moving a
-// working/resting/hub pet, then sends the same wear request. Preserve already
-// produced objects/jobs; use their existing role-exit operations, not deletion.
-export function prepareFormationPet(c, chosen) {
+// Formation changes and wheel edits both confirm withdrawing a working pet.
+// Release the role without deleting completed products or queued jobs.
+export function prepareFormationPet(c, chosen, workError = ErrorCode.PetIsWorking) {
     ensurePetNotInKiboTour(c.state, chosen.guid)
     const status = chosen.work_status ?? 0
     ensure(
@@ -18,11 +17,7 @@ export function prepareFormationPet(c, chosen) {
         'Saved pet work role is malformed',
         ErrorCode.GameConfig,
     )
-    ensure(
-        [0, 1, 2, 5, 6, 7].includes(status),
-        'Pet role cannot be transferred into a normal formation',
-        ErrorCode.PetWorkingStatusValid,
-    )
+    ensure([0, 1, 2, 5, 6, 7].includes(status), 'Pet work role cannot be transferred', workError)
     const home = c.state.home,
         stationed = home?.stationPets ?? [],
         builds = home?.builds ?? []

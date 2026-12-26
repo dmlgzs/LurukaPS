@@ -70,6 +70,7 @@ const laborBoundaries = new Set([
     'CSProtoChoseAutoWorkPet',
     'CSProtoPetStationed',
     'CSProtoPetStationInHomeHub',
+    'CSProtoPetSetRoulettePos',
     'CSProtoQuickChangeGroupInfo',
     'CSProtoSwitchWorldGroup',
     'CSProtoWearPet',

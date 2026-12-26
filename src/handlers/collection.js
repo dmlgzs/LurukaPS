@@ -248,9 +248,17 @@ export function registerCollection(on) {
         return {}
     })
     on('PetSetRoulettePos', (c, r) => {
-        ensure(Number.isInteger(r.pos) && r.pos >= 1 && r.pos <= 8, 'Invalid roulette position')
+        ensure(
+            Number.isInteger(r.pos) && r.pos >= 1 && r.pos <= 8,
+            'Invalid roulette position',
+            ErrorCode.PetRoulettePosFail,
+        )
         const p = pet(c.state, r.guid)
-        ensure(c.tables.find('mount', p.config_id), 'Pet has no mount configuration')
+        ensure(c.tables.find('mount', p.config_id), 'Pet has no mount configuration', ErrorCode.PetIsNotMount)
+        // The confirmed edit is followed by 6552 only after the callback.
+        // Independent ranch producers have no hub slot for 6552 to remove.
+        const transfer = !!p.work_status
+        if (transfer) prepareFormationPet(c, p, ErrorCode.PetWorkingStatusRoulette)
         editPets(
             c.state,
             (x) => x.roulette_pos === r.pos,
@@ -259,13 +267,14 @@ export function registerCollection(on) {
         p.roulette_pos = r.pos
         // The current edit-page callback queries free slots immediately.
         const update = { ...c, push: c.pushBefore }
-        syncPets(update)
+        // A transfer already publishes 6517 through petRevision before ACK.
+        if (!transfer) syncPets(update)
         if (repairMountSelection(c.tables, c.state))
             update.push('CSProtoRideMountInfo', mountPayload(c.tables, c.state))
         return {}
     })
     on('PetRemoveRoulettePos', (c, r) => {
-        ensure(r.u32 >= 1 && r.u32 <= 8)
+        ensure(r.u32 >= 1 && r.u32 <= 8, 'Invalid roulette position', ErrorCode.PetRoulettePosFail)
         editPets(
             c.state,
             (x) => x.roulette_pos === r.u32,
