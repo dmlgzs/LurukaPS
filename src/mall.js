@@ -53,24 +53,28 @@ export class MallCatalog {
             first_recharge_time_list: this.rechargeIds.map((id) => times.get(id) ?? '0'),
         }
     }
+    purchaseCount(isPay, row, state, period) {
+        const record = state.mall?.purchases?.[`${isPay ? 'pay' : 'diamond'}:${row.goodsId}`]
+        return record && ([1, 6].includes(row.refreshType) || record.period === period.start) ? record.count : 0
+    }
     goods(isPay, id, state, now) {
         const row = (isPay ? this.pay : this.diamond).get(id)
-        ensure(row, 'Unknown mall goods')
+        ensure(row, 'Unknown mall goods', ErrorCode.MallGoodsNotExist)
         const { start, end } = mallSchedule(this.tables, row.timelimit)
         const period = this.window(row, now)
-        const record = state.mall?.purchases?.[`${isPay ? 'pay' : 'diamond'}:${id}`],
-            count = record && ([1, 6].includes(row.refreshType) || record.period === period.start) ? record.count : 0
         const condition = mallConditions(this.tables, state, row.commonCondition)
         return {
             is_pay_goods: isPay,
             goods_id: id,
             begin_time: String(start),
             end_time: String(end),
-            curr_purchase_num: count,
+            curr_purchase_num: this.purchaseCount(isPay, row, state, period),
             reset_time: String(period.end),
             unlock_cond_id: condition.ids,
             unlock_progress: condition.progress,
-            is_all_cond_done: condition.processPassed,
+            // ShopStore ignores this flag without process IDs. Unconditional
+            // goods send false, while static-only conditions still send true.
+            is_all_cond_done: !!row.commonCondition && condition.processPassed,
         }
     }
     window(row, now) {
@@ -93,14 +97,14 @@ export class MallCatalog {
         let ids
         if (shopId) {
             const shop = this.shops.get(shopId)
-            ensure(shop, 'Unknown mall shop')
+            ensure(shop, 'Unknown mall shop', ErrorCode.MallShopNotExist)
             ids = String(isPay ? shop.goodsListPurchase : shop.goodsList)
                 .split('|')
                 .filter(Boolean)
                 .map(Number)
         } else ids = [...catalog.keys()]
         if (goodsId) {
-            ensure(ids.includes(goodsId), 'Mall goods do not belong to shop')
+            ensure(ids.includes(goodsId), 'Mall goods do not belong to shop', ErrorCode.MallGoodsNotExist)
             ids = [goodsId]
         }
         return ids.map((id) => this.goods(isPay, id, state, now))

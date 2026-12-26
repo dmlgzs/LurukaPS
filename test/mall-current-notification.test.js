@@ -213,6 +213,7 @@ test('current18031 normal mall purchase displays its ACK rewards with soul insta
                 .get('mall_shop')
                 .find((row) => String(row.goodsList).split('|').map(Number).includes(goods.goodsId))
         assert(goods && shop)
+        assert.equal(goods.commonCondition, '')
         const costs = parseRewards(goods.costId)
         f.edit((state) => {
             for (const cost of costs)
@@ -225,6 +226,9 @@ test('current18031 normal mall purchase displays its ACK rewards with soul insta
             diamond_goods_id: goods.goodsId,
             buy_count: 1,
         })
+        const ack = protocol.decode(protocol.byId.get(18031).rsp, packets.find((p) => p.id === 18031).payload)
+        assert.equal(ack.diamond_goods.is_all_cond_done, false)
+        assert.equal(ack.diamond_goods.curr_purchase_num, 1)
         assert.equal(f.client.presentations.length, 1)
         assert(f.client.presentations[0].rewards.some((reward) => reward.itemtype === 9))
         assert.equal(

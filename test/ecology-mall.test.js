@@ -6,6 +6,7 @@ import { Tables } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { MallCatalog } from '../src/mall.js'
+import { ErrorCode } from '../src/error-codes.js'
 const config = configuration(),
     protocol = new Protocol(config.base),
     tables = new Tables(config.tables)
@@ -92,6 +93,7 @@ test('mall list queries join the actual goods catalog and expose level locks', (
             [20101, 20102, 20103],
         )
         assert(pay.pay_goods_list.every((x) => x.is_pay_goods))
+        assert(pay.pay_goods_list.every((x) => x.is_all_cond_done === false))
         const diamond = f.call('PlayerMallGetDiamondGoodsList', { diamond_shop_id: 201 })[0].data
         assert.equal(diamond.diamond_goods_list.length, 18)
         const levelGift = diamond.diamond_goods_list.find((x) => x.goods_id === 20501)
@@ -109,7 +111,10 @@ test('mall list queries join the actual goods catalog and expose level locks', (
             true,
         )
         assert.equal(f.call('PlayerMallGetPayGoodsList', { pay_goods_id: 20101 })[0].data.pay_goods_list.length, 1)
-        assert.throws(() => f.call('PlayerMallGetPayGoodsList', { pay_shop_id: 203, pay_goods_id: 20101 }))
+        assert.throws(
+            () => f.call('PlayerMallGetPayGoodsList', { pay_shop_id: 203, pay_goods_id: 20101 }),
+            (e) => e.code === ErrorCode.MallGoodsNotExist,
+        )
     } finally {
         f.store.close()
     }

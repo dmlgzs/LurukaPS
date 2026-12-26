@@ -7,6 +7,7 @@ import { WorldObjectCatalog } from '../world-objects.js'
 import { registerPayGoods } from '../mall-pay-goods.js'
 import { takeRechargePopup } from '../mall-popup.js'
 import { mallConditions } from '../mall-conditions.js'
+import { mallScheduleOpen } from '../mall-schedule.js'
 import { mallReddotUpdate } from '../mall-reddots.js'
 export function registerMall(on, tables) {
     const catalog = new MallCatalog(tables),
@@ -16,9 +17,11 @@ export function registerMall(on, tables) {
         const shop = catalog.shops.get(r.diamond_shop_id),
             goods = catalog.diamond.get(r.diamond_goods_id),
             count = r.buy_count
+        ensure(shop, 'Mall shop does not exist', ErrorCode.MallShopNotExist)
         ensure(
-            shop && goods && String(shop.goodsList).split('|').map(Number).includes(goods.goodsId),
+            goods && String(shop.goodsList).split('|').map(Number).includes(goods.goodsId),
             'Mall goods do not belong to shop',
+            ErrorCode.MallGoodsNotExist,
         )
         ensure(Number.isInteger(count) && count > 0, 'Invalid purchase count', ErrorCode.InvalidArgument)
         ensure(
@@ -34,15 +37,23 @@ export function registerMall(on, tables) {
             ErrorCode.MallGoodsDynamicCondInvalid,
         )
         ensure(condition.staticPassed, 'Mall goods static condition is not met', ErrorCode.MallGoodsStaticCondInvalid)
-        const wire = catalog.goods(false, goods.goodsId, c.state, c.now)
         ensure(
-            wire.is_all_cond_done &&
-                (!Number(wire.begin_time) || c.now >= Number(wire.begin_time)) &&
-                (!Number(wire.end_time) || c.now < Number(wire.end_time)),
+            mallScheduleOpen(tables, goods.timelimit, c.now),
             'Mall goods are unavailable',
+            ErrorCode.MallBuyTimeInvalid,
         )
-        ensure(goods.goodsNum <= 0 || wire.curr_purchase_num + count <= goods.goodsNum, 'Mall purchase limit')
-        ensure(wire.curr_purchase_num + count <= 0xffffffff, 'Purchase counter overflow')
+        const period = catalog.window(goods, c.now),
+            current = catalog.purchaseCount(false, goods, c.state, period)
+        ensure(
+            Number.isSafeInteger(current) && current >= 0 && current + count <= 0xffffffff,
+            'Invalid purchase counter',
+            ErrorCode.MallConfigError,
+        )
+        ensure(
+            goods.goodsNum <= 0 || current + count <= goods.goodsNum,
+            'Mall purchase limit',
+            ErrorCode.MallGoodsNumLimit,
+        )
         for (const cost of parseRewards(goods.costId, true)) {
             const amount = cost.itemnum * count
             if (!amount) continue
@@ -74,8 +85,8 @@ export function registerMall(on, tables) {
         const mall = (c.state.mall ??= {})
         mall.purchases ??= {}
         mall.purchases[`diamond:${goods.goodsId}`] = {
-            period: catalog.window(goods, c.now).start,
-            count: wire.curr_purchase_num + count,
+            period: period.start,
+            count: current + count,
         }
         syncPlayer({ ...c, push: c.pushBefore })
         return {
