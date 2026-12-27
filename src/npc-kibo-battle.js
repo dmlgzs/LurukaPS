@@ -642,10 +642,11 @@ export function registerNpcArenaSummons(on) {
     on('KiboDuelPlaySummonActionFinish', (c, r) => {
         c = arenaContext(c)
         const run = c.state.combat?.npcDuel,
-            uuid = String(r.uuid ?? '0')
+            uuid = String(r.uuid ?? '0'),
+            trainer = run && uuid === npcTrainerGuid(run)
         const current =
             run &&
-            (uuid === npcTrainerGuid(run) ||
+            (trainer ||
                 run.actors[uuid] ||
                 uuid === c.state.kiboDuelGroups?.[c.state.multiCampaign?.formation_slot]?.hero)
         // Current NpcPlaySummonKiboActionBt.OnStop sends even when a scene
@@ -653,18 +654,19 @@ export function registerNpcArenaSummons(on) {
         // its duel or write into a different current run.
         if (!current && retiredSummonActor(c, uuid)) return
         ensure(current, 'Unknown arena summon animation actor')
+        // A rematch reuses the trainer UUID. Only REGULAR can start 11815,
+        // so an OnStop during the next load or intro belongs to no live action.
+        if (trainer && (run.result || c.state.multiCampaign?.arena_status !== 4 || run.map_id !== c.state.world.map_id))
+            return
         c.state.combat.npcDuel = { ...run, summon_actions: { ...run.summon_actions, [uuid]: c.now } }
-        if (uuid === npcTrainerGuid(run) && run.npc_summon) {
+        if (trainer && run.npc_summon) {
             const { npc_summon: intent, ...rest } = c.state.combat.npcDuel
-            c.state.combat.npcDuel = rest
-            if (!run.result && c.state.multiCampaign?.arena_status === 4 && run.map_id === c.state.world.map_id) {
-                c.state.combat.npcDuel = {
-                    ...rest,
-                    npc_queue: { ...rest.npc_queue, [intent.pet_guid]: { ...intent, from_trainer_ai: true } },
-                }
-                advanceArenaEnergy(c)
-                processNpcArenaQueue(c)
+            c.state.combat.npcDuel = {
+                ...rest,
+                npc_queue: { ...rest.npc_queue, [intent.pet_guid]: { ...intent, from_trainer_ai: true } },
             }
+            advanceArenaEnergy(c)
+            processNpcArenaQueue(c)
         }
     })
     on('ControlMapAI', (c, r) => {

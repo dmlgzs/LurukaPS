@@ -25,6 +25,16 @@ test('11850 reloads the same arena before ACK and waits for9596 and9602 before s
         assert(packets.some((p) => p.id === 11823))
         assert(!packets.some((p) => [11700, 11064, 11800].includes(p.id)))
         assert.equal(f.state().combat.npcDuel.generation, old.generation + 1)
+        const trainerGuid = old.enemy_attributes.hero_info.hero_guid
+        const freshRun = f.state().combat.npcDuel
+        assert.equal(freshRun.enemy_attributes.hero_info.hero_guid, trainerGuid)
+        const removed = f.decode(packets, 'SCProtoBatchObjDisappearNtf').flatMap((p) => p.obj.map((o) => o.agent_uid))
+        assert(removed.includes(trainerGuid))
+        // The same NPC can send its previous OnStop during the reload.
+        const late = f.call('KiboDuelPlaySummonActionFinish', { uuid: trainerGuid })
+        assert(!late.some((p) => p.id === 11811))
+        assert.deepEqual(f.state().combat.npcDuel.summon_actions, freshRun.summon_actions)
+        assert.equal(f.state().multiCampaign.arena_status, 2)
         assert.deepEqual(f.state().worldHistory, before.worldHistory)
         assert.deepEqual(f.state().kiboDuelRecords, before.kiboDuelRecords)
         assert.equal(f.state().kiboDuelLoadingCompleteAt, undefined)
