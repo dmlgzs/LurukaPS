@@ -40,7 +40,17 @@ test('9100 cultivation preserves permanent pet vitals across presentation, trial
             .find((row) => row.uuid === pet.guid)
         assert.deepEqual([vital?.hp, vital?.sp, vital?.reason], [132, 42, 0])
     }
+    const mode = (frames, expected) => {
+        const packets = frames.filter((p) => p.id === 11055 || p.id === 9142)
+        assert.deepEqual(
+            packets.map((p) => p.id),
+            [11055, 9142],
+        )
+        assert.equal(f.protocol.decode(f.protocol.byId.get(11055).rsp, packets[0].payload).mode, expected)
+        assert.equal(f.protocol.decode(f.protocol.byId.get(9142).rsp, packets[1].payload).is_server_damage, false)
+    }
     const entry = f.call('EnterWorldMap', { map_id: map, point_id: 0 })
+    mode(entry, 37)
     verify(entry)
     assert.deepEqual(
         entry
@@ -53,10 +63,19 @@ test('9100 cultivation preserves permanent pet vitals across presentation, trial
         s.activities[60002].growup.cur_growup_trail_stage = 1
     })
     f.call('SelectCultTrial', { activity_id: 60002, trial_id: 111 })
-    f.call('EnterCultTrial', { activity_id: 60002, trial_id: 111 })
+    const trial = f.call('EnterCultTrial', { activity_id: 60002, trial_id: 111 })
+    mode(trial, 26)
+    assert.equal(trial.filter((p) => p.id === 9505).length, 1)
     f.call('EndDungeonScene', { result: 4 })
-    verify(f.call('EnterWorldMap', { map_id: map, point_id: 0 }))
-    verify(f.call('QuitPhotoGraphScene'))
+    const back = f.call('EnterWorldMap', { map_id: map, point_id: 0 })
+    mode(back, 39)
+    verify(back)
+    const loaded = f.call('MapLoadFinish').find((p) => p.id === 11055)
+    assert.equal(f.protocol.decode(f.protocol.byId.get(11055).rsp, loaded.payload).mode, 39)
+    const exit = f.call('QuitPhotoGraphScene')
+    assert.equal(f.state().world.presentation_dungeon_id, undefined)
+    mode(exit, 1)
+    verify(exit)
     assert.equal(f.state().combat.petSp[pet.guid], 42)
 })
 

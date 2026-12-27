@@ -373,6 +373,13 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!s.sharedTeamRun && s.worldHabitatRuntime?.map_id === w.map_id)
             c.push('CSProtoDayWeatherSync', { weather: w.weather ?? 0 })
         if (!c.combatSnapshotsHandled) pushSceneMode(c)
+        if (
+            cmd === WORLD_MAP_CMD_ENTER &&
+            !s.sharedTeamRun &&
+            ([27, 29].includes(c.tables.find('world_city', w.map_id)?.type) ||
+                [27, 29].includes(c.tables.find('world_city', c.previousMapId)?.type))
+        )
+            c.push('SCProtoServerDamageModeSync', { is_server_damage: false })
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) {
             publishSceneEcology({ ...c, pushBefore: c.push })
             publishWorldCampaignClock(c)
@@ -408,10 +415,8 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             if (!options.preparedDungeonInfo)
                 c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s, c.arena_now_ms))
         }
-        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id) {
-            pushSceneMode(c)
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id && !options.preparedDungeonInfo)
             c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(s, { entering: true }))
-        }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.abyssRun?.map_id === w.map_id) pushSceneMode(c)
         if (leavingAbyss) {
             ensure(abyssExit, 'Abyss departure synchronization plan is missing', ErrorCode.GameConfig)

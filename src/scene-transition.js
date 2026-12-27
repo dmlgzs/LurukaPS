@@ -14,6 +14,7 @@ export function beginSceneTransition(state, previousMapId, now, command) {
     invalidateMedicineContext(state, 'scene-transition', now)
     clearSceneMount(state, previousMapId)
     retirePlayerTransform(state)
+    delete world.presentation_dungeon_id
     world.scene_transition = { from_map_id: previousMapId, to_map_id: world.map_id, command, started_at: now }
     world.client_loaded = false
     delete world.loaded_at

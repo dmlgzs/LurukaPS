@@ -52,7 +52,10 @@ export function sceneModePayload(tables, state, { multiplayer } = {}) {
         city = tables.find('world_city', state.world.map_id)
     ensure(city, 'Scene mode map configuration unavailable', ErrorCode.GameConfig)
     const active = activeSceneRun(state)
-    const dungeon = active?.dungeon_id ? tables.find('dungeon', active.dungeon_id) : undefined
+    // The presentation keeps the examination's mode for this visit, including
+    // late 9151. It has no active campaign after returning.
+    const dungeonId = active?.dungeon_id ?? (city.type === 29 ? state.world.presentation_dungeon_id : undefined)
+    const dungeon = dungeonId ? tables.find('dungeon', dungeonId) : undefined
     // MultipleDungeonManager also serves solo material/weekly scenes. The
     // official weekly35751 uses the same single-player distinction as materials.
     const soloPausable =

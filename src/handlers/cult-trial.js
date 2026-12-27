@@ -1,7 +1,6 @@
 import { growupTrialAttributeChanges, applyGrowupTrialOtherRewards } from '../growup-trial-rewards.js'
 import { settleGrowupExamFinance } from '../growup-finance.js'
 import { growupTrialAvailable } from '../growup-definition-index.js'
-import { pushSceneMode } from '../scene-mode.js'
 import { publishCultClock } from '../cult-trial-clock.js'
 import { acceptCultRankRun, nextCultRankInstance } from '../cult-rank-progress.js'
 import { commitPermanentEnding } from '../growup-permanent.js'
@@ -38,7 +37,7 @@ export function enterCultTrialScene(c, r = {}) {
     publishCultFormation(c)
     publishCultClock(c)
     c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state, { entering: !run.archive_id }))
-    worldSync({ ...c, push: c.pushBefore })
+    worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, true, { preparedDungeonInfo: true })
     syncBattle({ ...c, push: c.pushBefore })
     return {}
 }
@@ -59,11 +58,10 @@ export function exitCultTrial(c) {
     delete c.state.cultTrial
     delete c.state.combat
     const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+    if (c.tables.find('world_city', destination.map_id)?.type === 29)
+        c.state.world.presentation_dungeon_id = run.dungeon_id
     restoreDungeonParty(returning, run.return_party)
-    syncDungeonReturnBattle(returning, () => {
-        publishWorld()
-        pushSceneMode(returning)
-    })
+    syncDungeonReturnBattle(returning, publishWorld)
     c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
     if (restored) c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [restored] })
     return {}
@@ -183,7 +181,7 @@ export function registerCultTrial(on, tables, catalog) {
                 { campaign_start: { group_id: dungeon.groupId, difficulty: dungeon.dungeonGroupOrder } },
                 WORLD_MAP_CMD_ENTER,
                 true,
-                { deferPublish: true },
+                { deferPublish: true, preparedDungeonInfo: true },
             )
         syncDungeonEntryBattle(entryOutput, publishScene)
         return {}
