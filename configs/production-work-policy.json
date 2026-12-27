@@ -6,6 +6,11 @@
     "officiallyVerified": false,
     "unitBudgetMultiplier": 1,
     "scope": ["ordinary", "accessory", "cook"],
+    "hatch": {
+        "origin": "LOCAL",
+        "cost": "pet_egg.satietyScore",
+        "TODO": "Verify assisted share, refill boundary and fatigue without food. No charge for previously queued eggs."
+    },
     "eligibility": "full-unit-budget-at-new-unit-or-new-worker",
     "feeBasis": "actual-assisted-progress",
     "feedingDurationSeconds": 0,

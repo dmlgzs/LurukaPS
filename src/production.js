@@ -103,7 +103,7 @@ export function refreshProduction(state, now) {
                 return {
                     egg_guid: j.eggGuid,
                     start_time: phase === 1 ? 0 : j.start,
-                    finish_time: j.start + j.seconds,
+                    finish_time: j.workProjection?.finish_time ?? j.start + j.seconds,
                     state: phase,
                     slot: i + 1,
                 }

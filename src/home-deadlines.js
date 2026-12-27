@@ -77,10 +77,7 @@ export function nextHomeAt(policy, state, now, marketAt) {
     for (const jobs of Object.values(home?.productionJobs ?? {})) {
         // Unrecognised legacy clocks must still pass through the original predicates.
         for (const j of jobs) {
-            if (j.workEpoch !== undefined) {
-                if (j.kind === 'hatch') return
-                continue
-            }
+            if (j.workEpoch !== undefined) continue // Includes egg phase transitions at the work ledger deadline.
             if (
                 ![j.start, j.seconds, j.count, j.reportedDone ?? 0].every(Number.isSafeInteger) ||
                 j.seconds <= 0 ||

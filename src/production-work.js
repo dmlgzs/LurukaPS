@@ -4,7 +4,8 @@ import { petView, editPet, hasPetDraft } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds } from './production-time.js'
-import { planProductionFeeding, applyProductionFeeding } from './production-work-food.js'
+import { hatchSeconds } from './hatching-time.js'
+import { planProductionFeeding, applyProductionFeeding, fullMeal } from './production-work-food.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
 import {
@@ -101,9 +102,15 @@ function time(now) {
     return F(now)
 }
 function managed(job, policy) {
+    if (job.kind === 'hatch') return job.hatchConfigId !== undefined && policy.hatch?.cost === 'pet_egg.satietyScore'
     return policy.scope.includes(kind(job))
 }
 function recipeOf(tables, job) {
+    if (job.kind === 'hatch') {
+        const egg = tables.find('pet_egg', job.hatchConfigId)
+        ensure(egg && egg.product === job.productId, 'Hatch work configuration missing', ErrorCode.EggConfNotExist)
+        return egg
+    }
     const row = tables.find(kind(job) === 'accessory' ? 'accessory_product' : 'products', job.productId)
     return row && (kind(job) === 'accessory' ? { ...row, time: row.time * 60 } : row)
 }
@@ -467,6 +474,7 @@ function secondsFor(tables, state, build, job, pet, balance, fallback) {
     // Integer client quotes at equality remain healthy; the integrator needs
     // the right-hand interval rate to retain exact crossing/cadence behavior.
     const tired = balance === null ? undefined : threshold > 0 && cmp(balance, threshold) <= 0
+    if (job.kind === 'hatch') return hatchSeconds(tables, state, build, recipe, tired)
     return productionSeconds(tables, state, build, recipe, pet, tired)
 }
 function activeRows(state, ledger, at) {
@@ -541,7 +549,7 @@ function prepare(tables, state, ledger, rows, at, meals) {
         const profile = tables.find('pet_home_talent', pet.config_id),
             cap = profile?.satietyScore
         ensure(
-            positive(cap) && entry.budget <= cap,
+            positive(cap) && (job.kind === 'hatch' || entry.budget <= cap),
             'Production budget exceeds the worker recovery capacity',
             ErrorCode.GameConfig,
         )
@@ -549,6 +557,26 @@ function prepare(tables, state, ledger, rows, at, meals) {
             stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
             entry.paused = true
             entry.pauseReason = 'foreign-pause'
+            continue
+        }
+        // Hatching consumes the assisted fraction without reserving a full
+        // dish or pausing the egg. Reconsider at the fatigue boundary.
+        if (job.kind === 'hatch') {
+            if (cmp(record.balance, homeConstant(tables, 'PET_HOME_TIRED_SATIETY')) <= 0) {
+                const room = cap - number(F(ceil(record.balance)))
+                const budget = room > 0 && fullMeal(tables, state, room, cmp(record.balance, 0) === 0)
+                if (budget) {
+                    const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
+                    if (plan.satisfied) {
+                        applyProductionFeeding(state, plan, meals, id)
+                        record.balance = serial(add(record.balance, plan.recovery))
+                        ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
+                        ledger.stats.waste = serial(add(ledger.stats.waste, plan.waste))
+                        stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
+                    }
+                }
+            }
+            entry.seconds = secondsFor(tables, state, build, job, pet, record.balance, entry.seconds)
             continue
         }
         const unit = number(F(floor(entry.progress)))
@@ -599,9 +627,15 @@ function horizon(tables, row, at) {
         const remainder = sub(entry.progress, F(floor(entry.progress)))
         const current = sub(1, remainder)
         const cost = unitCost(entry)
-        const afterCurrent = sub(record.balance, mul(current, cost))
-        ensure(cmp(afterCurrent, 0) >= 0, 'An admitted production unit has insufficient balance', ErrorCode.GameConfig)
-        quantity = min(quantity, add(current, F(floor(div(afterCurrent, cost)))))
+        if (job.kind !== 'hatch') {
+            const afterCurrent = sub(record.balance, mul(current, cost))
+            ensure(
+                cmp(afterCurrent, 0) >= 0,
+                'An admitted production unit has insufficient balance',
+                ErrorCode.GameConfig,
+            )
+            quantity = min(quantity, add(current, F(floor(div(afterCurrent, cost)))))
+        } else if (cmp(record.balance, 0) > 0) quantity = min(quantity, div(record.balance, cost))
         const threshold = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
         if (cmp(record.balance, threshold) > 0) quantity = min(quantity, div(sub(record.balance, threshold), cost))
     }
@@ -616,7 +650,8 @@ function advance(ledger, rows, duration, to) {
         entry.progress = serial(next)
         entry.lastAt = serial(to)
         if (record) {
-            const fee = mul(quantity, unitCost(entry))
+            const due = mul(quantity, unitCost(entry))
+            const fee = job.kind === 'hatch' ? min(record.balance, due) : due
             record.balance = serial(nonnegative(sub(record.balance, fee), 'Production balance became negative'))
             ledger.stats.spent = serial(add(ledger.stats.spent, fee))
             entry.admittedUnit = cmp(next, floor(next)) === 0 ? null : number(F(floor(next)))
@@ -667,6 +702,10 @@ function project(state, ledger, at) {
                     finish_time: stamp(finish),
                     total_finish_time: stamp(total),
                 }
+                if (job.kind === 'hatch') {
+                    job.start = job.workProjection.start_time
+                    job.seconds = entry.seconds
+                }
                 queuedAt = total
             }
         }
@@ -704,7 +743,7 @@ function nextEvent(tables, state, ledger, at) {
             const pieceLeft = sub(add(F(floor(row.entry.progress)), 1), row.entry.progress)
             const pieceAt = add(at, mul(pieceLeft, row.entry.seconds))
             next = next === null ? pieceAt : min(next, pieceAt)
-            if (row.record) {
+            if (row.record && cmp(row.record.balance, 0) > 0) {
                 // floor(balance) falls only strictly after the fractional
                 // remainder has been spent. At an exact integer it therefore
                 // changes at the next whole server second, never at this one.

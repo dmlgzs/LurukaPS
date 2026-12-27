@@ -54,7 +54,7 @@ function value(tables, rows, id, element) {
 // PetStore.GetEggIncubationTime0601c5da calls GetQualityTimeReduct
 // with buildType12 for its production/worker quote; the old Lua moved to IL.
 // The similarly named GetPetEggHatchTimeReduct is NOT this consumer's helper.
-export function hatchSeconds(tables, state, build, eggConfig) {
+export function hatchSeconds(tables, state, build, eggConfig, fatigue) {
     ensure(
         eggConfig && Number.isSafeInteger(eggConfig.eggTime) && eggConfig.eggTime > 0,
         'Invalid incubation duration',
@@ -87,7 +87,7 @@ export function hatchSeconds(tables, state, build, eggConfig) {
             'Missing hatch labor grade',
             ErrorCode.GameConfig,
         )
-        const tired = worker.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+        const tired = fatigue ?? worker.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
         const laborReduction = laborTimeReduction(
             base,
             efficiency.EggTimeReduct,

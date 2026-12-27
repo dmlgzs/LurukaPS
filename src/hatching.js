@@ -83,6 +83,7 @@ export function startHatch(c, buildGuid, eggGuid) {
     home.nextProductGuid = guid + 1
     jobs.push({
         kind: 'hatch',
+        hatchConfigId: egg.configid,
         ...(hatchAptitudeEnabled() ? { aptitude_version: 1 } : {}),
         hatch_card_version: card.version,
         hatch_card: card,
@@ -103,7 +104,11 @@ export function startHatch(c, buildGuid, eggGuid) {
     c.state.eggRevision = (c.state.eggRevision || 0) + 1
 }
 export function claimHatch(c, job) {
-    ensure(c.now >= job.start + job.seconds, 'Egg has not finished hatching', ErrorCode.HatchNotFinish)
+    ensure(
+        job.workEpoch !== undefined ? job.workCompleted === 1 : c.now >= job.start + job.seconds,
+        'Egg has not finished hatching',
+        ErrorCode.HatchNotFinish,
+    )
     const egg = (c.state.petEggs || []).find((e) => e.guid === job.eggGuid)
     ensure(egg && egg.hatch_build_guid, 'Hatch egg missing', ErrorCode.EggNotExist)
     const builderRuleId = c.tables.find('pet_egg', egg.configid)?.petBuilderRuleId
