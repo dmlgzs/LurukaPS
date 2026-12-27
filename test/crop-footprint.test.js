@@ -180,7 +180,12 @@ test('tree removal returns table-configured seed and releases followers; codec f
         assert.throws(() => f.call('FieldUnplant', { u32: 100 }), /codec refusal/)
         assert.deepEqual(f.state(), before)
         f.protocol.encode = encode
-        f.call('FieldUnplant', { u32: 100 })
+        const frames = f.call('FieldUnplant', { u32: 100 })
+        assert.deepEqual(
+            frames.filter((p) => [6118, 6102].includes(p.id)).map((p) => p.id),
+            [6118, 6102],
+        )
+        assert.equal(frames.find((p) => p.id === 6118).data.rewards[0].itemid, 310970)
         assert.equal(bag(f.state(), 310970), 3)
         for (const id of [100, 101, 102, 103])
             assert.deepEqual(f.state().home.builds.find((b) => b.guid === id).crop_info, {

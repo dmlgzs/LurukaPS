@@ -3523,6 +3523,9 @@ export class Game {
                 }
                 // Level gains and full-slot replacements prime attributes
                 // first. Fruit appends and aptitude changes keep profile-first.
+                // The 6118 success callback reads the old field's follower
+                // list to mark the whole footprint before 6102 empties it.
+                const unplantReplyFirst = e.name === 'CSProtoFieldUnplant' && homeSync.length > 0
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -3548,12 +3551,13 @@ export class Game {
                     ...(attributesFirst ? playerSync : before),
                     ...eggSync,
                     ...ornamentSync,
+                    ...(unplantReplyFirst ? packets : []),
                     ...homeSync,
                     ...(meals?.size ? mealPackets(this, state, session, now, meals, { pushSeq: frame.pushSeq }) : []),
                     ...(collectionExploration
                         ? [this.packet('CSProtoWorldExplorationSync', collectionExploration)]
                         : []),
-                    ...packets,
+                    ...(unplantReplyFirst ? [] : packets),
                     ...pushes,
                     ...(battleNotices ?? []),
                     ...((state.explorationKillRevision ?? 0) !== explorationKillRevision

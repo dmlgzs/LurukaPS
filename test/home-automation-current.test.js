@@ -183,6 +183,27 @@ const smelter = {
 const total = (items, id) =>
     (items ?? []).filter((item) => item.itemid === id).reduce((sum, item) => sum + item.itemnum, 0)
 const lastHome = (packets) => packets.findLast((p) => p.id === 6102)?.data
+test('6118 confirms removal before the empty 6102 snapshot for a worker-sown field', (t) => {
+    const f = fixture({ seeds: 2, fields: 1, pets: { plant: farmers.plant } })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    f.stock()
+    const plant = f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+    assert.deepEqual(
+        plant.filter((p) => [6115, 6102].includes(p.id)).map((p) => p.id),
+        [6102, 6115],
+    )
+    assert.equal(f.build(100).crop_info.seed_id, 1)
+    const frames = f.call('FieldUnplant', { u32: 100 })
+    assert.deepEqual(
+        frames.filter((p) => [6118, 6102].includes(p.id)).map((p) => p.id),
+        [6118, 6102],
+    )
+    assert(!lastHome(frames).home_builds.find((b) => b.guid === 100).crop_info.seed_id)
+    assert(!f.build(100).crop_info.seed_id)
+    assert.throws(() => f.call('FieldUnplant', { u32: 100 }), { code: ErrorCode.HomeFieldNoCrop })
+})
+
 function orchardField(guid, x = 0, z = 0) {
     const type = tables.find('home_fieldtype', 3)
     return {
