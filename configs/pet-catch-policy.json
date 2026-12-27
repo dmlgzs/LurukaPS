@@ -13,6 +13,12 @@
         "trigger": "settled-paid-hit",
         "todo": "官服 5025 的叠加和返还时点待核实。对可制作卡取同卡最高万分比，命中实际结算时判定一次，成败均可触发。预扣取消及重放不再抽取，不补历史。"
     },
+    "birthBands": {
+        "origin": "LOCAL",
+        "world": false,
+        "door": false,
+        "todo": "待确认 worldStarlinkDna 和 holeStarlinkDna 是否按实际敌人等级选择已定义的生成规则。两项关闭时沿用既有抽样，不重抽历史预览。"
+    },
     "currentModel": {
         "approved": true,
         "roll": "integer-basis-points",
