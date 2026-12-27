@@ -5,6 +5,54 @@ import { ErrorCode } from '../src/error-codes.js'
 import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
 import { initializeWorldDailyCollections, ensureMapEggs } from '../src/world-daily-collections.js'
 
+test('9199 remote egg cache gets the current round before visiting and reuses it without writes', () => {
+    const f = petModelFixture('egg-remote-query')
+    try {
+        const { game, protocol, session } = f
+        const map = f.state().world.map_id
+        assert.notEqual(map, 101)
+        let seq = 500,
+            now = game.clock()
+        game.clock = () => now
+        const query = () => {
+            const packets = game.dispatch(session, {
+                id: 9199,
+                seq: seq++,
+                payload: protocol.encode(protocol.byId.get(9199).req, { u32: 101 }),
+            })
+            assert(packets.some((p) => p.id === 9199))
+            assert.equal(packets.filter((p) => p.id === 9200).length, 1)
+            const data = protocol.decode(protocol.byId.get(9200).rsp, packets.find((p) => p.id === 9200).payload)
+            assert.equal(data.map_id, 101)
+            return data.objs.filter((o) => o.expand_data?.dynamic_obj?.refresh_id === 1502)
+        }
+        const first = query()
+        assert.equal(first.length, 30)
+        assert.equal(new Set(first.map((o) => o.expand_data.dynamic_obj.refresh_pos_id)).size, 30)
+        const revision = () => f.store.load(session.id).revision
+        const before = revision()
+        assert(Number.isSafeInteger(before))
+        assert.deepEqual(query(), first)
+        assert.equal(revision(), before)
+        now = Number(first[0].next_time)
+        const next = query()
+        assert.equal(next.filter((o) => o.active).length, 30)
+        const cached = new Map(first.map((o) => [o.obj_id, o]))
+        for (const obj of next) cached.set(obj.obj_id, obj)
+        assert.equal([...cached.values()].filter((o) => o.active).length, 30)
+        assert.equal(query().length, 30)
+        now = Number(next.find((o) => o.active).next_time)
+        const packet = game.tick(session.id, session).find((p) => p.id === 9200)
+        const tick = protocol.decode(protocol.byId.get(9200).rsp, packet.payload)
+        assert.equal(tick.map_id, 101)
+        assert.equal(tick.objs.filter((o) => o.active).length, 30)
+        assert.equal(tick.objs.filter((o) => !o.active).length, 30)
+        assert(next.filter((o) => o.active).every((o) => !first.some((old) => old.obj_id === o.obj_id)))
+        assert.equal(f.state().world.map_id, map)
+    } finally {
+        f.store.close()
+    }
+})
 test('9103 wild egg rounds persist point selection and replace only the current three-day cycle', () => {
     const f = petModelFixture('dynamic-rotation')
     try {

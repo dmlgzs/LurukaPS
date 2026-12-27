@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { invokeResourceHandler } from './currency-spending-context.js'
 import { novicePackObservationDue } from './novice-pack.js'
-import { worldDailyCollectionsDue } from './world-daily-collections.js'
+import { worldDailyCollectionsDue, needsMapEggs } from './world-daily-collections.js'
 import { medicineDue } from './medicine.js'
 
 // Audited handler/helper reads, not a name-based classification. Keep writers
@@ -58,6 +58,9 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
     const projection = mailbox && game.store.mailboxSource?.(session.id, entry.name === 'CSProtoSyncMailbox')
     const invoke = (base) => {
         if (needsMallTransaction?.(game.tables, base, now, request)) return null
+        // 9199 remains read-only between generations. First access and
+        // rollover publish the exact rows committed by the normal transaction.
+        if (entry.name === 'SCProtoDynamicObjInfosReq' && needsMapEggs(game.tables, base, request.u32, now)) return null
         // 11150 normally shares the combat transaction's medicine maintenance.
         // Never skip pending delivery, cleanup or expiry notifications.
         if (

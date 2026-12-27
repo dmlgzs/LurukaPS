@@ -6,7 +6,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 const models = new WeakMap()
-function groupsFor(tables, map) {
+function catalogue(tables) {
     let modelsByMap = models.get(tables)
     if (!modelsByMap) {
         modelsByMap = new Map()
@@ -30,19 +30,32 @@ function groupsFor(tables, map) {
                 continue
             }
             if (!modelsByMap.has(scene)) modelsByMap.set(scene, [])
-            modelsByMap
-                .get(scene)
-                .push({
-                    id: group.id,
-                    points,
-                    quantity: group.rebornQuantity,
-                    period: days * 86400,
-                    anchor: Date.parse(policy.cycleAnchor) / 1000 + hour * 3600,
-                })
+            modelsByMap.get(scene).push({
+                id: group.id,
+                points,
+                quantity: group.rebornQuantity,
+                period: days * 86400,
+                anchor: Date.parse(policy.cycleAnchor) / 1000 + hour * 3600,
+            })
         }
         models.set(tables, modelsByMap)
     }
-    return modelsByMap.get(map) ?? []
+    return modelsByMap
+}
+export function eggRoundDue(tables, map, calendar, now) {
+    return (
+        catalogue(tables)
+            .get(map)
+            ?.some((group) => !(calendar?.eggRounds?.[group.id] > now)) ?? false
+    )
+}
+// Only maps the player has visited or requested have a live round.
+export function rotateKnownEggRounds(tables, state, now, calendar, updates) {
+    for (const [map, groups] of catalogue(tables)) {
+        if (groups.some((group) => calendar.eggRounds[group.id] <= now))
+            calendar = rotateWildEggs(tables, state, now, calendar, map, updates)
+    }
+    return calendar
 }
 
 function rollSource(tables, point, level, rng) {
@@ -62,13 +75,11 @@ function rollSource(tables, point, level, rng) {
     ensure(false, 'Invalid wild egg distribution', ErrorCode.GameConfig)
 }
 
-// Reuse the existing world calendar. Only the visited map needs a roll.
 // Old IDs never identify a new egg, even if the same position was selected.
-export function rotateWildEggs(tables, state, now, calendar, updates = [], rng = randomInt) {
-    const map = state.world?.map_id
+export function rotateWildEggs(tables, state, now, calendar, map, updates = [], rng = randomInt) {
     if (!map || state.sharedTeamRun) return calendar
     let nextId = calendar.eggNextId ?? policy.nextId
-    for (const group of groupsFor(tables, map)) {
+    for (const group of catalogue(tables).get(map) ?? []) {
         if (calendar.eggRounds?.[group.id] > now) continue
         const prefix = map + ':',
             records = worldView(state) ?? {}

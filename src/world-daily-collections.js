@@ -1,5 +1,7 @@
 import { readDraftField } from './dirty-rows.js'
-import { rotateWildEggs } from './dynamic-wild-eggs.js'
+import { rotateWildEggs, rotateKnownEggRounds, eggRoundDue } from './dynamic-wild-eggs.js'
+import { dynamicWorldObjectSnapshot } from './world-object-aoi.js'
+import { worldBossDailySnapshot } from './world-boss-daily.js'
 import { ErrorCode } from './error-codes.js'
 import { worldView, putWorld, hasWorldDraft } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
@@ -100,9 +102,13 @@ function eggDeadline(calendar, now, next) {
     for (const at of Object.values(calendar?.eggRounds ?? {})) if (at > now && (!next || at < next)) next = at
     return next
 }
-export function ensureMapEggs(c) {
+export function needsMapEggs(tables, state, map, now) {
+    return !state.sharedTeamRun && eggRoundDue(tables, map, clock(state), now)
+}
+export function ensureMapEggs(c, map = c.state.world.map_id) {
+    if (!needsMapEggs(c.tables, c.state, map, c.now)) return
     const old = clock(c.state) ?? { version: 1, next_time: 0 }
-    const current = rotateWildEggs(c.tables, c.state, c.now, old)
+    const current = rotateWildEggs(c.tables, c.state, c.now, old, map)
     if (current !== old)
         c.state.worldDailyCollectionClock = { ...current, next_time: eggDeadline(current, c.now, old.next_time) }
 }
@@ -193,7 +199,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
     if (records !== current) state.worldObjects = records
     const old = clock(state)
     if (old?.eggRounds) {
-        const calendar = rotateWildEggs(tables, state, now, old, updates)
+        const calendar = rotateKnownEggRounds(tables, state, now, old, updates)
         if (calendar !== old) state.worldDailyCollectionClock = calendar
         next = eggDeadline(calendar, now, next)
     }
@@ -240,7 +246,34 @@ export function prepareWorldDailyCollections(c) {
             fullScene: objs.some((obj) => obj.expand_data?.battle_group || obj.expand_data?.random_battle_group),
         })
     }
-    return { changed: changes.resets.length > 0 || changes.updates.length > 0, messages }
+    // OnRemoteDynamicObjInfosSync merges by ID. Withdraw the retired IDs
+    // explicitly, or the cached map can show both generations at once.
+    const remote = new Map()
+    for (const { map_id, obj } of changes.updates) {
+        if (map_id === c.state.world.map_id || !obj.expand_data?.dynamic_obj) continue
+        if (!remote.has(map_id)) remote.set(map_id, [])
+        if (!obj.active)
+            remote
+                .get(map_id)
+                .push({
+                    obj_id: obj.obj_id,
+                    active: false,
+                    complete: !!obj.complete,
+                    pos: obj.pos,
+                    expand_data: { dynamic_obj: obj.expand_data.dynamic_obj },
+                })
+    }
+    return { changed: changes.resets.length > 0 || changes.updates.length > 0, messages, remote }
+}
+export function publishRemoteMap(c, map, retired = []) {
+    if (c.refreshedRemoteMaps?.has(map)) return
+    ensureMapEggs(c, map)
+    const snapshot = dynamicWorldObjectSnapshot(c.tables, c.state, map)
+    if (retired.length) snapshot.objs.unshift(...retired)
+    ;(c.push ?? c.pushBefore)('SCProtoDynamicObjInfosSync', {
+        ...snapshot,
+        extra: { boss_refresh_infos: worldBossDailySnapshot(c.tables, c.state, map, c.now) },
+    })
 }
 export function refreshWorldDailyCollections(c) {
     const plan = prepareWorldDailyCollections(c)
@@ -250,6 +283,10 @@ export function refreshWorldDailyCollections(c) {
         // A tick already publishes raw map packets without scene side effects.
         if (!fullScene && c.pushWorldObjects) c.pushWorldObjects(value, { before: true })
         else (c.pushBefore ?? c.push)('CSProtoWorldMapSync', value)
+    }
+    for (const [map, retired] of plan.remote) {
+        publishRemoteMap(c, map, retired)
+        ;(c.refreshedRemoteMaps ??= new Set()).add(map)
     }
     return plan.changed
 }
