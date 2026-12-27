@@ -3,6 +3,39 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+import { indexRoster } from '../src/roster-index.js'
+import { requireNormalFormationPetModels } from '../src/pet-model-eligibility.js'
+import { Tables } from '../src/player.js'
+import { configuration } from '../src/config.js'
+
+test('5983 validates both slot and owner using the published roster without reading the warehouse', () => {
+    const tables = new Tables(configuration().tables)
+    let reads = 0
+    const indexed = (rows) => {
+        const value = new Proxy(Object.freeze(rows), {
+            get(target, key) {
+                if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+                return target[key]
+            },
+        })
+        indexRoster({ value, rows: new Map(rows.map((row) => [row.guid, { value: row }])) })
+        return value
+    }
+    const hero = { guid: '21', pet_id: '512' }
+    const state = {
+        player: { heros_info: { heros: indexed([hero]) } },
+        pets: indexed(Array.from({ length: 512 }, (_, i) => ({ guid: String(i + 1), config_id: 500072 }))),
+    }
+    const slot = { hero_id: '21', pet_id: '512' }
+    const validate = () => requireNormalFormationPetModels(tables, state, { heros: [slot] })
+    validate()
+    assert.equal(reads, 0)
+    slot.pet_id = '513'
+    assert.throws(validate, { code: ErrorCode.PetNotExist })
+    slot.pet_id = '0'
+    state.pets = indexed([])
+    assert.throws(validate, { code: ErrorCode.PetNotExist })
+})
 
 test('5983 never makes an empty formation slot the active hero', () => {
     const f = petModelFixture('empty-group-control')

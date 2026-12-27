@@ -1,4 +1,5 @@
 import { petView, heroView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { repairIdleHomePetModelBindings } from './pet-model-home.js'
@@ -67,12 +68,17 @@ export function requirePetModel(tables, pet) {
 }
 
 export function requireNormalFormationPetModels(tables, state, group) {
-    const heroes = new Map(heroView(state).map((hero) => [String(hero.guid), hero])),
-        pets = new Map(petView(state).map((pet) => [String(pet.guid), pet]))
+    const heroes = heroView(state),
+        pets = petView(state)
     for (const slot of group.heros ?? []) {
-        const hero = heroes.get(String(slot.hero_id ?? '0'))
-        for (const id of new Set([String(slot.pet_id ?? '0'), String(hero?.pet_id ?? '0')]))
-            if (id !== '0') requirePetModel(tables, pets.get(id))
+        const heroId = String(slot.hero_id ?? '0')
+        const hero = heroId === '0' ? undefined : findActor(heroes, heroId)
+        // Preset and currently worn bindings may differ. Resolve each once
+        // against the published index or the current transaction's draft.
+        const selected = String(slot.pet_id ?? '0'),
+            worn = String(hero?.pet_id ?? '0')
+        if (selected !== '0') requirePetModel(tables, findActor(pets, selected))
+        if (worn !== '0' && worn !== selected) requirePetModel(tables, findActor(pets, worn))
     }
 }
 
