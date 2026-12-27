@@ -24,7 +24,7 @@ import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 import { recordCrisisVictory } from './crisis-dungeons.js'
-import { campaignStartMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
+import { campaignEpochMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
 
 const catalogs = new WeakMap()
 const chestFilters = new WeakMap()
@@ -596,7 +596,8 @@ export function entrustMultiSnapshot(run, participants = 1) {
         reward_claimed_num: run.chest_claimed ? 1 : 0,
         status:
             run.status === 2
-                ? !materialStoryPending(run) && run.stage_index > 1
+                ? run.materialStory?.clock_origin_ms !== undefined ||
+                  (!materialStoryPending(run) && run.stage_index > 1)
                     ? 3
                     : 2
                 : run.status === 3
@@ -608,7 +609,10 @@ export function entrustMultiSnapshot(run, participants = 1) {
                       : 1,
         // MultiplePlayingData passes these timestamps to a millisecond timer.
         // Supplying Unix seconds made the UI display roughly 20,704 days.
-        start_time: String(campaignStartMillis(run)),
+        start_time: String(campaignEpochMillis(run)),
+        ...(run.materialStory?.timeline_ms !== undefined
+            ? { timeline_time: String(run.materialStory.timeline_ms) }
+            : {}),
         end_time: String(campaignEndMillis(run)),
         dungeon_scene_id: run.map_id,
         map_id: run.map_id,

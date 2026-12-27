@@ -41,8 +41,15 @@ function finishBoss(f, id) {
     const before = f.hp()
     f.hurt(true)
     for (const old of before) assert.equal(f.hp().find((row) => row.uuid === old.uuid).hp, old.hp - 1)
-    f.advanceMs(2)
-    f.hurt()
+    const phases = Math.max(...f.boss().map((enemy) => enemy.hp_phases?.length ?? 1))
+    for (let phase = 0; phase < phases; phase++) {
+        f.advanceMs(2)
+        f.hurt()
+        if (phase + 1 < phases) {
+            assert(f.hp().some((row) => row.hp > 0 && row.alive_state === 0))
+            assert(!f.run().battle_complete)
+        }
+    }
     assert(f.hp().every((row) => row.hp === 0 && row.alive_state === 1))
     assert(f.run().battle_complete)
     assert.equal(f.state().weeklyDungeonRecords[id].success_count, 1)
@@ -68,6 +75,7 @@ for (const id of [101, 201, 301])
             const origin = structuredClone(f.state().world)
             f.enter(id)
             f.positionForTrigger()
+            const epoch = f.nowMs()
             const packets = f.trigger(),
                 start = f.assertBossPublishedBeforeStory(packets)
             assert.equal(start.story_id, f.plan().story_id)
@@ -91,8 +99,14 @@ for (const id of [101, 201, 301])
                 assert.equal(f.run().materialStory.started_at, began)
                 assert.equal(f.run().materialStory.playback_started_at, f.now())
                 rejectedWithoutEffects(f, () => f.call('PlayerStoryStop', { story_id: f.plan().story_id, op: 1 }, old))
+                f.advanceMs(375)
             }
             end(f)
+            if (id === 101) {
+                const data = f.packet(f.ready(), 'CSProtoCurMultiCampaignInfoSync')
+                assert.equal(data.timeline_time, '375', 'only the replay duration belongs to the intro')
+                assert.equal(data.start_time, String(epoch), 'the original clock anchor survives replay')
+            }
             finishBoss(f, id)
             const beforeSettlement = f.assets(),
                 box = f.chest()

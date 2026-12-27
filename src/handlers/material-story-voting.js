@@ -1,6 +1,9 @@
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
-import { materialStoryPlan } from '../multiple-material-story.js'
+import { materialStoryPlan, finishOpeningTimeline } from '../multiple-material-story.js'
+import { campaignReceiptMillis } from '../solo-campaign-time.js'
+import { entrustMultiSnapshot } from '../entrust.js'
+import { publishMaterialCampaignClock } from '../material-campaign-clock.js'
 const TIMELINE_VOTE = 1,
     TRANSFER_VOTE = 2,
     YES = 3
@@ -126,10 +129,13 @@ export function registerMaterialStoryVoting(on) {
             player_id: c.id,
             status: 'passed',
             value: YES,
-            start_millis: (BigInt(c.now) * 1000n).toString(),
+            start_millis: String(campaignReceiptMillis(c)),
             duration_millis: duration,
         }
+        const sealed = finishOpeningTimeline(c, story)
+        if (sealed) publishMaterialCampaignClock(c)
         publish(c, vote, story)
+        if (sealed) c.push('CSProtoCurMultiCampaignInfoSync', entrustMultiSnapshot(run))
         return {}
     })
 }

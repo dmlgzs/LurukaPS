@@ -8,6 +8,7 @@ import { updateChestPause } from './entrust.js'
 import {
     campaignReceiptMillis,
     campaignStartMillis,
+    openingPauseMillis,
     campaignFinishMillis,
     singleScene,
     supportsPause,
@@ -97,7 +98,10 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
                     ? state.world.pause.updated_at * 1000
                     : atMs
                 : undefined),
-        pausedMs = pausable ? materialCampaignPausedMs(run, atMs, pausedAt) : 0
+        opening = run.materialStory?.clock_origin_ms !== undefined && !run.battle_start_time,
+        pausedMs = pausable
+            ? openingPauseMillis(run, atMs) + (opening ? 0 : materialCampaignPausedMs(run, atMs, pausedAt))
+            : 0
     ensure(
         Number.isSafeInteger(pausedMs) && pausedMs >= 0 && pausedMs <= atMs,
         'Invalid material campaign pause accounting',
@@ -107,7 +111,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
         name: 'campaign',
         now_ms: String(atMs - pausedMs),
         sync_time_ms: String(nowMs),
-        paused: pausable && (stopped || !!state.world.pause?.operate),
+        paused: pausable && (opening || stopped || !!state.world.pause?.operate),
         total_paused_ms: String(pausedMs),
     }
 }

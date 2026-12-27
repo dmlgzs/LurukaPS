@@ -23,6 +23,16 @@ export function finishCampaignBattle(c, run) {
 export function campaignStartMillis(run) {
     return run.battle_start_ms ?? (run.battle_start_time ?? 0) * 1000
 }
+// 9513 keeps the intro epoch. 9205 freezes it until actual battle start.
+// The client can request a skip earlier than the final 11271 callback.
+export function campaignEpochMillis(run) {
+    return run.materialStory?.clock_origin_ms ?? campaignStartMillis(run)
+}
+export function openingPauseMillis(run, atMs) {
+    const origin = run.materialStory?.clock_origin_ms
+    if (origin === undefined) return 0
+    return Math.max(0, (run.battle_start_time ? campaignStartMillis(run) : atMs) - origin)
+}
 export function campaignFinishMillis(run) {
     return run.campaign_timeout_at_ms ?? run.battle_end_ms ?? run.end_time * 1000
 }
@@ -40,9 +50,9 @@ export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_paus
 export function campaignEndMillis(run) {
     if (!run.end_time) return 0
     const end = campaignFinishMillis(run)
-    return supportsPause(run.kind) ? end - materialCampaignPausedMs(run, end) : end
+    return supportsPause(run.kind) ? end - materialCampaignPausedMs(run, end) - openingPauseMillis(run, end) : end
 }
 export function campaignElapsedMillis(run) {
     if (!run.end_time || !run.battle_start_time) return 0
-    return Math.max(0, campaignEndMillis(run) - campaignStartMillis(run))
+    return Math.max(0, campaignEndMillis(run) - campaignEpochMillis(run))
 }
