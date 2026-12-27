@@ -3,10 +3,10 @@ import { ensure } from './handlers/common.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
 import { farmWorkSlots } from './farm-work-context.js'
 import { collectionStation } from './home-collection.js'
-import { editPet, petView } from './roster-draft.js'
-import { actorReader, findActor } from './roster-index.js'
+import { editPet, petView, petByGuid } from './roster-draft.js'
+import { actorReader } from './roster-index.js'
 import { currentPetSatietyBalance, debitMountPetSatiety, creditMountPetSatiety } from './production-work.js'
-import { applyProductionFeeding, fullMeal, planProductionFeeding } from './production-work-food.js'
+import { applyProductionFeeding, planFullMeal } from './production-work-food.js'
 import { TaskGraphs } from './tasks.js'
 import { recordTimedFoodTargets } from './task-work-food-witness.js'
 import { startTimedEmptyWork, stopHomeEmptyWork } from './home-empty-work-progress.js'
@@ -99,11 +99,8 @@ function capacityOf(tables, pet) {
 function feed(tables, state, pet, balance, meals, at) {
     const cap = capacityOf(tables, pet)
     const room = cap - number(F(ceil(balance)))
-    if (room <= 0) return false
-    const budget = fullMeal(tables, state, room, cmp(balance, 0) === 0)
-    if (!budget) return false
-    const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
-    if (!plan.satisfied) return false
+    const plan = planFullMeal(tables, state, room, cmp(balance, 0) === 0)
+    if (!plan?.satisfied) return false
     const previousHome = state.home
     applyProductionFeeding(state, plan, meals, pet.guid)
     const credited = creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
@@ -111,7 +108,6 @@ function feed(tables, state, pet, balance, meals, at) {
     state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
 }
-const current = (state, guid) => findActor(petView(state), guid)
 const seconds = (value, perSecond) => (cmp(perSecond, 0) === 0 ? null : div(value, perSecond))
 function empty(record, worker, balance) {
     const left = seconds(balance, worker.rate)
@@ -161,7 +157,7 @@ export function settleLaborHunger(
     refillAt = 'HOME_PET_SATIETY_RESTORE_BOUNDARY',
     meals,
 ) {
-    const pet = current(state, worker.pet.guid),
+    const pet = petByGuid(state, worker.pet.guid),
         boundary = homeConstant(tables, 'HOME_PET_SATIETY_RESTORE_BOUNDARY')
     const balance = currentPetSatietyBalance(state, pet)
     const empty = cmp(balance, boundary) <= 0

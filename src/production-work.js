@@ -5,7 +5,7 @@ import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds, usesWorkLedger } from './production-time.js'
 import { hatchSeconds } from './hatching-time.js'
-import { planProductionFeeding, applyProductionFeeding, fullMeal } from './production-work-food.js'
+import { planProductionFeeding, applyProductionFeeding, planFullMeal } from './production-work-food.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
 import {
@@ -571,16 +571,13 @@ function prepare(tables, state, ledger, rows, at, meals) {
         if (job.kind === 'hatch') {
             if (cmp(record.balance, homeConstant(tables, 'PET_HOME_TIRED_SATIETY')) <= 0) {
                 const room = cap - number(F(ceil(record.balance)))
-                const budget = room > 0 && fullMeal(tables, state, room, cmp(record.balance, 0) === 0)
-                if (budget) {
-                    const plan = planProductionFeeding(tables, state, { balance: 0, budget, cap: room })
-                    if (plan.satisfied) {
-                        applyProductionFeeding(state, plan, meals, id)
-                        record.balance = serial(add(record.balance, plan.recovery))
-                        ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
-                        ledger.stats.waste = serial(add(ledger.stats.waste, plan.waste))
-                        stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
-                    }
+                const plan = planFullMeal(tables, state, room, cmp(record.balance, 0) === 0)
+                if (plan?.satisfied) {
+                    applyProductionFeeding(state, plan, meals, id)
+                    record.balance = serial(add(record.balance, plan.recovery))
+                    ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
+                    ledger.stats.waste = serial(add(ledger.stats.waste, plan.waste))
+                    stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 }
             }
             entry.seconds = secondsFor(tables, state, build, job, pet, record.balance, entry.seconds)

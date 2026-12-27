@@ -25,7 +25,7 @@ export function canteenFoodScore(tables, id, stored = false) {
 
 // What the stocked whole dishes are worth in the current tables. The client
 // shows this sum and never reads the saved total.
-function stockedFood(tables, canteen) {
+function stockedFood(tables, canteen, onDish) {
     ensure(
         canteen && typeof canteen === 'object' && !Array.isArray(canteen),
         'Invalid canteen state',
@@ -44,14 +44,17 @@ function stockedFood(tables, canteen) {
             ErrorCode.GameConfig,
         )
         ensure(!foods.has(entry.itemid), 'Duplicate stocked food record', ErrorCode.GameConfig)
-        value += BigInt(entry.itemnum) * BigInt(canteenFoodScore(tables, entry.itemid, true))
+        const score = canteenFoodScore(tables, entry.itemid, true)
+        value += BigInt(entry.itemnum) * BigInt(score)
+        onDish?.(entry.itemid, entry.itemnum, score)
         ensure(value <= 0xffffffffn, 'Stocked food value overflow', ErrorCode.GameConfig)
         foods.set(entry.itemid, entry.itemnum)
     }
     return { foods, value }
 }
-export function readCanteenFoodLedger(tables, canteen) {
-    const { foods, value } = stockedFood(tables, canteen)
+// Optional visitor builds a local plan only. The ledger may still fail validation.
+export function readCanteenFoodLedger(tables, canteen, onDish) {
+    const { foods, value } = stockedFood(tables, canteen, onDish)
     // Whole-dish transfers must not rebuild unknown consumed/partial ledgers.
     const saved = canteen.food_value ?? 0
     ensure(
