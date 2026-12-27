@@ -1,7 +1,9 @@
 import { createAbyssRun, installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from '../abyss-run.js'
 import { acknowledgeAbyssSceneLoaded, ensureAbyssScene } from '../abyss-scene.js'
 import { abyssTables, abyssModeLevels } from '../abyss-catalog.js'
-import { abyssDataSnapshot, abyssLevelInfo } from '../abyss-data.js'
+import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from '../abyss-data.js'
+import { prepareAbyssRotation, rememberRotationWin } from '../abyss-rotation-carry.js'
+import { rotationTeam } from '../abyss-roster.js'
 import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle } from '../battle.js'
 import { ensure } from './common.js'
@@ -125,15 +127,24 @@ export function registerAbyssChallenge(on) {
             Object.assign(c.state.world, entrance(c, run))
             abyssExit = clearAbyssRuntime({ ...c, push: c.pushBefore })
         }
+        if (context.rotation) prepareAbyssRotation(tables, c.state, c.now, context.rotation)
         const mode = abyssModeRecord(c.state, r.mode, context.rotation),
             saved = mode.levels[level.id]
         if (saved) {
+            if (context.rotation && saved.passed && !mode.bestWin)
+                rememberRotationWin(tables, c.state.abyss, context.rotation)
             delete saved.resume
             saved.challenge_list = []
         }
         c.pushBefore('SCProtoAbyssLevelInfoUpdate', {
             mode: r.mode,
-            level_info: abyssLevelInfo(tables, r.mode, level.id, saved),
+            level_info: abyssLevelInfo(
+                tables,
+                r.mode,
+                level.id,
+                saved,
+                context.rotation ? rotationTeam(c.state, c.state.abyss.lastRotationHeroes) : undefined,
+            ),
         })
         if (run) worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, true, { abyssExit })
         return {}
@@ -167,7 +178,7 @@ export function registerAbyssChallenge(on) {
         publishAbyssEntry(c)
         // Native GetCurrentDirectEnterMode reads only SCAbyssData's cached
         // lastChallengeMode; a level-info delta cannot update that field.
-        c.pushBefore('SCProtoAbyssData', abyssDataSnapshot(abyssTables(c.tables), c.state, c.now))
+        c.pushBefore('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(abyssTables(c.tables), c.state, c.now)))
         return {}
     })
 }

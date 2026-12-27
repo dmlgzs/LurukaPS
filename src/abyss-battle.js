@@ -5,7 +5,8 @@ import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssBattlePlan } from './abyss-battle-config.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { abyssModeRecord, abyssDungeonInfo } from './abyss-run.js'
-import { abyssDataSnapshot, abyssLevelInfo } from './abyss-data.js'
+import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from './abyss-data.js'
+import { rememberRotationWin } from './abyss-rotation-carry.js'
 import { completedEnemyGroup } from './enemy-group-completion.js'
 import { heroBattleLimits } from './battle.js'
 import { friendlyPetSp } from './friendly-pet-state.js'
@@ -106,6 +107,7 @@ function saveAbyssProgress(c) {
         star_num: Math.max(old.star_num ?? 0, stars),
         task_tags_list: passed && stars >= (old.star_num ?? 0) ? run.task_tags : old.task_tags_list,
     }
+    if (passed && run.mode === 3) rememberRotationWin(c.tables, s.abyss, activeAbyssRotation(c.tables, c.now))
     c.push('SCProtoAbyssLevelInfoUpdate', {
         mode: run.mode,
         level_info: abyssLevelInfo(abyssTables(c.tables), run.mode, run.level_id, saved.levels[run.level_id]),
@@ -234,7 +236,8 @@ function settleAbyssRoom(c, win, expiredRotation = false) {
         last_dungeon: run.part_index === run.rooms.length - 1,
         task_tags_list: run.task_tags,
     })
-    if (expiredRotation) c.push('SCProtoAbyssData', abyssDataSnapshot(abyssTables(c.tables), c.state, c.now))
+    if (expiredRotation)
+        c.push('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(abyssTables(c.tables), c.state, c.now)))
     if (improved) notifyConditionAchievements({ ...c, pushBefore: c.push }, 'abyss-level-stars')
 }
 function forkAbyssScene(c) {
@@ -259,7 +262,7 @@ export function advanceAbyssCombat(c) {
         // The offline schedule can extend the same season. Its new deadline
         // does not reset the running room's battle clock.
         run.rotation_end = current.effectiveEnd
-        c.push('SCProtoAbyssData', abyssDataSnapshot(tables, c.state, c.now))
+        c.push('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(tables, c.state, c.now)))
     }
     const plan = abyssBattlePlan(c.tables, run.dungeon_id),
         states = heroStates(c.state),

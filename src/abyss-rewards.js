@@ -1,14 +1,16 @@
 import { abyssTables, abyssModeLevels } from './abyss-catalog.js'
 import { abyssModeRecord } from './abyss-run.js'
 import { abyssDataSnapshot } from './abyss-data.js'
+import { prepareAbyssRotation } from './abyss-rotation-carry.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
 export function abyssClaimContext(c, request) {
     const tables = abyssTables(c.tables),
-        context = abyssModeLevels(tables, request.mode, c.now),
-        snapshot = abyssDataSnapshot(tables, c.state, c.now),
+        context = abyssModeLevels(tables, request.mode, c.now)
+    if (context.rotation) prepareAbyssRotation(tables, c.state, c.now, context.rotation)
+    const snapshot = abyssDataSnapshot(tables, c.state, c.now),
         field = ['newer', 'persistent', 'rotation'][request.mode - 1],
         mode = abyssModeRecord(c.state, request.mode, context.rotation)
     return { tables, mode, context, snapshot, field }

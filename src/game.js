@@ -178,9 +178,10 @@ import { openPageSnapshot } from './open-page-progress.js'
 import { starHealingSnapshot } from './star-healing.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
-import { abyssDataSnapshot } from './abyss-data.js'
+import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
+import { prepareAbyssRotation, rotationCarry, applyRotationCarry } from './abyss-rotation-carry.js'
 import { abyssRotationView } from './abyss-global-view.js'
-import { abyssRotationWatch } from './abyss-rotation.js'
+import { activeAbyssRotation, abyssRotationWatch } from './abyss-rotation.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
 import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
@@ -1818,6 +1819,7 @@ export class Game {
                 yield
                 ensureAppearance(this.tables, state)
                 recoverRetiredAbyssRun(this.tables, state, now)
+                prepareAbyssRotation(this.tables, state, now)
                 const taskContext = { tables: this.tables, state, now, arena_now_ms: arenaNowMs }
                 const taskMove = prepareTaskTransition(taskContext, true)
                 expireSoloCampaign(this.tables, state, arenaNowMs)
@@ -4025,24 +4027,24 @@ export class Game {
                 session.id === id &&
                 this.abyssTickOwners.get(id) === session &&
                 staminaTimerDue(this.tables, current, now, session, token)
-        // The rotation is a client cache transition, independent of a save
-        // mutation. Prepare both packets before any due maintenance commits.
-        let refresh, watch, shopClock, shopPacket
+        // Pre-encode both packets before committing a new rotation ledger.
+        let refresh, watch, shopClock, shopPacket, carry
         if (session?.entered && now >= session.shopRefreshAt && this.abyssTickOwners.get(id) === session) {
             shopClock = this.shops.catalog.refreshCalendar(now)
             if (shopClock.payload.data.length) shopPacket = this.packet('SCProtoShopRefreshTimeNtf', shopClock.payload)
         }
         if (session?.entered && now >= session.abyssRotationWatch?.next && this.abyssTickOwners.get(id) === session) {
             watch = abyssRotationWatch(this.tables, now)
-            const data = abyssDataSnapshot(this.tables, current, now)
+            carry = rotationCarry(this.tables, current.abyss, activeAbyssRotation(this.tables, now))
+            const data = abyssDataSnapshot(this.tables, current, now, undefined, carry)
             refresh = []
             // 11455 removes rotation teams. A clock extension alone must
             // preserve them. 11450 replaces the actual list of levels.
             if (watch.id !== session.abyssRotationWatch.id)
                 refresh.push(this.packet('SCProtoAbyssGlobalView', abyssRotationView(data)))
-            refresh.push(this.packet('SCProtoAbyssData', data))
+            refresh.push(this.packet('SCProtoAbyssData', abyssWireData(data)))
         }
-        if (!plan) {
+        if (!plan && !carry) {
             if (staminaReady) {
                 const packets = this.store.transact(
                     id,
@@ -4095,9 +4097,9 @@ export class Game {
             perennialReady,
             dnaReady,
             durable: planDurable,
-        } = plan
+        } = plan ?? {}
         // A shared maintenance transaction must own the resource attributes.
-        const durable = planDurable || staminaReady
+        const durable = planDurable || staminaReady || !!carry
         const result = this.store.transact(
             id,
             0,
@@ -4276,6 +4278,7 @@ export class Game {
                         attrs.push(state.player.attr_infos.attrs.find((r) => r.attr_id === 104))
                     if (attrs.length) packets.push(this.packet('CSProtoSyncPlayerData', { attr_infos: { attrs } }))
                 }
+                if (carry) applyRotationCarry(state, carry)
                 if (abyssDue)
                     expireAbyssTimeout(
                         {
@@ -4776,7 +4779,7 @@ export class Game {
             // PageAbbysMain.OnPreOpen reads mode lists immediately after its
             // asynchronous11449 request. Prime the registered11450 consumer
             // after player entry, including reconnects, before the first page.
-            this.packet('SCProtoAbyssData', abyssDataSnapshot(this.tables, state, now)),
+            this.packet('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(this.tables, state, now))),
             ...(state.abyssRun?.map_id === state.world.map_id
                 ? [this.packet('SCProtoPausableClockSync', abyssClockSnapshot(state, now, { bootstrap: true }))]
                 : []),

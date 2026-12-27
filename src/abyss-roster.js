@@ -70,6 +70,27 @@ function ownedResolver(state, kind, copyKind) {
         return actor
     }
 }
+// A previous party is a suggestion, never an admitted combat snapshot.
+// Only permanent identities can resolve before 11460 creates the new copies.
+export function rotationTeam(state, teams) {
+    if (!Array.isArray(teams) || !teams.length) return []
+    const heroes = ownedIndex(state, 1),
+        pets = ownedIndex(state, 2)
+    function guid(index, value, kind) {
+        const id = parsedGuid(value)
+        if (!id) return '0'
+        const actor = index.get(id & LOW56)
+        return actor && (id >> 56n === kind || String(actor.guid) === String(value)) ? String(actor.guid) : '0'
+    }
+    return teams.map((part) => {
+        const heros = part.heros.map(({ index, hero }) => {
+            const hero_guid = guid(heroes, hero?.hero_guid, 30n)
+            const pet_guid = hero_guid === '0' ? '0' : guid(pets, hero?.pet_guid, 31n)
+            return { index, hero: { hero_guid, pet_guid } }
+        })
+        return { dungeon_id: part.dungeon_id, control: guid(heroes, part.control, 30n), heros, win: false, buff_id: 0 }
+    })
+}
 export function abyssChallengeRoster(tables, state, level, request) {
     const dungeonIds = String(level.dungeonId).split('|').map(Number),
         nodes = request.challenge_list
