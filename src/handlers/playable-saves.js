@@ -27,12 +27,16 @@ export function registerPlayableSaves(on) {
     on('PlayableGetSaveData', (c, r) => {
         const ids = r.play_ids ?? []
         ensure(ids.length <= 256 && ids.every(validId), 'Invalid archive query')
-        const records = Object.values(c.state.playableSaves ?? {}),
-            save_data = []
-        for (const id of new Set(ids)) {
-            const found = records.filter((row) => row.play_id === id).sort((a, b) => a.sub_id - b.sub_id)
+        const save_data = []
+        if (!ids.length) return { save_data }
+        // Preserve the first occurrence of each request ID, regardless of save order.
+        const groups = new Map()
+        for (const id of ids) if (!groups.has(id)) groups.set(id, [])
+        for (const row of Object.values(c.state.playableSaves ?? {})) groups.get(row.play_id)?.push(row)
+        for (const [id, found] of groups) {
+            found.sort((a, b) => a.sub_id - b.sub_id)
             // Current ArchiveServerPersistenceService.OnPlayableGetSaveDataReqReturn
-            // 0602adc4 accepts a group with subId0/empty bytes. It also releases
+            // 0602aeea accepts a group with subId0/empty bytes. It also releases
             // remaining waiters for absent groups; this retained empty marker
             // is compatible output, not a requirement of the current receiver.
             save_data.push(...(found.length ? found : [{ play_id: id, sub_id: 0, save_data: '' }]))
