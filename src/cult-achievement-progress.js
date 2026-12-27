@@ -152,6 +152,16 @@ export function compileCultAchievement(tables, ast, param) {
     return { leaves, alternative: true }
 }
 
+export function currentCultEndingCount(state, leaf) {
+    const rows = readDraftField(state, 'activities')?.[leaf.activity]?.growup?.end_data?.complete_end ?? []
+    ensure(Array.isArray(rows), 'Cultivation ending book is damaged', ErrorCode.GameConfig)
+    if (!rows.length) return 0
+    // Keep retired entries in the book. Only distinct current endings count.
+    const seen = new Set()
+    for (const row of rows) if (leaf.endings.has(row?.id)) seen.add(row.id)
+    return seen.size
+}
+
 export function cultAchievementValue(state, rule, { tables, now, facts, schedule } = {}) {
     const values = rule.leaves.map((leaf) => {
         if (leaf.kind === 80008) {
@@ -173,6 +183,13 @@ export function cultAchievementValue(state, rule, { tables, now, facts, schedule
                 ErrorCode.GameConfig,
             )
             return Number(current.qualification <= leaf.threshold)
+        }
+        if (leaf.kind === 80003) {
+            const key = `finish-current-cult-endings:${leaf.activity}`
+            if (facts?.has(key)) return facts.get(key)
+            const count = currentCultEndingCount(state, leaf)
+            facts?.set(key, count)
+            return count
         }
         const entry = readDraftField(state, 'activities')?.[leaf.activity],
             g = entry?.growup
@@ -224,17 +241,6 @@ export function cultAchievementValue(state, rule, { tables, now, facts, schedule
         if (leaf.kind === 80011) return growupAssistantCount(g, leaf.definitions)
         if (leaf.kind === 80005) {
             return Number(hasGrowupAssistant(g, leaf.assistant))
-        }
-        if (leaf.kind === 80003) {
-            const key = `finish-current-cult-endings:${leaf.activity}`
-            if (facts?.has(key)) return facts.get(key)
-            const rows = g.end_data?.complete_end ?? []
-            ensure(Array.isArray(rows), 'Cultivation ending book is damaged', ErrorCode.GameConfig)
-            // Unknown retired IDs are preserved in storage, not invented as
-            // current ending-book entries. Repeated completions count once.
-            const count = new Set(rows.filter((r) => leaf.endings.has(r?.id)).map((r) => r.id)).size
-            facts?.set(key, count)
-            return count
         }
         if (!g.cur_starting_id) return 0
         const rows = g.growup_train_attr

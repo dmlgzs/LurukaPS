@@ -2,6 +2,39 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { recordActiveProgress } from '../src/daily-active.js'
+import { battlePassTaskSnapshot, claimBattlePassTask, notifyBattlePassTasks } from '../src/battle-pass-tasks.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('18002 and 18006 count distinct current endings in the matching event book', () => {
+    const now = Date.parse('2026-12-20T00:00:00Z') / 1000
+    const f = achievementFixture('pass-task-endings', ':memory:', { now })
+    try {
+        const state = structuredClone(f.state())
+        const rows = [201, 202, 203, 204, 204, 105, 999].map((id) => ({ id }))
+        state.activities[60002] = { growup: { end_data: { complete_end: rows } } }
+        const pushes = []
+        const c = { tables: f.tables, state, now, pushBefore: (name, data) => pushes.push([name, data]) }
+        const task = () => battlePassTaskSnapshot(f.tables, state, now).forever_task.find((r) => r.task_id === 1001308)
+        const claim = () => claimBattlePassTask(c, { task_id: 1001308 })
+        notifyBattlePassTasks(c)
+        assert.equal(task().curr_count, 4)
+        assert.throws(claim, (e) => e.code === ErrorCode.BattlePassTaskNotFinished)
+        pushes.length = 0
+        rows[5] = { id: 205 }
+        notifyBattlePassTasks(c)
+        assert.equal(pushes.length, 1)
+        assert.equal(pushes[0][0], 'SCProtoBattlePassBatchTaskSync')
+        assert.deepEqual(
+            pushes[0][1].one_task.find((r) => r.task_id === 1001308),
+            { ...task(), curr_count: 5, state: 1 },
+        )
+        assert.equal(claim().rewards[0].itemnum, 2500)
+        assert.deepEqual(claim().rewards, [])
+        assert.equal(rows.at(-1).id, 999)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('online weekly reset refreshes the full pass deadline once even without a player request', () => {
     let now = Math.floor(Date.parse('2026-12-20T19:59:59Z') / 1000)

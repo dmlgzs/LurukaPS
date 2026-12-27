@@ -5,6 +5,7 @@ import {
     materialClearPeriodValue,
 } from './material-clear-progress.js'
 import { taskNodeCompleted } from './tasks.js'
+import { compileCultCondition, currentCultEndingCount } from './cult-achievement-progress.js'
 import { requestStateWrite } from './request-writes.js'
 import { conditionTimeRule, conditionTimeValue } from './condition-time.js'
 import { preparedSystemAccess } from './system-access.js'
@@ -120,6 +121,7 @@ export function battlePassTaskModel(tables) {
                 args.at(-1) === row.param &&
                 args.slice(0, -1).every((n) => n === 0)
             const visibility = showRules(tables, row.showCondition)
+            const endings = kind === 80003 ? compileCultCondition(tables, tokens) : null
             const consumption =
                 kind === 15099 && args.length === 3 && args[0] === 10 && args[1] > 0 && args[2] === row.param
             if (consumption)
@@ -138,13 +140,14 @@ export function battlePassTaskModel(tables) {
                 (row.type === 3 && tokens.at(-1) === row.param && repeatClearRule(tables, tokens)) ||
                 ([15008, 15009].includes(kind) && args.length === 1 && args[0] === row.param) ||
                 (kind === 2007 && args.length === 1 && args[0] > 0) ||
-                (kind === 80003 && args.length === 2 && args[1] === row.param) ||
+                endings?.target === row.param ||
                 (kind === 12029 && args.length === 3 && args[0] === 10 && args[1] > 0 && args[2] === row.param) ||
                 (consumption && ![901, 902].includes(args[1]))
             return {
                 ...row,
                 kind,
                 args,
+                endings,
                 event,
                 supported: supported && visibility !== null,
                 showRules: visibility,
@@ -154,7 +157,7 @@ export function battlePassTaskModel(tables) {
         const byEventKind = new Map(),
             resourceKeys = new Set(),
             taskIds = [],
-            growupIds = [],
+            endingRules = [],
             abyssLevelIds = [],
             surveyIds = new Set(),
             systemIds = new Set()
@@ -166,10 +169,7 @@ export function battlePassTaskModel(tables) {
             }
             if (row.kind === 12029 && row.supported) resourceKeys.add(row.args[0] + ':' + row.args[1])
             if (row.kind === 2007 && row.supported) taskIds.push(row.args[0])
-            if (row.kind === 80003 && row.supported) {
-                const event = tables.get('game_events').find((r) => r.type === 60 && r.systemId === row.args[0])
-                if (event) growupIds.push(event.id)
-            }
+            if (row.endings && row.supported) endingRules.push(row.endings)
             if (row.kind === 13111 && row.supported) abyssLevelIds.push(row.args[0])
             if (row.kind === 81012 && row.supported) surveyIds.add(row.args[0])
         }
@@ -180,7 +180,7 @@ export function battlePassTaskModel(tables) {
             byEventKind,
             resourceKeys,
             taskIds,
-            growupIds,
+            endingRules,
             abyssLevelIds,
             surveyIds: [...surveyIds],
             systemIds: [...systemIds],
@@ -275,14 +275,7 @@ function value(tables, state, row, taskPeriod, now) {
         return Number(
             (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === row.args[0] && r.count > 0),
         )
-    if (row.kind === 80003) {
-        const activity = tables.get('game_events').find((r) => r.type === 60 && r.systemId === row.args[0])
-        return new Set(
-            (readDraftField(state, 'activities')?.[activity?.id]?.growup?.end_data?.complete_end ?? []).map(
-                (x) => x.id,
-            ),
-        ).size
-    }
+    if (row.endings) return currentCultEndingCount(state, row.endings)
     if (row.kind === 12029)
         return state.battlePassResources?.[state.battlePass?.activeKey]?.[row.args[0] + ':' + row.args[1]] ?? 0
     return 0
@@ -454,14 +447,7 @@ export function notifyBattlePassTasks(c) {
         ...model.taskIds.map((id) =>
             Number((readDraftField(c.state, 'taskRecords') ?? []).some((r) => r.task_id === id && r.count > 0)),
         ),
-        ...model.growupIds.map(
-            (id) =>
-                new Set(
-                    (readDraftField(c.state, 'activities')?.[id]?.growup?.end_data?.complete_end ?? []).map(
-                        (x) => x.id,
-                    ),
-                ).size,
-        ),
+        ...model.endingRules.map((rule) => currentCultEndingCount(c.state, rule)),
         ...model.abyssLevelIds.map((id) => battlePassAbyssValue(c.tables, c.state, id, c.now)),
         ...model.surveyIds.map((id) => kiboSurveyTaskValue(c.tables, c.state, id, c.now)),
         ...[...model.resourceKeys].map((key) => c.state.battlePassResources?.[p.key]?.[key] ?? 0),
