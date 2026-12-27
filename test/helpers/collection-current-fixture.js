@@ -46,6 +46,8 @@ function fixture(name, { filename = ':memory:' } = {}) {
         s.tasks = []
         s.taskRecords = tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
         s.player.basic_info.lv = 30
+        if (!s.pets.some((pet) => pet.config_id === 500001))
+            grantRewards(tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 1 }])
         const exp = tables
             .get('home_level')
             .filter((row) => row.id < 4)

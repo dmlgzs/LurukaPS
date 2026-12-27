@@ -410,15 +410,7 @@ export function detachedCollectionPending(tables, state, buildGuid) {
 
 const missingTalentWarnings = new Set()
 const talentCatalogs = new WeakMap()
-export function currentHomeTalentRows(tables, pet) {
-    if (!pet) return []
-    ensure(
-        Array.isArray(pet.talent_id) &&
-            pet.talent_id.every(positive) &&
-            new Set(pet.talent_id).size === pet.talent_id.length,
-        'Malformed saved home talent list',
-        ErrorCode.GameConfig,
-    )
+function homeTalentCatalog(tables) {
     let rows = talentCatalogs.get(tables)
     if (!rows) {
         const source = tables.get('home_talent')
@@ -433,10 +425,31 @@ export function currentHomeTalentRows(tables, pet) {
         rows = new Map(source.map((row) => [row.talentId, row]))
         talentCatalogs.set(tables, rows)
     }
+    return rows
+}
+
+// Do not mutate the saved profile or hide a talent reintroduced by a new table.
+const knownRetired = new Set(policy.knownRetiredHomeTalents)
+export function presentHomeTalentIds(tables, ids) {
+    if (!ids?.length || !ids.some((id) => knownRetired.has(id))) return ids
+    const rows = homeTalentCatalog(tables)
+    return ids.filter((id) => !knownRetired.has(id) || rows.has(id))
+}
+
+export function currentHomeTalentRows(tables, pet) {
+    if (!pet) return []
+    ensure(
+        Array.isArray(pet.talent_id) &&
+            pet.talent_id.every(positive) &&
+            new Set(pet.talent_id).size === pet.talent_id.length,
+        'Malformed saved home talent list',
+        ErrorCode.GameConfig,
+    )
+    const rows = homeTalentCatalog(tables)
     return pet.talent_id.flatMap((id) => {
         const row = rows.get(id)
         if (row) return [row]
-        ensure(policy.knownRetiredHomeTalents.includes(id), 'Missing collection worker talent', ErrorCode.GameConfig)
+        ensure(knownRetired.has(id), 'Missing home worker talent', ErrorCode.GameConfig)
         if (!missingTalentWarnings.has(id)) {
             missingTalentWarnings.add(id)
             console.warn(

@@ -41,7 +41,6 @@ function catalog(tables) {
             worlds: tables.get('home_collection_world'),
             buildings: tables.get('home_building_collection'),
             buffs: new Map(tables.get('home_buff_params').map((r) => [r.id, r])),
-            talents: new Map(tables.get('home_talent').map((r) => [r.talentId, r])),
             technology: tables.get('home_technology'),
             constants: new Map(tables.get('game').map((r) => [r.title, Number(r.value)])),
         })

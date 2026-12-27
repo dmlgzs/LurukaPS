@@ -1,6 +1,7 @@
 import { petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { laborTimeReduction, homeConstant } from './home-buffs.js'
+import { currentHomeTalentRows } from './home-production-clock.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -14,7 +15,6 @@ const list = (value) =>
 function catalog(tables) {
     if (!catalogs.has(tables))
         catalogs.set(tables, {
-            talents: new Map(tables.get('home_talent').map((r) => [r.talentId, r])),
             technology: tables
                 .get('home_technology')
                 .filter((row) => list(row.buffId).some((id) => id === 4001 || id === 4002)),
@@ -71,11 +71,7 @@ export function hatchSeconds(tables, state, build, eggConfig) {
         'Hatch worker does not belong to this station',
         ErrorCode.PetNotMatchBuild,
     )
-    const rows = (worker?.talent_id ?? []).map((id) => {
-        const row = data.talents.get(id)
-        ensure(row, 'Missing hatch worker talent configuration', ErrorCode.GameConfig)
-        return row
-    })
+    const rows = worker?.talent_id === undefined ? [] : currentHomeTalentRows(tables, worker)
     for (const row of data.technology)
         if (state.home?.technology?.levels?.[row.type]?.level === row.level) rows.push(row)
     const base = f32(eggConfig.eggTime)

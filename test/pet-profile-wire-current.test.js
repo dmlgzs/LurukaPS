@@ -5,6 +5,38 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { petSyncPresentation } from '../src/pet-model-presentation.js'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+import { hatchSeconds } from '../src/hatching-time.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('6517 omits retired home talents without rewriting the stored worker or dropping current bonuses', () => {
+    const f = petModelFixture('pet-retired-labor-talent')
+    try {
+        const pet = f.owned(500051)
+        const saved = [20030110, 20020110]
+        f.store.transact(f.session.id, 0, (s) => {
+            s.pets.find((p) => p.guid === pet.guid).talent_id = saved
+        })
+        const entry = f.protocol.byName.get('CSProtoPetInfoSync')
+        const login = f.call('EnterGame', { open_id: f.name }, {})
+        const profiles = f.protocol.decode(entry.rsp, login.find((p) => p.id === entry.id).payload).pet_infos.pets
+        assert.deepEqual(profiles.find((p) => p.guid === pet.guid).talent_id, [20030110])
+        assert.deepEqual(f.state().pets.find((p) => p.guid === pet.guid).talent_id, saved)
+
+        // Synthetic helper isolates the same lookup in the incubation quote.
+        const worker = { ...pet, work_build: 18, satiety_val: 100, labor_infos: [{ labor_id: 9, labor_grade: 1 }] }
+        const quote = (talent_id) =>
+            hatchSeconds(
+                f.tables,
+                { pets: [{ ...worker, talent_id }] },
+                { guid: 18, build_id: 30231, station_pet_guid: worker.guid },
+                f.tables.find('pet_egg', 50001001),
+            )
+        assert.equal(quote([20020110, 50010210]), quote([]) - 900)
+        assert.throws(() => quote([99999999]), { code: ErrorCode.GameConfig })
+    } finally {
+        f.store.close()
+    }
+})
 
 test('6517 sends PT_NORMAL on acquisition and login without changing stored ownership or trial types', () => {
     const f = petModelFixture('pet-type-current')
