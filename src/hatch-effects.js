@@ -192,6 +192,11 @@ export function hatchAppearanceProfile(tables, eggId, petId) {
     if (appearancePolicy.baseMode === 'disabled') return null
     const config = tables.find('pet_egg', eggId)
     ensure(config, 'Missing egg appearance probability', ErrorCode.EggConfNotExist)
+    // petProb is shared even by eggs whose own tooltip explicitly rules out
+    // flash. Scope the restriction to the base roll, never to the species.
+    const marker = appearancePolicy.baseFlashExclusion.descriptionMarker
+    ensure(typeof marker === 'string' && marker.length > 0, 'Invalid egg flash exclusion', ErrorCode.GameConfig)
+    const noFlash = config.desc?.includes(marker)
     const parsed = String(config.petProb ?? '')
         .split('|')
         .filter(Boolean)
@@ -229,18 +234,18 @@ export function hatchAppearanceProfile(tables, eggId, petId) {
         ? palettes(tables, petId, true).length > 0
         : true
     for (const row of original) {
-        const reason =
-            [1, 3].includes(row.type) && !variant
-                ? 'missing-variant-model'
-                : [4, 5].includes(row.type) && !star
-                  ? 'missing-star-palette'
-                  : null
-        if (!reason || !row.weight) continue
-        ensure(
-            appearancePolicy.missingAppearance === 'fallback-normal',
-            'Hatch appearance outcome has no configured resource',
-            ErrorCode.FunctionClosed,
-        )
+        if (!row.weight) continue
+        let reason
+        if (noFlash && [2, 3, 5].includes(row.type)) reason = 'egg-excludes-flash'
+        else if (!variant && [1, 3].includes(row.type)) reason = 'missing-variant-model'
+        else if (!star && [4, 5].includes(row.type)) reason = 'missing-star-palette'
+        else continue
+        if (reason !== 'egg-excludes-flash')
+            ensure(
+                appearancePolicy.missingAppearance === 'fallback-normal',
+                'Hatch appearance outcome has no configured resource',
+                ErrorCode.FunctionClosed,
+            )
         effective[row.type].weight = 0
         effective[0].weight += row.weight
         transfers.push({ from: row.type, to: 0, weight: row.weight, reason })
