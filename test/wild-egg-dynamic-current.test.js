@@ -3,6 +3,40 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
+import { initializeWorldDailyCollections, ensureMapEggs } from '../src/world-daily-collections.js'
+
+test('9103 wild egg rounds persist point selection and replace only the current three-day cycle', () => {
+    const f = petModelFixture('dynamic-rotation')
+    try {
+        const { tables } = f
+        const now = Date.parse('2026-12-08T12:00:00+08:00') / 1000
+        const state = { world: { map_id: 100 }, worldObjects: {} }
+        const rows = () =>
+            savedWorldObjectSnapshot(tables, state, 100).filter((o) => o.expand_data?.dynamic_obj?.refresh_id === 1501)
+        ensureMapEggs({ tables, state, now })
+        const first = rows()
+        assert.equal(first.length, 20)
+        assert.equal(new Set(first.map((o) => o.expand_data.dynamic_obj.refresh_pos_id)).size, 20)
+        assert.equal(first[0].next_time, Date.parse('2026-12-10T04:00:00+08:00') / 1000)
+        state.world.difficulty = 2
+        ensureMapEggs({ tables, state, now: now + 1 })
+        assert.deepEqual(rows(), first)
+        initializeWorldDailyCollections(tables, state, first[0].next_time + 6 * 86400)
+        assert.equal(rows().length, 20)
+        assert(!rows().some((o) => first.some((p) => p.obj_id === o.obj_id)))
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.map_id = 100
+            s.tasks = []
+        })
+        f.call('EnterWorldMap', { map_id: 100 })
+        assert.equal(
+            Object.values(f.state().worldObjects).filter((o) => o.expand_data?.dynamic_obj?.refresh_id === 1501).length,
+            20,
+        )
+    } finally {
+        f.store.close()
+    }
+})
 
 test('admitted current dynamic egg can be picked through9133 without a fabricated static map row', async () => {
     const f = petModelFixture('wild-egg-dynamic-current'),

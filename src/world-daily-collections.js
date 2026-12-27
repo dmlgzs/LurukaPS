@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import { rotateWildEggs } from './dynamic-wild-eggs.js'
 import { ErrorCode } from './error-codes.js'
 import { worldView, putWorld, hasWorldDraft } from './world-object-draft.js'
 import { ensure } from './handlers/common.js'
@@ -95,6 +96,16 @@ function writeClock(state, next) {
         state.worldDailyCollectionClock = { ...old, version: 1, next_time: next, bySpawner: true }
 }
 
+function eggDeadline(calendar, now, next) {
+    for (const at of Object.values(calendar?.eggRounds ?? {})) if (at > now && (!next || at < next)) next = at
+    return next
+}
+export function ensureMapEggs(c) {
+    const old = clock(c.state) ?? { version: 1, next_time: 0 }
+    const current = rotateWildEggs(c.tables, c.state, c.now, old)
+    if (current !== old)
+        c.state.worldDailyCollectionClock = { ...current, next_time: eggDeadline(current, c.now, old.next_time) }
+}
 export function worldDailyCollectionsDue(state, now) {
     if (state.sharedTeamRun) return false
     const value = clock(state)
@@ -180,6 +191,12 @@ export function initializeWorldDailyCollections(tables, state, now) {
         }
     }
     if (records !== current) state.worldObjects = records
+    const old = clock(state)
+    if (old?.eggRounds) {
+        const calendar = rotateWildEggs(tables, state, now, old, updates)
+        if (calendar !== old) state.worldDailyCollectionClock = calendar
+        next = eggDeadline(calendar, now, next)
+    }
     writeClock(state, next)
     if (undated.length)
         console.warn(
