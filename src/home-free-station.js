@@ -3,7 +3,7 @@ import { ensure } from './handlers/common.js'
 import { completed } from './production.js'
 import { stopCollection } from './home-collection.js'
 import { homeHubStationPets } from './home-hub.js'
-import { editPet, petView } from './roster-draft.js'
+import { editPet, petView, petSlotReader } from './roster-draft.js'
 
 // Free dispatch: the server staffs empty stations from idle home-hub pets.
 // Precise dispatch (PetStationed) stays the player's explicit choice. The only
@@ -51,21 +51,23 @@ function station(tables, build) {
 // ModuleStationInfo.TryGetPreviewCandidate: idle hub pet, fitting size, and the
 // highest matching ability. GetPreviewPetGuid then prefers grade, then level,
 // then the first pet in roster order.
-function candidate(tables, state, row, idle) {
+function candidate(tables, row, idle) {
     const labor = list(row.laborType),
         sizes = list(row.petSize)
-    let best = null
-    for (const pet of idle) {
-        const size = tables.find('pet_home_talent', pet.config_id)?.sizeType
-        if (!sizes.includes(size)) continue
-        const grade = Math.max(
-            0,
-            ...(pet.labor_infos ?? []).filter((info) => labor.includes(info.labor_id)).map((info) => info.labor_grade),
-        )
-        if (grade <= 0) continue
-        if (!best || grade > best.grade || (grade === best.grade && pet.lv > best.pet.lv)) best = { pet, grade }
+    let best,
+        bestGrade = 0
+    for (const entry of idle) {
+        const { pet } = entry
+        if (!sizes.includes(tables.find('pet_home_talent', pet.config_id)?.sizeType)) continue
+        let grade = 0
+        for (const info of pet.labor_infos ?? [])
+            if (labor.includes(info.labor_id) && info.labor_grade > grade) grade = info.labor_grade
+        if (grade > bestGrade || (best && grade === bestGrade && pet.lv > best.pet.lv)) {
+            best = entry
+            bestGrade = grade
+        }
     }
-    return best?.pet ?? null
+    return best
 }
 export function reconcileFreeStations(tables, state, now, policy) {
     const home = state.home
@@ -73,29 +75,26 @@ export function reconcileFreeStations(tables, state, now, policy) {
     const saved = home.automation?.free ?? {},
         free = {}
     let changed = false
-    const release = (build, pet) => {
+    // Dispatch edits rows, never roster positions. Re-read rows after
+    // release so an idle worker is eligible for the next vacancy immediately.
+    const slotOf = petSlotReader(state)
+    const release = (build, pet, slot) => {
         if (build.build_type === 24) stopCollection(build, state, now)
         build.station_pet_guid = '0'
-        const row = editPet(state, pet.guid)
+        const row = editPet(state, pet.guid, slot)
         row.work_status = 7
         row.work_build = 0
         row.capacity_id = 0
         changed = true
     }
-    const pets = () => petView(state) ?? []
     const byBuild = new Map(home.builds.map((build) => [build.guid, build]))
     for (const [key, guid] of Object.entries(saved)) {
-        const build = byBuild.get(Number(key)),
-            pet = pets().find((row) => row.guid === guid)
-        // The player moved the pet, stored the building or dispatched precisely.
-        if (
-            !build?.locate ||
-            String(build.station_pet_guid) !== guid ||
-            pet?.work_build !== build.guid ||
-            ![1, 2].includes(pet.work_status)
-        )
-            continue
-        if (build.build_type !== 24 && !unfinished(state, build, now)) release(build, pet)
+        const build = byBuild.get(Number(key))
+        if (!build?.locate || String(build.station_pet_guid) !== guid) continue
+        const slot = slotOf(guid),
+            pet = petView(state)?.[slot]
+        if (pet?.work_build !== build.guid || ![1, 2].includes(pet.work_status)) continue
+        if (build.build_type !== 24 && !unfinished(state, build, now)) release(build, pet, slot)
         else free[key] = guid
     }
     const vacant = home.builds
@@ -109,28 +108,35 @@ export function reconcileFreeStations(tables, state, now, policy) {
         )
         .sort((a, b) => (a.build_type === 24) - (b.build_type === 24) || a.guid - b.guid)
     if (vacant.length) {
-        const hub = new Set(homeHubStationPets(state).map(String))
-        let idle = pets().filter((pet) => pet.type === 1 && pet.work_status === 7 && hub.has(String(pet.guid)))
+        const idle = []
+        const roster = petView(state)
+        for (const guid of new Set(homeHubStationPets(state).map(String))) {
+            const slot = slotOf(guid),
+                pet = roster?.[slot]
+            if (pet?.type === 1 && pet.work_status === 7) idle.push({ slot, pet })
+        }
+        idle.sort((a, b) => a.slot - b.slot)
         for (const build of vacant) {
             if (!idle.length) break
             const row = station(tables, build)
             if (!row) continue
-            const pet = candidate(tables, state, row, idle)
-            if (!pet) continue
+            const selected = candidate(tables, row, idle)
+            if (!selected) continue
+            const { pet, slot } = selected
             const capacity = build.build_type === 24 ? row.petCapacity : row.petHomeAttribute
             ensure(
                 Number.isSafeInteger(capacity) && capacity >= 0,
                 'Invalid station ability configuration',
                 ErrorCode.GameConfig,
             )
-            const target = editPet(state, pet.guid)
+            const target = editPet(state, pet.guid, slot)
             target.work_status = build.status === 4 ? 2 : 1
             target.work_build = build.guid
             target.capacity_id = capacity
             target.station_lock = false
             build.station_pet_guid = pet.guid
             free[build.guid] = pet.guid
-            idle = idle.filter((other) => other.guid !== pet.guid)
+            idle.splice(idle.indexOf(selected), 1)
             changed = true
         }
     }

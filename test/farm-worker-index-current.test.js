@@ -5,6 +5,40 @@ import { Tables } from '../src/player.js'
 import { indexRoster } from '../src/roster-index.js'
 import { farmWorkCandidates } from '../src/farm-work-context.js'
 import { gridAnchor } from '../src/home-grid.js'
+import { reconcileFreeStations } from '../src/home-free-station.js'
+import { managePets, petView } from '../src/roster-draft.js'
+
+test('free dispatch resolves only hub workers, reuses a released pet and breaks ties by roster order', () => {
+    const cfg = configuration(),
+        tables = new Tables(cfg.tables)
+    const make = (guid, extra = {}) =>
+        Object.freeze({
+            guid,
+            config_id: 500001,
+            type: 1,
+            work_status: 7,
+            lv: 20,
+            labor_infos: [{ labor_id: 3, labor_grade: 20 }],
+            ...extra,
+        })
+    const rows = [make('1'), make('2', { work_status: 1, work_build: 5 }), make('3')]
+    const pets = Object.freeze(rows)
+    indexRoster({ value: pets, rows: new Map(rows.map((value, ordinal) => [value.guid, { value, ordinal }])) })
+    const builds = [
+        { guid: 5, build_type: 2, build_id: 10000, locate: {}, status: 1, station_pet_guid: '2' },
+        { guid: 6, build_type: 24, build_id: 130011, locate: {}, status: 1, station_pet_guid: '0' },
+    ]
+    const state = { pets, home: { stationPets: ['3', '2'], builds, automation: { free: { 5: '2' } } } }
+    managePets(state, structuredClone)
+    assert(reconcileFreeStations(tables, state, 1800000000, cfg.homeAutomationPolicy))
+    assert.equal(builds[0].station_pet_guid, '0')
+    assert.equal(builds[1].station_pet_guid, '2')
+    assert.deepEqual(state.home.automation.free, { 6: '2' })
+    assert.equal(petView(state)[1].work_build, 6)
+    assert.equal(pets[1].work_build, 5)
+    assert.equal(petView(state)[0], pets[0])
+    assert.equal(petView(state)[2], pets[2])
+})
 
 test('farm dispatch skips ordinary buildings and reuses the roster index without changing the worker', () => {
     const t = new Tables(configuration().tables)
