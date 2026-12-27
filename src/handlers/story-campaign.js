@@ -22,7 +22,7 @@ import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory } from '../teaching-scene-victory.js'
 import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
-import { leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
+import { detachSceneParty, leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
 import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
@@ -32,6 +32,7 @@ import { worldSync, WORLD_MAP_CMD_ENTER, publishDungeonMapQuit } from './world.j
 import { TaskGraphs, nodeConditions, acceptTask, taskSnapshot, reconcileClearedDungeonBefore } from '../tasks.js'
 import {
     storyCampaignConfig,
+    switchStoryScene,
     storyCampaignSnapshot,
     ensureStoryCampaignScene,
     storySceneDefeated,
@@ -79,25 +80,25 @@ export function enterStoryCampaignScene(c, r) {
         ErrorCode.EntrustMapInvalid,
     )
     ensure(!r.creator_id || r.creator_id === c.id, 'Dungeon creator mismatch')
+    let party
     if (requestedScene !== run.map_id) {
         ensure(
             run.completed_scenes.includes(run.map_id) &&
                 run.scenes.indexOf(requestedScene) === run.scenes.indexOf(run.map_id) + 1,
             'Previous story dungeon scene is not complete',
         )
-        run.map_id = requestedScene
-        run.stage_index = 0
         const config = storyCampaignConfig(c.tables, run.group_id, run.difficulty)
-        Object.assign(
-            c.state.world,
-            c.tables.position(config.scenes.find(({ scene }) => scene.id === requestedScene).point),
-        )
-        delete c.state.combat
+        const position = c.tables.position(config.scenes.find(({ scene }) => scene.id === requestedScene).point)
+        party = detachSceneParty(c)
+        switchStoryScene(run, requestedScene)
+        Object.assign(c.state.world, position)
     }
     ensureStoryCampaignScene(c.tables, c.state, c.now)
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state, c.arena_now_ms))
-    worldSync({ ...c, push: c.pushBefore }, {}, 256, false, { preparedDungeonInfo: true })
-    syncBattle({ ...c, push: c.pushBefore })
+    const destination = { ...c, push: c.pushBefore }
+    worldSync(destination, {}, WORLD_MAP_CMD_ENTER, false, { preparedDungeonInfo: true })
+    restoreDungeonParty(destination, party)
+    syncBattle(destination)
     syncStoryCampaignEnemies(c)
     return {}
 }

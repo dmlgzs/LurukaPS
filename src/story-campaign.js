@@ -70,6 +70,17 @@ export function traceStoryCampaignTask(state) {
     return task ?? null
 }
 
+// Only an admitted scene change starts a new loading handshake. Both 9506
+// and task transfers keep the same campaign and its completed-scene ledger.
+export function switchStoryScene(run, mapId) {
+    run.map_id = mapId
+    run.stage_index = 0
+    delete run.initialized_scene
+    delete run.loading_complete_at
+    delete run.task_context_loaded_map
+    delete run.pending_task_transfer
+}
+
 // EnterWorldMap has already validated the active task/node's configured
 // transfer point. End-node transfers arrive before TaskFinish in CBT3.
 export function preserveCampaignTaskTransfer(tables, state, request, point, { recovery = false } = {}) {
@@ -86,11 +97,7 @@ export function preserveCampaignTaskTransfer(tables, state, request, point, { re
     if (run.map_id !== point.cityId) {
         // A source-validated recovery changes position, not scene-clear facts.
         if (!recovery && !run.completed_scenes.includes(run.map_id)) run.completed_scenes.push(run.map_id)
-        run.map_id = point.cityId
-        run.stage_index = 0
-        delete run.initialized_scene
-        delete run.loading_complete_at
-        delete run.task_context_loaded_map
+        switchStoryScene(run, point.cityId)
     }
     run.pending_task_transfer = {
         task_id: request.task_id,
