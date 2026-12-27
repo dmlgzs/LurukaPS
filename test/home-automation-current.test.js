@@ -10,7 +10,7 @@ import { grantRewards } from '../src/rewards.js'
 import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
-import { settleCollections } from '../src/home-collection.js'
+import { retimeCollections, settleCollections } from '../src/home-collection.js'
 import { settleHomeAutomation } from '../src/home-automation.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 
@@ -719,6 +719,54 @@ test('official lumber cadence preserves separate XP, stock counts and the fracti
     }
 })
 
+test('6102 full wood and fiber stacks keep their cadence while fruit and XP continue', () => {
+    const f = fixture({
+        pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
+    })
+    try {
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const state = f.state()
+        const build = state.home.builds.find((row) => row.build_id === LUMBER.id)
+        const job = state.home.collectionProduction[build.guid]
+        // Same station in 20261210234144:526 and 20261211000513:95.
+        const offset = f.now() - 1796917300
+        const rows = [
+            [131000101, 300000, 24000, 1796917372, 24000, 1796918758],
+            [131000201, 317001, 10000, 1796917494, 10000, 1796918822],
+            [136000101, 306006, 791, 1796917576, 794, 1796919169],
+            [136000201, 306000, 791, 1796917576, 794, 1796919169],
+            [136000301, 306004, 791, 1796917576, 794, 1796919169],
+            [1300511450, 1003, 7001, 1796917701, 7019, 1796918781],
+        ]
+        build.collect_build_data.items = rows.map(([source_product_id, item_id, item_num, due]) => {
+            job.clocks.find((c) => c.product === source_product_id).next = due + offset
+            return { source_product_id, item_type: item_id === 1003 ? 10 : 3, item_id, item_num }
+        })
+        const fixed = () => assert.fail('sealed or fixed output must not reroll')
+        settleCollections(tables, state, 1796918700 + offset, fixed)
+        assert.equal(job.blocked, false)
+        for (const [id, , , , count, due] of rows) {
+            const info = build.collect_build_data.product_infos.find((row) => row.product_id === id)
+            assert.equal(info.collect_num, count)
+            assert.equal(info.next_collect_time, due + offset)
+        }
+        assert.deepEqual(
+            job.clocks.filter((c) => c.pending).map((c) => c.pending),
+            [7, 4],
+        )
+        // Resume old partial-storage pauses without backpay or rerolling.
+        job.blocked = true
+        for (const c of job.clocks) c.remaining = (c.next - offset - 1796918700) / c.seconds
+        const resume = offset + 1796918700 + 86400
+        retimeCollections(tables, state, resume)
+        assert.equal(job.blocked, false)
+        assert.equal(job.clocks.find((c) => c.product === 136000101).next, resume + 469)
+        assert.equal(settleCollections(tables, state, resume, fixed), false)
+    } finally {
+        f.close()
+    }
+})
+
 test('offline fixed collection matches ordered rolls through the first full second and sealed remainder', () => {
     const f = fixture({
         pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
@@ -732,7 +780,7 @@ test('offline fixed collection matches ordered rolls through the first full seco
         const storage = (s) => s.home.builds.find((b) => b.guid === wood).collect_build_data
         const rng = () => assert.fail('fixed drops must not consume random rolls')
         let now = f.now()
-        for (const elapsed of [3 * 86400, 6 * 86400]) {
+        const advance = (elapsed, blocked) => {
             const to = f.now() + elapsed
             // Never reach the batch threshold on the reference path.
             while (now < to && !job(ordered).blocked) {
@@ -740,11 +788,22 @@ test('offline fixed collection matches ordered rolls through the first full seco
                 settleCollections(tables, ordered, now, rng)
             }
             settleCollections(tables, bulk, to, rng)
-            assert.equal(job(bulk).blocked, elapsed === 6 * 86400)
+            assert.equal(job(bulk).blocked, blocked)
             assert.deepEqual(job(bulk), job(ordered))
             assert.deepEqual(storage(bulk), storage(ordered))
         }
+        advance(3 * 86400, false)
+        // Keep the six-day full-storage case by seeding the last three
+        // stacks. Their last free unit now determines the actual stop time.
+        for (const s of [bulk, ordered])
+            for (const item of storage(s).items)
+                if ([306000, 306004, 306006].includes(item.item_id)) item.item_num += 1100
+        advance(900 * 531 - 1, false)
         assert(job(bulk).clocks.some((c) => c.pending > 0))
+        advance(900 * 531, true)
+        advance(6 * 86400, true)
+        assert(job(bulk).clocks.some((c) => c.pending > 0))
+        assert(job(bulk).clocks.every((c) => c.remaining >= 0 && c.remaining <= 1))
     } finally {
         f.close()
     }
@@ -778,6 +837,21 @@ test('full gathering storage does not charge idle hours on individual and aggreg
         const labor = () => f.state().home.automation.labor[f.guids.cutter]
         const stream = () => job().clocks.find((c) => c.product === 131000101)
         const full = LUMBER.collectionlimit * LUMBER.collectionlatticelimit
+        const partial = structuredClone(f.state())
+        const worker = partial.pets.find((p) => p.guid === f.guids.cutter)
+        const initial = worker.satiety_val
+        partial.home.builds.find((b) => b.guid === wood).collect_build_data.items = [
+            {
+                item_id: 300000,
+                item_type: 3,
+                item_num: full - LUMBER.collectionlatticelimit,
+                source_product_id: 131000101,
+            },
+            { item_id: 317001, item_type: 3, item_num: 1, source_product_id: 131000201 },
+        ]
+        settleHomeAutomation(tables, partial, f.now() + 576, f.game.rng, config.homeAutomationPolicy)
+        assert.equal(partial.home.collectionProduction[wood].blocked, false)
+        assert.equal(partial.pets.find((p) => p.guid === worker.guid).satiety_val, initial - 1)
         const fill = () => {
             // Set up the last free unit immediately before the next wood roll,
             // after any faster intervening non-wood clocks have been settled.

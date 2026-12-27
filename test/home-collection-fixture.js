@@ -3,6 +3,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { grantRewards } from '../src/rewards.js'
 
 const cfg = configuration()
 export const tables = new Tables(cfg.tables)
@@ -26,6 +27,8 @@ export function fixture(file = ':memory:') {
     store.transact(session.id, 0, (state) => {
         state.world.map_id = Number(tables.get('game').find((r) => r.title === 'HOME_ID').value)
         state.home.level = 30
+        // Normal 1.0.0 accounts no longer start with the GM pet roster.
+        if (!state.pets.length) grantRewards(tables, state, [{ itemtype: 5, itemid: 500001, itemnum: 1 }])
         const p = state.pets[0]
         p.work_status = 0
         p.work_build = 0

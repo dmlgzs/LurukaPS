@@ -372,7 +372,20 @@ function room(plan, items, stream, itemId) {
     const tail = item && item.item_type !== 14 ? (plan.stack - (item.item_num % plan.stack)) % plan.stack : 0
     return freeCells * (stream.drop.itemType === 14 ? 1 : plan.stack) + tail
 }
-const streamRoom = (plan, items, stream) => Math.max(...stream.itemIds.map((id) => room(plan, items, stream, id)))
+// A full slot count can still leave usable tails. XP never keeps a worker
+// active, and a sealed random reward cannot borrow another candidate's slot.
+function canStoreMaterial(plan, items, clocks) {
+    if (collectionStorage(plan, items) < plan.slots) return true
+    return items.some((item) => {
+        if (experience(item) || item.item_type === 14 || item.item_num % plan.stack === 0) return false
+        const stream = plan.streams.find((s) => s.product === item.source_product_id)
+        if (!stream || stream.drop.itemType !== item.item_type || !stream.itemIds.includes(item.item_id)) return false
+        const clock = clocks.find((c) => c.product === stream.product)
+        if (!clock) return false
+        const pending = collectionPending(stream, clock.pending)
+        return !pending?.item_num || pending.item_id === item.item_id
+    })
+}
 function publish(build, job) {
     const data = wire(build)
     data.pet_guid = job?.pet ?? '0'
@@ -455,15 +468,7 @@ export function retimeCollections(tables, state, now) {
             ;(state.home.collectionProduction ??= {})[build.guid] = job
             updated = true
         }
-        const resume =
-            job.blocked &&
-            (collectionStorage(plan, wire(build).items) < plan.slots ||
-                job.clocks.some((clock) => {
-                    const stream = plan.streams.find((s) => s.product === clock.product)
-                    if (!stream || clock.pending === undefined) return false
-                    const pending = collectionPending(stream, clock.pending)
-                    return pending.item_num > 0 && room(plan, wire(build).items, stream, pending.item_id) > 0
-                }))
+        const resume = job.blocked && canStoreMaterial(plan, wire(build).items, job.clocks)
         const clocks = []
         for (const stream of plan.streams) {
             let clock = job.clocks.find((c) => c.product === stream.product)
@@ -501,18 +506,18 @@ export function collectionDue(state, now) {
             state.home.builds.some((build) => String(build.guid) === id),
     )
 }
-// Batch only guaranteed, single-item clocks. Before storage fills, stock
-// only grows and no decision depends on interleaving the individual rolls.
-// Leave the first full second (including ties) to the ordered loop below.
+// Batch guaranteed, single-item clocks up to the next capacity change.
+// Leave the boundary second (including ties) to the ordered loop below.
 function settleFixedCycles(plan, streams, clocks, items, now) {
     if (!clocks.some((c) => c.next + 8 * c.seconds <= now)) return false
+    const free = plan.slots - collectionStorage(plan, items)
+    if (free <= 0 && !canStoreMaterial(plan, items, clocks)) return false
     const cycles = []
     for (const clock of clocks) {
         if (clock.next > now) continue
         const stream = streams.get(clock.product)
         if (
             !stream ||
-            clock.pending !== undefined ||
             !Number.isSafeInteger(clock.seconds) ||
             stream.itemIds.length !== 1 ||
             stream.doubleChance ||
@@ -524,16 +529,20 @@ function settleFixedCycles(plan, streams, clocks, items, now) {
             item_type = stream.drop.itemType
         const existing = items.find((item) => collectionItemMatches(item, clock.product, item_type, item_id))
         const item = existing ?? { item_id, item_type, item_num: 0, source_product_id: clock.product }
-        cycles.push({ clock, item, existing, amount: stream.drop.minValue })
+        const capacity = free > 0 ? Infinity : room(plan, items, stream, item_id)
+        if (clock.pending !== undefined && capacity > 0) return false
+        cycles.push({ clock, item, existing, amount: stream.drop.minValue, capacity })
     }
-    const free = plan.slots - collectionStorage(plan, items)
-    if (free <= 0) return false
     const count = (clock, at) => (at < clock.next ? 0 : 1 + Math.floor((at - clock.next) / clock.seconds))
     const fits = (at) => {
         let left = free
-        for (const { clock, item, amount } of cycles) {
+        for (const { clock, item, amount, capacity } of cycles) {
             const quantity = amount * count(clock, at)
-            if (!quantity || experience(item)) continue
+            if (!quantity || !capacity || experience(item)) continue
+            if (free <= 0) {
+                if (quantity >= capacity) return false
+                continue
+            }
             left -=
                 item.item_type === 14
                     ? quantity
@@ -555,9 +564,14 @@ function settleFixedCycles(plan, streams, clocks, items, now) {
         }
         if (end < cycles[0].clock.next) return false
     }
-    for (const { clock, item, existing, amount } of cycles) {
+    for (const { clock, item, existing, amount, capacity } of cycles) {
         const n = count(clock, end)
         if (!n) continue
+        if (!capacity) {
+            clock.pending ??= amount
+            clock.next += n * clock.seconds
+            continue
+        }
         const total = item.item_num + n * amount
         ensure(Number.isSafeInteger(total) && total <= 0xffffffff, 'Collection quantity overflow', ErrorCode.GameConfig)
         item.item_num = total
@@ -618,7 +632,8 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             const stream = streams.get(clock.product)
             ensure(stream, 'Saved collection clock has no product', ErrorCode.CollectProductConfNotFound)
             const at = clock.next
-            if (clock.pending === undefined) {
+            const rolled = clock.pending === undefined
+            if (rolled) {
                 let quantity =
                     stream.drop.rate === 10000 || (stream.drop.rate > 0 && rng(0, 10000) < stream.drop.rate)
                         ? stream.drop.minValue === stream.drop.maxValue
@@ -643,6 +658,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             }
             const pending = collectionPending(stream, clock.pending)
             const amount = Math.min(pending.item_num, room(plan, items, stream, pending.item_id))
+            const retained = pending.item_num > amount
             if (amount) {
                 let item = items.find((r) =>
                     collectionItemMatches(r, stream.product, pending.item_type, pending.item_id),
@@ -667,25 +683,19 @@ export function settleCollections(tables, state, now, rng = randomInt) {
                 else clock.pending.item_num -= amount
             }
             updated = true
-            if (collectionPending(stream, clock.pending).item_num > 0) {
+            if (!retained) {
+                delete clock.pending
+                clock.next += clock.seconds
+            }
+            if (!canStoreMaterial(plan, items, job.clocks)) {
                 stopHomeEmptyWork(tables, state, job.pet, at)
                 job.blocked = true
                 for (const c of job.clocks) c.remaining = Math.max(0, (c.next - at) / c.seconds)
-            } else {
-                delete clock.pending
+            } else if (retained) {
+                // Keep one sealed remainder. Missed cycles never accumulate
+                // another reward or reroll the candidate while its slot is full.
                 clock.next += clock.seconds
-                if (
-                    collectionStorage(plan, items) >= plan.slots &&
-                    plan.streams.every(
-                        (s) =>
-                            streamRoom(plan, items, s) === 0 ||
-                            (s.drop.itemType === 10 && s.itemIds.every((id) => id === 1003)),
-                    )
-                ) {
-                    stopHomeEmptyWork(tables, state, job.pet, at)
-                    job.blocked = true
-                    for (const c of job.clocks) c.remaining = Math.max(0, (c.next - at) / c.seconds)
-                }
+                if (rolled) settleFixedCycles(plan, streams, job.clocks, items, now)
             }
         }
         publish(build, job)

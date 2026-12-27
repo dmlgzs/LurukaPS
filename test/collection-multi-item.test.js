@@ -62,7 +62,7 @@ test('full warehouse seals the chosen second item through login and resumes that
             const plan = collectionPlan(tables, state, build(state)),
                 job = state.home.collectionProduction[100],
                 stream = plan.streams.find((s) => s.product === product)
-            job.clocks = [{ product, next: f.now(), seconds: stream.seconds }]
+            job.clocks = [{ ...job.clocks.find((c) => c.product === product), next: f.now(), seconds: stream.seconds }]
             build(state).collect_build_data.items = [
                 { item_id: 300000, item_type: 3, item_num: plan.stack * plan.slots, source_product_id: 131000101 },
             ]
@@ -110,7 +110,7 @@ test('candidate-specific tails cannot borrow another item cell and partial pendi
         ]
         job.clocks = [
             {
-                product,
+                ...job.clocks.find((c) => c.product === product),
                 next: f.now(),
                 seconds: stream.seconds,
                 pending: { item_id: 306004, item_type: 3, item_num: 3 },
