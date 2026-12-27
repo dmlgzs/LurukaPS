@@ -26,7 +26,7 @@ function setup() {
             { itemid: 309000, itemnum: 3 },
             { itemid: 9000, itemnum: 1 },
         ])
-        s.player.attr_infos.attrs = [{ attr_id: 3, attr_val: '900' }]
+        s.player.attr_infos.attrs.find((a) => a.attr_id === 3).attr_val = '900'
     })
     return { store, session, call }
 }
@@ -40,7 +40,7 @@ test('stamina consumables and batch use debit stock and allow final-item overfil
             ],
         })
         let s = store.load(session.id).state
-        assert.equal(s.player.attr_infos.attrs[0].attr_val, '1020')
+        assert.equal(s.player.attr_infos.attrs.find((a) => a.attr_id === 3).attr_val, '1020')
         assert.equal(s.player.sbag_infos.items[0].itemnum, 2)
         assert.equal(s.player.sbag_infos.items[1].itemnum, 1)
         const reply = protocol.decode('Rewards', result.find((p) => p.id === 6038).payload)

@@ -5,6 +5,25 @@ import { grantRewards } from './rewards.js'
 
 export const STAMINA_ATTRS = new Set([3, 200029, 200030, 200031])
 const models = new WeakMap()
+const manualLimits = new WeakMap()
+
+// Both PageBagUseStamina and PageStamina combine these two bounds.
+// Natural recovery uses player_level.stamina independently.
+export function manualStaminaLimit(tables) {
+    if (manualLimits.has(tables)) return manualLimits.get(tables)
+    const gameLimit = Number(tables.get('game').find((r) => r.title === 'STAMINA_LIMIT')?.value),
+        currencyLimit = tables.find('currency', 3)?.maxNum
+    ensure(
+        [gameLimit, currencyLimit].every((n) => Number.isSafeInteger(n) && n >= 0),
+        'Invalid stamina capacity configuration',
+        ErrorCode.GameConfig,
+    )
+    const limit = gameLimit && currencyLimit ? Math.min(gameLimit, currencyLimit) : Math.max(gameLimit, currencyLimit)
+    ensure(limit > 0 && limit <= 0x7fffffff, 'Missing stamina capacity', ErrorCode.GameConfig)
+    manualLimits.set(tables, limit)
+    return limit
+}
+
 function settings(tables) {
     if (models.has(tables)) return models.get(tables)
     const interval = Number(tables.get('game').find((r) => r.title === 'STAMINA_TIME')?.value)

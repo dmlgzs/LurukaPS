@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { hasPaidCurrencyDebt } from './paid-currency.js'
 import { ensure } from './handlers/common.js'
-import { prepareStamina, finishStamina } from './stamina.js'
+import { prepareStamina, finishStamina, manualStaminaLimit } from './stamina.js'
 import { spendCurrency } from './inventory.js'
 import { grantRewards } from './rewards.js'
 
@@ -25,21 +25,8 @@ function catalogue(tables) {
     })
     const game = tables.get('game'),
         enabled = Number(game.find((r) => r.title === 'STAMINA_SWITCH')?.value)
-    const gameLimit = Number(game.find((r) => r.title === 'STAMINA_LIMIT')?.value),
-        currencyLimit = tables.find('currency', 3)?.maxNum
-    ensure(
-        [0, 1].includes(enabled) &&
-            Number.isSafeInteger(gameLimit) &&
-            gameLimit >= 0 &&
-            Number.isSafeInteger(currencyLimit) &&
-            currencyLimit >= 0,
-        'Invalid stamina purchase limits',
-        ErrorCode.GameConfig,
-    )
-    const limit =
-        gameLimit > 0 && currencyLimit > 0 ? Math.min(gameLimit, currencyLimit) : Math.max(gameLimit, currencyLimit)
-    ensure(limit > 0 && limit <= 0x7fffffff, 'Missing stamina purchase capacity', ErrorCode.GameConfig)
-    const result = { purchases, enabled, limit }
+    ensure([0, 1].includes(enabled), 'Invalid stamina purchase switch', ErrorCode.GameConfig)
+    const result = { purchases, enabled, limit: manualStaminaLimit(tables) }
     catalogues.set(tables, result)
     return result
 }

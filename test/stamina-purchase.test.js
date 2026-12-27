@@ -5,6 +5,46 @@ import path from 'node:path'
 import os from 'node:os'
 import { staminaFixture } from './stamina-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { grantRewards } from '../src/rewards.js'
+
+test('6030 honors the per-use quantity and exact combined currency capacity before consuming stamina items', () => {
+    const f = staminaFixture('stamina-manual-item')
+    try {
+        const item = f.tables.find('common_item', 100000)
+        const [unit, maximum] = item.useFunction.split('|').map(Number)
+        assert.deepEqual([item.useType, unit, maximum], [16, 60, 5])
+        f.store.transact(f.session.id, 0, (s) =>
+            grantRewards(f.tables, s, [{ itemtype: 3, itemid: item.id, itemnum: maximum + 1 }]),
+        )
+        const use = (num) => f.call('UseItem', { itemid: item.id, num })
+        const stock = () =>
+            f
+                .state()
+                .player.sbag_infos.items.filter((r) => r.itemid === item.id)
+                .reduce((sum, r) => sum + r.itemnum, 0)
+        f.balance(941)
+        const before = structuredClone(f.state())
+        assert.throws(() => use(1), { code: ErrorCode.StaminaIsMax })
+        assert.deepEqual(f.state(), before)
+        f.balance(300)
+        const count = stock()
+        assert.throws(() => use(maximum + 1), { code: ErrorCode.UseItemArgFail })
+        assert.equal(stock(), count)
+        f.balance(1000 - maximum * unit)
+        const packets = use(maximum)
+        assert.equal(f.value(3), 1000)
+        assert.equal(stock(), count - maximum)
+        const ack = packets.findIndex((p) => p.id === 6030)
+        const sync = packets.slice(0, ack).find((p) => p.id === 5008)
+        assert(sync)
+        const data = f.protocol.decode(f.protocol.byId.get(5008).rsp, sync.payload)
+        assert(data.attr_infos.attrs.some((a) => a.attr_id === 3 && a.attr_val === '1000'))
+        assert(data.sbag_infos.items.some((r) => r.itemid === item.id))
+        assert.throws(() => use(1), { code: ErrorCode.StaminaIsMax })
+    } finally {
+        f.store.close()
+    }
+})
 
 function wallet(f, amount) {
     f.store.transact(f.session.id, 0, (s) => {
