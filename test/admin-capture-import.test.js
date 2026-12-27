@@ -182,6 +182,63 @@ test('a captured login becomes a new player that can log in', async (t) => {
     )
 })
 
+test('9512 import matches stage, dungeon and scene without converting historical times or scores to local claims', async (t) => {
+    const f = await fixture(t)
+    const history = (stageId, dungeonId, dungeonSceneId, clearanceTime, score = 0) => ({
+        stageId,
+        dungeonId,
+        dungeonSceneId,
+        status: 4,
+        star: 7,
+        score,
+        startTime: 1796407434597,
+        endTime: 1796407434597 + clearanceTime + 5219,
+        clearanceTime,
+    })
+    const rows = [
+        history(10201, 3680, 656, 87124),
+        history(10201, 3001, 620, 173619, 850),
+        history(102, 35751, 6904, 106816),
+        history(10203, 31270, 99999, 77456),
+        { ...history(10102, 3030, 630, 999, 649), status: 0 },
+    ]
+    const lines = f.capture().map((line) => {
+        const { msg } = JSON.parse(line)
+        if (msg.msgId === 9512) msg.protoData = { camps: rows }
+        else if (msg.msgId === 11600)
+            msg.protoData = {
+                infos: [10201, 10203].map((materialId) => ({ materialId, materialStar: 7, successCount: 3 })),
+            }
+        else return line
+        return JSON.stringify({ direction: 'receive', msg })
+    })
+    const preview = await f.preview('history-import', lines)
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const client = await f.play('history-import')
+    const state = f.state(made.data.playerId)
+    const camp = f.protocol.decode(
+        f.protocol.byId.get(9512).rsp,
+        client.trace.find((row) => row.id === 9512).payload,
+    ).camp
+    for (const r of rows.slice(0, 3)) {
+        const saved = camp.find((row) => row.dungeon_id === r.dungeonId)
+        assert.deepEqual(
+            [saved.start_time, saved.end_time, saved.clearance_time, saved.score],
+            [String(r.startTime), String(r.endTime), String(r.clearanceTime), r.score],
+        )
+    }
+    assert.equal(camp.find((row) => row.dungeon_id === 31270).clearance_time, '0')
+    assert(!camp.some((row) => row.dungeon_id === 3030 && row.status === 4))
+    assert.equal(state.materialDungeonRecords[10201].success_count, 3)
+    assert.equal(state.materialDungeonRecords[10201].bestSoloTime, undefined)
+    assert.equal(state.crisisDungeons.records[10201].score, 0)
+    assert.deepEqual(state.crisisDungeons.victories, {})
+    assert.deepEqual(state.crisisDungeons.claims, {})
+})
+
 test('nothing is imported while a part of the login is missing', async (t) => {
     const f = await fixture(t),
         lines = f.capture(),

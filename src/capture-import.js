@@ -23,6 +23,8 @@ import { chatBubbleSnapshot, chatBackgroundSnapshot } from './chat-cosmetics.js'
 import { crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { materialClearCatalogue, materialClearFacts } from './material-clear-progress.js'
 import { weeklyDungeonSnapshot } from './weekly-dungeons.js'
+import { capturedHistoryFields } from './solo-dungeon-history.js'
+import { chestsFor } from './stamina-chest-rules.js'
 import { escBackgroundUnlockSnapshot } from './esc-background.js'
 import { snackBagsSnapshot } from './snack-bags.js'
 import { pamiMailSnapshot } from './pami-mail.js'
@@ -379,7 +381,21 @@ export function captureState({ tables, game, capture, openId, now }) {
         (draft) => abyssWireData(abyssDataSnapshot(tables, draft, at)),
     )
     const instances = byKey(rows('CSProtoInstanceInfoSync', 'infos'), 'ins_id'),
-        camps = rows('CSProtoMultiCampaignInfoSync', 'camp').filter((row) => row.status === 4)
+        wins = byKey(
+            rows('CSProtoMultiCampaignInfoSync', 'camp').filter((row) => row.status === 4),
+            'dungeon_id',
+        ),
+        camps = Object.values(wins)
+    // Different dungeon families reuse stage IDs. Bind display data to
+    // the current box scene as well as the matching dungeon and stage.
+    const historyFor = (dungeonId, stageId) => {
+        const history = wins[dungeonId]
+        if (!history || history.stage_id !== stageId) return {}
+        const boxes = chestsFor(tables, 4, dungeonId)
+        return boxes.length === 1 && boxes[0].worldmapcityid === history.dungeon_scene_id
+            ? capturedHistoryFields(history)
+            : {}
+    }
     part('委托副本', () => ({
         entrust: {
             nextInstanceId: 1,
@@ -402,7 +418,16 @@ export function captureState({ tables, game, capture, openId, now }) {
             materialDungeonRecords: byKey(
                 rows('SCProtoDungeonMaterialInfoSync', 'infos').flatMap((row) => {
                     const config = materialClearCatalogue(tables).rows.get(row.material_id)
-                    return config ? [{ ...row, difficulty_id: config.diff, success_count: row.success_count || 1 }] : []
+                    return config
+                        ? [
+                              {
+                                  ...row,
+                                  difficulty_id: config.diff,
+                                  success_count: row.success_count || 1,
+                                  ...historyFor(config.dungeonId, row.material_id),
+                              },
+                          ]
+                        : []
                 }),
                 'material_id',
             ),
@@ -417,6 +442,7 @@ export function captureState({ tables, game, capture, openId, now }) {
                     .filter((row) => tables.find('dungeon_weekly', row.stage_id)?.dungeonId === row.dungeon_id)
                     .map((row) => ({
                         weekly_id: row.stage_id,
+                        ...historyFor(row.dungeon_id, row.stage_id),
                         map_id: row.dungeon_scene_id,
                         dungeon_id: row.dungeon_id,
                         star: row.star ?? 0,
@@ -436,6 +462,7 @@ export function captureState({ tables, game, capture, openId, now }) {
                 .filter((row) => tables.find('dungeon_crisiscrusade', row.stage_id)?.dungeonId === row.dungeon_id)
                 .map((row) => ({
                     entry_id: row.stage_id,
+                    ...historyFor(row.dungeon_id, row.stage_id),
                     dungeon_id: row.dungeon_id,
                     clear_count: 1,
                     achieved_mask: row.star ?? 0,

@@ -9,7 +9,11 @@ import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { grantDungeonStars } from './dungeon-star-rewards.js'
 
 export function materialDungeonSnapshot(state) {
-    return { infos: Object.values(state.materialDungeonRecords ?? {}).map(({ bestSoloTime, ...info }) => info) }
+    return {
+        infos: Object.values(state.materialDungeonRecords ?? {}).map(
+            ({ bestSoloTime, capturedTime, capturedScore, ...info }) => info,
+        ),
+    }
 }
 
 export function materialCampaignSnapshot(tables, state) {
