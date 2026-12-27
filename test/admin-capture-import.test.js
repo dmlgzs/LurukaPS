@@ -10,7 +10,7 @@ import { connectObtClient } from './helpers/obt-tcp-client.js'
 import { officialCapture } from './helpers/official-capture.js'
 
 const key = 'admin-capture-test-only-administrator-key'
-async function fixture(t) {
+async function fixture(t, { trained = false } = {}) {
     const server = await startServer(
         {
             ...configuration(),
@@ -70,6 +70,16 @@ async function fixture(t) {
         const hero = state.player.heros_info.heros[1],
             pet = state.pets[0],
             soul = state.player.soulessence_infos.soulessences[1]
+        if (trained)
+            Object.assign(
+                state.player.heros_info.heros.find((h) => h.conf_id === 101010),
+                {
+                    hero_lv: 30,
+                    hero_rank: 3,
+                    rune_ids: [11, 0, 0, 16, 0],
+                    system_skill_levels: [2, 1, 1, 1, 1, 1],
+                },
+            )
         hero.pet_id = pet.guid
         pet.hero_id = hero.guid
         hero.wguid = soul.guid
@@ -81,6 +91,7 @@ async function fixture(t) {
     return {
         from,
         store,
+        protocol: server.protocol,
         request,
         play,
         capture,
@@ -105,7 +116,7 @@ const summary = ({ player, pets, storyIds }) => {
 }
 
 test('a captured login becomes a new player that can log in', async (t) => {
-    const f = await fixture(t),
+    const f = await fixture(t, { trained: true }),
         source = f.state(f.from)
     // The recorder may stop in the middle of a line.
     const { status, data } = await f.preview('imported', [...f.capture(), '{"timestamp":"2026'])
@@ -132,7 +143,15 @@ test('a captured login becomes a new player that can log in', async (t) => {
     assert(state.player.heros_info.heros.every((hero) => Number(BigInt(hero.guid) & 0xffffffffn) === id))
     assert.equal(Buffer.from(state.player.basic_info.account, 'base64').toString(), 'imported')
 
-    await f.play('imported')
+    const imported = await f.play('imported')
+    const saved = f.state(id).player.heros_info.heros.find((h) => h.conf_id === 101010)
+    assert.deepEqual(saved.system_skill_levels, [2, 1, 1, 1, 1, 1])
+    const projected = f.protocol.decode(
+        f.protocol.byId.get(5001).rsp,
+        imported.trace.find((p) => p.id === 5001).payload,
+    )
+    const shown = projected.data.heros_info.heros.find((h) => h.conf_id === 101010)
+    assert.deepEqual(shown.system_skill_levels, [4, 3, 1, 2, 1, 1])
     assert.equal(f.accounts().length, 2, 'the login finds the imported account')
     assert.deepEqual(summary(f.state(id)), summary(source))
     const { data: given } = await f.request('execute', {

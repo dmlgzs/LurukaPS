@@ -1,4 +1,5 @@
 import { seedPlayer } from './player.js'
+import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
 import { petGuidAllocationFloor } from './pet-guid.js'
 import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
@@ -55,6 +56,21 @@ function owned(value, map) {
     return Object.fromEntries(Object.entries(value).map(([key, row]) => [key, owned(row, map)]))
 }
 
+// HeroData.Populate receives final levels. Training and costs use the base
+// levels, and both 5001 and 10006 add the equipped runes on publication.
+function restoreBaseSkillLevels(tables, hero) {
+    const levels = hero.system_skill_levels
+    if (!levels?.length) return
+    const bonuses = runeBonuses(tables, hero).skills
+    if (!bonuses.size) return
+    hero.system_skill_levels = levels.map((level, slot) => {
+        const base = level - (bonuses.get(slot) ?? 0)
+        if (!Number.isSafeInteger(level) || base < 1)
+            throw new CaptureError(`角色 ${hero.conf_id} 的第 ${slot + 1} 个技能等级与当前符文加成不符`)
+        return base
+    })
+}
+
 // Builds the save a captured login describes. It still belongs to the UID of
 // the capture; copyPlayerState then hands it to the new account. Parts that do
 // not fit the current tables are left out and named in `skipped`.
@@ -98,6 +114,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         (player.heros_info.heros ?? []).filter((hero) => !hero.trail && hero.type !== 2),
         'conf_id',
     )
+    for (const hero of heroes) restoreBaseSkillLevels(tables, hero)
     const heroIds = new Set(heroes.map((hero) => hero.guid))
     const pets = new Map()
     for (const pet of messages('CSProtoPetInfoSync').flatMap((data) => data.pet_infos?.pets ?? []))
