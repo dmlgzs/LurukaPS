@@ -153,6 +153,15 @@ test('Nono charged-heavy full Break follows the accepted timed damage edge, not 
         assert.deepEqual(disk(), sql)
         assert.strictEqual(f.store.pending.get(f.session.id), pending)
         const packets = call(request)
+        const delta = (frames) => {
+            const ack = frames.find((p) => p.id === 10706)
+            assert(ack)
+            return (
+                f.protocol.decode(f.protocol.byId.get(10706).rsp, ack.payload).battle_info[0].hurt_info
+                    .change_break_val ?? 0
+            )
+        }
+        assert.equal(delta(packets), -1, 'only the last point remained on this bar')
         assert.equal(state().nonoBreakProgress.total, String(targetCount))
         assert.equal(state().combat.entities[target].hp, hp, 'HP loss is not used as the Break amount')
         assert.equal(state().combat.serverBreaks[target].weak_state, 1)
@@ -164,8 +173,8 @@ test('Nono charged-heavy full Break follows the accepted timed damage edge, not 
             ),
         )
         const counted = structuredClone(state().nonoBreakProgress)
-        call(request)
-        call(frame(nono.guid, 19900310, { flag: true }))
+        assert.equal(delta(call(request)), 0)
+        assert.equal(delta(call(frame(nono.guid, 19900310, { flag: true }))), 0)
         assert.deepEqual(
             state().nonoBreakProgress,
             counted,

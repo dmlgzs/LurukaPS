@@ -678,6 +678,7 @@ export function registerCombat(on) {
                         updated_at: c.now,
                     }
                     const died = (previous.hp ?? definition.max_hp) > 0 && hp === 0
+                    const lethalBreak = died && !definition.npc_duel ? observeServerBreakHurt(c, hurt, true) : undefined
                     if (
                         !cultScoreDirty &&
                         hp !== (previous.hp ?? definition.max_hp) &&
@@ -779,6 +780,7 @@ export function registerCombat(on) {
                         reason: 0,
                         ...(value.final_blow_guid ? { final_blow_guid: value.final_blow_guid } : {}),
                     })
+                    return lethalBreak
                 } else boundedSet(battle.entities, id, { ...previous, ...values, updated_at: c.now }, 512)
             }
         }
@@ -895,7 +897,7 @@ export function registerCombat(on) {
                     damageRecord &&
                     arenaDamageElement(damageRecord.config_id)?.damageType ===
                         arenaNumericalConfig.constants.DamageType_Dummy
-                update(
+                const lethalBreak = update(
                     h.tar_id,
                     {
                         ...(h.hp_change !== undefined ? { delta: dummy ? 0 : h.hp_change } : {}),
@@ -918,7 +920,8 @@ export function registerCombat(on) {
                 )
                     shieldDraft = applyShieldDamage(battle, h, shieldDraft)
                 reportSp(h.from_id, h.from_sp)
-                const breakEdge = observeServerBreakHurt(c, h)
+                const breakResult = lethalBreak ?? observeServerBreakHurt(c, h),
+                    breakEdge = breakResult?.edge
                 if (breakEdge) {
                     characterBreaks ??= nonoBreakObserver(c)
                     characterBreaks.edge(breakEdge)
@@ -979,6 +982,7 @@ export function registerCombat(on) {
                     enemyHurts.push({
                         source: sourceIndex,
                         hp: acceptedHp,
+                        breakChange: breakResult?.change,
                         definition: c.sharedBattle ? null : targetDefinition,
                         sourceDefinition,
                         transition:
@@ -1169,7 +1173,15 @@ export function registerCombat(on) {
             })
             notifications = []
         }
-        for (const { source, hp: rowHp, definition, sourceDefinition, transition, duplicate } of enemyHurts) {
+        for (const {
+            source,
+            hp: rowHp,
+            definition,
+            sourceDefinition,
+            transition,
+            duplicate,
+            breakChange,
+        } of enemyHurts) {
             const hurt = rows[source].hurt_info,
                 hp = definition?.npc_duel
                     ? (entity(hurt.tar_id)?.hp ?? rowHp)
@@ -1179,6 +1191,10 @@ export function registerCombat(on) {
                 view = enemyHpView(definition, hp),
                 accepted = acceptedHurtNotification(r.battle_info[source].hurt_info, hurt, view.hp, currentSp)
             if (solo) {
+                // One server-computed delta per accepted hit, never the
+                // client's estimate or a second delta for a retry.
+                if (breakChange) accepted.change_break_val = breakChange
+                else delete accepted.change_break_val
                 const fromHp = hurt.from_id === hurt.tar_id ? view.hp : sourceHealth(hurt.from_id, sourceDefinition)
                 // from_hp is signed and optional. Never echo a client estimate.
                 if (Number.isSafeInteger(fromHp) && fromHp >= 0 && fromHp <= 0x7fffffff) accepted.from_hp = fromHp
