@@ -143,7 +143,12 @@ test('current30101 material entry replaces stale campaign clocks with same-domai
         assert.equal(rows(f.tick(), 'SCProtoObjDisappearNtf').length, 0, 'resume keeps the remaining corpse lifetime')
         const retry = f.call('MultiCampaignRestart')
         checkMode(retry)
-        assert.equal(rows(retry, 'CSProtoMultiCampaignInfoSync').at(-1).camp[0].star, 7)
+        const previous = rows(retry, 'CSProtoMultiCampaignInfoSync').at(-1).camp[0]
+        assert.equal(previous.star, 7)
+        assert.equal(previous.status, 4)
+        assert.equal(previous.stage_id, 30101)
+        assert.equal(previous.dungeon_scene_id, f.run().map_id)
+        assert(!previous.reward_claimed_num && !previous.dungeon_player_num)
         assert.equal(
             rows(retry, 'CSProtoCurMultiCampaignInfoSync').at(-1).star,
             0,
@@ -153,13 +158,15 @@ test('current30101 material entry replaces stale campaign clocks with same-domai
         const history = rows(reconnect, 'CSProtoMultiCampaignInfoSync')
             .flatMap((r) => r.camp)
             .filter((r) => r.dungeon_id === f.run().dungeon_id)
-        assert(history.length > 0)
+        assert.deepEqual(history, [previous], 'the active attempt must not overwrite the history on login')
         assert(
             history.every((r) => r.star === 7),
             'login and active-run sync must preserve material unlock history',
         )
         assert.equal(rows(reconnect, 'CSProtoCurMultiCampaignInfoSync').at(-1).star, 0)
-        f.call('MultiCampaignQuit')
+        const quit = f.call('MultiCampaignQuit')
+        assert.deepEqual(rows(quit, 'CSProtoMultiCampaignInfoSync').at(-1).camp[0], previous)
+        assert.equal(rows(quit, 'CSProtoCurMultiCampaignInfoSync').at(-1).status, 1)
         const outside = f.login()
         // World mode now owns its own 9205. The material clock must retire
         // entirely, with neither a stale frozen mirror nor an extra fallback.

@@ -1,6 +1,22 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
+const chestFilters = new WeakMap()
+export function chestsFor(tables, kind, id) {
+    const rows = tables.get('stamina_chest_drop')
+    let groups = chestFilters.get(rows)
+    if (!groups) {
+        groups = new Map()
+        for (const row of rows) {
+            const matches = groups.get(row.worldFilter)
+            if (matches) matches.push(row)
+            else groups.set(row.worldFilter, [row])
+        }
+        chestFilters.set(rows, groups)
+    }
+    return groups.get(kind + '|' + id) ?? []
+}
+
 // pageDungeonReward and the repeat page prepend a single share to the
 // configured options. The weekly and first-free restrictions are additional.
 const multipliers = new WeakMap()

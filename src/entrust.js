@@ -1,5 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
-import { unclaimedChestExpired, chestPausedSeconds, chestDeadline } from './stamina-chest-rules.js'
+import { unclaimedChestExpired, chestPausedSeconds, chestDeadline, chestsFor } from './stamina-chest-rules.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
 import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
@@ -27,21 +27,6 @@ import { recordCrisisVictory } from './crisis-dungeons.js'
 import { campaignEpochMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
 
 const catalogs = new WeakMap()
-const chestFilters = new WeakMap()
-function chestsFor(tables, kind, id) {
-    const rows = tables.get('stamina_chest_drop')
-    let groups = chestFilters.get(rows)
-    if (!groups) {
-        groups = new Map()
-        for (const row of rows) {
-            const matches = groups.get(row.worldFilter)
-            if (matches) matches.push(row)
-            else groups.set(row.worldFilter, [row])
-        }
-        chestFilters.set(rows, groups)
-    }
-    return groups.get(kind + '|' + id) ?? []
-}
 export function getEntrustCatalog(tables) {
     let catalog = catalogs.get(tables)
     if (!catalog) {

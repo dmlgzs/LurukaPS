@@ -4661,10 +4661,25 @@ export class Game {
             randomInt: this.rng,
             combatSessionId: session.token,
         })
-        const dungeonSnapshot = () =>
-            state.sharedTeamRun && state.entrust?.run?.map_id === state.world.map_id
+        const activeDungeonPackets = () => {
+            const run = state.entrust.run
+            const snapshot = state.sharedTeamRun
                 ? this.teamV2.runs.multiSnapshot({ id: session.id, state, now, combatSessionId: session.token })
-                : entrustMultiSnapshot(state.entrust.run, 1)
+                : entrustMultiSnapshot(run)
+            const packets = []
+            // Solo history was already published above. Lua replaces the
+            // whole entry by dungeon ID on each 9512, including on a retry.
+            if (state.sharedTeamRun) {
+                const team = { ...snapshot }
+                if (run.kind === 'material')
+                    team.star = state.materialDungeonRecords?.[run.entrust_id]?.material_star ?? 0
+                if (run.kind === 'weekly')
+                    team.star = state.weeklyDungeonRecords?.[run.entrust_id]?.star ?? run.star_mask ?? 0
+                packets.push(this.packet('CSProtoMultiCampaignInfoSync', { camp: [team] }))
+            }
+            packets.push(this.packet('CSProtoCurMultiCampaignInfoSync', currentEntrustMultiSnapshot(run, snapshot)))
+            return packets
+        }
         validateMedicineLedger(state)
         reconcileMedicine({ state, now, tables: this.tables })
         repairPetModelBindings(this.tables, state)
@@ -4895,32 +4910,7 @@ export class Game {
                                         combatSessionId: session.token,
                                     }),
                                 ),
-                                this.packet('CSProtoMultiCampaignInfoSync', {
-                                    camp: [
-                                        {
-                                            ...dungeonSnapshot(),
-                                            ...(state.entrust.run.kind === 'material'
-                                                ? {
-                                                      star:
-                                                          state.materialDungeonRecords?.[state.entrust.run.entrust_id]
-                                                              ?.material_star ?? 0,
-                                                  }
-                                                : state.entrust.run.kind === 'weekly'
-                                                  ? {
-                                                        star:
-                                                            state.weeklyDungeonRecords?.[state.entrust.run.entrust_id]
-                                                                ?.star ??
-                                                            state.entrust.run.star_mask ??
-                                                            0,
-                                                    }
-                                                  : {}),
-                                        },
-                                    ],
-                                }),
-                                this.packet(
-                                    'CSProtoCurMultiCampaignInfoSync',
-                                    currentEntrustMultiSnapshot(state.entrust.run, dungeonSnapshot()),
-                                ),
+                                ...activeDungeonPackets(),
                             ]),
                       this.packet(
                           'SCProtoMultiCampaignPlayerDmgInfoSync',

@@ -1,4 +1,6 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { chestsFor } from './stamina-chest-rules.js'
 import { materialClearCatalogue, materialClearFacts, materialClearRevision } from './material-clear-progress.js'
 import { recordBattlePassMaterialClear } from './battle-pass-tasks.js'
 import { ErrorCode } from './error-codes.js'
@@ -16,7 +18,13 @@ export function materialCampaignSnapshot(tables, state) {
         .map((row) => {
             const star = state.materialDungeonRecords[row.id].material_star
             ensure(Number.isInteger(star) && star >= 0 && star <= 7, 'Invalid material star mask', ErrorCode.GameConfig)
-            return { dungeon_id: row.dungeonId, stage_id: row.id, star, status: 4 }
+            const boxes = chestsFor(tables, 4, row.dungeonId)
+            return soloDungeonHistory(
+                row.dungeonId,
+                row.id,
+                boxes.length === 1 ? boxes[0].worldmapcityid : undefined,
+                state.materialDungeonRecords[row.id],
+            )
         })
 }
 

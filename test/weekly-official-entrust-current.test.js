@@ -232,6 +232,17 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
         const reconnect = [...f.login(), ...f.ready()]
         const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
+        const priorClear = f
+            .decode(reconnect)
+            .filter((row) => row.id === 9512)
+            .flatMap((row) => row.data.camp)
+            .filter((row) => row.dungeon_id === 35751)
+        assert(priorClear.length > 0)
+        for (const row of priorClear) {
+            assert.deepEqual(row, history)
+            assert.equal(row.status, 4)
+            assert(!row.reward_claimed_num && !row.map_id && !row.timeline_time)
+        }
         assert.equal(restored.status, 4, 'a paid-run reconnect must still initialize the current dungeon data')
         assert.equal(restored.star, 7)
         assert.equal(restored.reward_claimed_num, 1)

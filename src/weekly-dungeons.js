@@ -1,4 +1,6 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { chestsFor } from './stamina-chest-rules.js'
+import { soloDungeonHistory } from './solo-dungeon-history.js'
 import { campaignElapsedMillis } from './material-campaign-clock.js'
 import { preparedSystemAccess } from './system-access.js'
 import policy from '../configs/weekly-dungeon-policy.json' with { type: 'json' }
@@ -202,7 +204,7 @@ function weeklyRecord(tables, key, r) {
         'Malformed weekly dungeon clear record',
         ErrorCode.GameConfig,
     )
-    const boxes = tables.get('stamina_chest_drop').filter((b) => b.worldFilter === `4|${row.dungeonId}`)
+    const boxes = chestsFor(tables, 4, row.dungeonId)
     ensure(
         boxes.length === 1 && boxes[0].worldmapcityid === r.map_id,
         'Weekly record scene does not match configuration',
@@ -215,18 +217,7 @@ export function weeklyDungeonSnapshot(tables, state) {
     ensure(records === undefined || plain(records), 'Malformed weekly dungeon records', ErrorCode.GameConfig)
     return Object.entries(records ?? {}).map(([key, value]) => {
         const r = weeklyRecord(tables, key, value)
-        return {
-            dungeon_id: r.dungeon_id,
-            stage_id: r.weekly_id,
-            star: r.star,
-            status: 6,
-            map_id: r.map_id,
-            dungeon_scene_id: r.map_id,
-            clearance_time: r.clearance_time,
-            start_time: '0',
-            end_time: '0',
-            line_id: 1,
-        }
+        return soloDungeonHistory(r.dungeon_id, r.weekly_id, r.map_id, r)
     })
 }
 export function weeklyDungeonUnlocked(rule, state) {

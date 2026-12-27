@@ -1,4 +1,6 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { chestsFor } from './stamina-chest-rules.js'
+import { soloDungeonHistory } from './solo-dungeon-history.js'
 import { campaignElapsedMillis } from './solo-campaign-time.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -39,7 +41,7 @@ export function crisisDefinition(tables, id) {
     const entry = tables.find('dungeon_crisiscrusade', id),
         dungeon = entry && tables.find('dungeon', entry.dungeonId)
     ensure(entry && dungeon, 'Crisis dungeon definition is missing', ErrorCode.DungeonConfNotExist)
-    const boxes = tables.get('stamina_chest_drop').filter((row) => row.worldFilter === `4|${dungeon.id}`)
+    const boxes = chestsFor(tables, 4, dungeon.id)
     ensure(boxes.length > 0, 'Crisis chest definition is missing', ErrorCode.NoStaminaBoxDropConf)
     ensure(boxes.length === 1, 'Crisis chest definition is ambiguous', ErrorCode.GameConfig)
     const chest = boxes[0],
@@ -373,16 +375,7 @@ export function crisisDungeonSnapshot(tables, state) {
                 'Malformed crisis snapshot record',
                 ErrorCode.GameConfig,
             )
-            return {
-                dungeon_id: row.dungeon_id,
-                status: 4,
-                // Current crisis goals are nested elapsed-time thresholds.
-                // Keep earned history on a later slower run; this is not a
-                // fabricated score or the live run's current star result.
-                star: row.achieved_mask,
-                score: 0,
-                clearance_time: row.clearance_time,
-            }
+            return soloDungeonHistory(row.dungeon_id, row.entry_id, config.chest.worldmapcityid, row)
         }),
     }
 }

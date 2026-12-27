@@ -26,6 +26,7 @@ import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
 import { soloDungeonMember } from '../current-map-attributes.js'
+import { soloDungeonHistory } from '../solo-dungeon-history.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
 import { grantStaminaChest, staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
@@ -552,9 +553,10 @@ export function syncEntrust(c, run, entering = false) {
                   : run.kind === 'crisis'
                     ? c.state.crisisDungeons?.records?.[run.entrust_id]
                     : null
-        c.pushBefore('CSProtoMultiCampaignInfoSync', {
-            camp: [{ ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }],
-        })
+        const history = c.state.sharedTeamRun
+            ? { ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }
+            : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
+        if (history) c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [history] })
         if (run.kind === 'material' && stars?.length && record?.material_star === 7)
             c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
         c.pushBefore(
