@@ -66,6 +66,27 @@ function otherWorker(f, buildId, satiety) {
     return guid
 }
 
+test('experimental meal movement clears the wire table without pausing real production', () => {
+    const f = productionWorkGameFixture('work-meal-animation', { satiety: 0 })
+    try {
+        f.game.mealAnimation = { enabled: true, displaySeconds: 15 }
+        f.start(2)
+        const links = (packets) =>
+            packets
+                .filter((p) => p.id === 6517)
+                .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).pet_infos.pets)
+                .filter((p) => p.guid === f.workerGuid)
+                .map((p) => p.canteen_id ?? 0)
+        const fed = f.addFood()
+        assert.equal(links(fed).at(-1), 992951)
+        assert.equal(f.pet().canteen_id ?? 0, 0)
+        assert(!f.pet().work_pause)
+        assert.equal(links(f.advance(15)).at(-1), 0)
+        assert.equal(f.canteen().food_value, 0)
+    } finally {
+        f.close()
+    }
+})
 test('real Game work pauses without food, consumes a whole deposited dish and resumes only future work before a real claim', () => {
     const f = productionWorkGameFixture('work-game-pause-resume')
     try {

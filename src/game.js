@@ -236,6 +236,7 @@ import {
 } from './cult-trial-query.js'
 import { hiddenTaskPetGuids } from './task-pet-presentation.js'
 import { petSyncPresentation } from './pet-model-presentation.js'
+import { mealPackets, finishMealAnimations } from './home-meal-animation.js'
 import { refreshFightFavor } from './battle-actor-progress.js'
 import { migratePetGuidIdentity } from './pet-guid-migration.js'
 import { initializeFreshStoryClearProofState, bootstrapStoryClearProofs } from './story-clear-proof-migration.js'
@@ -3486,11 +3487,7 @@ export class Game {
                     ...eggSync,
                     ...ornamentSync,
                     ...homeSync,
-                    ...(meals?.size
-                        ? Array.from(meals.values(), (meal) =>
-                              this.packet('CSProtoPetEatingFinishNotify', meal, { pushSeq: frame.pushSeq }),
-                          )
-                        : []),
+                    ...(meals?.size ? mealPackets(this, state, session, now, meals, { pushSeq: frame.pushSeq }) : []),
                     ...(collectionExploration
                         ? [this.packet('CSProtoWorldExplorationSync', collectionExploration)]
                         : []),
@@ -3666,7 +3663,11 @@ export class Game {
         })
     }
     tick(id, session) {
-        const packets = withPetAcquisitionRequest(() => this.tickRaw(id, session))
+        const packets = finishMealAnimations(
+            this,
+            session,
+            withPetAcquisitionRequest(() => this.tickRaw(id, session)),
+        )
         return this.syncOptimization && session ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
     }
     tickCombatEnergy(id, session) {
@@ -4354,8 +4355,7 @@ export class Game {
                         )
                     }
                 }
-                if (meals?.size)
-                    for (const meal of meals.values()) packets.push(this.packet('CSProtoPetEatingFinishNotify', meal))
+                if (meals?.size) packets.push(...mealPackets(this, state, session, now, meals))
                 if (simpleDue) {
                     // A tick has no request inventory snapshot. Capture the
                     // actual writes, including the last amount of a shared stack.

@@ -324,7 +324,7 @@ export function applyProductionFeeding(state, plan, meals, petGuid) {
     // 6551 has no count field. Within a single online update, show each
     // consumed food type once per pet, even if drawn from several tables.
     if (meals)
-        for (const { itemId } of plan.transfers)
-            meals.set(petGuid + ':' + itemId, { pet_guid: petGuid, food_id: itemId })
+        for (const { itemId, buildGuid } of plan.transfers)
+            meals.set(petGuid + ':' + itemId, { pet_guid: petGuid, food_id: itemId, buildGuid })
     return true
 }
