@@ -57,11 +57,11 @@ export class MallCatalog {
         const record = state.mall?.purchases?.[`${isPay ? 'pay' : 'diamond'}:${row.goodsId}`]
         return record && ([1, 6].includes(row.refreshType) || record.period === period.start) ? record.count : 0
     }
-    goods(isPay, id, state, now) {
+    goods(isPay, id, state, now, purchasePeriod) {
         const row = (isPay ? this.pay : this.diamond).get(id)
         ensure(row, 'Unknown mall goods', ErrorCode.MallGoodsNotExist)
         const { start, end } = mallSchedule(this.tables, row.timelimit)
-        const period = this.window(row, now)
+        const period = purchasePeriod ?? this.window(row, now)
         const condition = mallConditions(this.tables, state, row.commonCondition)
         return {
             is_pay_goods: isPay,
