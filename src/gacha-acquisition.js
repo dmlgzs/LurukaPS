@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { nextHeroAcquisitionCount, recordHeroAcquisition } from './hero-acquisition.js'
 import { firstSoulessenceAcquisition } from './soulessence-acquisition.js'
+import { readBag } from './dirty-rows.js'
 
 // Gacha.proto: GachaSurprise.SurpriseType.SURPRISE_TYPE_UNSPECIFIED.
 const SURPRISE_TYPE_UNSPECIFIED = 0
@@ -34,7 +35,7 @@ export const gachaWireItem = ({ itemtype, itemid, itemnum }) => ({
     item_id: itemid,
     item_num: itemnum,
 })
-function duplicateItem(tables, config, count, limitToProgression) {
+function duplicateItem(tables, config, count, choice, hero, extra) {
     const rows = String(config.gradeUpItem || '')
         .split('|')
         .filter(Boolean)
@@ -57,11 +58,37 @@ function duplicateItem(tables, config, count, limitToProgression) {
         'Nonuniform duplicate hero conversion is not implemented',
         ErrorCode.FunctionClosed,
     )
-    // Each progression slot accounts for one repeat after the initial hero.
-    // CBT3's observation description stops shards after those six slots.
-    // Self-choice has a separate, unproven overflow conversion contract;
-    // preserve its existing no-extra-currency conversion until verified.
-    return limitToProgression && count > rows.length + 1 ? undefined : rows[0]
+    // Standalone hero gifts explicitly keep the grade item even at cap.
+    if (!choice) return extra && count > rows.length + 1 ? undefined : rows[0]
+    // PageGachaChoose counts grade steps the player can already afford.
+    // Reserve one more step per duplicate, without spending held materials.
+    let remaining = choice.remaining.get(config.id)
+    if (remaining === undefined) {
+        const grade = hero.hero_grade ?? 0
+        ensure(
+            rows.length === choice.maximum && Number.isInteger(grade) && grade >= 0 && grade <= choice.maximum,
+            'Invalid self-choice grade progression',
+            ErrorCode.GameConfig,
+        )
+        const stock = choice.stock.get(rows[0].itemid) ?? 0
+        remaining = Math.max(0, choice.maximum - grade - Math.floor(stock / rows[0].itemnum))
+    }
+    choice.remaining.set(config.id, Math.max(0, remaining - 1))
+    if (remaining > 0) return rows[0]
+    const overflow = extraRewards(tables, 1, config.rarity, choice.maximum + 2)
+    ensure(overflow.length === 1, 'Invalid self-choice overflow conversion', ErrorCode.GameConfig)
+    return overflow[0]
+}
+
+export function selfChoiceProgress(tables, state, now) {
+    const maximum = Number(tables.get('game').find((r) => r.title === 'HERO_MAX_GRADE')?.value)
+    ensure(Number.isSafeInteger(maximum) && maximum > 0, 'Invalid self-choice grade limit', ErrorCode.GameConfig)
+    const stock = new Map()
+    for (const item of readBag(state.player).items) {
+        if (item.deadtime && item.deadtime <= now) continue
+        stock.set(item.itemid, (stock.get(item.itemid) ?? 0) + item.itemnum)
+    }
+    return { maximum, stock, remaining: new Map() }
 }
 function extraRewards(tables, type, rarity, count) {
     const rows = tables.get('gacha_add_reward')
@@ -82,7 +109,7 @@ function extraRewards(tables, type, rarity, count) {
     ensure(matching.length === 1, 'Gacha extra reward band unavailable or ambiguous', ErrorCode.GameConfig)
     return parseRewards(matching[0].reward)
 }
-export function grantGachaAcquisition(tables, state, item, { extra = true } = {}) {
+export function grantGachaAcquisition(tables, state, item, { choice, extra = !choice } = {}) {
     ensure(
         [1, 9].includes(item.itemtype) && item.itemnum === 1,
         'Invalid gacha acquisition category',
@@ -100,10 +127,11 @@ export function grantGachaAcquisition(tables, state, item, { extra = true } = {}
         newHero = false,
         delivered = []
     if (item.itemtype === 1) {
-        const owned = state.player.heros_info.heros.some((hero) => hero.conf_id === item.itemid && !hero.trail)
+        const hero = state.player.heros_info.heros.find((hero) => hero.conf_id === item.itemid && !hero.trail)
+        const owned = !!hero
         count = nextHeroAcquisitionCount(state, item.itemid, owned)
         if (owned) {
-            transform = duplicateItem(tables, config, count, extra)
+            transform = duplicateItem(tables, config, count, choice, hero, extra)
             if (transform) delivered.push(...grantRewards(tables, state, [transform]))
             recordHeroAcquisition(state, item.itemid, true)
         } else {

@@ -10,7 +10,7 @@ import { gachaHistoryPage } from '../gacha-history.js'
 import { GachaDrawEngine } from '../gacha-draw.js'
 import { syncPlayer } from './common.js'
 import { syncBattle } from '../battle.js'
-import { grantGachaAcquisition } from '../gacha-acquisition.js'
+import { grantGachaAcquisition, selfChoiceProgress } from '../gacha-acquisition.js'
 
 export function registerGacha(on, tables, options = {}) {
     tables = gachaTables(tables)
@@ -110,8 +110,9 @@ export function registerGacha(on, tables, options = {}) {
         ensure(picks.length <= available, 'Gacha self-choice selection exceeds available claims')
         let newHero = false
         const delivered = []
+        const choice = selfChoiceProgress(tables, c.state, c.now)
         for (const item of chosen) {
-            const acquisition = grantGachaAcquisition(tables, c.state, item, { extra: false })
+            const acquisition = grantGachaAcquisition(tables, c.state, item, { choice })
             newHero ||= acquisition.newHero
             // 与十连一致：每次获得单独处理，重复英雄转换出的碎片逐次保留，不合并。
             delivered.push(...acquisition.delivered)

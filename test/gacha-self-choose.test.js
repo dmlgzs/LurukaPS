@@ -45,6 +45,64 @@ function ownHero(f, id) {
     assert.equal(f.state().heroAcquisitionCounts[id], 1)
 }
 
+test('9704 fills the last obtainable grade then converts overflow in one multi-selection without spending owned shards', () => {
+    const f = fixture('self-choice-grade-overflow')
+    try {
+        const heroId = 107002
+        f.store.transact(f.session.id, 0, (s) => {
+            grantRewards(f.tables, s, [
+                { itemtype: 1, itemid: heroId, itemnum: 1 },
+                { itemtype: 3, itemid: 1100015, itemnum: 4 },
+            ])
+            s.player.heros_info.heros.find((h) => h.conf_id === heroId && !h.trail).hero_grade = 1
+            s.gacha.pools[9001].gacha_pool.pool_draw_count = 450
+        })
+        const frame = f.frame('GachaGetNewPlayerHero', {
+            pool_id: 9001,
+            item_id: heroId,
+            item_id_repeated: [heroId, heroId, heroId],
+        })
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(9704).rsp) throw Error('choice-overflow-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.dispatch(frame), /choice-overflow-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const { data, packets } = f.dispatch(frame)
+        assert.equal(f.count(1100015), 5)
+        assert.equal(f.count(502001), 100)
+        assert.deepEqual(
+            data.rewards.rewards.map((r) => [r.itemid, r.itemnum]),
+            [
+                [1100015, 1],
+                [502001, 50],
+                [502001, 50],
+            ],
+        )
+        assert.equal(data.gachaPool.received_self_choose_count, 3)
+        assert.equal(f.state().heroAcquisitionCounts[heroId], 4)
+        assert.equal(f.state().player.heros_info.heros.find((h) => h.conf_id === heroId).hero_grade, 1)
+        assert(
+            packets
+                .slice(
+                    0,
+                    packets.findIndex((p) => p.id === 9704),
+                )
+                .some((p) => p.id === 5008),
+        )
+        assert.deepEqual(f.dispatch(frame).data.rewards.rewards, [])
+        assert.equal(f.count(502001), 100)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('real 9701 observations unlock 9704 once; owned choice delivers a shard without new draws, pity resets or extra currency', () => {
     const f = fixture('self-choice-real-draws', { rng: (max) => max - 1 })
     try {
