@@ -92,6 +92,35 @@ test('current1.0 condition ladder replaces saved-rank cap for every actual soul 
         }
 })
 
+test('6047 protects unlocked five-star souls even when their existing XP would contribute to enhancement', () => {
+    const f = fixture()
+    try {
+        const give = (command) => f.call('GMCommand', { command: Buffer.from(command).toString('base64') })
+        give('give 9 10083 1')
+        give('give 9 10066 1')
+        give('give 10 2 50000')
+        const list = () => f.state().player.soulessence_infos.soulessences
+        const target = list().find((s) => s.id === config.id)
+        const rare = list().find((s) => s.id === 10083)
+        const blue = list().find((s) => s.id === 10066)
+        assert.equal(tables.find('soulessence', rare.id).rarity, 4)
+        f.call('SetLockSoulEssence', { guids: [blue.guid, rare.guid], lock: false })
+        f.edit((s) => {
+            s.player.soulessence_infos.soulessences.find((r) => r.guid === rare.guid).lv = 2
+        })
+        const before = structuredClone(f.state())
+        assert.throws(() => f.call('ComposeSoulEssence', { guid: target.guid, costs: [blue.guid, rare.guid] }), {
+            code: ErrorCode.InvalidArgument,
+        })
+        assert.deepEqual(f.state(), before)
+        f.call('ComposeSoulEssence', { guid: rare.guid, costs: [blue.guid] })
+        assert(!list().some((s) => s.guid === blue.guid))
+        assert(list().find((s) => s.guid === rare.guid).lv > 2)
+    } finally {
+        f.close()
+    }
+})
+
 test('6047 accepts 101 blue instance GUIDs in one displayed slot and rejects an extra fifth group', () => {
     const f = fixture()
     try {

@@ -547,6 +547,9 @@ export function registerHeroEquipment(on) {
             ensure(!item.zombie, 'Soul material is a preview', ErrorCode.SoulEssenceComCostEmpty)
             const source = c.tables.find('soulessence', item.id)
             ensure(source, 'Soul material configuration unavailable', ErrorCode.SoulEssenceCostConfNot)
+            // SetLevelMaterials excludes rarity 4 even when a prior upgrade
+            // would make this instance worth XP. This does not affect 6050.
+            ensure(source.rarity !== 4, 'Five-star souls cannot be used as experience', ErrorCode.InvalidArgument)
             const stackable = source.rarity === 2 && item.lv === 1 && item.advance === 1 && item.exp === 0
             if (!stackable || !blue) slots++
             if (stackable) blue = true
