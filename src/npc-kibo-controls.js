@@ -1,4 +1,5 @@
 import { stopArenaMove } from './npc-kibo-movement.js'
+import { npcTrainerGuid } from './npc-kibo-duel.js'
 import { arenaContext, arenaMillis, arenaSimulationMillis } from './npc-kibo-time.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
@@ -82,7 +83,7 @@ export function publishArenaControls(c) {
     const rows = [],
         replay = { ...run.control_replays },
         missing = []
-    const knownActor = (id) => !!run.actors[id] || id === run.trainer_guid || id === String(run.npc_id)
+    const knownActor = (id) => !!run.actors[id] || id === run.trainer_guid || id === npcTrainerGuid(run)
     for (const [id, effect] of Object.entries(run.controls ?? {})) {
         const spec = elements[effect.config_id],
             raw = c.state.combat.elements[id]

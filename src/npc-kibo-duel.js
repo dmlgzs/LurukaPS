@@ -14,6 +14,10 @@ const list = (value) =>
 // actors have separate generation-scoped UUIDs, even for the opposing team.
 export const arenaTrialSource = (slot) => ((20n << 56n) | BigInt(slot)).toString()
 
+// Use the same trainer that was published for this run, including older
+// matches in which the server used the short participant ID for both roles.
+export const npcTrainerGuid = (run) => run.enemy_attributes?.hero_info?.hero_guid ?? String(run.npc_id)
+
 // 10007 uses the trial template ID. 11801 and 11700 use the card GUID in
 // both fields and supply the species and level on the attribute row itself.
 export function arenaRosterAttributes(attributes) {

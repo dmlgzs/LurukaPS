@@ -24,7 +24,9 @@ test('trainer retries resource waits immediately and starts the configured delay
         const pending = f.state().combat.npcDuel.npc_summon
         assert(pending)
         f.advance(3300)
-        const deployed = f.call('KiboDuelPlaySummonActionFinish', { uuid: String(f.state().combat.npcDuel.npc_id) })
+        const uuid = f.decode(started, 'SCProtoKiboDuelPlaySummonActionStart')[0].uuid
+        assert.equal(uuid, '1657324662872455560')
+        const deployed = f.call('KiboDuelPlaySummonActionFinish', { uuid })
         assert.equal(f.decode(deployed, 'SCProtoKiboInFightChange').length, 1)
         assert.equal(f.state().combat.npcDuel.ai_next_at, f.nowMs + 100)
         f.store.transact(f.session.id, 0, (state) => {

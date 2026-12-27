@@ -1,3 +1,4 @@
+import { npcTrainerGuid } from './npc-kibo-duel.js'
 import { arenaContext, arenaMillis } from './npc-kibo-time.js'
 import fs from 'node:fs'
 const configuration = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-ai.json', import.meta.url), 'utf8'))
@@ -115,5 +116,5 @@ export function advanceNpcArenaAI(c) {
             angle: anchor.angle,
         },
     }
-    c.pushBefore('SCProtoKiboDuelPlaySummonActionStart', { uuid: String(run.npc_id) })
+    c.pushBefore('SCProtoKiboDuelPlaySummonActionStart', { uuid: npcTrainerGuid(run) })
 }

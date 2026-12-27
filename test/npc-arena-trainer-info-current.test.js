@@ -50,7 +50,7 @@ test('current11801 aggregates existing hero modules and intrinsic skills;11700 k
         assert.deepEqual(f.state().player.heros_info.heros, before.player.heros_info.heros)
         f.call('MultiCampaignPlayerLoaded')
         assert.deepEqual(f.state().combat.npcDuel.enemy_attributes.hero_info, {
-            hero_guid: String(f.state().combat.npcDuel.npc_id),
+            hero_guid: '1657324662872446532',
             hero_conf_id: f.duel.worldSpawnerId,
             hero_lv: 1,
             hero_star: 0,
@@ -99,7 +99,14 @@ test('ordinary NPC trainer uses the spawner resource unit for fresh and rebuilt 
             assert.equal(npc.attr.hero_info.hero_conf_id, unit.id)
             assert.equal(card.hero_conf_id, unit.id)
             assert.equal(npc.player_id, before.npc_id)
-            assert.equal(npc.attr.hero_info.hero_guid, String(before.npc_id))
+            assert.equal(npc.player_id, unit.id)
+            assert.equal(npc.attr.hero_info.hero_guid, '1657324662872455560')
+            assert.equal(card.hero_guid, npc.attr.hero_info.hero_guid)
+            const trainer = f
+                .decode(packets, 'SCProtoBatchObjAppearNtf')
+                .flatMap((p) => p.obj)
+                .find((o) => o.obj.obj_type === 23)
+            assert.equal(trainer.obj.obj_data[0].cli_battle_data.unit_id, card.hero_guid)
             assert.equal(npc.attr.hero_info.hero_lv, 1)
             assert.equal(f.state().combat.npcDuel.start_time, before.start_time)
             assert.deepEqual(Object.keys(f.state().combat.npcDuel.actors), Object.keys(before.actors))

@@ -79,7 +79,7 @@ test('current first-pet selection is deployed and proven retired summon-stop rep
         assert.equal(state().multiCampaign.arena_status, 4)
         const run = state().combat.npcDuel,
             first = Object.values(run.actors).find((a) => a.camp === 1 && a.source_guid === selected),
-            npc = String(run.npc_id)
+            npc = run.enemy_attributes.hero_info.hero_guid
         assert(run.in_fight[first.uuid], 'actual selected pet is deployed after the real intro boundary')
         call('KiboDuelPlaySummonActionFinish', { uuid: npc })
         assert.equal(typeof state().combat.npcDuel.summon_actions[npc], 'number')

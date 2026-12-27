@@ -21,6 +21,7 @@ import { arenaPetAttributes } from '../kibo-arena-attributes.js'
 import {
     arenaRosterAttributes,
     arenaTrialSource,
+    npcTrainerGuid,
     selectedArenaGroup,
     validateNpcDuelFormation,
     npcDuelEntry,
@@ -552,7 +553,7 @@ export function registerKiboDuel(on, tables, protocol) {
         ensure(run.result && tables.find('kibo_duel', run.duel_id)?.isRechallenge, 'NPC arena cannot restart yet')
         cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
-        const ids = [String(run.npc_id), ...Object.keys(run.actors)]
+        const ids = [npcTrainerGuid(run), ...Object.keys(run.actors)]
         for (const agent_uid of Object.keys(run.actors)) c.pushBefore('SCProtoControlChangeByDelNtf', { agent_uid })
         c.pushBefore('SCProtoBatchObjDisappearNtf', { obj: ids.map((agent_uid) => ({ agent_uid })) })
         const dungeon = campaign.dungeon_id

@@ -71,6 +71,9 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         assert.deepEqual(f.sequences(), sequences)
         const actionPackets = f.tick()
         assert.equal(f.decode(actionPackets, 'SCProtoKiboDuelPlaySummonActionStart').length, 1)
+        const trainer = f.decode(actionPackets, 'SCProtoKiboDuelPlaySummonActionStart')[0].uuid
+        assert.equal(trainer, '1657324662872446532')
+        assert.equal(trainer, run.enemy_attributes.hero_info.hero_guid)
         assert.equal(fighting().length, 2, '11815 starts the native action, not deployment')
         const pending = f.state().combat.npcDuel.npc_summon
         assert.equal(pending.pet_guid, expected.uuid)
@@ -82,16 +85,13 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
                 if (name === f.protocol.byId.get(11811).rsp) throw Error('npc-action-finish-codec')
                 return encode.call(this, name, value)
             }
-            assert.throws(
-                () => f.call('KiboDuelPlaySummonActionFinish', { uuid: String(run.npc_id) }),
-                /npc-action-finish-codec/,
-            )
+            assert.throws(() => f.call('KiboDuelPlaySummonActionFinish', { uuid: trainer }), /npc-action-finish-codec/)
             assert.deepEqual(f.state(), actionBefore)
             assert.deepEqual(f.sql(), actionSql)
         } finally {
             f.protocol.encode = encode
         }
-        const packets = f.call('KiboDuelPlaySummonActionFinish', { uuid: String(run.npc_id) })
+        const packets = f.call('KiboDuelPlaySummonActionFinish', { uuid: trainer })
         assert.equal(fighting().length, 3)
         const change = f.decode(packets, 'SCProtoKiboInFightChange').flatMap((packet) => packet.changes)
         assert(change.some((item) => item.kibo_guid === expected.uuid && item.in_fight))
@@ -117,8 +117,7 @@ test('current501 hard trainer resumes ordered deployment after the guide-control
         assert.deepEqual(hp(), beforeHp, 'deployment must not fabricate damage or deaths')
         assert(!after.result)
         assert.equal(
-            f.decode(f.call('KiboDuelPlaySummonActionFinish', { uuid: String(run.npc_id) }), 'SCProtoKiboInFightChange')
-                .length,
+            f.decode(f.call('KiboDuelPlaySummonActionFinish', { uuid: trainer }), 'SCProtoKiboInFightChange').length,
             0,
         )
         f.advance(250)

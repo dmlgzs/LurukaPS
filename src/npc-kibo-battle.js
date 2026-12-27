@@ -13,7 +13,13 @@ import { arenaContext, arenaMillis, arenaActionMillis, arenaSimulationMillis } f
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
-import { arenaRosterAttributes, arenaTrialSource, npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
+import {
+    arenaRosterAttributes,
+    arenaTrialSource,
+    npcDuelEntry,
+    npcTrainerGuid,
+    selectedArenaGroup,
+} from './npc-kibo-duel.js'
 import { arenaPetAttributes, arenaSkillLevels } from './kibo-arena-attributes.js'
 import { arenaNpcUnitId } from './npc-kibo-trainer.js'
 import {
@@ -99,10 +105,11 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
     ensure(generation <= 0x7ffff, 'NPC duel identity space exhausted', ErrorCode.GameConfig)
     state.nextNpcDuelGeneration = generation
     const account = state.player.basic_info.id
-    // Local NPC identity must fit KiboDuelPVPPlayerInfo.player_id (uint32).
-    // It is also the master UUID used by SyncArenaPetInfos/IsNpcSummon.
+    // 11700/11803 identify the participant by the spawner's resource ID.
+    // The scene and 11815/11816 address the trainer by its type-23 UUID.
     ensure(account < 1000000000, 'NPC duel account identity outside local range', ErrorCode.GameConfig)
-    const npcId = 1000000000 + account
+    const unitId = arenaNpcUnitId(tables, duel)
+    const npcId = unitId === account ? 1000000000 + account : unitId
     const guid = (slot) => ((20n << 56n) | (BigInt(generation * 32 + slot) << 32n) | BigInt(account)).toString()
     const positions = {
         self: arenaPoint(tables, map, 'nestBorthPos1'),
@@ -208,8 +215,8 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
             // A displayed world NPC is not a pet at the recommended combat level.
             // Current11700 uses world_spawner.resourceId, not the spawn ID.
             hero_info: {
-                hero_guid: String(npcId),
-                hero_conf_id: arenaNpcUnitId(tables, duel),
+                hero_guid: ((23n << 56n) | BigInt(unitId)).toString(),
+                hero_conf_id: unitId,
                 hero_lv: 1,
                 hero_star: 0,
                 hero_grade: 0,
@@ -271,8 +278,9 @@ export function npcArenaAppearances(state) {
             obj_data: [{ obj_index: 0, cli_battle_data: data }],
         },
     })
-    const npc = obj(String(run.npc_id), 23, run.enemy_attributes.hero_info.hero_lv, {
-        unit_id: String(run.npc_id),
+    const trainer = npcTrainerGuid(run)
+    const npc = obj(trainer, 23, run.enemy_attributes.hero_info.hero_lv, {
+        unit_id: trainer,
         fobj_base_data: { hp: 1, sp: 0, move_info: run.positions.enemy },
     })
     return {
@@ -637,7 +645,7 @@ export function registerNpcArenaSummons(on) {
             uuid = String(r.uuid ?? '0')
         const current =
             run &&
-            (uuid === String(run.npc_id) ||
+            (uuid === npcTrainerGuid(run) ||
                 run.actors[uuid] ||
                 uuid === c.state.kiboDuelGroups?.[c.state.multiCampaign?.formation_slot]?.hero)
         // Current NpcPlaySummonKiboActionBt.OnStop sends even when a scene
@@ -646,7 +654,7 @@ export function registerNpcArenaSummons(on) {
         if (!current && retiredSummonActor(c, uuid)) return
         ensure(current, 'Unknown arena summon animation actor')
         c.state.combat.npcDuel = { ...run, summon_actions: { ...run.summon_actions, [uuid]: c.now } }
-        if (uuid === String(run.npc_id) && run.npc_summon) {
+        if (uuid === npcTrainerGuid(run) && run.npc_summon) {
             const { npc_summon: intent, ...rest } = c.state.combat.npcDuel
             c.state.combat.npcDuel = rest
             if (!run.result && c.state.multiCampaign?.arena_status === 4 && run.map_id === c.state.world.map_id) {
@@ -738,13 +746,12 @@ export function retireNpcArenaActors(state) {
     state.retiredNpcArenaActors = Object.fromEntries(Object.entries(entries).slice(-64))
     const trainer = {
         version: 1,
-        uuid: String(run.npc_id),
+        uuid: npcTrainerGuid(run),
         account_id: state.player.basic_info.id,
         generation: run.generation,
         map_id: run.map_id,
     }
-    // One trainer identity per local account is reused across runs. Retain
-    // only its latest proven retirement, not an unbounded event history.
+    // Retain only the latest proven trainer retirement.
     if (validTrainerRetirement(trainer, state.player.basic_info.id)) state.retiredNpcArenaSummonTrainer = trainer
 }
 
