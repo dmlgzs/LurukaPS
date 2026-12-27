@@ -6,6 +6,7 @@ import path from 'node:path'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { refreshHomeWorkState } from '../src/home-work-state.js'
+import { preciseStationPetPresentation } from '../src/home-station-lock.js'
 import { savedRow } from './helpers/committed-player.js'
 import runtimePolicy from '../configs/production-work-policy.json' with { type: 'json' }
 
@@ -92,11 +93,13 @@ test('current work snapshots follow accepted production/collection intervals, ro
                 locate: { block_id: 101, anchor: 6750200, direction: 0 },
             })
         })
-        assert.equal(
-            wire(f.call('PetStationed', { pet_guid: collector, build_guid: buildGuid, build_type: 1 }), collector)
-                .auto_state,
-            1,
+        const working = wire(
+            f.call('PetStationed', { pet_guid: collector, build_guid: buildGuid, build_type: 1 }),
+            collector,
         )
+        assert.equal(working.auto_state, 1)
+        assert.equal(working.work_status, 2)
+        assert.equal(working.station_lock, true)
         const snapshot = f.state(),
             clocks = structuredClone(snapshot.home.collectionProduction[buildGuid]),
             shadow = {
@@ -111,8 +114,20 @@ test('current work snapshots follow accepted production/collection intervals, ro
             }
         // A blocked-clock checkpoint checks the projection, not the full-store
         // gameplay policy or the origin of that pause.
+        const project = (state) =>
+            preciseStationPetPresentation(f.tables, state, {
+                pet_infos: { pets: [state.pets.find((p) => p.guid === collector)] },
+            }).pet_infos.pets[0]
+        const free = {
+            ...snapshot,
+            home: { ...snapshot.home, automation: { ...snapshot.home.automation, free: { [buildGuid]: collector } } },
+        }
+        assert.equal(project(free).work_status, 2)
+        assert.equal(project(free).station_lock, false)
+        assert.equal(snapshot.pets.find((p) => p.guid === collector).work_status, 1)
         assert.equal(refreshHomeWorkState(f.tables, shadow, f.now()), true)
         assert.equal(shadow.pets.find((p) => p.guid === collector).auto_state, 3)
+        assert.equal(project(shadow).work_status, 1)
         assert.deepEqual(shadow.home.collectionProduction[buildGuid], { ...clocks, blocked: true })
         assert.deepEqual(f.state(), snapshot, 'private projection cannot mutate the borrowed live state')
         assert.equal(

@@ -22,11 +22,13 @@ function index(tables, state) {
             home?.builds,
             home?.ranches,
             home?.automation?.free,
+            home?.workStates?.managed,
         ],
         previous = indices.get(state)
     if (previous && keys.every((key, i) => key === previous.keys[i])) return previous
     const owned = new Map(),
         locked = new Set(),
+        collecting = new Set(),
         duplicated = new Set(),
         proofs = new Set()
     try {
@@ -91,9 +93,17 @@ function index(tables, state) {
                     build.build_id,
                 ),
                 capacity = build.build_type === 24 ? station?.petCapacity : station?.petHomeAttribute
-            // Free dispatch uses the same binding without the lock.
-            if (isFreeStation(state, build.guid, pet.guid)) continue
-            if (Number.isSafeInteger(capacity) && capacity > 0 && pet.capacity_id === capacity) add(pet)
+            if (!Number.isSafeInteger(capacity) || capacity <= 0 || pet.capacity_id !== capacity) continue
+            // A collection station remains at building status 1 even when its
+            // clocks are running. The work ledger already checks the clocks.
+            if (
+                build.build_type === 24 &&
+                pet.auto_state === 1 &&
+                !pet.work_pause &&
+                home.workStates?.managed?.[pet.guid] === 1
+            )
+                collecting.add(pet.guid)
+            if (!isFreeStation(state, build.guid, pet.guid)) add(pet)
         }
         if (ranches.some((ranch) => owned.has(String(ranch?.harvest_pet ?? '0')))) {
             const capacity = Number(
@@ -117,9 +127,10 @@ function index(tables, state) {
         // not hide assets or synthesize flags from an incomplete work source.
         owned.clear()
         locked.clear()
+        collecting.clear()
         diagnose('fixed-station-source-unavailable')
     }
-    const value = { keys, owned, locked }
+    const value = { keys, owned, locked, collecting }
     indices.set(state, value)
     return value
 }
@@ -148,22 +159,27 @@ export function preciseStationPetPresentation(tables, state, payload) {
     const pets = payload?.pet_infos?.pets
     if (!Array.isArray(pets)) return payload
     const source = index(tables, state)
-    if (!source.locked.size && !pets.some(needsWorkDefaults)) return payload
+    if (!source.locked.size && !source.collecting.size && !pets.some(needsWorkDefaults)) return payload
     return {
         ...payload,
         pet_infos: {
             ...payload.pet_infos,
             pets: pets.map((pet) => {
                 const owned = source.owned.get(pet.guid)
-                const fixed = owned?.config_id === pet.config_id && source.locked.has(pet.guid)
-                if (!needsWorkDefaults(pet) && (!fixed || pet.station_lock === true)) return pet
+                const matched = owned?.config_id === pet.config_id
+                const fixed = matched && source.locked.has(pet.guid)
+                // PetData.IsWorking uses PSWST_HOME_WORK. Keep the persisted
+                // assignment identity used by satiety and empty-work timers.
+                const working = matched && pet.work_status === 1 && source.collecting.has(pet.guid)
+                if (!working && !needsWorkDefaults(pet) && (!fixed || pet.station_lock === true)) return pet
                 const station_lock = fixed || (pet.station_lock ?? false),
+                    work_status = working ? 2 : (pet.work_status ?? 0),
                     known = presented.get(pet)
-                if (known?.station_lock === station_lock) return known
+                if (known?.station_lock === station_lock && known.work_status === work_status) return known
                 // Match hub withdrawal on the wire without rewriting legacy saves or clearing real assignments.
                 const row = {
                     ...pet,
-                    work_status: pet.work_status ?? 0,
+                    work_status,
                     work_build: pet.work_build ?? 0,
                     capacity_id: pet.capacity_id ?? 0,
                     station_lock,
