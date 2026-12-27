@@ -1,7 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
-import { heroModules, petModules } from './battle.js'
+import { syncBattle } from './battle.js'
 import { petView } from './roster-draft.js'
-import { temporaryHeroes } from './trial-actors.js'
 import { petHandbookAttributes, takePetHandbookSync, recordHandbookSkill } from './pet-handbook.js'
 
 // A handbook upgrade can affect every member of one element, including
@@ -31,13 +30,16 @@ export function petGrowthBattleScope(c, target, previous) {
     const changed = handbookAttributeChanges(c.tables, c.state, previous)
     if (!changed && !favorChanged && !attributesChanged) return null
     const growthPets = changed ? petView(c.state).filter((p) => p.guid === target.guid || changed(p)) : [target]
+    return attributeScope(growthPets, favorChanged ? target.guid : null)
+}
+function attributeScope(growthPets, favorPetId) {
     const actorIds = new Set(),
         refreshActorIds = new Set()
     for (const pet of growthPets) {
         actorIds.add(pet.guid)
         if (!pet.hero_id || pet.hero_id === '0') continue
         refreshActorIds.add(pet.hero_id)
-        if (favorChanged && pet.guid === target.guid) actorIds.add(pet.hero_id)
+        if (pet.guid === favorPetId) actorIds.add(pet.hero_id)
     }
     return { growthPets, actorIds, refreshActorIds }
 }
@@ -46,14 +48,9 @@ export function syncHandbookAttributes(c, previous) {
     if (!changed) return
     const selected = petView(c.state).filter(changed)
     if (!selected.length) return
-    const heroes = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].map((h) =>
-        heroModules(c.tables, c.state, h),
-    )
-    c.pushBefore('CSProtoHeroAttrInfoSync', { heros: selected.map((p) => petModules(c.tables, c.state, p, heroes)) })
-    if (c.state.combat) {
-        delete c.state.combat.energySpecs
-        delete c.state.combat.energyActorKey
-    }
+    // A signature cast can raise the handbook level mid-fight. Rebase
+    // recorded life just as for a bonus earned through feeding.
+    syncBattle({ ...c, push: c.pushBefore }, attributeScope(selected, null))
 }
 export function recordAndSyncHandbookSkill(c, pet, request) {
     const previous = readDraftField(c.state, 'petHandbookBonuses')

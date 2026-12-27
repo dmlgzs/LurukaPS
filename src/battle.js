@@ -574,7 +574,7 @@ export function syncBattle(
     })
     // A numerical gene replacement alone isn't a vitals refresh. In
     // particular don't overwrite a summoned pet's SP with the default 0.
-    if (geneReplacement?.isolated && !petLifeChanged) return
+    if (!petLifeChanged && (geneReplacement?.isolated || (growthPets && !c.petGrowth))) return
     if (growthPets) {
         // Only publish recorded vitals, including for unbound pets. A
         // handbook bonus must not zero the SP of an unrelated actor.
