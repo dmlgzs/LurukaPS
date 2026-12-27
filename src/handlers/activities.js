@@ -220,13 +220,19 @@ export function registerActivities(on, tables, options = {}) {
         const rewards = []
         if (r.reward_type === 0) {
             // Current client ReqNDayReward encodes the target's GROUP DAY, not its ID.
-            const targets = catalog.ndayModel(row).targets.filter((target) => target.day === r.reward_param)
-            ensure(targets.length, 'Unknown seven-day group day', ErrorCode.ActivityRewardParamError)
+            const { targets, byDay } = catalog.ndayModel(row),
+                day = byDay.get(r.reward_param)
+            ensure(day?.length, 'Unknown seven-day group day', ErrorCode.ActivityRewardParamError)
             ensure(r.reward_param <= snapshot.unlock_day, 'Seven-day group is locked', ErrorCode.ActivityEntryTimeLimit)
-            const ready = new Set(snapshot.target_infos.filter((x) => x.state === 1).map((x) => x.id))
-            const claimed = targets.filter((target) => ready.has(target.id))
-            for (const target of claimed) rewards.push(...grant(c, parseRewards(target.reward)))
-            if (claimed.length) entry.nday_claims = [...entry.nday_claims, ...claimed.map((target) => target.id)]
+            const claimed = []
+            for (const index of day) {
+                const wire = snapshot.target_infos[index]
+                if (wire.state !== 1) continue
+                rewards.push(...grant(c, parseRewards(targets[index].reward)))
+                claimed.push(wire.id)
+                wire.state = 2
+            }
+            if (claimed.length) entry.nday_claims = [...entry.nday_claims, ...claimed]
         } else {
             ensure(r.reward_type === 1, 'Unknown seven-day reward type', ErrorCode.ActivityRewardParamError)
             const reward = activityTables.find('seven_day_target_reward', r.reward_param)
@@ -239,9 +245,16 @@ export function registerActivities(on, tables, options = {}) {
                 )
                 rewards.push(...grant(c, parseRewards(reward.reward)))
                 entry.nday_totals = [...entry.nday_totals, reward.id]
+                snapshot.total_infos.find((x) => x.id === reward.id).state = 2
             }
         }
-        publish(c)
+        // OnSocket_10772 updates the page and red dots directly. Reuse the
+        // snapshot evaluated for admission unless a calendar refresh is due.
+        if (catalog.due(c.state, c.now)) publish(c)
+        else {
+            delete c.state.activitySyncSignature
+            c.pushBefore('SCProtoNDayInfoSync', snapshot)
+        }
         return { rewards, src: rewardSource(tables, 'activityReward') }
     })
     return catalog
