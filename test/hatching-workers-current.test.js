@@ -77,6 +77,37 @@ test('current BuildLocate,6532 worker and6574/6576 cards hatch ordinary20004001 
     }
 })
 
+test('6112 cannot undo a finished hatch when the confirmation arrives at the deadline', () => {
+    const f = setupHatchWorker('hatch-cancel-after-finish', 500064)
+    try {
+        f.start()
+        f.start(f.eggIds[1])
+        const [first, second] = f.jobs()
+        const paid = f.amount(1000001)
+        const guid = f.build().guid
+        const request = { guid, product_guids: [first.guid] }
+        // No intervening tick. The last published phase still says running.
+        f.advance(first.start + first.seconds - f.now(), false)
+        assert.equal(f.jobs()[0].reportedPhase, 2)
+        assert.throws(() => f.call('ProductCancel', request), { code: ErrorCode.PetEggHatchStateFinish })
+        assert.equal(f.state().hatchCardReceipts[first.hatch_card.receipt_key].status, 'queued')
+        assert.deepEqual(
+            f.jobs().map((j) => j.guid),
+            [first.guid, second.guid],
+        )
+        const reward = f.call('ProductFinish', request).find((p) => p.id === 6111).data.reward.rewards
+        assert.equal(reward.length, 1)
+        assert.equal(reward[0].itemid, first.petId)
+        assert.equal(f.state().hatchCardReceipts[first.hatch_card.receipt_key].status, 'claimed')
+        f.call('ProductCancel', { guid, product_guids: [second.guid] })
+        assert.equal(f.state().hatchCardReceipts[second.hatch_card.receipt_key].status, 'cancelled')
+        assert.equal(f.state().petEggs.find((e) => e.guid === second.eggGuid).hatch_state, 0)
+        assert.equal(f.amount(1000001), paid)
+    } finally {
+        f.close()
+    }
+})
+
 test('6506 grade 45 incubation reaches 6111 on the exact second shown by the client', () => {
     const f = setupHatchWorker('hatch-worker-float-boundary', 500064)
     try {

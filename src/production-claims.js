@@ -91,6 +91,10 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
             cancel ? ErrorCode.ProductCancelNotEnough : ErrorCode.ProductTakeNotEnough,
         )
         ensure(!aggregate || job.kind !== 'hatch', 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
+        // The confirmation can outlive the running UI. Check the clock before
+        // cancelling any selected job, even if the last 6518 still says running.
+        if (cancel && job.kind === 'hatch')
+            ensure(!completed(job, c.now), 'Egg has already finished hatching', ErrorCode.PetEggHatchStateFinish)
         return job
     })
     const rewards = [],
