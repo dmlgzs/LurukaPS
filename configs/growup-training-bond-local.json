@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "uniformKiboRange": false,
+    "targetedBondModifiers": false,
+    "todo": [
+        "默认关闭，等待用户分别确认。开启 uniformKiboRange 后，参训奇波逐只按 addBondkibo 的闭区间等概率取整数，再计算情谊加成。官服样本覆盖 1 至 5，未确认抽样权重。",
+        "开启 targetedBondModifiers 后，类型 25 的首项 0 表示全体，其余按益友 ID 生效。状态 20038 的描述支持指定对象，仍缺官服对照。",
+        "仅影响后续训练。不开启时仍使用原有 addBond 与全体加成，不回写已结算数据。"
+    ]
+}

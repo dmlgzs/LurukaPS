@@ -40,7 +40,8 @@ import { permanentState } from './growup-permanent.js'
 import { permanentRunGuid, sealPermanentInitial, applyPermanentJoin } from './growup-initial-perks.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
 import { refreshGrowupSkills } from './growup-skills.js'
-import { changeGrowupAssistantBond, repairGrowupAssistantEffects } from './growup-assistant-bond.js'
+import { changeGrowupAssistantBond, repairGrowupAssistantEffects, trainingBondGain } from './growup-assistant-bond.js'
+import trainingBondPolicy from '../configs/growup-training-bond-local.json' with { type: 'json' }
 const ids = (value) =>
     String(value ?? '')
         .split('|')
@@ -63,6 +64,7 @@ export class GrowupSystem {
     #eventSteps
     constructor(tables) {
         this.tables = tables
+        this.trainingBondPolicy = trainingBondPolicy
         this.permanentEntries = new WeakMap()
         this.runSystems = new WeakMap()
     }
@@ -338,9 +340,7 @@ export class GrowupSystem {
             } else if (row.type === 13) {
                 for (const [assistantId, points] of pairs(row.param)) {
                     ensure(
-                        this.tables
-                            .get('game_events_cul_assist')
-                            .some((x) => x.assistId === assistantId && x.systemId === id),
+                        growupDefinitions(this.tables).assistants.get(assistantId)?.systemId === id,
                         'Unknown cultivation assistant',
                         ErrorCode.GameConfig,
                     )
@@ -517,7 +517,7 @@ export class GrowupSystem {
         ensure(
             chosen.every(
                 (x) =>
-                    this.tables.get('game_events_cul_assist').some((a) => a.assistId === x && a.systemId === id) &&
+                    growupDefinitions(this.tables).assistants.get(x)?.systemId === id &&
                     !ids(starting.lockCharacter).includes(x) &&
                     !ids(starting.initialCharacter).includes(x),
             ),
@@ -745,9 +745,9 @@ export class GrowupSystem {
             staminaModifier = 10000,
             staminaAddition = 0,
             failureModifier = 10000,
-            bondPointsModifier = 10000,
             moodBoost = 0
-        const additions = new Map()
+        const additions = new Map(),
+            bondBonuses = new Map()
         for (const assistant of assigned) {
             const data = assistantLevel(this, assistant)
             if (data.assistTrainModifier > 0) {
@@ -787,8 +787,16 @@ export class GrowupSystem {
                     staminaModifier = Math.trunc(
                         (staminaModifier * Math.max(0, 10000 - growupCountModifier(effect, status))) / 10000,
                     )
-                else if (effect.type === 25) bondPointsModifier += Number(effect.param.split('#').at(-1))
-                else if (effect.type === 1 || effect.type === 2)
+                else if (effect.type === 25) {
+                    const [target, bonus] = effect.param.split('#').map(Number)
+                    ensure(
+                        Number.isSafeInteger(target) && target >= 0 && Number.isSafeInteger(bonus),
+                        'Invalid cultivation bond modifier',
+                        ErrorCode.ActivityInvalidGrowUpConf,
+                    )
+                    const key = this.trainingBondPolicy.targetedBondModifiers ? target : 0
+                    bondBonuses.set(key, (bondBonuses.get(key) ?? 0) + bonus)
+                } else if (effect.type === 1 || effect.type === 2)
                     staminaAddition += Number(effect.param) * (effect.type === 1 ? 1 : -1)
                 else if (effect.type === 3)
                     for (const [attr, amount] of pairs(effect.param))
@@ -843,7 +851,8 @@ export class GrowupSystem {
         addGrowupTrainingExperience(this.tables, g, id, optionId, row.addEXP)
         advanceGrowupStatusCounts(this.tables, g, id, 'training')
         for (const assistant of assigned) {
-            changeGrowupAssistantBond(this, g, id, assistant, Math.trunc((row.addBond * bondPointsModifier) / 10000))
+            const points = trainingBondGain(this, row, assistant.assist_char_id, bondBonuses, randomInt)
+            changeGrowupAssistantBond(this, g, id, assistant, points)
         }
         // Use only statuses that affected this training. New statuses awarded
         // by its completion triggers belong to the following action.

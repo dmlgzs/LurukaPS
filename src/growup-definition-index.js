@@ -40,6 +40,7 @@ export function growupDefinitions(tables) {
     if (!value) {
         value = {
             effects: growupEffects(tables),
+            assistants: new Map(tables.get('game_events_cul_assist').map((row) => [row.assistId, row])),
             starts: new Map(
                 tables
                     .get('game_events_cul_starting')

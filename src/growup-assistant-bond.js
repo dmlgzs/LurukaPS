@@ -1,7 +1,43 @@
 import { assistantLevel } from './growup-cycle.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { assistantLevels, growupEffects, growupStatus } from './growup-definition-index.js'
+import { assistantLevels, growupDefinitions, growupEffects, growupStatus } from './growup-definition-index.js'
+
+// LOCAL: the table gives the inclusive Kibo range, not its distribution.
+// Only the participants in this training draw. Event grants use their own amounts.
+export function trainingBondGain(system, row, assistantId, bonuses, randomInt) {
+    let base = row.addBond
+    if (system.trainingBondPolicy.uniformKiboRange) {
+        const assistant = growupDefinitions(system.tables).assistants.get(assistantId)
+        ensure(
+            assistant?.systemId === row.systemId && [1, 2].includes(assistant.assisttype),
+            'Unknown training assistant kind',
+            ErrorCode.ActivityInvalidGrowUpConf,
+        )
+        if (assistant.assisttype === 2) {
+            const range = String(row.addBondkibo)
+            const [low, high] = range.split('|').map(Number)
+            ensure(
+                /^\d+\|\d+$/.test(range) &&
+                    Number.isSafeInteger(low) &&
+                    low >= 0 &&
+                    Number.isSafeInteger(high) &&
+                    high >= low &&
+                    high <= 0xffffffff,
+                'Invalid Kibo training bond range',
+                ErrorCode.ActivityInvalidGrowUpConf,
+            )
+            base = low === high ? low : low + randomInt(high - low + 1)
+            ensure(
+                Number.isSafeInteger(base) && base >= low && base <= high,
+                'Invalid Kibo bond roll',
+                ErrorCode.InvalidLogic,
+            )
+        }
+    }
+    const modifier = 10000 + (bonuses.get(0) ?? 0) + (bonuses.get(assistantId) ?? 0)
+    return Math.trunc((base * modifier) / 10000)
+}
 export function changeGrowupAssistantBond(system, g, id, assistant, points) {
     ensure(
         Number.isSafeInteger(points) &&
