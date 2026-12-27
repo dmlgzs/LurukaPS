@@ -38,6 +38,9 @@ const names = new Set([
     'CSProtoTaskSync',
     'CSProtoWorldMapMarkListSync',
     'CSProtoPlayableSync',
+    'SCProtoBattlePassSync',
+    'SCProtoBattlePassBatchTaskSync',
+    'SCProtoBattlePassLevelExpPaySync',
 ])
 const snapshots = new WeakMap(),
     prepared = new WeakMap()
@@ -321,7 +324,34 @@ class Delta {
         }
         return out
     }
+    // BattlePassStore.SyncBatchTaskInfo merges tasks by ID. Seed the
+    // connection from 18000, never from another session's persisted state.
+    battlePass(input, full) {
+        const info = input.info
+        if (!info?.battlepass_id) {
+            if (full) {
+                this.cache.delete('pass.tasks')
+                this.cache.delete('pass.level')
+            }
+            return input
+        }
+        const { battlepass_id, level, exp, curr_week_exp, pay_state } = info
+        const header = this.fields('pass.level', { battlepass_id, level, exp, curr_week_exp, pay_state })
+        if (full || header.battlepass_id !== undefined) this.cache.delete('pass.tasks')
+        const tasks = full
+            ? [...(info.day_task ?? []), ...(info.week_task ?? []), ...(info.forever_task ?? [])]
+            : input.one_task
+        const changed = this.rows('pass.tasks', tasks, 'task_id')
+        if (full) return input
+        return changed.length || nonempty(header) ? { ...input, one_task: changed } : {}
+    }
     apply(name, input) {
+        if (name === 'SCProtoBattlePassSync') return this.battlePass(input, true)
+        if (name === 'SCProtoBattlePassBatchTaskSync') return this.battlePass(input, false)
+        if (name === 'SCProtoBattlePassLevelExpPaySync') {
+            this.battlePass({ info: input }, false)
+            return input
+        }
         if (name === 'CSProtoSyncPlayerData') return this.player(input)
         if (name === 'CSProtoPetInfoSync') return this.bag(name, input, 'pet_infos', 'pets')
         if (name === 'CSProtoPetEggInfoSync') return this.bag(name, input, 'egg_infos', 'eggs')
@@ -461,6 +491,8 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
         if (refreshFormation) formationUnlockRefresh = false
         const keep =
             force ||
+            name === 'SCProtoBattlePassSync' ||
+            name === 'SCProtoBattlePassLevelExpPaySync' ||
             refreshFormation ||
             // A new mount entity needs its speed even when the previous ride had the same value.
             (requestName === 'CSProtoWorldMapPlayerStatus' &&

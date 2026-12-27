@@ -5,12 +5,35 @@ import { achievementFixture } from './achievement-fixture.js'
 import { prepareBattlePass } from '../src/battle-pass.js'
 import { battlePassTaskSnapshot } from '../src/battle-pass-tasks.js'
 import { recordActiveProgress } from '../src/daily-active.js'
+// Keep the short-season contract and its original assertions independent
+// of the current long season. Only this fixture sees the historical inputs.
+const shortSeason = (name) =>
+    achievementFixture(name, ':memory:', {
+        prepareTables(tables) {
+            tables.cache.set(
+                'battle_pass',
+                tables.get('battle_pass').map((row) => ({ ...row, shorttermTip: 1 })),
+            )
+            tables.cache.set(
+                'battle_pass_task',
+                tables
+                    .get('battle_pass_task')
+                    .map((row) => (row.id === 1001301 ? { ...row, condition: '2007|106015' } : row)),
+            )
+            tables.cache.set(
+                'mall_game',
+                tables
+                    .get('mall_game')
+                    .map((row) => (row.title === 'BATTLE_PASS_WEEKLY_LIMIT' ? { ...row, value: '10000' } : row)),
+            )
+        },
+    })
 const ready = (f) => {
     f.completedTask(106015)
     f.store.transact(f.session.id, 0, (s) => recordActiveProgress(f.tables, s, 13109, 1, 1800000000))
 }
 test('battle pass batch collects only completed tasks, aggregates season XP and remains once-only', () => {
-    const f = achievementFixture('pass-task-batch')
+    const f = shortSeason('pass-task-batch')
     try {
         ready(f)
         const packets = f.call('BattlePassGetAllTaskReward'),
@@ -30,7 +53,7 @@ test('battle pass batch collects only completed tasks, aggregates season XP and 
     }
 })
 test('battle pass task batch respects the weekly XP cap but still grants completed fixed tasks', () => {
-    const f = achievementFixture('pass-task-batch-cap')
+    const f = shortSeason('pass-task-batch-cap')
     try {
         ready(f)
         f.store.transact(f.session.id, 0, (s) => {
@@ -51,7 +74,7 @@ test('battle pass task batch respects the weekly XP cap but still grants complet
     }
 })
 test('battle pass task batch ignores unsupported or incomplete progress and rolls all state back if reply encoding fails', () => {
-    const f = achievementFixture('pass-task-batch-rollback')
+    const f = shortSeason('pass-task-batch-rollback')
     try {
         ready(f)
         f.store.transact(f.session.id, 0, (s) => {
@@ -77,7 +100,7 @@ test('battle pass task batch ignores unsupported or incomplete progress and roll
 })
 
 test('battle pass batch reaching maximum keeps settled XP and receipts while leaving later tasks untouched', () => {
-    const f = achievementFixture('pass-task-batch-max-transition')
+    const f = shortSeason('pass-task-batch-max-transition')
     try {
         ready(f)
         f.store.transact(f.session.id, 0, (s) => {
@@ -97,7 +120,7 @@ test('battle pass batch reaching maximum keeps settled XP and receipts while lea
     }
 })
 test('battle pass starting at maximum rejects pending task claims but a fully claimed replay remains empty and idempotent', () => {
-    const f = achievementFixture('pass-task-batch-already-max')
+    const f = shortSeason('pass-task-batch-already-max')
     try {
         f.store.transact(f.session.id, 0, (s) => {
             prepareBattlePass(f.tables, s, 1800000000).ledger.level = 70
