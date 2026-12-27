@@ -1,6 +1,6 @@
 import { markAchievementSource, readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
-import { petView, editPet, hasPetDraft } from './roster-draft.js'
+import { petView, editPet, hasPetDraft, petSlotReader } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds, usesWorkLedger } from './production-time.js'
@@ -110,12 +110,22 @@ function recipeOf(tables, job) {
     const row = tables.find(kind(job) === 'accessory' ? 'accessory_product' : 'products', job.productId)
     return row && (kind(job) === 'accessory' ? { ...row, time: row.time * 60 } : row)
 }
-function copyScope(state, pets, managedRoster) {
-    // prepare() may assign a new worker; project() also reconciles former
-    // workers still in the ledger. Only these rows can receive work fields.
-    const workers = managedRoster ? new Set(Object.keys(state.home.productionWork?.pets ?? {})) : null
-    if (workers)
-        for (const build of state.home.builds) if (build.station_pet_guid) workers.add(String(build.station_pet_guid))
+// Include former workers so project() can clear a pause even after a
+// reassignment. No unrelated pet is needed to price or settle a queue.
+function workerProfiles(home, roster, slotOf) {
+    const guids = new Set(Object.keys(home.productionWork?.pets ?? {}))
+    for (const build of home.builds) {
+        const guid = build.station_pet_guid
+        if (guid && guid !== '0' && home.productionJobs?.[build.guid]?.length) guids.add(String(guid))
+    }
+    const profiles = []
+    for (const guid of guids) {
+        const slot = slotOf(guid)
+        if (slot >= 0) profiles.push(roster[slot])
+    }
+    return profiles
+}
+function copyScope(state, pets) {
     return {
         // Spreading a query draft would materialize every unrelated lazy domain.
         player: state.player,
@@ -133,7 +143,7 @@ function copyScope(state, pets, managedRoster) {
             ),
             productionWork: state.home.productionWork ? structuredClone(state.home.productionWork) : undefined,
         },
-        pets: pets.map((pet) => (!workers || workers.has(String(pet.guid)) ? { ...pet } : pet)),
+        pets: pets.map((pet) => ({ ...pet })),
     }
 }
 function newLedger(now, policy) {
@@ -822,9 +832,10 @@ function run(tables, state, now, policy, reconcile, meals) {
     time(now)
     tables = productionTables(tables)
     const homeBefore = wireHome(state),
-        petsBefore = petView(state) ?? [],
-        managedRoster = hasPetDraft(state),
-        draft = copyScope(state, petsBefore, managedRoster)
+        roster = petView(state) ?? [],
+        slotOf = hasPetDraft(state) ? petSlotReader(state) : null,
+        petsBefore = slotOf ? workerProfiles(state.home, roster, slotOf) : roster,
+        draft = copyScope(state, petsBefore)
     const { ledger, first } = adopt(tables, draft, F(now), policy)
     let cursor = F(ledger.settledAt)
     if (cmp(now, cursor) < 0) return { changed: false, homeChanged: false, petChanged: false, nextAt: ledger.nextAt }
@@ -865,10 +876,10 @@ function run(tables, state, now, policy, reconcile, meals) {
         draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress
     if (changed) {
         state.home = draft.home
-        if (!managedRoster) state.pets = draft.pets
+        if (!slotOf) state.pets = draft.pets
         else
             for (const pet of workers) {
-                const target = editPet(state, pet.guid)
+                const target = editPet(state, pet.guid, slotOf(pet.guid))
                 for (const field of workFields) if (Object.hasOwn(pet, field)) target[field] = pet[field]
             }
         if (draft.homeEmptyWorkProgress !== state.homeEmptyWorkProgress) {

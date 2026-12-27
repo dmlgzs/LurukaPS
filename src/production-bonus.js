@@ -3,7 +3,7 @@ import { ensure } from './handlers/common.js'
 import { homeBuffValues } from './home-buffs.js'
 import { completed } from './production.js'
 import { productionTables } from './production-tables.js'
-import { petView } from './roster-draft.js'
+import { productionWorker } from './production-time.js'
 import { readDraftField } from './dirty-rows.js'
 import { remainingBuildingCapacity } from './production-limits.js'
 
@@ -49,7 +49,7 @@ export function sealProductionBonuses(tables, state, now, rng) {
         const pending = saved[build.guid]
         if (!pending?.some((job) => job.kind !== 'hatch' && completed(job, now) !== job.bonusThrough)) continue
         const type = tables.find('home_building_production', build.build_id)?.type,
-            pet = petView(state)?.find((row) => row.guid === String(build.station_pet_guid ?? '0')),
+            pet = productionWorker(state, build),
             context = { 2021: type },
             extra = homeBuffValues(tables, state, 2022, context, pet),
             refund = homeBuffValues(tables, state, 2023, context, pet),

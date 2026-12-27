@@ -45,6 +45,21 @@ export function actorReader(list) {
         return local.get(guid)
     }
 }
+// Lookups within one pass over a sparse copy. An ordinal in the immutable
+// source is just a hint: newly added rows or gaps need a current slot map.
+export function actorSlotReader(list, base = list) {
+    const index = indexes.get(base)
+    let slots
+    return (guid) => {
+        const slot = index?.rows.get(guid)?.ordinal
+        if (Number.isInteger(slot) && list[slot]?.guid === guid) return slot
+        if (!slots) {
+            slots = new Map()
+            for (let i = 0; i < list.length; i++) slots.set(list[i].guid, i)
+        }
+        return slots.get(guid) ?? -1
+    }
+}
 export function actorSlot(list, guid) {
     // Persisted ordinals may have gaps after a release.
     const slot = indexes.get(list)?.rows.get(guid)?.ordinal
