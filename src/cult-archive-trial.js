@@ -3,6 +3,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { GROWUP_ARCHIVE_SLOT_MAX } from './growup-archive.js'
 import { effectiveGrowupSkills } from './growup-skills.js'
+import trialPolicy from '../configs/trial-equipment-policy.json' with { type: 'json' }
+import { heroGradeRows } from './hero-grade.js'
 
 // Each fight owns a deep copy. Saving/resetting a normal run, or overwriting a
 // numbered archive while fighting, must not change actors or the score rate.
@@ -46,23 +48,45 @@ export function selectCultArchive(c, row, entry, request, trial) {
     return saved
 }
 
+// The buff is the alternative when a grade cannot be added. Resolve the
+// target from the actual interim row, never from the owned hero or slot order.
+export function cultTrialGrade(config, nodes, templates) {
+    const node = nodes.find((n) => n.buffid && trialPolicy.cultivationGradeEffects[n.buffid] === config.defaulthero)
+    if (!node) return
+    const target = templates.find((t) => t?.heroId === config.defaulthero)
+    if (!target) return
+    const grade = target.gradeLevel + 1
+    if (!heroGradeRows(target.heroId).some((row) => row.grade === grade)) return
+    return { template: target.id, grade, buff: node.buffid }
+}
+
 export function cultArchiveLoadout(catalog, run, config, liveGrowup) {
     const source = run.archive_id ? run.archive : liveGrowup
     if (!source) return config
     const systemId = catalog.rows.find((x) => x.id === run.activity_id).systemId,
-        nodes = effectiveGrowupSkills(catalog.growup, source, systemId).nodes.filter((node) => node.herointerimid)
+        nodes = effectiveGrowupSkills(catalog.growup, source, systemId).nodes
     // The client's formation UI evaluates 80009 against archived attributes
     // (060170b3 -> 0600501b -> 0600501d), independent of the live normal run.
     // These current template rows are one attribute's increasing tiers. Do not
     // choose by final score, or silently decide a future conflicting branch.
-    const applicable = [...nodes].sort((a, b) => a.pos - b.pos)
+    const applicable = nodes.filter((node) => node.herointerimid).sort((a, b) => a.pos - b.pos)
     ensure(
         new Set(applicable.map((x) => x.attribute)).size <= 1,
         'Conflicting cultivation archive loadout branches',
         ErrorCode.FunctionClosed,
     )
     const selected = applicable.at(-1)
-    return selected ? { ...config, herointerimid: selected.herointerimid, petinterimid: selected.petinterimid } : config
+    const loadout = selected
+        ? { ...config, herointerimid: selected.herointerimid, petinterimid: selected.petinterimid }
+        : config
+    const trialGrade = cultTrialGrade(
+        config,
+        nodes,
+        String(loadout.herointerimid)
+            .split('|')
+            .map((id) => catalog.tables.find('hero_interim', Number(id))),
+    )
+    return trialGrade ? { ...loadout, trialGrade } : loadout
 }
 
 export function recordCultArchiveResult(tables, state, now) {

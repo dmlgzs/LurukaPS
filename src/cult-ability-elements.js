@@ -1,4 +1,5 @@
 import { effectiveGrowupSkills } from './growup-skills.js'
+import { cultTrialGrade } from './cult-archive-trial.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -53,13 +54,15 @@ export function syncCultAbilityElements(c) {
         clearCultAbilityElements(c)
         return
     }
-    const desired = [
-        ...new Set(
-            effectiveGrowupSkills(catalog.growup, source, row.systemId)
-                .nodes.map((node) => node.buffid)
-                .filter(Boolean),
-        ),
-    ]
+    const { nodes } = effectiveGrowupSkills(catalog.growup, source, row.systemId)
+    const heroes = active.heroes ?? []
+    const templates = heroes.map((hero) =>
+        c.tables.find('hero_interim', Number((BigInt(hero.guid) >> 32n) & 0xffffffn)),
+    )
+    const bonus = cultTrialGrade(catalog.growup.config(row.systemId), nodes, templates)
+    const applied =
+        bonus && heroes.some((hero, i) => templates[i]?.id === bonus.template && hero.hero_grade === bonus.grade)
+    const desired = [...new Set(nodes.map((node) => node.buffid).filter((id) => id && !(applied && id === bonus.buff)))]
     ensure(desired.every(uint), 'Invalid cultivation ability effect ID', ErrorCode.GameConfig)
     const old = ledger(c),
         removed = old.filter((e) => !desired.includes(e.element_conf_id)),

@@ -1,4 +1,9 @@
 {
-  "version": 1,
-  "talentRunePolicy": "all_available_at_trial_rank"
+    "version": 1,
+    "talentRunePolicy": "all_available_at_trial_rank",
+    "cultivationGradeEffects": {
+        "16001020": 101010,
+        "16002005": 104001
+    },
+    "todo": "105 observed in 5988/9201. Verify the equivalent 609 branch and the full-grade attack fallback against official runs."
 }

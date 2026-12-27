@@ -5,6 +5,78 @@ import { effectiveGrowupSkills } from '../src/growup-skills.js'
 import { cultArchiveLoadout } from '../src/cult-archive-trial.js'
 import { createCultRoster } from '../src/cult-formation.js'
 
+test('5989 grants the trial grade once instead of also issuing the capped attack buff', () => {
+    const f = permanentFixture('cult-ability-grade')
+    try {
+        f.unlock()
+        f.start()
+        f.call('EnterWorldMap', { map_id: 101001, point_id: 10100101 })
+        f.atTrial(1, 90)
+        const owned = structuredClone(f.state().player.heros_info)
+        const unlock = (node) =>
+            f.store.transact(f.session.id, 0, (s) => {
+                const g = s.activities[60001].growup
+                const tree = (g.skill_tree_data ??= { chains: [], unlocked_nodes: [] })
+                tree.unlocked_nodes.push(node)
+            })
+        const preview = () => f.decode(f.call('GetTrialGroup', { u32: 60001 }), 'CSProtoTrialDatas').trial_heros
+        unlock(104)
+        const before = preview()
+        assert.equal(before.find((h) => h.conf_id === 101010).hero_grade, 0)
+        unlock(105)
+        const heroes = preview()
+        assert.equal(heroes.find((h) => h.conf_id === 101010).hero_grade, 1)
+        assert.deepEqual(
+            heroes.filter((h) => h.conf_id !== 101010).map((h) => h.hero_grade),
+            [6, 6],
+        )
+        assert.deepEqual(
+            heroes.map((h) => h.guid),
+            before.map((h) => h.guid),
+        )
+        assert.deepEqual(preview(), heroes)
+        const ids = f.state().cultAbilityElements.elements.map((e) => e.element_conf_id)
+        assert(!ids.includes(16001020))
+        assert(ids.includes(16001023))
+        assert.deepEqual(f.state().player.heros_info, owned)
+        f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        assert.equal(f.state().cultTrial.heroes.find((h) => h.conf_id === 101010).hero_grade, 1)
+        const after = f.state().player.heros_info
+        const trial = new Set(heroes.map((h) => h.guid))
+        assert.equal(after.battle_infos.filter((b) => trial.has(b.hero_id)).length, 3)
+        assert.deepEqual({ ...after, battle_infos: after.battle_infos.filter((b) => !trial.has(b.hero_id)) }, owned)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('60002 archive uses the selected trial grade node independently of the live cultivation run', () => {
+    const f = permanentFixture('cult-grade-archive')
+    try {
+        const config = f.system.config(60002)
+        const live = { skill_tree_data: { chains: [], unlocked_nodes: [603, 609] } }
+        const run = {
+            activity_id: 60002,
+            archive_id: 1,
+            archive: { skill_tree_data: { chains: [], unlocked_nodes: [603] } },
+        }
+        const catalog = {
+            tables: f.tables,
+            rows: [{ id: 60002, systemId: 60002 }],
+            growup: { tables: f.tables, condition: () => false },
+        }
+        assert.equal(cultArchiveLoadout(catalog, run, config, live).trialGrade, undefined)
+        run.archive.skill_tree_data.unlocked_nodes.push(609)
+        assert.deepEqual(cultArchiveLoadout(catalog, run, config, live).trialGrade, {
+            template: 31009,
+            grade: 1,
+            buff: 16002005,
+        })
+    } finally {
+        f.store.close()
+    }
+})
+
 test('current ability conditions latch and normal examination issues the official 60-level tier at magic248', () => {
     const f = permanentFixture('cult-ability-loadout')
     try {
