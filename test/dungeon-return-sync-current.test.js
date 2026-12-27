@@ -145,6 +145,97 @@ test('9511 solo exit acknowledges departure before releasing the old map and doe
     }
 })
 
+test('9503 ordinary commission carries the permanent pet and active cooldown across the map cut', (t) => {
+    const f = materialServerFixture('ordinary-commission-party', { layoutVersion: 5 })
+    t.after(() => f.close())
+    const account = f.store.db.prepare('SELECT account_id FROM players').get().account_id
+    f.store.transact(account, 0, (s) => {
+        s.tasks = []
+        s.entrust ??= { records: {}, starRewards: {}, nextInstanceId: 1 }
+        s.entrust.records[9] = {
+            entrust_id: 9,
+            entrust_star: 3,
+            success_time: '1790000000',
+            group_id: 2,
+            difficulty_id: 0,
+            entrust_start_bit: 7,
+            first_reward_claimed: true,
+        }
+        grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500024, itemnum: 1 }])
+    })
+    const hero = expectedHero(f).hero,
+        pet = f.state().pets.find((p) => p.config_id === 500024)
+    f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
+    f.call('EnterEntrust', { entrust_id: 10 })
+    const run = f.run()
+    assert.equal(run.dungeon_id, 31370)
+    assert.equal(run.map_id, 6345)
+    const logic = new Map(f.tables.get('skillsub_logic').map((row) => [row.skillId, row]))
+    const [id, slots] = [...heroSkillSlotBindings(f.tables, f.state(), hero)].find(
+        ([id]) => logic.get(id)?.coolDownCount === 0 && logic.get(id).coolDown > 5000,
+    )
+    const begin = run.start_time * 1000,
+        deadline = String(begin + logic.get(id).coolDown)
+    const verify_info = { source_type: 0, source_id: '0', battle_index: '0', related_index: '0' }
+    f.call('SkillStart', {
+        unit_id: hero.guid,
+        skill: { skill_id: id, slot: [...slots][0], begin_time: String(begin), cd_time_p: deadline, segment: 0 },
+        op_time: String(begin),
+        verify_info,
+    })
+    f.call('SkillStop', { unit_id: hero.guid, skill_id: String(id), op_time: String(begin + 100), verify_info })
+    f.store.transact(account, 0, (s) => {
+        s.combat.petSp = { [pet.guid]: 37 }
+        s.combat.friendlyPets = {
+            [pet.guid]: {
+                version: 1,
+                uuid: pet.guid,
+                hero_id: hero.guid,
+                config_id: pet.config_id,
+                hp: 123,
+                max_hp: 1000,
+                alive_state: 0,
+                remaining: 0,
+                duration: 20,
+            },
+        }
+    })
+    f.advanceMs(1000)
+    const frames = f.call('CampaignQuit')
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const quit = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 6)
+    const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+    assert(quit > frames.findIndex((p) => p.id === 9505) && cut > quit)
+    const between = frames.slice(quit + 1, cut)
+    const vitals = between.filter((p) => p.id === 10009).flatMap((p) => decode(p).infos)
+    assert.deepEqual(
+        vitals.filter((v) => v.uuid === pet.guid).map((v) => [v.hp, v.sp, v.reason]),
+        [
+            [123, 37, 0],
+            [123, 37, 0],
+        ],
+    )
+    assert.deepEqual(
+        vitals.filter((v) => v.uuid === hero.guid).map((v) => v.reason),
+        [4, 0],
+    )
+    assert.deepEqual(
+        between
+            .filter((p) => p.id === 10800)
+            .map(decode)
+            .filter((x) => x.guid === hero.guid)
+            .flatMap((x) => x.skill_info.filter((s) => s.skill_id === id).map((s) => s.cd_time_p)),
+        [deadline, deadline],
+    )
+    const state = f.state()
+    assert.equal(state.combat.friendlyPets[pet.guid].hp, 123)
+    assert.equal(state.combat.petSp[pet.guid], 37)
+    assert.equal(state.combat.map_id, run.return_world.map_id)
+    assert.deepEqual(state.combat.entities, {})
+    assert(!state.entrust.records[10])
+    assert(!frames.some((p) => [9605, 9513].includes(p.id)))
+})
+
 test('9503 solo commission return primes current party profiles and vitals before CutWorld with codec rollback', () => {
     const f = materialServerFixture('dungeon-return-commission-current')
     try {

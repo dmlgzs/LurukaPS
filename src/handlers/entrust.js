@@ -621,16 +621,18 @@ export function exitEntrust(c, { multiQuit = false } = {}) {
     // Quitting an unfinished challenge is not a timed settlement.
     if (!solo) run.end_time ??= c.now
     syncEntrust(c, run)
-    const restoreParty = solo && multiQuit ? leaveSoloDungeonParty(c) : undefined
+    // 9503 releases the map after 9505 and before publishing departure
+    // vitals. 9511 already released it above, after its empty reply.
+    const returning = { ...c, push: c.pushBefore }
+    if (single) publishDungeonMapQuit(returning)
+    const restoreParty = single || (solo && multiQuit) ? leaveSoloDungeonParty(returning) : undefined
     // Older builds also started the unrelated single-player campaign manager.
-    // Explicitly quit it; 9513 controls this commission's actual manager.
-    if (single) publishDungeonMapQuit({ ...c, push: c.pushBefore })
-    else c.pushBefore('CSProtoCampaignInfoSync', { status: 1, dungeon_id: run.dungeon_id, cur_scene_id: run.map_id })
+    if (!single)
+        c.pushBefore('CSProtoCampaignInfoSync', { status: 1, dungeon_id: run.dungeon_id, cur_scene_id: run.map_id })
     Object.assign(c.state.world, run.return_world)
     delete c.state.combat
     delete entrust.run
-    const returning = { ...c, push: c.pushBefore },
-        publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true }),
+    const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true }),
         returnType = c.tables.find('world_city', c.state.world.map_id)?.type
     restoreParty?.(returning)
     syncDungeonReturnBattle(returning, () => {
