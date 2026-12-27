@@ -612,8 +612,8 @@ export class ActivityCatalog {
         ensure(row, 'Unknown activity', ErrorCode.ActivityNotFond)
         ensure(this.active(row, state, now), 'Activity is locked or outside its time window', ErrorCode.ActivityNotOpen)
         this.requireGuideConfiguration(row)
-        if (types) ensure(types.includes(row.type), 'Wrong activity type')
-        const { entry } = this.prepareEntry(state, row, now)
-        return { row, entry }
+        if (types) ensure(types.includes(row.type), 'Wrong activity type', ErrorCode.ActivityTypeNotEqual)
+        const { entry, data } = this.prepareEntry(state, row, now)
+        return { row, entry, data }
     }
 }

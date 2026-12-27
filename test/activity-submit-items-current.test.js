@@ -73,14 +73,41 @@ test('30001 publishes all seven current orders, uses the public business-day clo
         }
         assert.deepEqual(f.state(), before)
         const packets = f.call('ActivitySubmitItem', request)
+        const sync = decode(packets, 10400)
+        assert.deepEqual(
+            sync.activitys.map((a) => a.id),
+            [row.id],
+        )
+        assert.deepEqual(sync.confs, [])
+        assert.equal(view(packets).data_list.length, rows.length)
+        assert(!packets.some((p) => [10772, 10429, 10434].includes(p.id)))
+        const ack = packets.findIndex((p) => p.id === 10406)
+        const beforeAck = packets.slice(0, ack)
+        assert(beforeAck.some((p) => p.id === 10400))
+        const items = decode(beforeAck, 5008).sbag_infos.items
+        for (const cost of parseRewards(rows[0].subItem)) {
+            const stock = (s) =>
+                s.player.sbag_infos.items.filter((r) => r.itemid === cost.itemid).reduce((n, r) => n + r.itemnum, 0)
+            assert.equal(stock(before) - stock(f.state()), cost.itemnum)
+            assert(items.some((r) => r.itemid === cost.itemid))
+        }
         assert.deepEqual(
             decode(packets, 10406).rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
             parseRewards(rows[0].reward),
         )
         assert.equal(view(packets).cur_order, 2)
         const paid = structuredClone(f.state().player)
-        assert.deepEqual(decode(f.call('ActivitySubmitItem', request), 10406).rewards, [])
+        const duplicate = f.call('ActivitySubmitItem', request)
+        assert.deepEqual(decode(duplicate, 10406).rewards, [])
+        assert.deepEqual(view(duplicate), view(packets))
+        assert.deepEqual(
+            decode(duplicate, 10400).activitys.map((a) => a.id),
+            [row.id],
+        )
         assert.deepEqual(f.state().player, paid)
+        assert.throws(() => f.call('ActivitySubmitItem', { ...request, activity_id: 2002 }), {
+            code: ErrorCode.ActivityTypeNotEqual,
+        })
         // The client can choose any unlocked order, not only the first one.
         for (const r of rows.slice(1).reverse()) f.call('ActivitySubmitItem', { activity_id: row.id, submit_id: r.id })
         const complete = view(f.call('EnterGame', { open_id: f.name }, {}))
