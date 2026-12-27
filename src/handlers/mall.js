@@ -1,6 +1,7 @@
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
-import { hasPaidCurrencyDebt, spendPaidCurrency } from '../paid-currency.js'
+import { requireClearCurrencyDebt, spendPaidCurrency } from '../paid-currency.js'
+import { exchangeOrigin } from '../currency-exchange.js'
 import { queueGrantedHeroes } from '../hero-change-sources.js'
 import { MallCatalog } from '../mall.js'
 import { spend, spendCurrency } from '../inventory.js'
@@ -65,12 +66,7 @@ export function registerMall(on, tables) {
                 ensure(cost.itemtype === 10, 'Unsupported mall currency', ErrorCode.InvalidProtoID)
                 if ([901, 902].includes(cost.itemid)) spendPaidCurrency(c.state, amount)
                 else {
-                    if (cost.itemid === 1)
-                        ensure(
-                            !hasPaidCurrencyDebt(c.state),
-                            'Diamond debt requires repayment support',
-                            ErrorCode.FunctionClosed,
-                        )
+                    if (cost.itemid === 1) requireClearCurrencyDebt(c.state)
                     spendCurrency(c.state, cost.itemid, amount)
                 }
             }
@@ -109,10 +105,16 @@ export function registerMall(on, tables) {
     on('MallExchangeDiamond', (c, r) => {
         const amount = r.u32
         ensure(Number.isInteger(amount) && amount > 0 && amount <= 0xffffffff, 'Invalid diamond exchange amount')
-        spendPaidCurrency(c.state, amount)
-        const rewards = grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 1, itemnum: amount }])
         // ShopStore already sent the shortfall. Never subtract the existing
         // free balance again or emit a second full player snapshot.
+        const { row, output } = exchangeOrigin(c.tables, 10, 1)
+        ensure(
+            [901, 902].includes(row.itemId) && row.itemNum === 1 && output.itemnum === 1,
+            'The client requires direct star conversion',
+            ErrorCode.FunctionClosed,
+        )
+        spendPaidCurrency(c.state, amount)
+        const rewards = grantRewards(c.tables, c.state, [{ ...output, itemnum: amount }])
         return { rewards }
     })
     on('PlayerMallGetPayGoodsList', (c, r) => ({

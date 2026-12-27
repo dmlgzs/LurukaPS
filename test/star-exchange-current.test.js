@@ -16,6 +16,53 @@ const fund = (f, entries) =>
         ),
     )
 
+test('9701 and the mall use the same paid wallet, respecting debt, shortage and shared pity', () => {
+    const f = petModelFixture('stars-shortfall-draw')
+    f.game.rng = (n) => n - 1
+    try {
+        const draw = { pool_id: 2001, draw_count: 1 }
+        const frame = { id: 9701, seq: 501, payload: f.protocol.encode(f.protocol.byId.get(9701).req, draw) }
+        const dispatch = () => f.game.dispatch(f.session, frame)
+        const edit = (fn) => f.store.transact(f.session.id, 0, fn)
+        const debt = () =>
+            edit((s) => {
+                s.mallDebtPack = { debt_list: [{ item_type: 10, item_id: 901, item_debt: '1' }] }
+            })
+        fund(f, [
+            [1, 100],
+            [901, 100],
+            [902, 20],
+        ])
+        debt()
+        const before = structuredClone(f.state())
+        assert.throws(dispatch, { code: ErrorCode.FunctionClosed })
+        assert.throws(() => f.call('MallExchangeDiamond', { u32: 60 }), { code: ErrorCode.FunctionClosed })
+        assert.throws(
+            () => f.call('PlayerMallBuyDiamondGoods', { diamond_shop_id: 403, diamond_goods_id: 40302, buy_count: 1 }),
+            { code: ErrorCode.FunctionClosed },
+        )
+        assert.deepEqual(f.state(), before)
+        edit((s) => {
+            delete s.mallDebtPack
+        })
+        const data = read(f, dispatch(), 9701)
+        assert.equal(data.gacha_results.length, 1)
+        assert.deepEqual([balance(f, 1), balance(f, 901), balance(f, 902)], [0, 60, 0])
+        const shared = data.other_pool_infos.find((p) => p.gacha_pool.pool_id === 2002)
+        assert(shared)
+        assert.equal(shared.gacha_pool.pool_draw_count, 0)
+        assert.equal(shared.pity.find((p) => p.pity_id === 201).pity_count, 1)
+        assert.equal(data.pool_info.pity.find((p) => p.pity_id === 201).pity_count, 1)
+        debt()
+        const paid = structuredClone(f.state())
+        assert.deepEqual(read(f, dispatch(), 9701), data)
+        assert.deepEqual(f.state().gacha, paid.gacha)
+        assert.deepEqual([balance(f, 1), balance(f, 901), balance(f, 902)], [0, 60, 0])
+    } finally {
+        f.store.close()
+    }
+})
+
 test('18047 converts just the missing currency before 18031 buys the selected ticket', () => {
     const f = petModelFixture('stars-shortfall-current')
     try {

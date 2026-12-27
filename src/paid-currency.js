@@ -25,13 +25,17 @@ export function hasPaidCurrencyDebt(state) {
     return owed
 }
 
+export function requireClearCurrencyDebt(state) {
+    ensure(!hasPaidCurrencyDebt(state), 'Paid currency debt requires repayment support', ErrorCode.FunctionClosed)
+}
+
 export function spendPaidCurrency(state, amount) {
     ensure(
         Number.isSafeInteger(amount) && amount > 0 && amount <= 0xffffffff,
         'Invalid paid diamond cost',
         ErrorCode.MallConfigError,
     )
-    ensure(!hasPaidCurrencyDebt(state), 'Paid currency debt requires repayment support', ErrorCode.FunctionClosed)
+    requireClearCurrencyDebt(state)
     const balance = (id) => {
         const raw = state.player.attr_infos.attrs.find((a) => a.attr_id === id)?.attr_val ?? '0'
         ensure(
