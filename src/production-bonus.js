@@ -5,6 +5,7 @@ import { completed } from './production.js'
 import { productionTables } from './production-tables.js'
 import { petView } from './roster-draft.js'
 import { readDraftField } from './dirty-rows.js'
+import { remainingBuildingCapacity } from './production-limits.js'
 
 // Crafting bonuses, decided once per finished unit while the pet that made it
 // is still at the station, and sealed on the job until the player collects:
@@ -81,8 +82,17 @@ export function sealProductionBonuses(tables, state, now, rng) {
     }
     return changed
 }
-export function takeProductionBonus(job) {
+export function takeProductionBonus(tables, state, job) {
     const rewards = job.bonusRewards ?? []
     delete job.bonusRewards
-    return rewards
+    if (!rewards.some((reward) => reward.itemtype === 13 || reward.itemtype === 25)) return rewards
+    // The paid output is still reserved in the queue at this point, including
+    // other stations and unfinished units. Only a surplus copy can be trimmed.
+    // A saddle grants one permanent unlock, never another inventory instance.
+    return rewards.flatMap((reward) => {
+        if (reward.itemtype === 25) return []
+        if (reward.itemtype !== 13) return [reward]
+        const itemnum = Math.min(reward.itemnum, remainingBuildingCapacity(tables, state, reward.itemid))
+        return itemnum > 0 ? [{ ...reward, itemnum }] : []
+    })
 }

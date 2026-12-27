@@ -31,12 +31,11 @@ const ordinary = (job) => !job.kind || job.kind === 'ordinary'
 // GetCurNumByBuildingGroupId counts TotalNum (including placed and stored
 // instances) plus totalCount + finishCount across all queues. Moving an
 // instance, or claiming one already reserved, does not free another slot.
-export function requireBuildingOutputCapacity(tables, state, output, count) {
-    if (output?.itemtype !== 13) return
-    const building = tables.find('home_building', output.itemid)
+export function remainingBuildingCapacity(tables, state, buildingId) {
+    const building = tables.find('home_building', buildingId)
     ensure(building, 'Missing production building reward', ErrorCode.BuildConfNotFound)
     const limit = buildingGroupLimit(tables, state, building.groupId)
-    if (!limit) return
+    if (!limit) return Infinity
     const home = readDraftBranch(state, 'home')
     const matches = (id) => tables.find('home_building', id)?.groupId === building.groupId
     let used = 0
@@ -64,7 +63,16 @@ export function requireBuildingOutputCapacity(tables, state, output, count) {
             )
             used += remaining * reward.itemnum
         }
-    ensure(used + output.itemnum * count <= limit, 'Building production limit reached', ErrorCode.ProductNumOverLimit)
+    return Math.max(0, limit - used)
+}
+
+export function requireBuildingOutputCapacity(tables, state, output, count) {
+    if (output?.itemtype !== 13) return
+    ensure(
+        output.itemnum * count <= remainingBuildingCapacity(tables, state, output.itemid),
+        'Building production limit reached',
+        ErrorCode.ProductNumOverLimit,
+    )
 }
 
 export function requireProductionCapacity(tables, state, recipe, count) {

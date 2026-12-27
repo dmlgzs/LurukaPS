@@ -24,6 +24,41 @@ function fixture(name) {
 }
 const limit = { code: ErrorCode.ProductNumOverLimit }
 
+test('6111 protects paid building slots and unique saddles when the workshop rolls extra output', () => {
+    const f = productionWorkGameFixture('workshop-bonus-cap', { productionWorkPolicy, layoutVersion: 5, satiety: 100 })
+    try {
+        f.game.rng = () => 0
+        f.edit((s) => {
+            s.home.level = 15
+            s.player.basic_info.lv = 40
+            s.home.technology.levels[10107] = { level: 1, lastTime: 0 }
+            s.home.technology.levels[33010] = { level: 1, lastTime: 0 }
+            s.player.sbag_infos.items.push(...bagItems([{ itemid: 317001, itemnum: 80 }]))
+        })
+        const quantity = (id) => f.state().home.inventory.find((r) => r.build_id === id)?.total_num ?? 0
+        const produce = (product_id, count = 1) => {
+            f.call('ProductStart', { build_guid: 1, product_id, count })
+            const job = f.job()
+            f.advance(job.seconds * count + 1)
+            const entry = f.protocol.byName.get('CSProtoProductFinish')
+            const packets = f.call('ProductFinish', { guid: 1, product_guids: [job.guid] })
+            return f.protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload).reward.rewards
+        }
+        assert.equal(quantity(10000), 1)
+        const paid = produce(710000)
+        assert.equal(paid.filter((r) => r.itemtype === 13).length, 1)
+        assert.equal(quantity(10000), 2)
+        assert.equal(f.state().home.craftCounts[710000], 1)
+        assert.equal(quantity(30051), 0)
+        produce(720001, 5)
+        assert.equal(quantity(30051), 6, 'five paid units leave room for just one extra')
+        assert.equal(f.state().home.craftCounts[720001], 5)
+        assert.equal(produce(600000).filter((r) => r.itemtype === 25 && r.itemid === 500025).length, 1)
+    } finally {
+        f.close()
+    }
+})
+
 test('6110 reserves the home-level building allowance through completion and collection', () => {
     const f = fixture('current-building-allowance')
     try {

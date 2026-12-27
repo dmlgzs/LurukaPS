@@ -117,7 +117,7 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
             available = done - job.claimed
         if (available > 0) {
             const { rewards: output, productCounts } = productionJobOutput(job, job.claimed, available)
-            const bonus = takeProductionBonus(job)
+            const bonus = takeProductionBonus(tables, c.state, job)
             const context =
                 job.kind === 'accessory' && job.forgeQuality !== undefined
                     ? { forgeQuality: job.forgeQuality }
