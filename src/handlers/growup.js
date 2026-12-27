@@ -20,18 +20,18 @@ export function registerGrowup(on, catalog) {
             'Complete cultivation guide task first',
             ErrorCode.ActivityGrowUpCondLimit,
         )
-        return { row, entry, g: system.ensure(entry, row.systemId) }
+        return { row, entry, g: entry.growup }
     }
-    const publish = (c, id, g, result) => {
+    const publish = (c, row, g, result) => {
         c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', {
-            activity_id: id,
+            activity_id: row.id,
             starting_id: g.cur_starting_id,
             train_datas: g.assist_chars,
         })
-        catalog.notify(c, true)
+        catalog.notifyGrowup(c, row, result?.refreshRun)
         if (result?.dayChanged)
             c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
-                activity_id: id,
+                activity_id: row.id,
                 snapshot: growupDayStartPresentation(c.tables, result.daySnapshot ?? g.day_start_snapshot),
             })
     }
@@ -56,7 +56,7 @@ export function registerGrowup(on, catalog) {
             // No head-pat reward/refresh formula was found in the current tables.
             g.is_touch_head = 1
         }
-        publish(c, row.id, g)
+        catalog.notifyGrowup(c, row)
         return {}
     })
     on('ActivityGrowUpEnterReq', (c, r) => {
@@ -68,14 +68,14 @@ export function registerGrowup(on, catalog) {
         armCultPresentation(c, row, entry, g)
         pushPermanent(c, catalog)
         catalog.syncGrowupHistory(c, true)
-        publish(c, row.id, g)
+        publish(c, row, g, { refreshRun: true })
         return {}
     })
     on('ActivityGrowUpStartSelectReq', (c, r) => {
         const { entry, row } = context(c, r)
         preparePermanent(system, entry, row.systemId, c.id, c.now)
         const g = system.start(entry, row.systemId, r, c.id, c.randomInt)
-        publish(c, row.id, g)
+        publish(c, row, g, { refreshRun: true })
         return {}
     })
     on('ActivityGrowUpTrainReq', (c, r) => {
@@ -88,7 +88,7 @@ export function registerGrowup(on, catalog) {
             change_type: 1,
             growup_attr_change: result.changes,
         })
-        publish(c, row.id, entry.growup, result)
+        publish(c, row, entry.growup, result)
         return { activity_id: row.id, train_option_id: r.train_option_id, train_prob_result: result.result }
     })
     on('ActivityGrowUpRestReq', (c, r) => {
@@ -97,7 +97,7 @@ export function registerGrowup(on, catalog) {
         const before = structuredClone(g.day_start_snapshot)
         const result = system.rest(entry, row.systemId, c.randomInt)
         result.daySnapshot = before
-        publish(c, row.id, g, result)
+        publish(c, row, g, result)
         return { activity_id: row.id, rest_id: result.row.rest }
     })
     on('ActivityGrowUpRestInteractSubmitReq', (c, r) => {
@@ -128,7 +128,7 @@ export function registerGrowup(on, catalog) {
         g.rest_interact_pending_id = 0
         const dayChanged = system.advance(g, row.systemId)
         system.afterAction(entry, row.systemId, dayChanged, c.randomInt)
-        publish(c, row.id, g, { dayChanged, daySnapshot: before })
+        publish(c, row, g, { dayChanged, daySnapshot: before })
         return { activity_id: row.id, rest_id: r.rest_id }
     })
     on('ActivityGrowUpResetReq', (c, r) => {
@@ -140,7 +140,7 @@ export function registerGrowup(on, catalog) {
         entry.growupRuntime = {}
         delete entry.growupFinance
         delete entry.growupShop
-        publish(c, row.id, fresh)
+        publish(c, row, fresh, { refreshRun: true })
         return {}
     })
     on('ActivityGrowUpEventSelectReq', (c, r) => {
@@ -152,7 +152,7 @@ export function registerGrowup(on, catalog) {
                 'Cultivation event request identity changed',
                 ErrorCode.InvalidArgument,
             )
-            publish(c, row.id, entry.growup)
+            publish(c, row, entry.growup)
             return structuredClone(saved.reply)
         }
         const before = new Map(entry.growup.growup_train_attr.map((x) => [x.attr_id, x.attr_value]))
@@ -166,7 +166,7 @@ export function registerGrowup(on, catalog) {
                 change_type: 2,
                 growup_attr_change: changes,
             })
-        publish(c, row.id, entry.growup)
+        publish(c, row, entry.growup)
         if (c.requestKey) {
             entry.growupRuntime ??= {}
             entry.growupRuntime.eventReplies = { ...entry.growupRuntime.eventReplies }
@@ -196,7 +196,7 @@ export function registerGrowup(on, catalog) {
             delete g.cur_event_data
         }
         g.cur_cost_expedition_count = 0
-        publish(c, row.id, g)
+        publish(c, row, g)
         return {}
     })
     on('ActivityGrowUpEndQueryReq', (c, r) => {

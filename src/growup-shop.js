@@ -251,13 +251,13 @@ export function growupShopSnapshot(tables, entry, id, activityId) {
 export function buyGrowupShop(c, catalog, request) {
     const { row, entry } = catalog.require(c.state, c.now, request.activity_id, [60]),
         system = catalog.growup,
-        g = system.ensure(entry, row.systemId),
+        g = entry.growup,
         ledger = prepareGrowupShop(c.tables, entry, row.systemId)
     ensure(ledger, 'Cultivation shop run is unavailable', ErrorCode.ActivityGrowUpInvalidStage)
     const saved = c.requestKey && ledger.replies[c.requestKey]
     if (saved !== undefined) {
         ensure(saved === request.good_id, 'Cultivation shop request identity changed', ErrorCode.InvalidArgument)
-        catalog.notify(c, true)
+        catalog.notifyGrowup(c, row, true)
         return {}
     }
     ensure(
@@ -322,11 +322,11 @@ export function buyGrowupShop(c, catalog, request) {
         })
     if (growupShopBenefit(c.tables, good).some((command) => command.kind === 'train-experience'))
         c.pushBefore('CSProtoSyncGrowUpTrainOptionData', { data: g.train_options })
-    catalog.notify(c, true)
+    catalog.notifyGrowup(c, row, true)
     return {}
 }
-export function publishGrowupShop(c, catalog, force = false) {
-    for (const row of catalog.rows) {
+export function publishGrowupShop(c, catalog, force = false, rows = catalog.rows) {
+    for (const row of rows) {
         if (row.type !== 60 || !hasGrowupShop(catalog.tables, row.systemId)) continue
         const entry = c.state.activities?.[row.id]
         if (!entry) continue

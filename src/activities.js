@@ -347,6 +347,30 @@ export class ActivityCatalog {
             data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
         return { entry, data }
     }
+    activityRow(state, row, now, rankFacts) {
+        const facts = new Map()
+        const { entry, data } = this.prepareEntry(state, row, now, facts)
+        const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
+            const result = this.finishConditionResult(
+                    x.finishCondition,
+                    state,
+                    row.id,
+                    rankFacts,
+                    now,
+                    false,
+                    x.para,
+                    facts,
+                ),
+                val = result.wireValue ?? 0
+            return {
+                id: x.id,
+                val,
+                state: entry.claims.includes(x.id) ? 2 : result.complete === true ? 1 : 0,
+                flag: 0,
+            }
+        })
+        return { id: row.id, time: entry.opened, data, rewards, quick_unlock_status: entry.quick_unlock_status ?? 0 }
+    }
     snapshot(state, now, context) {
         const rankFacts = this.rankFacts(
             context?.state === state && context.now === now ? context : { state, now, id: context?.id },
@@ -381,38 +405,9 @@ export class ActivityCatalog {
                 !(row.type === 80 && this.tours.hasRuns(state.activities?.[row.id]))
             )
                 continue
-            const facts = new Map()
-            const { entry, data } = this.prepareEntry(state, row, now, facts)
-            // Complex activities don't receive made-up grow-up/party/tour state.
-            // Their configuration is visible; gameplay awaits its own implementation.
-            const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
-                const result = this.finishConditionResult(
-                        x.finishCondition,
-                        state,
-                        row.id,
-                        rankFacts,
-                        now,
-                        false,
-                        x.para,
-                        facts,
-                    ),
-                    val = result.wireValue ?? 0
-                return {
-                    id: x.id,
-                    val,
-                    state: entry.claims.includes(x.id) ? 2 : result.complete === true ? 1 : 0,
-                    flag: 0,
-                }
-            })
             // Do not dereference null subtype data in the client's specialized stores.
-            if (![8, 20, 40, 50].includes(row.type))
-                activitys.push({
-                    id: row.id,
-                    time: entry.opened,
-                    data,
-                    rewards,
-                    quick_unlock_status: entry.quick_unlock_status ?? 0,
-                })
+            if (![8, 20, 40, 50].includes(row.type)) activitys.push(this.activityRow(state, row, now, rankFacts))
+            else this.prepareEntry(state, row, now)
         }
         // 10400's del_activitys also evicts a card cached before this capability
         // restriction. This is a client projection, never deletion of save data.
@@ -420,6 +415,17 @@ export class ActivityCatalog {
     }
     due(state, now) {
         return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
+    }
+    // An in-run action changes the selected event only. The client already
+    // knows its config from login. Keep calendar rollover on the full path.
+    notifyGrowup(c, row, forceExtras = false) {
+        if (this.due(c.state, c.now)) return this.notify(c, true)
+        const activity = this.activityRow(c.state, row, c.now, this.rankFacts(c))
+        // Do not let a prior full snapshot suppress a later return to that state.
+        delete c.state.activitySyncSignature
+        c.pushBefore('CSProtoActivitySync', { activitys: [activity] })
+        publishGrowupCredit(c, this, forceExtras, [row])
+        publishGrowupShop(c, this, forceExtras, [row])
     }
     notify(c, force = false) {
         this.syncGrowupHistory(c)

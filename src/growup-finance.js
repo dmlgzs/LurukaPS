@@ -309,8 +309,8 @@ export function growupCreditSnapshot(tables, entry, systemId, activityId) {
     upgradeFinance(entry.growupFinance)
     return { data: { activity_id: activityId, datas: structuredClone(entry.growupFinance.data) } }
 }
-export function publishGrowupCredit(c, catalog, force = false) {
-    for (const row of catalog.rows) {
+export function publishGrowupCredit(c, catalog, force = false, rows = catalog.rows) {
+    for (const row of rows) {
         if (row.type !== 60 || !hasGrowupFinance(catalog.tables, row.systemId)) continue
         const entry = c.state.activities?.[row.id]
         if (!entry) continue
