@@ -957,6 +957,8 @@ export function registerCombat(on) {
                 const acceptedHp =
                     targetHero?.hp ??
                     (targetFriendlyPet || targetAbyssPet ? changed.get(h.tar_id)?.hp : undefined) ??
+                    targetAbyssPet?.hp ??
+                    (targetFriendlyPet ? friendlyPetBattleInfo(c.state, h.tar_id)?.hp : undefined) ??
                     enemy?.hp
                 if (acceptedHp !== undefined)
                     enemyHurts.push({

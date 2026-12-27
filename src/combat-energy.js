@@ -129,7 +129,9 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
                 id,
                 hero
                     ? { uuid: id, hp: hero.hp, sp: after, alive_state: hero.alive_state, reason: 0 }
-                    : { uuid: id, sp: after, reason: 0 },
+                    : // A simultaneous hit or an earlier row in this report
+                      // may already have committed the pet's HP and death state.
+                      { uuid: id, reason: 0, ...changed.get(id), sp: after },
             )
         }
     }

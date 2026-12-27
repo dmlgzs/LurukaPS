@@ -3,6 +3,62 @@ import assert from 'node:assert/strict'
 import { hitSpFixture } from './combat-hit-sp-fixture.js'
 
 const near = (a, b) => assert(Math.abs(a - b) < 0.00002, `${a} ~= ${b}`)
+test('10009 and 10706 retain pet life on a combined HP and SP hit and its retry', () => {
+    const f = hitSpFixture('pet-hp-and-sp', { pets: true, storage: { layoutVersion: 5 } })
+    try {
+        const pet = f.petIds[0],
+            enemy = f.targets[1]
+        f.attributes(pet, { 105: 10000 })
+        f.start()
+        f.hit()
+        const before = f.total(pet)
+        assert(before > 3)
+        const hit = (index, hp) =>
+            f.call('BattleInfoReduce', {
+                base_time: String(f.time()),
+                uint64_dic: [enemy, pet],
+                battle_info: [
+                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: hp, dmg_inc_id: index, delta_sp: -100 } },
+                ],
+            })
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const life = (packets) =>
+            packets
+                .filter((p) => p.id === 10009)
+                .flatMap((p) => decode(p).infos)
+                .find((row) => row.uuid === pet)
+        const ack = (packets) =>
+            packets
+                .filter((p) => p.id === 10706)
+                .flatMap((p) => decode(p).battle_info)
+                .find((row) => row.hurt_info)?.hurt_info
+        const first = hit(2, -7)
+        const saved = f.state().combat.friendlyPets[pet]
+        assert.equal(saved.hp, saved.max_hp - 7)
+        near(f.total(pet), before - 1)
+        assert.equal(life(first).hp, saved.hp)
+        assert.equal(life(first).alive_state, 0)
+        assert.equal(life(first).sp, Math.floor(before - 1))
+        assert.equal(ack(first).cur_hp, saved.hp)
+        assert.equal(ack(first).tar_sp, Math.floor(before - 1))
+        assert.equal(ack(first).delta_sp, undefined)
+        const again = hit(2, -7)
+        assert.equal(ack(again).cur_hp, saved.hp)
+        near(f.total(pet), before - 1)
+        const spOnly = hit(3, undefined)
+        assert.equal(ack(spOnly).cur_hp, saved.hp)
+        assert.equal(ack(spOnly).tar_sp, Math.floor(before - 2))
+        assert.equal(ack(hit(3, undefined)).cur_hp, saved.hp)
+        near(f.total(pet), before - 2)
+        const down = hit(4, -saved.max_hp)
+        assert.equal(life(down).hp, 0)
+        assert.equal(life(down).alive_state, 1)
+        assert.equal(ack(down).cur_hp, 0)
+        near(f.total(pet), before - 3)
+    } finally {
+        f.close()
+    }
+})
 test('native hit sharing gives each alive ally one nonrecursive addition and applies each pets own gain modifiers', () => {
     const f = hitSpFixture('combat-hit-sp-share-current', { pets: true, heroIds: [199001, 108001, 108002] })
     try {
