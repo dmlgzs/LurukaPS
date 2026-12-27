@@ -235,6 +235,12 @@ test('current season enters both configured rooms and settles real deaths, one-t
             expected = abyssRoute(f.tables, f.request.challenge_list[0].dungeon_id).route
         assert.equal(run.map_id, expected.map_id)
         assert.equal(run.dungeon_id, 35120)
+        const entry = f.decode(packets, 'SCProtoAbyssLevelInfoUpdate')
+        assert.equal(entry.mode, 3)
+        assert.deepEqual(
+            entry.level_info,
+            f.decode(packets, 'SCProtoAbyssData').rotation_mode_info.find((x) => x.cur_level === f.level.id),
+        )
         assert.equal(f.decode(packets, 'SCProtoAbyssDungeonInfoSync').dungeon_id, 35120)
         assert(f.decode(packets, 'CSProtoSceneModeChange').mode > 0)
         assert(
@@ -260,6 +266,13 @@ test('current season enters both configured rooms and settles real deaths, one-t
         assert.equal(f.decode(last, 'CSProtoAbyssDungeonEndSync').last_dungeon, true)
         const won = structuredClone(f.state())
         assert.equal(won.abyss.rotation.levels[f.level.id].passed, true)
+        const delta = f.decode(last, 'SCProtoAbyssLevelInfoUpdate').level_info
+        assert.equal(delta.passed, true)
+        assert.equal(delta.star_num, won.abyss.rotation.levels[f.level.id].star_num)
+        assert.deepEqual(
+            delta.challenge_list.map((x) => x.win),
+            [true, true],
+        )
         const claimed = f.decode(f.call('AbyssGetPassReward', { mode: 3 }), 'CSProtoAbyssGetPassReward')
         assert.deepEqual(
             claimed.level_info.map((x) => x.cur_level),

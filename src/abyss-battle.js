@@ -5,7 +5,7 @@ import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssBattlePlan } from './abyss-battle-config.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { abyssModeRecord, abyssDungeonInfo } from './abyss-run.js'
-import { abyssDataSnapshot } from './abyss-data.js'
+import { abyssDataSnapshot, abyssLevelInfo } from './abyss-data.js'
 import { completedEnemyGroup } from './enemy-group-completion.js'
 import { heroBattleLimits } from './battle.js'
 import { friendlyPetSp } from './friendly-pet-state.js'
@@ -108,9 +108,7 @@ function saveAbyssProgress(c) {
     }
     c.push('SCProtoAbyssLevelInfoUpdate', {
         mode: run.mode,
-        level_info: abyssDataSnapshot(abyssTables(c.tables), s, c.now)[
-            ['newer', 'persistent', 'rotation'][run.mode - 1] + '_mode_info'
-        ].find((x) => x.cur_level === run.level_id),
+        level_info: abyssLevelInfo(abyssTables(c.tables), run.mode, run.level_id, saved.levels[run.level_id]),
     })
     return (passed && old.passed !== true) || stars > (old.star_num ?? 0)
 }

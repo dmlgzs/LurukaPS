@@ -1,7 +1,7 @@
 import { createAbyssRun, installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from '../abyss-run.js'
 import { acknowledgeAbyssSceneLoaded, ensureAbyssScene } from '../abyss-scene.js'
 import { abyssTables, abyssModeLevels } from '../abyss-catalog.js'
-import { abyssDataSnapshot } from '../abyss-data.js'
+import { abyssDataSnapshot, abyssLevelInfo } from '../abyss-data.js'
 import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle } from '../battle.js'
 import { ensure } from './common.js'
@@ -38,9 +38,12 @@ export function publishAbyssEntry(c) {
     publishAbyssMonsterBuffs(c)
     c.pushBefore('SCProtoAbyssLevelInfoUpdate', {
         mode: run.mode,
-        level_info: abyssDataSnapshot(tables, c.state, c.now)[
-            ['newer', 'persistent', 'rotation'][run.mode - 1] + '_mode_info'
-        ].find((x) => x.cur_level === run.level_id),
+        level_info: abyssLevelInfo(
+            tables,
+            run.mode,
+            run.level_id,
+            abyssLevelRecord(c.state, run.mode, run.level_id, run.rotation_id),
+        ),
     })
     worldSync({ ...c, push: c.pushBefore })
 }
@@ -130,9 +133,7 @@ export function registerAbyssChallenge(on) {
         }
         c.pushBefore('SCProtoAbyssLevelInfoUpdate', {
             mode: r.mode,
-            level_info: abyssDataSnapshot(tables, c.state, c.now)[
-                ['newer', 'persistent', 'rotation'][r.mode - 1] + '_mode_info'
-            ].find((x) => x.cur_level === level.id),
+            level_info: abyssLevelInfo(tables, r.mode, level.id, saved),
         })
         if (run) worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, true, { abyssExit })
         return {}

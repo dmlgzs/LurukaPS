@@ -8,6 +8,40 @@ const ids = (value) =>
         .split('|')
         .filter(Boolean)
         .map(Number)
+// 11456 sends one previously admitted level. Keep validation and wire fields
+// identical to 11450 without projecting unrelated modes and reward ledgers.
+export function abyssLevelInfo(tables, mode, id, old) {
+    const config = tables.find('abbys_level', id)
+    ensure(config?.mode === mode, 'Abyss level configuration unavailable', ErrorCode.AbyssInvalidLevel)
+    const star = old?.star_num ?? 0
+    ensure(
+        Number.isInteger(star) && star >= 0 && star <= config.star,
+        'Invalid saved abyss star count',
+        ErrorCode.GameConfig,
+    )
+    // The rotation UI uses inherited to choose a formation source.
+    // Empty room records are not victories or resumable checkpoints.
+    const preset = mode === 3 && !old?.challenge_list?.length && (!old?.passed || old.inherited === true)
+    const rooms = preset ? ids(config.dungeonId) : []
+    if (preset)
+        ensure(
+            rooms.length === config.team && rooms.every((room) => Number.isSafeInteger(room) && room > 0),
+            'Invalid abyss rotation room list',
+            ErrorCode.GameConfig,
+        )
+    return {
+        cur_level: id,
+        ...(mode === 3 ? { inherited: preset || old?.inherited === true } : {}),
+        challenge_list: preset
+            ? rooms.map((dungeon_id) => ({ dungeon_id, heros: [], win: false }))
+            : structuredClone(old?.challenge_list ?? []),
+        pass_level_reward_flag: old?.pass_level_reward_flag === true,
+        star_num: star,
+        passed: old?.passed === true,
+        task_tags_list: structuredClone(old?.task_tags_list ?? []),
+    }
+}
+
 export function abyssDataSnapshot(tables, state, now, policy) {
     const data = state.abyss ?? {},
         result = {}
@@ -28,38 +62,9 @@ export function abyssDataSnapshot(tables, state, now, policy) {
                     ? data.rotation
                     : {}
                 : (data.modes?.[mode] ?? {})
-        result[fields[mode - 1] + '_mode_info'] = levelIds.map((id) => {
-            const config = tables.find('abbys_level', id),
-                old = saved.levels?.[id]
-            ensure(config?.mode === mode, 'Abyss level configuration unavailable', ErrorCode.AbyssInvalidLevel)
-            const star = old?.star_num ?? 0
-            ensure(
-                Number.isInteger(star) && star >= 0 && star <= config.star,
-                'Invalid saved abyss star count',
-                ErrorCode.GameConfig,
-            )
-            // The rotation UI uses inherited to choose a formation source.
-            // Empty room records are not victories or resumable checkpoints.
-            const preset = mode === 3 && !old?.challenge_list?.length && (!old?.passed || old.inherited === true)
-            const rooms = preset ? ids(config.dungeonId) : []
-            if (preset)
-                ensure(
-                    rooms.length === config.team && rooms.every((room) => Number.isSafeInteger(room) && room > 0),
-                    'Invalid abyss rotation room list',
-                    ErrorCode.GameConfig,
-                )
-            return {
-                cur_level: id,
-                ...(mode === 3 ? { inherited: preset || old?.inherited === true } : {}),
-                challenge_list: preset
-                    ? rooms.map((dungeon_id) => ({ dungeon_id, heros: [], win: false }))
-                    : structuredClone(old?.challenge_list ?? []),
-                pass_level_reward_flag: old?.pass_level_reward_flag === true,
-                star_num: star,
-                passed: old?.passed === true,
-                task_tags_list: structuredClone(old?.task_tags_list ?? []),
-            }
-        })
+        result[fields[mode - 1] + '_mode_info'] = levelIds.map((id) =>
+            abyssLevelInfo(tables, mode, id, saved.levels?.[id]),
+        )
         const group = mode === 3 ? rotation?.reward : row.reward
         const rewards = active
             ? tables
