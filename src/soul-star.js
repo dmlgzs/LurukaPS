@@ -29,7 +29,9 @@ export function planSoulStar(tables, state, request) {
     )
     const guids = request.guids ?? [],
         items = request.cost_items ?? []
-    ensure(guids.length <= 100 && items.length <= 100, 'Too many soul refinement materials')
+    // ApplyStarUpSelectChange supplies four slots. Unlike level-up, star-up
+    // never folds multiple same-name soul GUIDs into a blue stack.
+    ensure(guids.length + items.length <= 4, 'Too many soul refinement material slots', ErrorCode.InvalidArgument)
     const materials = soulMaterials(state, guids)
     const consumed = new Set(),
         costs = new Map()
@@ -47,8 +49,13 @@ export function planSoulStar(tables, state, request) {
             'Invalid soul refinement material stars',
             ErrorCode.GameConfig,
         )
-        // Native GetSelectItemStarContribution uses the complete one-based
-        // advance value, so a previously refined copy contributes all its copies.
+        // A single upgraded donor can overshoot with confirmation, but once
+        // the preview reaches the cap the client cannot add another donor.
+        ensure(
+            target.advance + contribution < maximum,
+            'Soul refinement selection already reaches the cap',
+            ErrorCode.SoulEssenceStartMax,
+        )
         contribution += item.advance
         consumed.add(guid)
     }

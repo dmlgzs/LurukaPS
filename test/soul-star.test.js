@@ -191,6 +191,33 @@ test('current auto-star path with no configured special item aggregates actual s
     }
 })
 
+test('6050 rejects extra material slots or a donor selected after the cap, preserving the unused copies', () => {
+    const f = fixture('soul-star-selection-cap', 10032)
+    try {
+        const guids = f.store.transact(f.session.id, 0, (s) =>
+            grantRewards(tables, s, [{ itemtype: 9, itemid: f.id, itemnum: 5 }]).map((r) => Number(r.guid)),
+        )
+        f.call('SetLockSoulEssence', { guids, lock: false })
+        const send = (chosen) => f.call('RisingStarSoulEssence', { guid: f.targetGuid, guids: chosen })
+        const before = structuredClone(f.state())
+        assert.throws(() => send(guids), { code: ErrorCode.InvalidArgument })
+        assert.deepEqual(f.state(), before)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.player.soulessence_infos.soulessences.find((item) => item.guid === guids[0]).advance = 4
+        })
+        const promoted = structuredClone(f.state())
+        assert.throws(() => send(guids.slice(0, 2)), { code: ErrorCode.SoulEssenceStartMax })
+        assert.deepEqual(f.state(), promoted)
+        send([guids[0]])
+        assert.equal(f.target().advance, 5)
+        const remaining = f.state().player.soulessence_infos.soulessences.map((r) => r.guid)
+        assert(!remaining.includes(guids[0]))
+        assert(guids.slice(1).every((g) => remaining.includes(g)))
+    } finally {
+        f.store.close()
+    }
+})
+
 test('over-cap selections use the documented capped-consumption policy and never fabricate compensation', () => {
     const f = fixture('soul-star-overflow')
     try {
