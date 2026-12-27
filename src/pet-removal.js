@@ -43,10 +43,42 @@ function detachDuelPets(c, ids) {
         })
 }
 
+// A permanent removal ends the instance's recovery clock. Unequipping
+// must keep it paused for a later rebind. Copy only dictionaries with a hit.
+function detachBattlePets(state, ids) {
+    const combat = readDraftBranch(state, 'combat')
+    if (!combat) return
+    const withoutRemoved = (rows) => {
+        if (!rows) return
+        let next
+        for (const id of ids) {
+            if (!Object.hasOwn(rows, id)) continue
+            next ??= { ...rows }
+            delete next[id]
+        }
+        return next
+    }
+    for (const key of ['friendlyPets', 'entities', 'petSp', 'energyRemainders', 'energyNaturalRemainders']) {
+        const next = withoutRemoved(readDraftField(combat, key))
+        if (next) state.combat[key] = next
+    }
+    const cooldowns = readDraftField(combat, 'heroCooldowns')
+    if (!cooldowns) return
+    const actors = withoutRemoved(cooldowns.actors)
+    const pending = withoutRemoved(cooldowns.pending_charges)
+    if (actors || pending)
+        state.combat.heroCooldowns = {
+            ...cooldowns,
+            ...(actors && { actors }),
+            ...(pending && { pending_charges: pending }),
+        }
+}
+
 // Selection, spending and refunds remain specific to release, training or delivery.
 export function removeOwnedPets(c, ids) {
     const state = c.state
     detachDuelPets(c, ids)
+    detachBattlePets(state, ids)
     if (detachDisplayedPets(c, [...ids])) state.homeRevision = (state.homeRevision ?? 0) + 1
     state.pets = state.pets.filter((pet) => !ids.has(String(pet.guid)))
     for (const id of ids) {
