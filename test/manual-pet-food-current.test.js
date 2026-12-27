@@ -276,6 +276,15 @@ test('current ordinary wheel pet accepts one oversized meal with empty Rewards a
         const packets = call('UseItem', request),
             ack = packets.find((p) => p.id === protocol.byName.get('CSProtoUseItem').id)
         assert.deepEqual(protocol.decode(protocol.byName.get('CSProtoUseItem').rsp, ack.payload).rewards, [])
+        const profiles = packets.filter((p) => p.id === 6517)
+        assert.equal(profiles.length, 1)
+        const changed = protocol.decode(protocol.byId.get(6517).rsp, profiles[0].payload)
+        assert.deepEqual(
+            changed.pet_infos.pets.map((p) => [p.guid, p.satiety_val]),
+            [[guid, 100]],
+        )
+        assert(!packets.some((p) => [6547, 10006].includes(p.id)))
+        assert(packets.findIndex((p) => p.id === 5008) >= 0 && packets.indexOf(profiles[0]) < packets.indexOf(ack))
         assert.equal(state().pets.find((p) => p.guid === guid).satiety_val, 100)
         assert.equal(state().player.sbag_infos.items.find((row) => row.itemid === food.id).itemnum, 1)
         assert.equal(state().home.productionWork, undefined, 'feeding an idle pet does not invent a work ledger')

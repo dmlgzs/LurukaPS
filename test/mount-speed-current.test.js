@@ -88,6 +88,21 @@ test('active mount speed follows satiety, training and feeding without changing 
         assert.deepEqual(read(dash(), chick), { 35: 19249, 36: 23100 })
         const feed = f.call('UseItem', { itemid: 9002901, num: 1, args: ['1', chick] })
         assert.deepEqual(read(feed, chick), { 35: 38499, 36: 46200 })
+        const profiles = feed
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).pet_infos.pets)
+        assert.deepEqual(
+            profiles.map((p) => p.guid),
+            [chick],
+        )
+        const speedRows = feed
+            .filter((p) => p.id === 10006)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).heros)
+        assert.deepEqual(
+            speedRows.map((p) => [p.hero_guid, p.modules.map((m) => m.module_type)]),
+            [[chick, [6]]],
+        )
+        assert(!feed.some((p) => p.id === 6547))
         const leave = f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
         assert.deepEqual(read(leave, chick), { 35: 34999, 36: 42000 })
         assert.equal(f.state().pets.find((p) => p.guid === chick).speed, 10000)

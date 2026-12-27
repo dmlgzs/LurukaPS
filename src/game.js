@@ -31,7 +31,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
-import { heroView, petView, petByGuid, editedPetProfiles } from './roster-draft.js'
+import { heroView, petView, petByGuid, editedPetProfiles, hasPetDraft } from './roster-draft.js'
 import { homeTotemAttributes } from './home-totem.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
@@ -459,6 +459,7 @@ import { registerStory } from './handlers/story.js'
 import { registerTasks } from './handlers/tasks.js'
 import { registerProgression } from './handlers/progression.js'
 import { publishMountSpeed, syncBattle, syncHeroGrowthBattle } from './battle.js'
+import { mountSpeedBand } from './mount-speed.js'
 import { findActor } from './roster-index.js'
 import { upgradeSkillState } from './skills.js'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -3242,6 +3243,7 @@ export class Game {
                 const growth = context.petGrowth
                 const updatedPet = growth && findActor(roster, growth.guid)
                 const boxMove = context.petBoxMove
+                const fed = context.fedMount && petByGuid(state, context.fedMount.guid)
                 const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
                 // A handbook level may affect multiple actors, but only the
                 // trained pet's 6517 profile changes. Scope 10006 separately.
@@ -3259,8 +3261,8 @@ export class Game {
                     petIdsBefore().every((id, i) => roster[i].guid === id)
                 // Use the final sparse draft, including displaced workers and any
                 // automatic replacements. A changed battle source requires full sync.
-                const stationProfiles =
-                    stationRequests.has(e.name) &&
+                const workProfiles =
+                    (context.fedMount || stationRequests.has(e.name)) &&
                     (state.petRevision ?? 0) !== petRevision &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
@@ -3271,7 +3273,15 @@ export class Game {
                     state.world.mount === previousMount &&
                     heroView(state).length === heroCountBefore &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
-                    editedPetProfiles(state, onlyWorkChanged)
+                    (hasPetDraft(state)
+                        ? editedPetProfiles(state, onlyWorkChanged)
+                        : fed &&
+                            state.petRevision === petRevision + 1 &&
+                            (state.homeRevision || 0) === homeRevision &&
+                            petIdsBefore().length === roster.length &&
+                            petIdsBefore().every((id, i) => roster[i].guid === id)
+                          ? [fed]
+                          : undefined)
                 // A move or swap does not change combat stats or create pets.
                 // Use the final roster after observers, preserving its order.
                 const profileDelta = isolated
@@ -3280,7 +3290,7 @@ export class Game {
                         : [updatedPet]
                     : progressOnly
                       ? battlePets.pets
-                      : stationProfiles
+                      : workProfiles
                 const petSync = profileDelta
                     ? [
                           this.packet(
@@ -3342,7 +3352,7 @@ export class Game {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
-                } else if (petSync.length && !isolated && !stationProfiles)
+                } else if (petSync.length && !isolated && !workProfiles)
                     syncBattle({ ...context, push: context.pushBefore }, { unchangedBoxedPets: acquisition?.unchanged })
                 else if (context.heroGrowth) {
                     const update = { ...context, push: context.pushBefore }
@@ -3367,6 +3377,17 @@ export class Game {
                         group_mgrs: isHomeMap(this.tables, state) ? groups.map((m) => ({ ...m, src: 1 })) : groups,
                     })
                 }
+                // A meal can change the active mount's speed without any other
+                // combat attributes changing. A full refresh already includes it.
+                if (
+                    fed &&
+                    profileDelta &&
+                    state.world.status === 1 &&
+                    state.world.mount === fed.guid &&
+                    mountSpeedBand(this.tables, fed.config_id, context.fedMount.before) !==
+                        mountSpeedBand(this.tables, fed.config_id, fed.satiety_val)
+                )
+                    publishMountSpeed(context, fed)
                 // Full pet refreshes already include unmodified speeds. A
                 // plain leave, direct swap or scene cleanup may have no such refresh.
                 if (previousMount && previousMount !== '0' && previousMount !== state.world.mount && !petSync.length) {

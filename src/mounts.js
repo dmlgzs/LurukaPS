@@ -37,6 +37,14 @@ export function ownedMountSaddles(tables, state) {
 function permanentMountPet(pet) {
     return !pet.trail && !pet.trial && !pet.is_trial && !pet.abyss && pet.type !== 2
 }
+// The food page reads saved slots from SyncMountRouletteData, including
+// legacy workers. This does not admit the pet to ride or change its job.
+export function isWheelPet(tables, pet) {
+    const pos = pet.roulette_pos
+    return (
+        Number.isInteger(pos) && pos >= 1 && pos <= 8 && permanentMountPet(pet) && !!tables.find('mount', pet.config_id)
+    )
+}
 // The edit page resolves mount.unlock, not the pet's own configuration ID.
 // Check before transferring workers: a rejected selection must leave the job intact.
 export function requireWheelPet(tables, state, pet) {

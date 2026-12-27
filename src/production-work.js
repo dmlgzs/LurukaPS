@@ -408,7 +408,7 @@ function creditPetSatiety(state, guid, gain, cap, source) {
         'Invalid manual satiety recovery',
         ErrorCode.GameConfig,
     )
-    const pet = source === 'mount' ? petByGuid(state, guid) : petView(state).find((row) => String(row.guid) === guid)
+    const pet = petByGuid(state, guid)
     ensure(pet && uint(pet.satiety_val), 'Invalid manual satiety target', ErrorCode.PetSatietyInvalid)
     const ledger = state.home?.productionWork
     if (ledger !== undefined) validateLedger(ledger)
