@@ -2606,6 +2606,8 @@ export class Game {
                     id: session.id,
                     // Planned messages are compared before they are encoded.
                     protocol: syncPlan ? undefined : this.protocol,
+                    // Persisted arena formations use the codec even with planned replies.
+                    presetCodec: this.protocol,
                     stageProjection,
                     readProjection: (key) => projections?.get(key) ?? session.requestProjections?.get(key),
                     combatSnapshotsHandled: true,

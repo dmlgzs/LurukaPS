@@ -355,6 +355,15 @@ test('real11913 charges recommended and other costs, consumes one partner and pu
             state.pets.find((p) => p.guid === f.ids[0]).comprehension.find((row) => row.attr_id === 7).cur_exp = 37
         })
         const hero = f.state().player.heros_info.heros[0]
+        f.call('KiboDuelGroupChange', {
+            type: 6,
+            group: {
+                slot: 2,
+                duel_id: 2,
+                hero: hero.guid,
+                pet_guids: [{ id: f.ids[0] }, { id: f.ids[1] }, ...Array.from({ length: 6 }, () => ({ id: '0' }))],
+            },
+        })
         const worn = f.call('WearPet', { hero_guid: hero.guid, pet_guid: f.ids[0] }),
             rawLiveAttr = (packets, attr) => {
                 const frame = packets.find((packet) => packet.id === 10006),
@@ -373,6 +382,11 @@ test('real11913 charges recommended and other costs, consumes one partner and pu
             packets = f.train(),
             result = published(f, packets, f.ids[1]),
             after = f.state()
+        assert.deepEqual(
+            after.kiboDuelGroups[2].pet_guids.slice(0, 2).map((slot) => slot.id),
+            [f.ids[0], '0'],
+        )
+        assert(packets.some((packet) => packet.id === 10740))
         const cost = parseRewards(f.tables.find('pet_train_cost', 3).recommendAttributeCost)[0]
         assert(
             packets.every((packet) => packet.id === 11913 || f.protocol.byId.get(packet.id).rsp !== 'cs.Rewards'),

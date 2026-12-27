@@ -7,8 +7,7 @@ import { petRefundPlan, petReleaseRewards, releaseBonus } from '../pet-release.j
 import { batchReleaseColorRewards } from '../pet-release-colors.js'
 import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
-import { cancelRemovedMutationPet } from '../pet-mutation-state.js'
-import { detachDisplayedPets } from '../home-pet-show-state.js'
+import { removeOwnedPets } from '../pet-removal.js'
 import { petView, heroView } from '../roster-draft.js'
 import { readDraftBranch, readDraftField } from '../dirty-rows.js'
 
@@ -86,11 +85,7 @@ export function registerRelease(on, tables) {
         // account's first request; already recorded attainments remain intact.
         initializePetStarSoulProgress(tables, c.state)
         const granted = grantRewards(tables, c.state, [...rewards.values()])
-        if (detachDisplayedPets(c, r.pet_list)) c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
-        c.state.pets = c.state.pets.filter((p) => !ids.has(p.guid))
-        for (const id of ids) if (c.state.hatchAptitudeOrigins) delete c.state.hatchAptitudeOrigins[id]
-        for (const id of ids) cancelRemovedMutationPet(c.state, String(id), c.now)
-        c.state.petRevision = (c.state.petRevision || 0) + 1
+        removeOwnedPets(c, ids)
         ledger.lastTime = c.now
         c.state.releaseLedgers ??= {}
         c.state.releaseLedgers.pet = ledger
