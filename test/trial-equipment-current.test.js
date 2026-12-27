@@ -88,6 +88,39 @@ test('5988 and 10006 agree on cultivation trial rune levels without stacking the
     assert.deepEqual(snapshot, saved)
 })
 
+test('10006 shares soul rank and grade scans across trial loads and matches captured soul bonuses', () => {
+    const state = seedPlayer(tables, 1, 'trial-soul-effects')
+    let reads = 0
+    const measured = (name) =>
+        new Proxy(tables.get(name), {
+            get(rows, key) {
+                if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+                return rows[key]
+            },
+        })
+    const source = provider({
+        soulessence_rank: measured('soulessence_rank'),
+        soulessence_grade: measured('soulessence_grade'),
+    })
+    const hero = heroFor(tables.find('hero_interim', 30009))
+    const soul = () => projection(source, state, hero).modules.find((m) => m.module_type === 1).sub_modules[0]
+    const first = soul()
+    assert.deepEqual(Object.fromEntries(first.attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)])), {
+        1: 5340000,
+        3: 1220000,
+        5: 29600000,
+        2229: 224,
+    })
+    assert.deepEqual(
+        first.skills.skills.map((s) => [s.skill_id, s.skill_lv]),
+        [[1900570, 5]],
+    )
+    const cold = reads
+    assert.deepEqual(soul(), first)
+    assert.equal(reads, cold)
+    assert.equal(cold, tables.get('soulessence_rank').length + tables.get('soulessence_grade').length)
+})
+
 test('10006 trial 30009 reproduces the captured slots, two elemental bonuses and two active sets', () => {
     const hero = heroFor(tables.find('hero_interim', 30009))
     const state = seedPlayer(tables, 1, 'trial-ornament-slots')

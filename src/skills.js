@@ -1,4 +1,4 @@
-// CBT3 native: TDSoulessenceGradeTable.GetExclusiveSkillsByIdAndGrade
+import { soulGradeRows } from './soul-values.js'
 import { initialPetComprehension } from './pet-comprehension.js'
 export function isPetSignatureSkill(pet, skillId) {
     return (
@@ -6,13 +6,13 @@ export function isPetSignatureSkill(pet, skillId) {
         pet.inherent_skills.some((skill) => skill.skill_slot === 206 && skill.skill_id === skillId)
     )
 }
-// RVA 0x37C56D0 selects subSkillId=1 at the highest unlocked grade.
-// GetNormalSkillsByIdAndGrade RVA 0x37C5A60 handles the other sub-skill groups.
+// TDSoulessenceGradeTable groups the exclusive and normal skills by
+// subSkillId. All current exclusive rows use 1.
 export function soulSkillsAtGrade(tables, id, grade) {
     if (!Number.isInteger(grade) || grade < 0) throw Error('Invalid soul essence grade')
     const selected = new Map()
-    for (const row of tables.get('soulessence_grade')) {
-        if (row.soulessenceId !== id || row.grade > grade) continue
+    for (const row of soulGradeRows(tables, id)) {
+        if (row.grade > grade) continue
         const old = selected.get(row.subSkillId)
         if (!old || old.grade < row.grade) selected.set(row.subSkillId, row)
     }

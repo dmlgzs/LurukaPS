@@ -17,7 +17,7 @@ import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
 import { soulSkillsAtGrade } from './skills.js'
 import { heroGradeEffects } from './hero-grade.js'
-import { soulEssenceValue } from './soul-values.js'
+import { soulEssenceValue, soulRankRows } from './soul-values.js'
 import { petHandbookAttributes, preparePetHandbook } from './pet-handbook.js'
 import { currentHeroAvailable } from './hero-compatibility.js'
 import { actorTotemAttributes, homeTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
@@ -308,7 +308,7 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
         const cfg = requireRow(tables, 'soulessence', soul.id)
         const value = soulEssenceValue(tables, cfg, soul.lv)
         if (!value) throw Error(`Missing soul essence attributes ${soul.id}:${soul.lv}`)
-        const rank = tables.get('soulessence_rank').find((r) => r.relatedId === soul.id && r.rank === soul.rank)
+        const rank = soulRankRows(tables, soul.id).find((r) => r.rank === soul.rank)
         if (!rank) throw Error(`Missing soul essence rank ${soul.id}:${soul.rank}`)
         for (const field of [value.baseAttribute, rank.rankUpAttributeAll])
             for (const [id, n] of pairs(field))

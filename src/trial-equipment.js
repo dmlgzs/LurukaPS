@@ -1,7 +1,7 @@
 import trialPolicy from '../configs/trial-equipment-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { soulEssenceValue } from './soul-values.js'
+import { soulEssenceValue, soulGradeRows, soulRankRows } from './soul-values.js'
 import { ornamentBaseRows } from './ornament-values.js'
 import { ornamentEntryEffects } from './ornament-entry-effects.js'
 export function trialSoulEssence(tables, interim) {
@@ -22,12 +22,9 @@ export function trialSoulEssence(tables, interim) {
     )
     // Interim triples have no breakthrough rank. Use the first table rank whose
     // level limit permits the configured level; keep this compatibility choice documented.
-    const rank = tables
-        .get('soulessence_rank')
-        .filter((r) => r.relatedId === id && r.rankLevelLimit >= level)
-        .sort((a, b) => a.rank - b.rank)[0]
+    const rank = soulRankRows(tables, id).find((r) => r.rankLevelLimit >= level)
     ensure(
-        rank && tables.get('soulessence_grade').some((r) => r.soulessenceId === id && r.grade === grade),
+        rank && soulGradeRows(tables, id).some((r) => r.grade === grade),
         'Trial soul essence rank or grade unavailable',
         ErrorCode.GameConfig,
     )

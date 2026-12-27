@@ -1,4 +1,5 @@
 import { soulMaterials } from './soul-materials.js'
+import { soulGradeRows } from './soul-values.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -84,7 +85,7 @@ export function planSoulStar(tables, state, request) {
     )
     const advance = Math.min(maximum, target.advance + contribution)
     ensure(
-        tables.get('soulessence_grade').some((row) => row.soulessenceId === target.id && row.grade === advance - 1),
+        soulGradeRows(tables, target.id).some((row) => row.grade === advance - 1),
         'Soul refinement skill tier unavailable',
         ErrorCode.GameConfig,
     )

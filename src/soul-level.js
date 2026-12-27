@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { soulRankRows } from './soul-values.js'
 
 const curves = new WeakMap()
 export function soulExperienceCurve(tables, rarity) {
@@ -24,20 +25,8 @@ export function soulExperienceCurve(tables, rarity) {
     return index.get(rarity)
 }
 
-const rankGroups = new WeakMap()
 function rankCurve(tables, id) {
-    const source = tables.get('soulessence_rank')
-    let groups = rankGroups.get(source)
-    if (!groups) {
-        groups = new Map()
-        for (const row of source) {
-            if (!groups.has(row.relatedId)) groups.set(row.relatedId, [])
-            groups.get(row.relatedId).push(row)
-        }
-        for (const rows of groups.values()) rows.sort((a, b) => a.rank - b.rank)
-        rankGroups.set(source, groups)
-    }
-    const rows = groups.get(id)
+    const rows = soulRankRows(tables, id)
     ensure(rows?.length, 'Soul rank configuration unavailable', ErrorCode.SoulEssenceHadNotRank)
     ensure(
         rows.every(

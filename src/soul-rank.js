@@ -1,5 +1,6 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { soulRankRows } from './soul-values.js'
 
 export function nextSoulRank(tables, state, item) {
     ensure(!item.zombie, 'Preview soul essence cannot advance', ErrorCode.SoulEssenceCantRankUp)
@@ -13,10 +14,7 @@ export function nextSoulRank(tables, state, item) {
         'Invalid saved soul essence rank',
         ErrorCode.GameConfig,
     )
-    const ranks = tables
-        .get('soulessence_rank')
-        .filter((r) => r.relatedId === item.id)
-        .sort((a, b) => a.rank - b.rank)
+    const ranks = soulRankRows(tables, item.id)
     ensure(
         ranks.length && ranks.every((r, i) => r.rank === i + 1),
         'Soul essence rank configuration unavailable or ambiguous',
