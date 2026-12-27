@@ -73,7 +73,8 @@ test('9700 returns every actual table pool and guarantee counter without grantin
         f.reload()
         const restored = f.response('GachaData').gacha_pools.find((entry) => entry.gacha_pool.pool_id === id)
         assert.equal(restored.gacha_pool.pool_draw_count, 19)
-        assert.equal(restored.gacha_pool.received_stage_count, 1)
+        assert.equal(f.state().gacha.pools[id].gacha_pool.received_stage_count, 1)
+        assert.equal(restored.gacha_pool.received_stage_count, 10)
         assert.equal(restored.pity[0].pity_count, 7)
         assert.deepEqual(
             f.response('GachaData').gacha_pools.find((entry) => entry.gacha_pool.pool_id === id),

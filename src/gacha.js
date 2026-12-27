@@ -21,6 +21,7 @@ export function selfChooseEarned(drawCount, config) {
 }
 export class GachaCatalog {
     constructor(tables) {
+        this.tables = tables
         this.pools = tableIndex(tables, 'gacha', 'gachaId')
         this.types = tableIndex(tables, 'gacha_type', 'id')
         this.guarantees = tableIndex(tables, 'gacha_guarantee', 'guaranteeId')
@@ -82,6 +83,22 @@ export class GachaCatalog {
         )
         return entry
     }
+    // Storage and the claim handler use stepStage. The UI compares the
+    // wire field with stepCount (draws), both on login and after a claim.
+    receivedStageDraws(group, stage) {
+        if (!group || !stage) return 0
+        if (!this.stageDraws) {
+            const counts = new Map()
+            for (const row of this.tables.get('gacha_step')) {
+                const key = row.stepId + ':' + row.stepStage
+                counts.set(key, counts.has(key) ? null : row.stepCount)
+            }
+            this.stageDraws = counts
+        }
+        const draws = this.stageDraws.get(group + ':' + stage)
+        ensure(uint(draws) && draws > 0, 'Gacha stage receipt has no unique threshold', ErrorCode.GameConfig)
+        return draws
+    }
     snapshot(state, id) {
         const row = this.configuration(id),
             entry = this.state(state, row),
@@ -129,6 +146,7 @@ export class GachaCatalog {
         return {
             gacha_pool: {
                 ...pool,
+                received_stage_count: this.receivedStageDraws(row.stepId, pool.received_stage_count),
                 // 只有配置了自选的卡池才下发已领次数，其余卡池保持原有字段。
                 ...(row.selfChoose > 0 ? { received_self_choose_count: selfChooseClaimed(pool) } : {}),
                 triggered_special_rules: [...pool.triggered_special_rules],

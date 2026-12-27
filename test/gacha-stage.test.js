@@ -34,7 +34,20 @@ test('9702 grants only achieved unclaimed table stages, synchronizes currency be
             first = decode(packets)
         assert.equal(first.rewards.src, 139)
         assert.equal(first.rewards.rewards[0].itemnum, 150)
-        assert.equal(first.gachaPool.received_stage_count, 1)
+        assert.equal(state().gacha.pools[1001].gacha_pool.received_stage_count, 1)
+        assert.equal(first.gachaPool.received_stage_count, 10)
+        const canClaim = (pool) =>
+            tables
+                .get('gacha_step')
+                .some(
+                    (r) =>
+                        r.stepId === 1 &&
+                        r.stepCount > pool.received_stage_count &&
+                        r.stepCount <= pool.pool_draw_count,
+                )
+        assert(!canClaim(first.gachaPool))
+        const sameType = state().gacha.pools[1002].gacha_pool
+        assert.equal(sameType.received_stage_count, 0)
         assert.equal(state().player.basic_info.diamond, beforeDiamond + 150)
         assert.ok(packets.slice(0, -1).some((p) => p.id === protocol.byName.get('CSProtoSyncPlayerData').id))
         assert.deepEqual(decode(claim()).rewards.rewards, [])
@@ -50,7 +63,10 @@ test('9702 grants only achieved unclaimed table stages, synchronizes currency be
         assert.throws(claim, (error) => error.code === ErrorCode.GameConfig)
         assert.deepEqual(state(), before)
         row.reward = original
-        assert.equal(decode(claim()).gachaPool.received_stage_count, 10)
+        const final = decode(claim()).gachaPool
+        assert.equal(state().gacha.pools[1001].gacha_pool.received_stage_count, 10)
+        assert.equal(final.received_stage_count, 100)
+        assert(!canClaim(final))
         assert.equal(state().player.basic_info.diamond, beforeDiamond + 1500)
         assert.deepEqual(decode(claim()).rewards.rewards, [])
         assert.throws(
