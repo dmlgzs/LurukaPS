@@ -1,12 +1,15 @@
-import { heroView } from './roster-draft.js'
+import { ornamentLevelReturn, ornamentMaterial, selectedOrnaments, wornOrnamentGuids } from './ornament-materials.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
 import { ornamentEntryEffects } from './ornament-entry-effects.js'
 
 export function ornamentStarPlan(tables, state, request) {
-    const target = state.ornaments?.find((item) => item.guid === request.target_guid)
-    ensure(target, 'Ornament not owned', ErrorCode.OrnamentNotExist)
+    const ids = request.material_guids ?? []
+    const selected = new Set(ids)
+    const owned = selectedOrnaments(state, new Set([...selected, request.target_guid]))
+    const target = owned.get(request.target_guid)
+    ensure(target && !target.trial && !target.trail, 'Ornament not owned', ErrorCode.OrnamentNotExist)
     const config = tables.find('accessory', target.id)
     ensure(config, 'Ornament configuration unavailable', ErrorCode.OrnamentConfFail)
     const grade = target.grade === undefined ? 0 : target.grade
@@ -26,20 +29,13 @@ export function ornamentStarPlan(tables, state, request) {
         'Ornament next star configuration unavailable',
         ErrorCode.GameConfig,
     )
-    const ids = request.material_guids ?? []
     ensure(
-        ids.length === next[0].count && new Set(ids).size === ids.length && !ids.includes(target.guid),
+        ids.length === next[0].count && selected.size === ids.length && !selected.has(target.guid),
         'Invalid ornament star materials',
     )
+    const worn = wornOrnamentGuids(state)
     const materials = ids.map((guid) => {
-        const item = state.ornaments.find((item) => item.guid === guid)
-        ensure(item, 'Ornament material not owned', ErrorCode.OrnamentNotExist)
-        ensure(!item.lock, 'Ornament material is locked', ErrorCode.LockOrnament)
-        ensure(
-            (!item.wear_hero || item.wear_hero === '0') && !heroView(state).some((hero) => hero.oguid?.includes(guid)),
-            'Ornament material is equipped',
-            ErrorCode.EquipOrnament,
-        )
+        const item = ornamentMaterial(owned, worn, guid)
         ensure(item.id === target.id, 'Ornament material must be the same item')
         const materialGrade = item.grade === undefined ? 0 : item.grade
         ensure(
@@ -48,17 +44,9 @@ export function ornamentStarPlan(tables, state, request) {
             ErrorCode.GameConfig,
         )
         ensure(materialGrade === 0, 'Upgraded ornament cannot be a star material', ErrorCode.OrnamentUpgradeFail)
-        const level = item.lv === undefined ? 0 : item.lv
-        ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid material ornament level', ErrorCode.GameConfig)
         return item
     })
-    const rewards = materials.flatMap((item) => {
-        const row = tables
-            .get('accessory_level')
-            .find((row) => row.accessoryId === item.id && row.level === (item.lv === undefined ? 0 : item.lv))
-        ensure(row, 'Ornament material return configuration unavailable', ErrorCode.AccessoryLevelUpConfFail)
-        return parseRewards(row.return_item)
-    })
+    const rewards = materials.flatMap((item) => ornamentLevelReturn(tables, item, ErrorCode.AccessoryLevelUpConfFail))
     ensure(
         rewards.every((item) => [3, 10].includes(item.itemtype)),
         'Ornament star return category not implemented',
@@ -71,5 +59,5 @@ export function ornamentStarPlan(tables, state, request) {
         ErrorCode.FunctionClosed,
     )
     ornamentEntryEffects(tables, [{ ...target, grade: next[0].grade }])
-    return { target, grade: next[0].grade, consumed: new Set(ids), costs, rewards }
+    return { target, grade: next[0].grade, consumed: selected, costs, rewards }
 }

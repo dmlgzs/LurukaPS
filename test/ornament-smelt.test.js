@@ -149,6 +149,18 @@ test('10205 accepts the actual omitted-building request, returns strengthened an
     }
 })
 
+test('10205 refuses a selected GUID shared by locked and unlocked equipment', () => {
+    const f = fixture('smelt-ambiguous')
+    try {
+        const state = structuredClone(f.state())
+        const item = state.ornaments[0]
+        state.ornaments.unshift({ ...item, lock: true })
+        assert.throws(() => ornamentSmeltPlan(f.tables, state, [item.guid]), { code: ErrorCode.GameConfig })
+    } finally {
+        f.store.close()
+    }
+})
+
 test('batch validation protects ownership, locks, both wear references and structural state atomically', () => {
     const f = fixture('smelt-invalid')
     try {
@@ -190,6 +202,11 @@ test('batch validation protects ownership, locks, both wear references and struc
 test('current bag limit allows 500 real instances and rejects 501 without removing or granting anything', () => {
     const f = fixture('smelt-500', 501)
     try {
+        // The current base drop is 5 x 353007. Only the level refund gives
+        // gold, so use 250 pairs of level 5 (8000) and level 6 (12000).
+        f.store.transact(f.session.id, 0, (state) => {
+            for (let i = 0; i < 500; i++) state.ornaments[i].lv = 5 + (i % 2)
+        })
         const before = structuredClone(f.state()),
             ids = before.ornaments.map((i) => i.guid)
         assert.throws(
@@ -201,6 +218,7 @@ test('current bag limit allows 500 real instances and rejects 501 without removi
         assert.equal(f.state().ornaments.length, 1)
         assert.equal(f.state().ornaments[0].guid, ids[500])
         assert.equal(f.state().player.basic_info.gold, before.player.basic_info.gold + 5000000)
+        assert.equal(count(f.state(), 353007), count(before, 353007) + 2500)
     } finally {
         f.store.close()
     }

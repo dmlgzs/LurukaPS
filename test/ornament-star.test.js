@@ -8,6 +8,7 @@ import { ornamentAttributes, ornamentSkills } from '../src/hero-equipment.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { nextOrnamentLevel } from '../src/ornament-upgrade.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { syncCurrencyMirrors } from '../src/currency.js'
 
 function fixture(name) {
     const f = ornamentFixture(name)
@@ -15,6 +16,7 @@ function fixture(name) {
         s.ornaments = []
         createCustomOrnaments(f.tables, s, 50052, 17, () => 0) // Current zero-star rarity-4 recipe, 1460111.
         s.player.basic_info.gold = 2000000
+        syncCurrencyMirrors(s.player)
     })
     return f
 }
@@ -74,6 +76,24 @@ test('all 143 current templates can plan each configured star and resolve their 
     }
 })
 
+test('6034 rejects ambiguous donors and conflicting level refunds before spending', () => {
+    const f = fixture('ornament-star-ambiguous')
+    try {
+        const [target, donor] = f.state().ornaments
+        const request = { target_guid: target.guid, material_guids: [donor.guid] }
+        const state = structuredClone(f.state())
+        state.ornaments.push({ ...donor, lock: true })
+        assert.throws(() => ornamentStarPlan(f.tables, state, request), { code: ErrorCode.GameConfig })
+        const row = f.tables.get('accessory_level').find((r) => r.accessoryId === donor.id && r.level === 0)
+        const conflicting = Object.create(f.tables)
+        conflicting.get = (name) =>
+            name === 'accessory_level' ? [...f.tables.get(name), { ...row, return_item: '10#2#1' }] : f.tables.get(name)
+        assert.throws(() => ornamentStarPlan(conflicting, f.state(), request), { code: ErrorCode.GameConfig })
+    } finally {
+        f.store.close()
+    }
+})
+
 test('6034 consumes the selected instance, refunds its configured cumulative strengthening return and updates worn stats before ACK', () => {
     const f = fixture('ornament-star-refund')
     try {
@@ -113,7 +133,9 @@ test('6034 consumes the selected instance, refunds its configured cumulative str
         const oldEffect = ornamentEntryEffects(f.tables, [saved])
         for (const [id, value] of effect.attrs)
             assert.equal((attrs.get(id) ?? 0) - (oldAttrs.get(id) ?? 0), value - (oldEffect.attrs.get(id) ?? 0))
-        assert.equal(effect.attrs.get(229), 30 * 10000)
+        // Current skill_entry 1007 level 1 uses the flat bonus 2229#30.
+        assert.equal(effect.attrs.get(2229), 30)
+        assert.equal(effect.attrs.has(229), false)
         const ack = packets.findIndex((p) => p.id === 6034)
         const updates = packets
             .slice(0, ack)
@@ -196,6 +218,7 @@ test('invalid donors and insufficient resources reject atomically with the nativ
             f.store.transact(f.session.id, 0, (s) => {
                 Object.assign(s, structuredClone(base))
                 c.mutate(s)
+                syncCurrencyMirrors(s.player)
             })
             const before = structuredClone(f.state())
             assert.throws(
