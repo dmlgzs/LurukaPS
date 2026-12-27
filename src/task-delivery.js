@@ -176,7 +176,7 @@ export function submitTaskItems(c, condition, context, items) {
                   : BigInt(c.state.player.attr_infos.attrs.find((a) => a.attr_id === id)?.attr_val || 0)
         ensure(BigInt(value) >= BigInt(n), 'Insufficient task currency')
     }
-    const changed = costs.size ? spend(c.state, costs, 0, c.now) : []
+    if (costs.size) spend(c.state, costs, 0, c.now)
     for (const [id, n] of taskCosts) changeTaskItem(c.tables, c.state, id, -n)
     for (const [id, n] of wallet) {
         if (id === 1) c.state.player.basic_info.diamond -= n
@@ -187,7 +187,7 @@ export function submitTaskItems(c, condition, context, items) {
         }
         observeCurrencySpend(c.state, id, n)
     }
-    syncCurrencyMirrors(c.state.player)
+    if (wallet.length) syncCurrencyMirrors(c.state.player)
     consumeResources()
     for (const [id, n] of amounts) record[id] = (record[id] || 0) + n
     c.state.taskDeliveries[key] = record
@@ -196,9 +196,5 @@ export function submitTaskItems(c, condition, context, items) {
         c.state.taskInstanceDeliveries ??= {}
         ;(c.state.taskInstanceDeliveries[key] ??= []).push(receipt)
     }
-    c.push('CSProtoSyncPlayerData', {
-        basic_info: c.state.player.basic_info,
-        attr_infos: c.state.player.attr_infos,
-        sbag_infos: { items: changed },
-    })
+    // Game publishes the committed bag and wallet deltas before the reply.
 }

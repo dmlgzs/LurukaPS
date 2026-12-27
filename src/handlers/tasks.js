@@ -20,6 +20,7 @@ import { advanceStoryCampaignTask } from './story-campaign.js'
 import { commitTaskCompletion } from '../task-completion.js'
 import { skippedTaskReplay } from '../task-dungeon-skip-receipts.js'
 import { taskStepRows } from '../task-step-rows.js'
+import { currentTaskAvailable } from '../task-compatibility.js'
 import {
     TaskGraphs,
     activeTask,
@@ -33,6 +34,7 @@ import {
     taskUnlocked,
     acceptTask,
     taskSnapshot,
+    taskVisibleAtLevel,
     advancePetChoiceBranch,
     deferTaskSyncUntilAfterStories,
     canRecoverClearedDungeonNode,
@@ -307,19 +309,20 @@ export function registerTasks(register, tables) {
                     return {}
                 }
             }
-            const { node, config } = current(c, r)
+            const { task, node } = current(c, r)
             ensure(node.client_before, 'Task node pre-action not acknowledged')
-            const conditions = nodeConditions(config),
-                index = r.node_index ?? 0
-            ensure(
-                Number.isInteger(index) && index >= 0 && index < conditions.length,
-                'Invalid submission condition index',
+            const context = { taskId: r.task_id, nodeId: r.node_id, index: submittedIndex }
+            const condition = submittedConditions[submittedIndex]
+            submitTaskItems(c, condition, context, r.items)
+            node.node_values[submittedIndex] = conditionValue(condition, c.state, context)
+            // 9853 merges individual tasks. The transaction independently sends
+            // inventory, task-item changes and other goals affected by the cost.
+            if (
+                c.state.pendingTaskStorySync?.task_id !== task.task_id &&
+                currentTaskAvailable(tables, task.task_id) &&
+                taskVisibleAtLevel(tables, c.state, task)
             )
-            ensure(conditions[index].conditionId === conditionId, 'Wrong task submission protocol')
-            const context = { taskId: r.task_id, nodeId: r.node_id, index }
-            submitTaskItems(c, conditions[index], context, r.items)
-            node.node_values[index] = conditionValue(conditions[index], c.state, context)
-            sync(c)
+                c.push('CSProtoTaskSync', { tasks: [task] })
             return {}
         })
     on('TaskClientBefore', (c, r) => {

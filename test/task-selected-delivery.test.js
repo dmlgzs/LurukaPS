@@ -64,6 +64,23 @@ test('real quest206022 accepts one configured choice, consumes it once and syncs
         assert.throws(() => f.call('TaskSubmitItem', f.request([[9002901, 1]])), /protocol/)
         assert.deepEqual(f.state(), before)
         const packets = f.call('TaskSubmitItemChoose', f.request([[9002901, 1]]))
+        const decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
+        const inventory = packets
+            .filter((p) => p.id === 5008)
+            .map(decode)
+            .filter((row) => row.sbag_infos)
+        assert.equal(inventory.length, 1)
+        assert.equal(inventory[0].sbag_infos.items.find((row) => row.itemid === 9002901).itemnum, 7)
+        const update = packets
+            .filter((p) => p.id === 9853)
+            .map(decode)
+            .find((row) => row.tasks.some((task) => task.task_id === 206022))
+        assert.deepEqual(
+            update.tasks.map((task) => task.task_id),
+            [206022],
+        )
+        assert.deepEqual(update.tasks[0].nodes[0].node_values, [1])
+        assert.equal(update.next_main_id, undefined)
         assert.equal(f.state().player.sbag_infos.items[0].itemnum, 7)
         assert.equal(f.task().nodes[0].node_values[0], 1)
         assert(

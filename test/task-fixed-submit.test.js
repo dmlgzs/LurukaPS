@@ -61,6 +61,15 @@ test('actual empty9854 request consumes only the configured three fruits and rem
             '70038f920d5f8363541772f3331da07d675db23bd7db36b9fbf91f0281bd6ade',
         )
         const packets = f.call('TaskSubmitItem', request)
+        const inventoryDelta = packets
+            .filter((packet) => packet.id === 5008)
+            .map((packet) => p.decode(p.byId.get(5008).rsp, packet.payload))
+            .filter((row) => row.sbag_infos)
+        assert.equal(inventoryDelta.length, 1)
+        assert.deepEqual(
+            inventoryDelta[0].sbag_infos.items.map((row) => row.itemnum),
+            [29, 5, 0],
+        )
         let s = f.state()
         assert.deepEqual(
             s.player.sbag_infos.items.map((i) => i.itemnum),
