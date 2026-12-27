@@ -1,6 +1,6 @@
 import { ErrorCode } from '../error-codes.js'
 import { ensure, hero } from './common.js'
-import { ensureHome, homePayload } from '../home.js'
+import { ensureHome } from '../home.js'
 import {
     homeMapId,
     dormBuilding,
@@ -58,7 +58,7 @@ function enter(c, build, actor) {
     }
     // HomeDormStore's 6217 handler sets the GUID used by OnInitDorm. It must
     // be bound before the destination scene creates its role/furniture.
-    c.pushBefore('CSProtoHomeSync', homePayload(c.tables, c.state))
+    c.dormEntry = true
     c.pushBefore('SCProtoHomeHeroStoryInfoNtf', dormTopics(c.tables, c.state, c.now))
     c.pushBefore('SCProtoHomeDormReEnterNtf', { hero_id: actor.guid })
     changeHomeScene(c, position)

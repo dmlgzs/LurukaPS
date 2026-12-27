@@ -3423,14 +3423,17 @@ export class Game {
                             technologyFirstOpenSync(this.tables, state, context.openedTechnologyId),
                         ),
                     )
-                else if ((state.homeRevision || 0) !== homeRevision)
-                    homeSync.push(
-                        this.packet('CSProtoHomeSync', {
-                            ...homePayload(this.tables, state),
-                            del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
-                            del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
-                        }),
-                    )
+                else if (context.dormEntry || (state.homeRevision || 0) !== homeRevision) {
+                    // Both a visit and a live style change need the final home
+                    // snapshot before 6215/6217. Build it once, including deletions.
+                    const packet = this.packet('CSProtoHomeSync', {
+                        ...homePayload(this.tables, state),
+                        del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
+                        del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
+                    })
+                    if (context.dormEntry) before.unshift(packet)
+                    else homeSync.push(packet)
+                }
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}

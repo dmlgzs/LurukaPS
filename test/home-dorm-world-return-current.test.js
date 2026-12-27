@@ -82,6 +82,11 @@ test('6101 home, 6212 visit, 6209 style, 6213 leave and 9135 return preserve per
             name,
         )
         if (name === 'HomeDormEnter' || name === 'ChangeHeroBackGround') {
+            const homes = frames.filter((p) => p.id === 6102)
+            assert.equal(homes.length, 1, name)
+            assert(frames.indexOf(homes[0]) < frames.findIndex((p) => p.id === 6215))
+            const background = packets(6102)[0].dorm.hero_back_ground.find((r) => r.hero_id === hero)
+            if (name === 'ChangeHeroBackGround') assert.equal(background?.itemid, 10101001)
             assert.equal(packets(6217)[0].hero_id, hero)
             assert(frames.findIndex((p) => p.id === 6217) < frames.findIndex((p) => p.id === 9103))
         }
