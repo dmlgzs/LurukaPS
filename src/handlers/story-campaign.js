@@ -44,7 +44,7 @@ import { playableSnapshot } from './playable-lifecycle.js'
 import { skipTaskDungeon } from '../task-dungeon-skip.js'
 import { finishStoryClock } from '../world-campaign-clock.js'
 import { startStoryWaves, expireStoryWaves, storyWaveLimit } from '../story-wave-timeout.js'
-import { soloFormationDefeated } from '../current-dungeon-failure.js'
+import { soloFormationDefeated, storyProtectionDefeated } from '../current-dungeon-failure.js'
 
 export function syncStoryCampaignEnemies(c) {
     const run = c.state.storyCampaign
@@ -109,9 +109,9 @@ export function expireStoryWaveRequest(c) {
     return true
 }
 
-export function settleStoryCampaignDefeat(c, fallen) {
+export function settleStoryCampaignDefeat(c, { fallen, deaths }) {
     const run = c.state.storyCampaign
-    if (!soloFormationDefeated(c, run, fallen)) return false
+    if (!(deaths ? storyProtectionDefeated(c, run, deaths) : soloFormationDefeated(c, run, fallen))) return false
     // A final clear may still be waiting for the client's 9507 or 9503.
     if (run.task_ids?.length ? storySceneDefeated(c.tables, c.state) : completedCampaignRoute(run)) return false
     run.status = 4

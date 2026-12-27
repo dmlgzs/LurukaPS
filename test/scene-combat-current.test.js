@@ -317,6 +317,99 @@ test('actual cultivation entry/start admits its configured wave and reprojects d
     }
 })
 
+test('2905 only the active protection target can fail the tower defense and retry restores it', (t) => {
+    const f = fixture('current-protection-target')
+    t.after(() => f.store.close())
+    enterStory(f, 218)
+    f.call('MultiCampaignPlayerLoaded')
+    const s = f.state()
+    const guardian = Object.values(s.combat.entities).find((e) => e.config_id === 310776)
+    const ally = Object.values(s.combat.entities).find(
+        (e) => e.config_id !== 310776 && f.tables.find('enemy_pack', e.pack_id)?.ECampType === 2,
+    )
+    assert(guardian && ally)
+    hit(f, ally.uuid, -ally.hp)
+    assert.equal(f.state().storyCampaign.status, 2)
+    hit(f, guardian.uuid, 1 - guardian.hp)
+    assert.equal(f.state().combat.entities[guardian.uuid].hp, 1)
+    assert.equal(f.state().storyCampaign.status, 2)
+    const frames = hit(f, guardian.uuid, -1)
+    const failed = f.state()
+    assert.equal(failed.combat.entities[guardian.uuid].hp, 0)
+    assert.equal(failed.storyCampaign.status, 4)
+    assert.equal(failed.storyCampaignClears?.[10070], undefined)
+    assert.equal(failed.player.basic_info.exp, s.player.basic_info.exp)
+    assert(!failed.storyCampaign.rewards?.length)
+    assert.equal(frames.filter((p) => p.id === 9505).length, 1)
+    const info = f.protocol.decode(f.protocol.byId.get(9505).rsp, frames.find((p) => p.id === 9505).payload)
+    assert.equal(info.status, 4)
+    assert.equal(info.star, 0)
+    f.call('CampaignRestart')
+    assert.equal(f.state().storyCampaign.status, 2)
+    assert.equal(f.state().combat.entities[guardian.uuid].hp, guardian.hp)
+})
+
+test('10020 local failure expression accepts the current task scene protection death', (t) => {
+    const f = fixture('current-task-protected')
+    t.after(() => f.store.close())
+    enterStory(f, 201)
+    f.call('MultiCampaignPlayerLoaded')
+    const s = f.state()
+    const target = Object.values(s.combat.entities).find((e) => e.config_id === 310776)
+    assert.equal(s.storyCampaign.dungeon_id, 10020)
+    hit(f, target.uuid, -target.hp)
+    assert.equal(f.state().storyCampaign.status, 4)
+    assert.equal(f.state().storyCampaignClears?.[10020], undefined)
+    assert.deepEqual(f.state().storyCampaign.completed_scenes, [])
+})
+
+test('2905 same report destroys the protected target and final wave without issuing victory', (t) => {
+    const f = fixture('current-protection-same-report')
+    t.after(() => f.store.close())
+    enterStory(f, 218)
+    f.call('MultiCampaignPlayerLoaded')
+    const before = f.state(),
+        guardian = Object.values(before.combat.entities).find((e) => e.config_id === 310776)
+    let nextDamage = 0
+    const wave = (objectId, withTarget = false) => {
+        const s = f.state(),
+            victims = s.worldObjects['6230:' + objectId].expand_data.battle_group.monsters.slice()
+        assert.equal(victims.length, 6)
+        const source = s.player.heros_info.heros.find((h) => h.type === 1).guid
+        const last = victims.length
+        if (withTarget) victims.push({ uid: guardian.uuid, hp: guardian.hp })
+        f.advance()
+        return f.call('BattleInfoReduce', {
+            base_time: String(f.now() * 1000),
+            uint64_dic: [source, ...victims.map((e) => e.uid)],
+            battle_info: victims.map((v, i) => ({
+                hurt_info: {
+                    from_id: i === last ? String(last + 1) : '1',
+                    tar_id: String(i + 2),
+                    hp_change: -v.hp,
+                    dmg_inc_id: ++nextDamage,
+                },
+            })),
+        })
+    }
+    wave(1500118)
+    wave(1500140)
+    const frames = wave(1500141, true)
+    const s = f.state()
+    assert.equal(s.combat.entities[guardian.uuid].hp, 0)
+    const dead = Object.values(s.combat.entities).filter((e) => e.object_id === 1500141 && e.hp === 0)
+    assert.equal(dead.length, 6)
+    assert.equal(s.storyCampaign.status, 4)
+    assert(!s.storyCampaignClears?.[10070])
+    assert.equal(s.player.basic_info.exp, before.player.basic_info.exp)
+    assert.deepEqual(
+        frames
+            .filter((p) => p.id === 9505)
+            .map((p) => f.protocol.decode(f.protocol.byId.get(9505).rsp, p.payload).status),
+        [4],
+    )
+})
+
 test('current sparse6230 stage route advances only its three hostile groups while friendly groups remain alive', () => {
     const f = fixture('current-sparse6230')
     try {

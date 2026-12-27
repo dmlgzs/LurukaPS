@@ -1247,11 +1247,13 @@ export function registerCombat(on) {
         if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths)
         advanceAbyssCombat(c)
         advanceEntrustCombat(c, deadGroups, ownedDeaths)
+        // A destroyed objective takes priority over a simultaneous final wave.
+        if (deadGroups.size && c.state.storyCampaign && settleStoryCampaignDefeat(c, { deaths: deadGroups })) return
         settleStoryCampaignScene(c)
         // Damage confirmations must reach the client before the failure UI.
         // Keep the existing victory path for a terminal wave already settled.
         if (fallenHeroes && c.state.storyCampaign) {
-            settleStoryCampaignDefeat(c, fallenHeroes)
+            settleStoryCampaignDefeat(c, { fallen: fallenHeroes })
         } else if (fallenHeroes && soloFormationDefeated(c, entrustRun, fallenHeroes)) {
             entrustRun.status = 4
             entrustRun.end_time = c.now
