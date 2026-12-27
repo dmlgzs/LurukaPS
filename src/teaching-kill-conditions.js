@@ -242,6 +242,10 @@ export function assertCurrentTeachingProofCapabilities(tables, config) {
             }
     }
 }
+// Cache only the static selectors. Group eligibility, actor bindings, and
+// progress still come from the current event and its active instance.
+const courseTasks = new WeakMap(),
+    sceneTargets = new WeakMap()
 function targets(tables, state) {
     const run = state.storyCampaign
     if (
@@ -252,20 +256,33 @@ function targets(tables, state) {
         state.combat?.map_id !== run.map_id
     )
         return []
-    const train = tables.get('train_task').find((t) => t.taskid === run.teaching_id)
-    if (train?.dungeonId !== run.dungeon_id || !run.scenes.includes(run.map_id)) return []
-    const [kind, spawner, , target] = String(tables.find('dungeon_scene', run.map_id)?.victoryCondition)
-        .split('#')
-        .map(Number)
-    if (kind !== 2500) return []
-    return tables
-        .get('worldmap_' + run.map_id)
-        .filter((row) => row.spawnerId === spawner && (!target || row.id === target))
-        .flatMap((row) => {
-            const group = tables.find('world_enemy_group', row.expandId),
-                rule = selectedCurrentRule(tables, group, run.map_id)
-            return group?.canForceKill === 1 && rule ? [{ row, group, rule }] : []
-        })
+    const tasks = tables.get('train_task')
+    let byId = courseTasks.get(tasks)
+    if (!byId) {
+        byId = new Map(tasks.map((t) => [t.taskid, t]))
+        courseTasks.set(tasks, byId)
+    }
+    if (byId.get(run.teaching_id)?.dungeonId !== run.dungeon_id || !run.scenes.includes(run.map_id)) return []
+    const condition = tables.find('dungeon_scene', run.map_id)?.victoryCondition
+    if (!condition) return []
+    const rows = tables.get('worldmap_' + run.map_id)
+    let selection = sceneTargets.get(rows)
+    if (!selection || selection.condition !== condition) {
+        const [kind, spawner, , target] = String(condition).split('#').map(Number)
+        if (kind !== 2500) return []
+        selection = {
+            condition,
+            rows: rows.filter((row) => row.spawnerId === spawner && (!target || row.id === target)),
+        }
+        sceneTargets.set(rows, selection)
+    }
+    const result = []
+    for (const row of selection.rows) {
+        const group = tables.find('world_enemy_group', row.expandId)
+        const rule = selectedCurrentRule(tables, group, run.map_id)
+        if (rule) result.push({ row, group, rule })
+    }
+    return result
 }
 function validProof(state, row, rule) {
     const p = state.combat?.teachingProof?.[row.id],
@@ -382,7 +399,16 @@ function observe(c, actor, event, key) {
         }
         if (!activeTrialActor(c.state, actor)) continue
         if (rule.ops) {
-            observeTimedTeachingProof(c, actor, event, key, row, rule)
+            // Only the legacy timed proof consumes this flag. For an element
+            // the observed actor is its executor, checked immediately above.
+            observeTimedTeachingProof(
+                c,
+                actor,
+                event.kind === 'element' ? { ...event, heroExecutor: true } : event,
+                key,
+                row,
+                rule,
+            )
             continue
         }
         if (event.recordOnly) continue
@@ -479,6 +505,7 @@ export function observeTimedTeachingProof(c, actor, event, key, row, rule) {
     }
 }
 export function observeTeachingSkill(c, id, r) {
+    if (!c.state.storyCampaign?.teaching_id) return
     const cast = String(r.skill?.begin_time ?? r.op_time ?? '0')
     // A cast timestamp is required for retry-safe counting. Do not use frame
     // sequence numbers: a client resend may arrive under a different sequence.
@@ -511,7 +538,6 @@ export function observeTeachingElement(c, e, previous) {
             {
                 kind: 'element',
                 id: previous.buff.cfg_id,
-                heroExecutor: activeTrialActor(c.state, executor),
                 operation: 2,
                 retired: true,
                 recordOnly: true,
@@ -533,7 +559,6 @@ export function observeTeachingElement(c, e, previous) {
         {
             kind: 'element',
             id: e.buff.cfg_id,
-            heroExecutor: activeTrialActor(c.state, executor),
             operation: e.op,
             fresh: !previous,
             element: e,
