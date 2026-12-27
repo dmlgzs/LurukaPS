@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { heroModules, petModules, heroBattleLimits } from '../src/battle.js'
 import { group } from '../src/handlers/common.js'
+import { grantRewards } from '../src/rewards.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -18,8 +19,8 @@ assert.equal(action.interactAction, 66)
 // on selfEntity in their completed state and remove it when incomplete.
 // Actual prefab150 root scale1, spawner26004 scale1 and row overrides supply
 // the host transform below. This is still not a Unity collision simulator.
-// Current TranspointRecoverAction0602813b and EntityService06028719 provide
-// the gating/request and presence-aware sync contracts tested here.
+// TranspointRecoverAction 0602825d..0602825f checks active heroes and
+// their attached pets before requesting a formation recovery.
 class RecoveryConsumer {
     constructor() {
         this.actors = new Map()
@@ -116,6 +117,16 @@ function fixture(name) {
         return packets
     }
     call('EnterGame', { open_id: 'birth-heal-current-' + name })
+    // Normal starters no longer receive the test roster or every point.
+    store.transact(session.id, 0, (s) => {
+        grantRewards(tables, s, [
+            { itemtype: 1, itemid: 101010, itemnum: 1 },
+            { itemtype: 1, itemid: 107001, itemnum: 1 },
+            { itemtype: 5, itemid: 500024, itemnum: 1 },
+        ])
+        s.world.points = [10045, 20005]
+        delete s.pendingTaskScene
+    })
     const state = () => store.load(session.id).state,
         heroes = [101010, 107001].map((id) => state().player.heros_info.heros.find((hero) => hero.conf_id === id)),
         pet = state().pets.find((pet) => !pet.work_status && tables.find('template_value', pet.config_id))
@@ -174,6 +185,18 @@ function fixture(name) {
                 bullets: {},
                 elements: {},
                 petSp: { [pet.guid]: 9 },
+                friendlyPets: {
+                    [pet.guid]: {
+                        version: 1,
+                        uuid: pet.guid,
+                        hp: 0,
+                        max_hp: client.actors.get(pet.guid).max,
+                        alive_state: 1,
+                        duration: 30,
+                        remaining: 30,
+                        clock: { at: now, ready: true, running: true, session: 'b'.repeat(64) },
+                    },
+                },
                 entities: { [pet.guid]: { uuid: pet.guid, hp: 0, alive_state: 1 } },
             }
         })
@@ -289,7 +312,20 @@ for (const map of [100, 200])
             )
             assert.equal(after.combat.entities[f.pet.guid].hp, f.client.actors.get(f.pet.guid).max)
             assert.equal(after.combat.petSp[f.pet.guid], 9)
+            const life = after.combat.friendlyPets[f.pet.guid]
+            assert.equal(life.hp, f.client.actors.get(f.pet.guid).max)
+            assert.equal(life.alive_state, 0)
+            assert.equal(life.remaining, 0)
+            assert.equal(life.clock, undefined)
             assert.equal(f.client.request(host, 2, pos), false, 'Full HP does not trigger another client request')
+            f.call('MapLoadFinish')
+            assert.equal(f.state().combat.friendlyPets[f.pet.guid].alive_state, 0)
+            const replay = f
+                .call('EnterWorldMap', { map_id: map, reconnect: true })
+                .filter((p) => p.id === 10009)
+                .flatMap((p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload).infos)
+                .find((row) => row.uuid === f.pet.guid)
+            assert.deepEqual([replay?.hp, replay?.alive_state, replay?.sp], [life.hp, 0, 9])
         } finally {
             f.store.close()
         }
