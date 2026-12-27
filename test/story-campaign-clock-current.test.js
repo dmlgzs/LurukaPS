@@ -28,6 +28,58 @@ function enterWaveTrial(f) {
     return f.call('CampaignCreate', { group_id: 380, difficulty: 1 })
 }
 
+test('9503 wave trial keeps the downed pet on its own recovery clock through world loading', (t) => {
+    const f = petModelFixture('trial-pet-return')
+    t.after(() => f.store.close())
+    let now = 1800000000000
+    f.game.clock = () => Math.floor(now / 1000)
+    f.game.arenaClockMs = () => now
+    const id = f.owned(500001).guid
+    const m = f.state().player.group_mgrs.find((row) => row.type === 1)
+    const hero = m.groups.find((g) => g.id === m.cur_group).control
+    f.call('WearPet', { hero_guid: hero, pet_guid: id })
+    enterWaveTrial(f)
+    f.call('MapLoadFinish')
+    f.store.transact(f.session.id, 0, (s) => {
+        s.world.pos = { ...s.worldObjects['6501:3'].pos }
+    })
+    f.call('WorldObjInteract', {
+        objs: [{ obj: { obj_id: 3, complete: true, state_data: { step: 1, complete: true } } }],
+    })
+    const enemy = Object.values(f.state().combat.entities).find((e) => e.object_id === 5 && e.hp > 0)
+    const petLife = () => f.state().combat?.friendlyPets?.[id]
+    now += 1000
+    f.call('BattleInfoReduce', {
+        base_time: String(now),
+        uint64_dic: [enemy.uuid, id],
+        battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', dmg_inc_id: 1, hp_change: -1000000 } }],
+    })
+    assert.equal(petLife().alive_state, 1)
+    const duration = petLife().duration
+    now += 6000
+    const frames = f.call('CampaignQuit')
+    assert.equal(f.state().world.map_id, 100)
+    assert.equal(f.state().storyCampaignClears?.[31720], undefined)
+    assert.equal(petLife()?.remaining, duration - 6)
+    assert.equal(petLife().clock.running, false)
+    const statuses = frames
+        .filter((p) => p.id === 10009)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).infos)
+        .filter((v) => v.uuid === id)
+    assert.deepEqual(
+        statuses.map((v) => v.alive_state),
+        [1, 1],
+    )
+    now += 45000
+    f.call('MapLoadFinish')
+    assert.equal(petLife().remaining, duration - 6)
+    assert(petLife().clock.running)
+    now += (duration - 6) * 1000
+    f.game.tick(f.session.id, f.session)
+    assert.equal(petLife().alive_state, 0)
+    assert.equal(petLife().hp, petLife().max_hp)
+})
+
 test('3009 stops a started wave trial without a clear and 9501 restores the formation', () => {
     const f = petModelFixture('trial-formation-defeat')
     let now = 1800000000000

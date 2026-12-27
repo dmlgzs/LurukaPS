@@ -470,7 +470,9 @@ export function exitStoryCampaign(c) {
     c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state, c.arena_now_ms), status: 1 })
     const returning = { ...c, push: c.pushBefore }
     publishDungeonMapQuit(returning)
-    const restoreParty = run.task_ids?.length ? leaveSoloDungeonParty(returning) : undefined
+    // A wave trial can use the permanent party without a dungeon_task chain.
+    // The return snapshot itself excludes trial actors and removed members.
+    const restoreParty = leaveSoloDungeonParty(returning)
     Object.assign(c.state.world, storyCampaignReturnWorld(c.tables, c.state, run))
     // An activity guide can explicitly wait for a configured exterior scene
     // after its dungeon condition. Respect that return point only after a
