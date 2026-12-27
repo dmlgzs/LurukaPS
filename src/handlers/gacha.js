@@ -260,6 +260,7 @@ export function registerGacha(on, tables, options = {}) {
             return [...data().pools.values()].map((config) => ({
                 id: config.gachaId,
                 name: config.gachaName,
+                permanent: engine.permanent(config),
                 window: engine.window(config),
                 defaults: engine.defaultWindow(config),
             }))

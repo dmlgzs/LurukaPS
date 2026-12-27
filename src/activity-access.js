@@ -21,13 +21,18 @@ export function activityTableWindow(tables, row, now) {
     return { activity_id: row.id, start_time: start, end_time: end }
 }
 
+// The tables mark these cards "永久活动"; the client shows no end for them.
+export const activityPermanent = (row) => row.endShowType === 2
+
 // The window in force: the one above unless the panel sets this activity.
 export function activityWindow(tables, row, now) {
     const window = activityTableWindow(tables, row, now),
         setting = openingSetting(tables, 'activity', row.id)
     if (!setting) return window
-    const start_time = setting.starts_at || window.start_time
-    if (setting.enabled) return { ...window, start_time, end_time: setting.ends_at || window.end_time }
+    // Permanent activities can be switched off but follow no times of their own.
+    const { starts_at, ends_at } = activityPermanent(row) ? {} : setting
+    const start_time = starts_at || window.start_time
+    if (setting.enabled) return { ...window, start_time, end_time: ends_at || window.end_time }
     // Switched off reads as already ended. The client has no other way to close
     // and later reopen a card: del_activitys lasts until the next login. The
     // start stays, because progress of several activities is kept under it.

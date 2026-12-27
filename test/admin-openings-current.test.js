@@ -157,6 +157,31 @@ test('panel openings switch activities and pools on and off, follow their times 
         assert.deepEqual(current(), usual, kind)
     }
 
+    // Permanent entries can only be switched; stored times have no effect on them.
+    const listed = async (kind) =>
+        (await (await fetch(`${origin}/api/admin/openings?kind=${kind}`, { headers })).json()).items
+            .filter((row) => row.permanent)
+            .map((row) => row.id)
+    assert.deepEqual(await listed('activity'), [3001, 4001, 5001, 15001, 70001, 70002, 220001, 290001])
+    assert.deepEqual(await listed('gacha'), [8001, 9001, 10001])
+    for (const [kind, target, current] of [
+        ['activity', 3001, () => game.activities.window(tables.find('game_events', 3001), now)],
+        ['gacha', 9001, () => game.gacha.openings().find((row) => row.id === 9001).window],
+    ]) {
+        const usual = current()
+        for (const times of [{ startsAt: now + 60 }, { endsAt: now + 60 }]) {
+            const refused = await save(kind, target, { enabled: true, ...times })
+            assert.deepEqual([refused.status, /^永久开放的/.test(refused.data.message)], [400, true])
+        }
+        await saved(kind, target, { enabled: false })
+        assert.equal((await item(kind, target)).status, 'disabled')
+        game.openings.save(kind, target, { enabled: true, starts_at: now + 60, ends_at: now + 90, revision: 2 })
+        assert.deepEqual(current(), usual)
+        const { startsAt, endsAt, status } = await item(kind, target)
+        assert.deepEqual([startsAt, endsAt, status], [0, 0, 'active'])
+        await saved(kind, target, null)
+    }
+
     // The cultivation ranking keeps its own calendar while times are set.
     const cult = tables.get('game_events').find((row) => row.type === 60)
     await saved('activity', cult.id, { enabled: true, startsAt: now - 100, endsAt: until })
@@ -200,6 +225,7 @@ test('panel openings switch activities and pools on and off, follow their times 
         records.items.map((row) => row.command.replace('opening-', '')),
         [
             ...['set', 'set', 'set', 'set'],
+            ...['reset', 'set', 'reset', 'set'],
             ...['reset', 'set', 'set', 'reset', 'set', 'set'],
             ...['reset', 'set', 'set'],
         ],

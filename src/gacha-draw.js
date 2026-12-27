@@ -65,7 +65,13 @@ export class GachaDrawEngine {
         if (!setting) return window
         if (!setting.enabled) return { start: 0, end: 0, closed: true }
         const { start, end } = window.closed ? this.offlineWindow() : window
+        if (this.permanent(config)) return { start, end, closed: false }
         return { start: setting.starts_at || start, end: setting.ends_at || end, closed: false }
+    }
+    // ModuleGachaPool.SetData treats pools of a type without showtime as always
+    // shown and never ends them by time.
+    permanent(config) {
+        return this.catalog.types.get(config.gachaType)?.showtime === 0
     }
     defaultWindow(config) {
         const policy = this.policy

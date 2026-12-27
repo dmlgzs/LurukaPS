@@ -1384,6 +1384,9 @@ main:focus {
     gap: 0.9rem;
     margin-bottom: 0.9rem;
 }
+.opening-fields label[hidden] {
+    display: none;
+}
 .gift-row[aria-current='true'] {
     border-color: #e6b3c8;
     background: #fdf2f7;

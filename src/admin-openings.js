@@ -1,4 +1,4 @@
-import { activityWindow, activityTableWindow } from './activity-access.js'
+import { activityPermanent, activityWindow, activityTableWindow } from './activity-access.js'
 import { AdminMailError } from './admin-mail.js'
 import { openingSetting } from './opening-settings.js'
 
@@ -16,9 +16,10 @@ export function openingList(game, kind, now) {
     const { tables, activities, gacha } = game
     const rows =
         kind === 'gacha'
-            ? gacha.openings().map(({ id, name, window, defaults }) => ({
+            ? gacha.openings().map(({ id, name, permanent, window, defaults }) => ({
                   id,
                   name,
+                  permanent,
                   window,
                   defaults: { start: defaults.start, end: defaults.end, enabled: !defaults.closed },
               }))
@@ -30,20 +31,22 @@ export function openingList(game, kind, now) {
                       return {
                           id: row.id,
                           name: row.name,
+                          permanent: activityPermanent(row),
                           window: range(activityWindow(tables, row, now)),
                           defaults: { ...range(activityTableWindow(tables, row, now)), enabled: true },
                       }
                   })
-    return rows.map(({ id, name, window, defaults }) => {
+    return rows.map(({ id, name, permanent, window, defaults }) => {
         const setting = openingSetting(tables, kind, id),
             enabled = setting?.enabled ?? defaults.enabled
         return {
             kind,
             id,
             name: name || `未命名 · ${id}`,
+            permanent,
             enabled,
-            startsAt: setting?.starts_at ?? 0,
-            endsAt: setting?.ends_at ?? 0,
+            startsAt: (!permanent && setting?.starts_at) || 0,
+            endsAt: (!permanent && setting?.ends_at) || 0,
             revision: setting?.revision ?? 0,
             custom: !!setting,
             status: status({ enabled, start: window.start, end: window.end }, now),
@@ -56,6 +59,10 @@ export function parseOpening(input, current) {
     const { enabled, startsAt = 0, endsAt = 0 } = input
     check(typeof enabled === 'boolean', '开启状态无效')
     check(uint(startsAt) && uint(endsAt), '开启或关闭时间无效')
+    check(
+        !current.permanent || (!startsAt && !endsAt),
+        `永久开放的${openingKinds[current.kind]}不能设置自动开启或关闭时间`,
+    )
     const start = startsAt || current.defaults.start,
         end = endsAt || current.defaults.end
     check(!startsAt || !endsAt || endsAt > startsAt, '自动关闭时间必须晚于自动开启时间')

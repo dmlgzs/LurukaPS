@@ -2349,6 +2349,7 @@ const openingTimes = (row, input) => ({
     end: input.endsAt || row.defaults.end,
 })
 function openingPeriod(row, input = row) {
+    if (row.permanent) return '永久开放'
     const { start, end } = openingTimes(row, input)
     return `${timeOr(start, '不限')} 至 ${timeOr(end, '不限')}`
 }
@@ -2373,10 +2374,16 @@ function selectOpening(row, input = row) {
         $('#opening-meta').textContent = `${openingNames[row.kind]} · ID ${row.id}`
         $('#opening-start').textContent = `自动开启时间（留空为${timeOr(row.defaults.start, '不限')}）`
         $('#opening-end').textContent = `自动关闭时间（留空为${timeOr(row.defaults.end, '不限')}）`
-        $('#opening-note').textContent =
+        for (const name of ['startsAt', 'endsAt']) form[name].closest('label').hidden = row.permanent
+        $('#opening-note').textContent = [
+            row.permanent && `这是永久开放的${openingNames[row.kind]}，只能开启或关闭，不能设置时间。`,
             row.kind === 'activity'
-                ? '开启后，玩家仍需满足活动自己的解锁条件。时间按本机时区填写，对所有玩家生效。'
-                : '关闭卡池不影响玩家的保底次数和抽卡记录。时间按本机时区填写，对所有玩家生效。'
+                ? '开启后，玩家仍需满足活动自己的解锁条件。'
+                : '关闭卡池不影响玩家的保底次数和抽卡记录。',
+            `${row.permanent ? '' : '时间按本机时区填写，'}对所有玩家生效。`,
+        ]
+            .filter(Boolean)
+            .join('')
         $('#opening-reset').disabled = !row.custom
     }
     for (const node of document.querySelectorAll('#opening-list .gift-row'))
@@ -2493,7 +2500,7 @@ function previewOpening(row, input) {
         ['状态', after.enabled ? '开启' : '关闭'],
         ['开放时间', openingPeriod(row, after)],
         ...warnings.map((text) => ['提醒', text, 'warning']),
-        ['生效方式', '立即保存，对所有玩家生效；在线玩家自动刷新，到时间自动开关'],
+        ['生效方式', `立即保存，对所有玩家生效；在线玩家自动刷新${row.permanent ? '' : '，到时间自动开关'}`],
     ])
     openSimplePreview(warnings.length > 0)
     if (warnings.length) $('#risk-label').textContent = '确认开放设置的影响'
