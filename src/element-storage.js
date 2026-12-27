@@ -17,6 +17,9 @@ function elementIds(tables) {
     return ids
 }
 
+// LOCAL: keep hold limits source-specific. Ordinary crafting, collection and
+// task grants may exceed capacity. Never trim a balance when rebuilding limits.
+// TODO verify ordinary overflow on the official server.
 // MyPlayerData.GetElementCurrencyMaxNum adds extraLimit to the currency
 // table. Rebuild from placed instances only, never from production history.
 export function syncElementStorage(tables, state) {

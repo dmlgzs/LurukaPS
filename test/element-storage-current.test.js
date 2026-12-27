@@ -74,6 +74,12 @@ test('6105 applies elemental storage once per placed wedge and level drops use t
         assert.equal(grant(), 2)
         assert.equal(balance().attr_val, '8000')
         assert.equal(grant(), 0)
+        store.transact(session.id, 0, (state) =>
+            grantRewards(tables, state, [{ itemtype: 10, itemid: 703, itemnum: 5 }]),
+        )
+        assert.equal(balance().attr_val, '8005')
+        assert.equal(grant(), 0)
+        assert.equal(balance().attr_val, '8005')
     } finally {
         protocol.encode = encode
         store.close()
