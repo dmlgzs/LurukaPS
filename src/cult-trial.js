@@ -55,10 +55,10 @@ export function cultTrialStarMask(goals, score) {
     )
     return thresholds.reduce((mask, goal, index) => mask + (score >= goal ? 2 ** index : 0), 0)
 }
-export function refreshCultTrialResult(tables, state) {
+export function refreshCultTrialResult(tables, state, layout) {
     let run = state.cultTrial
     if (!run || run.map_id !== state.world.map_id || !run.current_wave || run.timeout_at_ms) return false
-    const execution = executionFor(tables, run)
+    const { execution, scoreRows } = layout ?? cultTrialLayout(tables, run)
     run = state.cultTrial = { ...run }
     if (execution) run.execution_fingerprint = execution.fingerprint
     const current = currentTables(tables),
@@ -70,13 +70,11 @@ export function refreshCultTrialResult(tables, state) {
         for (const row of current.get('game_events_cul_rank')) if (total > row.needTotalAttr) rank = row
         run.score_rate = rank.coefficient
     }
-    const scoring =
-        execution?.scoreRows ?? current.get('game_events_cul_trial_wave').filter((x) => x.trialId === run.trial_id)
     const completed = execution?.waves.findIndex((wave) => wave.wave_id === (run.completed_waves ?? 0))
     const legacyFinal = run.battle_complete && run.score_model !== CULT_SCORE_MODEL && Number.isSafeInteger(run.score),
         score = legacyFinal
             ? run.score
-            : cultBattleScore(tables, state, run, scoring, (wave, index) =>
+            : cultBattleScore(tables, state, run, scoreRows, (wave, index) =>
                   execution ? index <= completed : wave.waveId <= (run.completed_waves ?? 0),
               ),
         old = run.score
@@ -161,12 +159,15 @@ export function cultTrialSnapshot(state, { entering = false, includeObjects = tr
         ],
     }
 }
-export function ensureCultTrialScene(tables, state, now, at = now * 1000) {
+export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout) {
     expireCultClock(state, at)
     let run = state.cultTrial
     if (!run || state.world.map_id !== run.map_id) return false
-    const waves = cultTrialWaves(tables, run),
-        execution = executionFor(tables, run)
+    // Check the updated wave cursor even when reusing this request's
+    // validated table layout. Never carry a plan across requests.
+    if (layout) validateCultExecutionRun(layout.execution, run)
+    else layout = cultTrialLayout(tables, run)
+    const { waves, execution } = layout
     run = state.cultTrial = { ...run }
     if (execution) run.execution_fingerprint = execution.fingerprint
     if (run.archive_id && run.status === 2 && run.real_start_time && !run.battle_complete) {
@@ -196,7 +197,8 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000) {
         run.initialized = true
     }
     const battle = combatState(state, now)
-    const executableIds = waves.flatMap((wave) => wave.object_ids)
+    const byObject = new Map()
+    for (const wave of waves) for (const id of wave.object_ids) if (!byObject.has(id)) byObject.set(id, wave)
     for (const row of rows) {
         const key = run.map_id + ':' + row.id,
             values = String(row.position)
@@ -219,8 +221,8 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000) {
         // Also repair an older cached object, not just a newly-created row.
         record.time = run.start_time
         record.next_time = 0
-        if (!executableIds.includes(row.id)) continue
-        const wave = waves.find((x) => x.object_ids.includes(row.id))
+        const wave = byObject.get(row.id)
+        if (!wave) continue
         record.complete = !!wave && wave.wave_id <= (run.completed_waves ?? 0)
         record.active =
             !!wave && wave.wave_id === run.current_wave && !record.complete && run.status === 2 && !run.battle_complete
@@ -264,7 +266,7 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000) {
             battle_group: { monsters, world_indexes: visibleEnemySlots(monsters, combatEntityStates(battle)) },
         }
     }
-    refreshCultTrialResult(tables, state)
+    refreshCultTrialResult(tables, state, layout)
     run = state.cultTrial
     if (run.battle_complete && run.status === 3) {
         // The scene's tagged chest is created by the client's victory graph.
@@ -286,32 +288,30 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000) {
     return true
 }
 
-function cultTrialWaves(tables, run) {
+function cultTrialLayout(tables, run) {
     const execution = executionFor(tables, run)
-    if (execution) return execution.waves
+    if (execution) return { execution, waves: execution.waves, scoreRows: execution.scoreRows }
     let rows = waveTables.get(tables)
     if (!rows) waveTables.set(tables, (rows = activityTables(tables).get('game_events_cul_trial_wave')))
-    const waves = rows
-        .filter((row) => row.trialId === run.trial_id)
-        .sort((a, b) => a.waveId - b.waveId)
-        .map((row) => ({
-            wave_id: row.waveId,
-            object_ids: String(row.worldMapId).split('|').filter(Boolean).map(Number),
-        }))
+    const scoreRows = rows.filter((row) => row.trialId === run.trial_id).sort((a, b) => a.waveId - b.waveId)
+    const waves = scoreRows.map((row) => ({
+        wave_id: row.waveId,
+        object_ids: String(row.worldMapId).split('|').filter(Boolean).map(Number),
+    }))
     ensure(
         waves.length &&
             waves.every((wave) => wave.object_ids.length && wave.object_ids.every((id) => run.object_ids.includes(id))),
         'Cultivation trial wave configuration unavailable',
         ErrorCode.GameConfig,
     )
-    return waves
+    return { waves, scoreRows }
 }
 
 export function isCompletedCultTrialGroup(tables, state, objectId) {
     const run = state.cultTrial
     if (!run || run.map_id !== state.world.map_id) return false
     if (worldView(state)?.[`${state.world.map_id}:${objectId}`]?.complete !== true) return false
-    return cultTrialWaves(tables, run).some(
+    return cultTrialLayout(tables, run).waves.some(
         (wave) => wave.wave_id <= (run.completed_waves ?? 0) && wave.object_ids.includes(objectId),
     )
 }
@@ -320,7 +320,7 @@ export function isCultTrialPreloadGroup(tables, state, objectId) {
     const run = state.cultTrial
     if (!run) return false
     const record = worldView(state)?.[`${state.world.map_id}:${objectId}`]
-    const waves = cultTrialWaves(tables, run),
+    const { waves } = cultTrialLayout(tables, run),
         next = run.current_wave ? waves[waves.findIndex((wave) => wave.wave_id === run.current_wave) + 1] : waves[0]
     return !!(
         run &&
@@ -340,10 +340,10 @@ export function expireCultTrialRequest(c) {
     syncCultTrialWave(c)
     return true
 }
-export function syncCultTrialWave(c) {
-    ensureCultTrialScene(c.tables, c.state, c.now, receiptMs(c))
+export function syncCultTrialWave(c, layout = cultTrialLayout(c.tables, c.state.cultTrial)) {
+    ensureCultTrialScene(c.tables, c.state, c.now, receiptMs(c), layout)
     const run = c.state.cultTrial
-    if (run.archive_id && run.battle_complete) publishCultTrialResult(c)
+    if (run.battle_complete) publishCultTrialResult(c)
     pushCultTrialLiveScore(c)
     if (run.attr_changes?.length || run.money_reward)
         c.push('CSProtoActivityGrowUpAttrChangeSync', {
@@ -362,8 +362,10 @@ export function syncCultTrialWave(c) {
         map_info: { creator_id: c.id, map_id: run.map_id, objs: run.scene_objects },
     })
     const infos = []
-    const executableIds = cultTrialWaves(c.tables, run).flatMap((wave) => wave.object_ids)
-    for (const object of run.scene_objects.filter((x) => x.active && executableIds.includes(x.obj_id))) {
+    const activeWave = layout.waves.find((w) => w.wave_id === run.current_wave)
+    if (!activeWave || run.status !== 2) return
+    for (const object of run.scene_objects) {
+        if (!object.active || !activeWave.object_ids.includes(object.obj_id)) continue
         const monsters = object.expand_data.battle_group.monsters.filter((x) => x.hp > 0)
         if (!monsters.length) continue
         // SinglePlayerDungeon owns its static groups locally. Multiplayer AOI
@@ -395,11 +397,11 @@ export function loadCultTrialScene(c) {
 
 export function startCultTrialBattle(c) {
     let run = activeCultScene(c)
-    const waves = cultTrialWaves(c.tables, run)
+    const layout = cultTrialLayout(c.tables, run)
     ensure(run.loading_complete_at, 'Cultivation scene has not finished loading', ErrorCode.InvalidLogic)
     run = c.state.cultTrial = { ...run }
     if (run.status === 2 && !run.current_wave && !run.battle_complete) {
-        run.current_wave = waves[0].wave_id
+        run.current_wave = layout.waves[0].wave_id
         run.real_start_time = c.now
         startCultClock(c, run)
     }
@@ -407,14 +409,15 @@ export function startCultTrialBattle(c) {
         if (run.archive_id) publishCultTrialResult(c)
         else c.activityCatalog.notify({ ...c, pushBefore: c.push }, true)
     }
-    syncCultTrialWave(c)
+    syncCultTrialWave(c, layout)
 }
 
 export function advanceCultTrialCombat(c, ownedDeaths) {
     let run = c.state.cultTrial
     if (!run || run.map_id !== c.state.world.map_id || run.status !== 2 || !run.current_wave || run.battle_complete)
         return false
-    const waves = cultTrialWaves(c.tables, run),
+    const layout = cultTrialLayout(c.tables, run),
+        { waves } = layout,
         position = waves.findIndex((x) => x.wave_id === run.current_wave),
         wave = waves[position]
     if (wave && ownedDeaths) settleDungeonPetFavor(c, ownedDeaths, wave.object_ids, { trial: true })
@@ -422,29 +425,21 @@ export function advanceCultTrialCombat(c, ownedDeaths) {
         !wave ||
         !wave.object_ids.every((id) => completedEnemyGroup(c.tables, c.state, ((3n << 56n) | BigInt(id)).toString()))
     ) {
-        if (refreshCultTrialResult(c.tables, c.state)) {
+        if (refreshCultTrialResult(c.tables, c.state, layout)) {
             pushCultTrialLiveScore(c)
             c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state, { includeObjects: false }))
         }
         return false
     }
-    // Fork only the few scene records on a completed wave. Ordinary hits keep
-    // the existing in-memory combat path and do not persist or copy the world.
+    // Scene synchronization owns the world-object copy and final scoring.
     run = c.state.cultTrial = { ...run }
-    c.state.worldObjects = { ...c.state.worldObjects }
-    for (const id of waves.flatMap((wave) => wave.object_ids)) {
-        const key = run.map_id + ':' + id
-        c.state.worldObjects[key] = { ...c.state.worldObjects[key] }
-    }
     run.completed_waves = wave.wave_id
     if (waves[position + 1]) run.current_wave = waves[position + 1].wave_id
     else {
         run.battle_complete = true
         run.end_time = c.now
     }
-    ensureCultTrialScene(c.tables, c.state, c.now, receiptMs(c))
-    publishCultTrialResult(c)
-    syncCultTrialWave(c)
+    syncCultTrialWave(c, layout)
     return true
 }
 

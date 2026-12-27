@@ -47,7 +47,20 @@ test('11234 can preload the immediate next wave before the buffered10705 death, 
             'a presentation preload cannot kill or complete a future wave',
         )
         assert.throws(() => f.call('TryCreateWorldObj', { objs: ids(7) }), { code: ErrorCode.InvalidTarget })
-        f.kill()
+        const get = f.tables.get
+        let waveReads = 0
+        f.tables.get = function (name) {
+            if (name === 'game_events_cul_trial_wave') waveReads++
+            return get.call(this, name)
+        }
+        try {
+            const packets = f.kill()
+            assert.equal(waveReads, 1, 'one current execution plan per accepted wave transition')
+            assert.equal(packets.filter((p) => p.id === 9505).length, 1)
+            assert.equal(packets.filter((p) => p.id === 9103).length, 1)
+        } finally {
+            f.tables.get = get
+        }
         assert.equal(f.state().cultTrial.current_wave, 2)
         assert.equal(f.state().cultTrial.completed_waves, 1)
         assert.equal(f.state().worldObjects[`${map}:6`].active, true)
