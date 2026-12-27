@@ -195,11 +195,11 @@ function flightCandidate(tables, state, candidates) {
 export function repairMountSelection(tables, state) {
     const candidates = wheelCandidates(tables, state)
     const fly = flightCandidate(tables, state, candidates)
-    let changed = false
-    if (state.mountLastFlyRideId !== (fly?.guid ?? '0')) {
-        state.mountLastFlyRideId = fly?.guid ?? '0'
-        changed = true
-    }
+    const flyId = fly?.guid ?? '0'
+    // An absent flight selection already projects to zero in 6565. Persist
+    // the canonical default without reporting a wheel change to the client.
+    const changed = (state.mountLastFlyRideId ?? '0') !== flyId
+    if (state.mountLastFlyRideId !== flyId) state.mountLastFlyRideId = flyId
     if (candidates.some((p) => p.guid === state.mountRideId)) return changed
     // Prefer the first ordinary mount for a short press; gliders use move type 5.
     const next =

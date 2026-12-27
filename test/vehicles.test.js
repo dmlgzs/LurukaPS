@@ -29,6 +29,20 @@ test('current attendance vehicle grants a stable dedicated instance and all vehi
         attributes.modules[0].sub_modules[0].attrs.attrs.find((entry) => entry.attr_id === 35).attr_val,
         '55000',
     )
+    assert.deepEqual(
+        attributes.modules.map((m) => m.module_type),
+        [6, 4],
+    )
+    const values = (m) => Object.fromEntries(m.sub_modules[0].attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)]))
+    assert.deepEqual(values(attributes.modules[0]), { 35: 55000, 36: 363000 })
+    const base = values(attributes.modules[1])
+    assert.equal(Object.keys(base).length, 93)
+    assert.deepEqual(
+        [1, 3, 5, 201, 229, 230, 601].map((id) => base[id]),
+        [135480000, 65330000, 65500000, 100000000, 58880000, 100000000, 800],
+    )
+    assert.deepEqual([base[35], base[36]], [55000, 66000])
+    assert.strictEqual(vehicleBattleAttributes(tables, state)[0].modules, attributes.modules)
     assert.equal(state.vehicles[0].conf_id, reward.itemid)
     assert.equal(vehicleSnapshot(tables, state).owned_vehicles[0].roulette_pos, 0)
     assert.deepEqual(grantRewards(tables, state, [reward]), [])
@@ -66,6 +80,14 @@ test('vehicle acquisition and 6590/6591 roulette synchronize before ACK, survive
                     .heros.some((actor) => actor.type === 32),
         )
         assert(attributePacket)
+        const actor = f.protocol
+            .decode(f.protocol.byId.get(10006).rsp, attributePacket.payload)
+            .heros.find((a) => a.hero_guid === vehicle.guid)
+        assert.deepEqual(
+            actor.modules.map((m) => m.module_type),
+            [6, 4],
+        )
+        assert.equal(actor.modules[0].sub_modules[0].attrs.attrs.find((a) => a.attr_id === 36).attr_val, '363000')
         assert(received.findIndex((packet) => packet.id === 6592) < received.indexOf(attributePacket))
         assert(
             received.indexOf(attributePacket) <

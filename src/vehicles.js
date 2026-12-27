@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { movementCostIds, specialAttributes } from './battle-attribute-units.js'
 import { ensure } from './handlers/common.js'
 import { repairMountSelection, mountSelection, requireWheelSlotEditable } from './mounts.js'
 import { readDraftField } from './dirty-rows.js'
@@ -73,44 +74,60 @@ export function ownedVehicle(tables, state, guid) {
     return vehicle
 }
 
-export function vehicleBattleAttributes(tables, state) {
-    return vehicleSnapshot(tables, state).owned_vehicles.map((vehicle) => {
-        const row = vehicleDefinition(tables, vehicle.conf_id)
-        const attrs = String(tables.find('template_value', row.baseAttributeId).baseAttribute)
-            .split('|')
-            .filter(Boolean)
-            .map((pair) => {
-                const [id, value, ...rest] = pair.split('#'),
-                    attr_id = Number(id),
-                    amount = Number(value)
-                ensure(
-                    !rest.length &&
-                        uint(attr_id) &&
-                        value !== undefined &&
-                        value !== '' &&
-                        Number.isFinite(amount) &&
-                        Number.isSafeInteger(Math.trunc(amount)),
-                    'Invalid vehicle base attribute',
-                    ErrorCode.GameConfig,
-                )
-                return { attr_id, attr_val: String(Math.trunc(amount)) }
-            })
+// VehicleData.RefreshAttributes reads every module. The two fixed-speed
+// vehicles in the official login carry both speed and base, in that order.
+const templateModules = new WeakMap()
+function vehicleModules(tables, row) {
+    const template = tables.find('template_value', row.baseAttributeId)
+    const costs = movementCostIds(tables.get('battle_info'))
+    const saved = templateModules.get(template)
+    if (saved && saved.source === template.baseAttribute && saved.costs === costs) return saved.modules
+
+    const base = new Map()
+    for (const pair of String(template.baseAttribute).split('|')) {
+        if (!pair) continue
+        const [key, value, ...rest] = pair.split('#')
+        const id = Number(key),
+            amount = Number(value)
+        const scaled = specialAttributes.has(id) || costs.includes(id) ? Math.round(amount * 10000) : Math.trunc(amount)
         ensure(
-            attrs.length && new Set(attrs.map((attr) => attr.attr_id)).size === attrs.length,
-            'Duplicate or empty vehicle base attributes',
+            !rest.length && uint(id) && value?.trim() && Number.isSafeInteger(scaled) && !base.has(id),
+            'Invalid or duplicate vehicle base attribute',
             ErrorCode.GameConfig,
         )
-        // Current VehicleData.RefreshAttributes flattens module/submodule attrs.
-        // Keep fixed template values in one base module, without pet growth/DNA.
-        return {
-            hero_guid: vehicle.guid,
-            hero_conf_id: vehicle.conf_id,
-            type: 32,
-            modules: [
-                { module_type: 0, sub_modules: [{ sub_module_id: 0, attrs: { attrs }, skills: { skills: [] } }] },
-            ],
-        }
-    })
+        base.set(id, scaled)
+    }
+    const walk = base.get(35),
+        factor = base.get(36)
+    ensure(
+        uint(walk) && uint(factor) && Number.isSafeInteger(walk * factor),
+        'Invalid vehicle speed template',
+        ErrorCode.GameConfig,
+    )
+    // 500930: 55000 * 66000 / 10000 = 363000. Retain both original
+    // values in module 4; module 6 supplies the derived movement pair.
+    const speed = new Map([
+        [36, Math.trunc((walk * factor) / 10000)],
+        [35, walk],
+    ])
+    const modules = Object.freeze([vehicleModule(6, speed), vehicleModule(4, base)])
+    templateModules.set(template, { source: template.baseAttribute, costs, modules })
+    return modules
+}
+
+function vehicleModule(module_type, values) {
+    const attrs = Array.from(values, ([attr_id, value]) => Object.freeze({ attr_id, attr_val: String(value) }))
+    const sub = Object.freeze({ sub_module_id: 0, attrs: Object.freeze({ attrs: Object.freeze(attrs) }) })
+    return Object.freeze({ module_type, sub_modules: Object.freeze([sub]) })
+}
+
+export function vehicleBattleAttributes(tables, state) {
+    return vehicleSnapshot(tables, state).owned_vehicles.map((vehicle) => ({
+        hero_guid: vehicle.guid,
+        hero_conf_id: vehicle.conf_id,
+        type: 32,
+        modules: vehicleModules(tables, tables.find('vehicle', vehicle.conf_id)),
+    }))
 }
 
 export function registerVehicles(on) {

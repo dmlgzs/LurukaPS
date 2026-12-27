@@ -29,9 +29,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
 import { heroFavorAttributes } from './hero-favor-attributes.js'
-// CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
-// ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
-export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
+import { specialAttributes, movementCostIds } from './battle-attribute-units.js'
+export { specialAttributes }
 const parsedPairs = new Map()
 function parsePairs(value, clone) {
     // Cache private parsed values, never a mutable Map returned to callers.
@@ -760,7 +759,7 @@ function inheritanceCatalog(tables) {
     // as a standalone attribute after its primary group was processed.
     const byMember = new Map()
     for (const members of groups.values()) for (const id of members) if (id !== undefined) byMember.set(id, members)
-    const movementCosts = rows.filter((row) => row.attrID?.startsWith('MOUNT_MOVECOST_')).map((row) => row.attrVal)
+    const movementCosts = movementCostIds(rows)
     const catalog = { info, groups: byMember, movementCosts }
     inheritanceCatalogs.set(rows, catalog)
     return catalog
