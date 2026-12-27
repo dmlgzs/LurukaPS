@@ -1037,6 +1037,15 @@ test('a sowing pet sends no seed and gets one from the farm house', () => {
         sow(100)
         assert.equal(f.build(100).crop_info.seed_id, 1)
         assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
+        f.call('FieldWater', { is_pet: true, build_guid: 100 })
+        const crop = f.build(100).crop_info
+        assert.equal(crop.water_pet, f.guids.water)
+        f.call('WaterFinish', { is_pet: true, build_guid: 100 })
+        assert.equal(f.build(100).crop_info.water_pet, '0')
+        f.wait(crop.state_finish_time + crop.pre_cost_time - f.now())
+        f.call('FieldHarvest', { is_pet: true, build_guid: 100 })
+        assert.equal(total(f.build(20).auto_info.crops, 400101), 4)
+        assert(!f.build(100).crop_info.seed_id)
     } finally {
         f.close()
     }

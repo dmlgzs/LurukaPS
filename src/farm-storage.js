@@ -64,7 +64,7 @@ function merge(list, items) {
 export function farmWorker(tables, state, field, slot) {
     const worker = findFarmWork(tables, state, field, slot)
     ensure(worker, 'No assigned farm worker for this field', ErrorCode.BuildPetAutoWorkInvalid)
-    return worker.house
+    return worker
 }
 export function consumeFarmSeed(tables, state, house, id, count, { saved = false } = {}) {
     seedConfig(tables, id)

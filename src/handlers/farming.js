@@ -34,7 +34,7 @@ import {
     storeFarmHarvest,
     requireHomeManagement,
 } from '../farm-storage.js'
-import { findFarmWork } from '../farm-work-context.js'
+
 import { cropFootprint, linkedCropFields } from '../crop-footprint.js'
 import { transplantCrop } from '../crop-transplant.js'
 import { recordManualFarmHarvest } from '../farm-harvest-progress.js'
@@ -114,11 +114,11 @@ export function harvestField(tables, c, home, build, isPet = false, worker = nul
           ? perennialHarvestPlan(tables, c.state, build, c.now)
           : ensureCropOutcome(tables, c.state, build, c.randomInt)
     ensure(base, 'Perennial crops require their dedicated harvest lifecycle', ErrorCode.FunctionClosed)
-    const house = isPet ? (worker?.house ?? farmWorker(tables, c.state, build, 'harvest_pet')) : null
+    const assigned = isPet ? (worker ?? farmWorker(tables, c.state, build, 'harvest_pet')) : null
     const plan = perennial ? settleTreeSurprise(tables, c.state, base) : base
     let granted = []
-    if (house) {
-        const pet = (worker ?? findFarmWork(tables, c.state, build, 'harvest_pet')).pet
+    if (assigned) {
+        const { pet, house } = assigned
         const extra =
             plan.branch === 'normal'
                 ? planExtraSeed(tables, crop.seed_id, seedHarvestChance(tables, pet), c.randomInt)
@@ -164,10 +164,10 @@ function sow(tables, c, home, { build, fields, config, pet }) {
 // a seed for this field, which is an idle pet rather than a bad request.
 export function sowFieldByPet(tables, c, home, build, itemId = 0, worker = null) {
     const chosen = itemId
-        ? { house: worker?.house ?? farmWorker(tables, c.state, build, 'plant_pet'), itemId }
+        ? { ...(worker ?? farmWorker(tables, c.state, build, 'plant_pet')), itemId }
         : chooseFarmSeed(tables, c.state, build, worker ? [worker] : undefined)
     if (!chosen) return false
-    const pet = worker?.pet ?? chosen.pet ?? findFarmWork(tables, c.state, build, 'plant_pet').pet
+    const { pet } = chosen
     const config = seed(tables, chosen.itemId, build.crop_info.field_type),
         fields = cropFootprint(home, build, config, [], new Set())
     ensure(fields.length === 1, 'Large crops cannot be planted by a farm worker', ErrorCode.HomeSeedCanNotPlantByKibo)
@@ -183,7 +183,7 @@ export function waterField(tables, c, home, build, isPet = false, worker = null)
     ensure(crop?.seed_id, 'Crop does not need watering', ErrorCode.HomeFieldNoCrop)
     const config = tables.find('home_seeds', crop.seed_id)
     ensure(config, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
-    const house = isPet ? (worker?.house ?? farmWorker(tables, c.state, build, 'water_pet')) : null
+    const house = isPet ? (worker ?? farmWorker(tables, c.state, build, 'water_pet')).house : null
     if (config.harvestType === 1) ensure(crop.state === 1, 'Crop does not need watering', ErrorCode.HomeFieldWaterFull)
     // The growth calculation reads the watering pet from the crop.
     crop.water_pet = house?.auto_info.water_pet ?? '0'
@@ -340,7 +340,7 @@ export function registerFarming(on, tables) {
         const home = homeInScene(tables, c.state)
         const build = field(tables, home, r.build_guid)
         if (r.is_pet) {
-            const house = farmWorker(tables, c.state, build, 'water_pet')
+            const { house } = farmWorker(tables, c.state, build, 'water_pet')
             if (
                 (build.crop_info.water_pet && build.crop_info.water_pet !== '0') ||
                 house.auto_info.water_target === build.guid
