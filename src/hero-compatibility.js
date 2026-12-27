@@ -3,8 +3,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
-// CBT3's 104001 was an owned Han Youyou variant. The current client has no row
-// for it and HeroData.SetConfigIds does not remap normal server IDs.
+// Older catalogues omitted 104001. Current data includes Chiyo under this
+// ID, so consult the actual hero row before applying the legacy exclusion.
 export function currentHeroAvailable(tables, hero) {
     if (hero.abyss) return true // Snapshot attributes are resolved by heroModules, not the current hero table.
     if (tables.find('hero', hero.conf_id)) return true
