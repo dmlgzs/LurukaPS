@@ -779,6 +779,10 @@ export function claimJourney(c, request) {
         ErrorCode.InvalidArgument,
     )
     observeJourney(c.tables, c.state, undefined, c.now)
+    // PageStarJourney.ReqCurPanelReward (0602dbbd) batches the displayed
+    // task IDs. All admission checks see the same pre-grant facts. Rebuild
+    // them for publication after grants and 12098 receipts have changed.
+    const eligible = evaluation(model, c.state, c.now)
     const claims = [],
         selectedTargets = new Set()
     const addTarget = (target, explicit) => {
@@ -796,18 +800,15 @@ export function claimJourney(c, request) {
         ensure(target || task, 'Unknown journey reward target', ErrorCode.JourneyConfError)
         const owner = task ?? model.byTask.get(model.owner.get(id))
         ensure(owner, 'Journey target is not referenced by an active task', ErrorCode.JourneyConfError)
-        ensure(journeyUnlocked(model, c.state, owner, c.now), 'Journey stage is locked', ErrorCode.JourneyTypeLock)
+        ensure(eligible.isUnlocked(owner.id), 'Journey stage is locked', ErrorCode.JourneyTypeLock)
         if (target) {
-            // Retain explicitly addressed target compatibility; current CBT3
-            // UI sends the owning journey_task ID, not this target ID.
+            // Retain explicitly addressed target compatibility as well.
             addTarget(target, true)
             continue
         }
-        // PageStarJourney.ReqCurPanelReward (0602a11b) sends every displayed
-        // task ID. Claim its ready targets even while the card is incomplete.
+        // An incomplete card can still have individual ready targets.
         for (const targetId of task.ids) addTarget(model.byTarget.get(targetId), false)
-        if (!ledger.tasks[id]?.claimed && taskComplete(model, c.state, id, c.now))
-            claims.push({ id, target: null, row: task })
+        if (!ledger.tasks[id]?.claimed && eligible.isComplete(id)) claims.push({ id, target: null, row: task })
     }
     const rewards = grantRewards(
         c.tables,
