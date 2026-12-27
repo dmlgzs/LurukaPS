@@ -133,6 +133,7 @@ test('current18004 batch includes the unclaimed stored soul tier instead of skip
         const packets = f.call('BattlePassGetAllLevelReward'),
             ack = packets.find((p) => p.id === 18004),
             result = f.protocol.decode(f.protocol.byId.get(18004).rsp, ack.payload)
+        assert.equal(result.src, 133)
         assert.deepEqual(
             result.rewards.map((r) => [r.itemtype, r.itemid, r.itemnum]),
             [[3, box.id, 1]],
