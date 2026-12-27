@@ -83,7 +83,7 @@ export function publishBattleProgress(game, c, before) {
     // enemy hit nor claiming the box should evaluate a dungeon target.
     const materialChanged = s.materialClearRevision !== before.material
     const entrustChanged = s.mainEntrustClearRevision !== before.entrust
-    const abyssChanged = c.abyssJourneyChanged
+    const abyssChanged = !!c.abyssLevelImproved
     if (favorChanged || bossChanged || crisisChanged || materialChanged || entrustChanged || abyssChanged)
         notifyBattleJourney(output(), {
             favorChanged,

@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { battlePassTaskSnapshot } from '../src/battle-pass-tasks.js'
 
-export const taskId = 1001305
-export const levelId = 20005
+export const taskId = 1001304
+export const levelId = 20007
 export const current = (f) =>
-    battlePassTaskSnapshot(f.tables, f.state(), f.time.now).forever_task.find((row) => row.task_id === taskId)
+    battlePassTaskSnapshot(f.tables, structuredClone(f.state()), f.time.now).forever_task.find(
+        (row) => row.task_id === taskId,
+    )
 
 export function enterTarget(f) {
     f.store.transact(f.session.id, 0, (state) => {
-        // Unrelated entry prerequisites only. Target20005 is never injected;
+        // Unrelated entry prerequisites only. Target20007 is never injected;
         // its passed property must be produced by both actual battle rooms.
         state.abyss = { modes: { 1: { levels: {} }, 2: { levels: {} } } }
         for (let id = 10001; id <= 10007; id++) state.abyss.modes[1].levels[id] = { passed: true, star_num: 3 }

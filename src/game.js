@@ -93,7 +93,7 @@ import { pushPermanent } from './growup-permanent.js'
 import { publishGrowupCredit } from './growup-finance.js'
 import { publishGrowupShop } from './growup-shop.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
-import { battlePassPeriod, notifyBattlePassTasks } from './battle-pass-tasks.js'
+import { battlePassPeriod, notifyBattlePassTasks, notifyCombatBattlePass } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
 import { withPetAcquisitionRequest } from './pet-acquisition-context.js'
 import { settlePetHandbookReports, takePetHandbookReports } from './pet-handbook-report.js'
@@ -3162,8 +3162,7 @@ export class Game {
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
                 if (notifySystems) check('battle-pass', notifyBattlePassTasks, battlePassTime)
-                else if (battleReport && !pendingDirectory && combatPassBefore !== readDraftField(state, 'battlePass'))
-                    notifyBattlePassTasks(context)
+                else if (battleReport && !pendingDirectory) notifyCombatBattlePass(context, combatPassBefore)
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.

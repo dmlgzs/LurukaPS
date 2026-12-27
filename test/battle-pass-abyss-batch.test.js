@@ -13,8 +13,9 @@ test('18003 batch includes the genuinely cleared abyss task at weekly XP cap and
         f.call('AbyssChallengeRealStart')
         clearRoom(f)
         f.call('AbyssChallengeQuit')
+        const cap = Number(f.tables.get('mall_game').find((r) => r.title === 'BATTLE_PASS_WEEKLY_LIMIT').value)
         f.store.transact(f.session.id, 0, (state) => {
-            prepareBattlePass(f.tables, state, f.time.now).ledger.curr_week_exp = 10000
+            prepareBattlePass(f.tables, state, f.time.now).ledger.curr_week_exp = cap
         })
         const before = structuredClone(f.state()),
             encode = f.p.encode
@@ -31,7 +32,7 @@ test('18003 batch includes the genuinely cleared abyss task at weekly XP cap and
         const reply = f.call('BattlePassGetAllTaskReward').find((packet) => packet.id === 18003)
         assert(f.p.decode('Rewards', reply.payload).rewards.some((row) => row.itemid === 50 && row.itemnum >= 2000))
         assert.equal(current(f).state, 2)
-        assert.equal(prepareBattlePass(f.tables, f.state(), f.time.now).ledger.curr_week_exp, 10000)
+        assert.equal(prepareBattlePass(f.tables, structuredClone(f.state()), f.time.now).ledger.curr_week_exp, cap)
         assert.deepEqual(
             f.p.decode('Rewards', f.call('BattlePassGetAllTaskReward').find((packet) => packet.id === 18003).payload)
                 .rewards,

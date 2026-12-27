@@ -344,11 +344,26 @@ function draft(tables, state, now) {
             }
     return prepared
 }
+// Only skip an already saturated event in the same initialized periods.
+// A new day, week or season still goes through the normal rollover path.
+function eventAtCap(tables, state, model, rows, kind, now) {
+    const root = readDraftField(state, 'battlePass')
+    const tasks = root.seasons?.[root.activeKey]?.tasks
+    if (!tasks || !rows.every((row) => period(tasks, row.type)?.counts?.[kind] === row.param)) return false
+    const day = Math.floor((now + (8 - model.hour) * 3600) / 86400)
+    const week = Math.floor((day + 4 - model.weekday) / 7)
+    return (
+        tasks.day?.key === day &&
+        tasks.week?.key === week &&
+        tasks.forever?.key === root.activeKey &&
+        !!readBattlePass(tables, state, now)
+    )
+}
 export function recordBattlePassProgress(tables, state, kind, amount, now) {
-    if (!state.battlePass?.activeKey) return false
+    if (!readDraftField(state, 'battlePass')?.activeKey) return false
     const model = battlePassTaskModel(tables),
         rows = model.byEventKind.get(kind)
-    if (!rows) return false
+    if (!rows || eventAtCap(tables, state, model, rows, kind, now)) return false
     const prepared = draft(tables, state, now)
     if (!prepared) return false
     const p = periods(tables, state, prepared, now),
@@ -468,6 +483,15 @@ function taskSources(c, p) {
         ...model.surveyIds.map((id) => kiboSurveyTaskValue(c.tables, c.state, id, c.now)),
         ...[...model.resourceKeys].map((key) => c.state.battlePassResources?.[p.key]?.[key] ?? 0),
     ].join(':')
+}
+// 13111 reads the abyss ledger, not a pass counter. Its notification must
+// also work when the elite-kill counter was already capped before this fight.
+export function notifyCombatBattlePass(c, before) {
+    if (before === readDraftField(c.state, 'battlePass')) {
+        if (!c.abyssLevelImproved || !battlePassTaskModel(c.tables).abyssLevelIds.includes(c.abyssLevelImproved)) return
+        if (!draft(c.tables, c.state, c.now)) return
+    }
+    notifyBattlePassTasks(c)
 }
 export function notifyBattlePassTasks(c) {
     // Most requests change none of the sources. Open the ledger only then.
