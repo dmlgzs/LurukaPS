@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { petView } from './roster-draft.js'
+import { editPet, hasPetDraft, petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationCreditLimits, mutationPolicy } from './pet-mutation-policy.js'
@@ -57,11 +57,12 @@ function checkRoot(state) {
 export function mutationRootRead(state) {
     return checkRoot(state)
 }
-function writableRoot(state) {
+// Claim receipts grow with paid runs. A pet edit must not copy that history,
+// and allocating a generation only changes the scalar high-water mark.
+function writableRoot(state, field) {
     const old = checkRoot(state)
-    const root = old
-        ? { ...old, pets: { ...old.pets }, claimResults: { ...old.claimResults } }
-        : { version: 1, generationHighWater: '0', pets: {}, claimResults: {} }
+    const root = old ? { ...old } : { version: 1, generationHighWater: '0', pets: {}, claimResults: {} }
+    if (old && field) root[field] = { ...old[field] }
     state.petMutation = root
     return root
 }
@@ -112,6 +113,9 @@ function lookupPet(pets, guid) {
     ensure(matches.length <= 1, 'Duplicate permanent pet identity', ErrorCode.GameConfig)
     return matches[0] ?? null
 }
+export function isTemporaryMutationPet(pet) {
+    return !!(pet.trial || pet.trail || pet.is_trial || pet.abyss || pet.type === 2)
+}
 export function mutationOwnedPet(state, guid) {
     ensure(mutationGuid(guid), 'Invalid mutation pet identity', ErrorCode.InvalidArgument)
     ensure(
@@ -119,9 +123,9 @@ export function mutationOwnedPet(state, guid) {
         'Mutation pet is not permanently owned by this account',
         ErrorCode.PetNotExist,
     )
-    const pet = lookupPet(state.pets, guid)
+    const pet = lookupPet(petView(state), guid)
     ensure(pet, 'Mutation pet is not owned', ErrorCode.PetNotExist)
-    ensure(!pet.trial && !pet.trail && pet.type !== 2, 'Temporary pet cannot mutate', ErrorCode.InvalidArgument)
+    ensure(!isTemporaryMutationPet(pet), 'Temporary pet cannot mutate', ErrorCode.InvalidArgument)
     return pet
 }
 function bumpPet(state) {
@@ -135,8 +139,9 @@ function bumpPet(state) {
 }
 export function mutationWritePet(state, guid, update, changed = true) {
     const old = mutationOwnedPet(state, guid)
-    const next = { ...old, ...update }
-    state.pets = state.pets.map((p) => (p === old ? next : p))
+    const sparse = hasPetDraft(state)
+    const next = sparse ? Object.assign(editPet(state, guid), update) : { ...old, ...update }
+    if (!sparse) state.pets = petView(state).map((p) => (p === old ? next : p))
     if (changed) bumpPet(state)
     return next
 }
@@ -158,8 +163,9 @@ function inspectMutationCreditState(tables, state, petGuid, legacyMigrationPet =
             tag: MutationSourceSkipTag.QualificationUnverifiable,
             detail: 'non-owned-permanent-guid',
         }
-    ensure(Array.isArray(state.pets), 'Malformed owned pet collection', ErrorCode.GameConfig)
-    const matches = state.pets.filter((pet) => mutationObject(pet) && pet.guid === petGuid)
+    const roster = petView(state)
+    ensure(Array.isArray(roster), 'Malformed owned pet collection', ErrorCode.GameConfig)
+    const matches = roster.filter((pet) => mutationObject(pet) && pet.guid === petGuid)
     const pet = matches.length === 1 ? matches[0] : null
     if (legacyMigrationPet)
         ensure(pet === legacyMigrationPet, 'Legacy mutation migration record changed', ErrorCode.GameConfig)
@@ -169,7 +175,7 @@ function inspectMutationCreditState(tables, state, petGuid, legacyMigrationPet =
             tag: MutationSourceSkipTag.QualificationUnverifiable,
             detail: matches.length ? 'ambiguous-permanent-identity' : 'permanent-instance-not-found',
         }
-    if (pet.trial || pet.trail || pet.type === 2) return { status: 'skipped', reason: 'temporary' }
+    if (isTemporaryMutationPet(pet)) return { status: 'skipped', reason: 'temporary' }
     const credits = pet.mutation_times ?? 0
     if (!mutationUint(credits))
         return { status: 'quarantined', tag: MutationSourceSkipTag.CounterInvalid, detail: 'counter-is-not-uint32' }
@@ -210,7 +216,7 @@ export function applyMutationCreditResult(tables, state, petGuid, plan) {
     const petChanged = plan.credits !== current.credits
     const changed = petChanged || plan.remainder !== current.remainder
     if (changed) {
-        const root = writableRoot(state)
+        const root = writableRoot(state, 'pets')
         root.pets[petGuid] = { ...(root.pets[petGuid] ?? emptyRow()), remainder: plan.remainder }
         if (petChanged) mutationWritePet(state, petGuid, { mutation_times: plan.credits })
     }
@@ -270,7 +276,7 @@ export function recordMutationSourceReceipt(state, key, receipt) {
         )
         return { created: false, receipt: existing }
     }
-    writableRoot(state).claimResults[key] = JSON.parse(text)
+    writableRoot(state, 'claimResults').claimResults[key] = JSON.parse(text)
     return { created: true, receipt: JSON.parse(text) }
 }
 export function mutationManualState(tables, state, guid) {
@@ -294,11 +300,7 @@ export function mutationLegacyGuidMigrationState(tables, state, pet) {
     )
     const id = parsePetGuid(pet.guid)
     ensure(
-        !pet.trial &&
-            !pet.trail &&
-            !pet.is_trial &&
-            !pet.abyss &&
-            pet.type !== 2 &&
+        !isTemporaryMutationPet(pet) &&
             [0, 2].includes(id.type) &&
             (id.type !== 0 || id.index === 0) &&
             !isCanonicalPetGuid(pet.guid, petGuidOwner(state)),
@@ -380,7 +382,7 @@ export function mutationNextGeneration(state) {
 }
 export function mutationSetRow(state, guid, row) {
     ensure(mutationGuid(guid) && mutationObject(row), 'Invalid mutation ledger write', ErrorCode.GameConfig)
-    writableRoot(state).pets[guid] = row
+    writableRoot(state, 'pets').pets[guid] = row
 }
 export function mutationHasPending(state, guid) {
     const pet = lookupPet(petView(state), guid)

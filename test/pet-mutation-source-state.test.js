@@ -1,10 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { captureMutationClaimPets, createMutationSourceRuntime } from '../src/pet-mutation-source.js'
-import { MutationSourceSkipTag, findMutationSourceReceipt } from '../src/pet-mutation-state.js'
+import {
+    MutationSourceSkipTag,
+    findMutationSourceReceipt,
+    readMutationCreditState,
+    mutationOwnedPet,
+} from '../src/pet-mutation-state.js'
 import { spendCurrency } from '../src/inventory.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { permanentPetGuid } from '../src/pet-guid.js'
+import { managePets, petView, petDelta } from '../src/roster-draft.js'
 
 const H1 = '72057598332895233',
     H2 = '72057602627862529'
@@ -112,6 +118,49 @@ function paid(runtime, c, handle, d) {
     c.state.entrust.run.claim_times = d.times
     return runtime.complete(c, handle)
 }
+
+test('mutation credit edits only the earned pet in a frozen roster and keeps the old receipt map untouched', () => {
+    const c = context(),
+        runtime = createMutationSourceRuntime(),
+        d = descriptor(c)
+    c.state.pets[1].mutation_times = 100
+    const base = Object.freeze(c.state.pets.map((p) => Object.freeze(p)))
+    c.state.pets = base
+    const publish = managePets(c.state, structuredClone)
+    const previous = Object.freeze({})
+    c.state.petMutation = Object.freeze({
+        version: 1,
+        generationHighWater: '0',
+        pets: Object.freeze({}),
+        claimResults: previous,
+    })
+    paid(runtime, c, runtime.prepare(c, d), d)
+    assert.equal(base[0].mutation_times, 0)
+    assert.equal(petView(c.state)[0].mutation_times, 1)
+    assert.strictEqual(petView(c.state)[1], base[1])
+    publish()
+    assert.deepEqual([...petDelta(base, c.state.pets)], [0])
+    assert.equal(Object.keys(previous).length, 0)
+    assert.equal(Object.keys(c.state.petMutation.claimResults).length, 1)
+})
+
+test('mutation rejects trial and abyss copies even with canonical owner bits and mirrored slots', () => {
+    const s = state()
+    s.pets[0].is_trial = true
+    s.pets[1].abyss = true
+    const before = structuredClone(s)
+    const captured = captureMutationClaimPets(s, 1800000000)
+    assert.deepEqual(captured.beneficiaries, [])
+    assert.deepEqual(
+        captured.excluded.map((r) => r.pet_guid),
+        [P1, P2],
+    )
+    for (const guid of [P1, P2]) {
+        assert.deepEqual(readMutationCreditState(tables, s, guid), { status: 'skipped', reason: 'temporary' })
+        assert.throws(() => mutationOwnedPet(s, guid), { code: ErrorCode.InvalidArgument })
+    }
+    assert.deepEqual(s, before)
+})
 
 test('source capture is pure, includes fainted permanent bindings and deduplicates a repeated role without reading gene level or HP eligibility', () => {
     const s = state(),

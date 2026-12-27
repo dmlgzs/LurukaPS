@@ -1,4 +1,5 @@
 import { configuration } from '../src/config.js'
+import { permanentPetGuid } from '../src/pet-guid.js'
 import { Tables } from '../src/player.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -20,7 +21,7 @@ const tables = {
         return game
     },
 }
-const guid = '18446744073709551610'
+const guid = permanentPetGuid(41, 0xffffff)
 function state() {
     return {
         player: { basic_info: { id: 41 } },
@@ -88,6 +89,8 @@ test('credit application uses small COW branches, preserves borrowed preimages a
     assert.equal(oldRow.remainder, 13)
     assert.equal(s.petMutation.pets[guid].remainder, 23)
     assert.deepEqual(oldRoot, before.petMutation)
+    assert.strictEqual(s.petMutation.claimResults, oldRoot.claimResults)
+    assert.notStrictEqual(s.petMutation.pets, oldRoot.pets)
     const next = readMutationCreditState(tables, s, guid)
     applyMutationCreditResult(tables, s, guid, { token: next.token, credits: 1, remainder: 0 })
     assert.equal(s.pets[0].mutation_times, 1)
@@ -109,7 +112,11 @@ test('source auxiliary receipts remain independent of a quarantined per-pet ledg
         pets: [{ guid, status: 'quarantined', tag: MutationSourceSkipTag.LedgerInvalid }],
     }
     assert.equal(readMutationCreditState(tables, s, guid).status, 'quarantined')
+    const oldRoot = s.petMutation
     assert.equal(recordMutationSourceReceipt(s, key, receipt).created, true)
+    assert.strictEqual(s.petMutation.pets, oldRoot.pets)
+    assert.notStrictEqual(s.petMutation.claimResults, oldRoot.claimResults)
+    assert.equal(oldRoot.claimResults[key], undefined)
     assert.strictEqual(s.petMutation.pets[guid], bad)
     assert.equal(recordMutationSourceReceipt(s, key, receipt).created, false)
     const copy = findMutationSourceReceipt(s, key)
