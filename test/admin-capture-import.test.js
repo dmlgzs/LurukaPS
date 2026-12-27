@@ -66,6 +66,8 @@ async function fixture(t, { trained = false } = {}) {
             { itemtype: 3, itemid: 300000, itemnum: 7 },
             { itemtype: 9, itemid: 10001, itemnum: 2 },
             { itemtype: 1, itemid: 101010, itemnum: 1 },
+            { itemtype: 41, itemid: 500930, itemnum: 1 },
+            { itemtype: 41, itemid: 500945, itemnum: 1 },
         ])
         const hero = state.player.heros_info.heros[1],
             pet = state.pets[0],
@@ -80,6 +82,10 @@ async function fixture(t, { trained = false } = {}) {
                     system_skill_levels: [2, 1, 1, 1, 1, 1],
                 },
             )
+        state.vehicles[0].roulette_pos = 1
+        state.vehicles[1].roulette_pos = 2
+        state.mountRideId = state.vehicles[1].guid
+        state.mountLastRideId = state.vehicles[0].guid
         hero.pet_id = pet.guid
         pet.hero_id = hero.guid
         hero.wguid = soul.guid
@@ -144,6 +150,11 @@ test('a captured login becomes a new player that can log in', async (t) => {
     assert.equal(Buffer.from(state.player.basic_info.account, 'base64').toString(), 'imported')
 
     const imported = await f.play('imported')
+    const vehicles = f.state(id).vehicles
+    assert.equal(vehicles.length, 2)
+    assert(vehicles.every((row) => (BigInt(row.guid) & 0xffffffffn) === BigInt(id)))
+    assert.equal(f.state(id).mountRideId, vehicles.find((v) => v.roulette_pos === 2).guid)
+    assert.equal(f.state(id).mountLastRideId, vehicles.find((v) => v.roulette_pos === 1).guid)
     const saved = f.state(id).player.heros_info.heros.find((h) => h.conf_id === 101010)
     assert.deepEqual(saved.system_skill_levels, [2, 1, 1, 1, 1, 1])
     const projected = f.protocol.decode(

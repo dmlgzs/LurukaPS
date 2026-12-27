@@ -1,4 +1,5 @@
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
+import { vehicleGuidChanges } from './vehicle-guid.js'
 
 // Identities that end in the UID of the player who owns them: permanent and
 // trial heroes (1, 5), pets (2, 9), bullets, summons, arena actors, the player
@@ -29,7 +30,9 @@ const sequences = ['personal-world-buff:', 'mutation-source-paid-claim:']
 export function copyPlayerState(protocol, source, from, to) {
     const before = BigInt(from),
         after = BigInt(to)
+    const vehicles = vehicleGuidChanges(source.vehicles, to)
     const identity = (text) => {
+        if (vehicles?.has(text)) return vehicles.get(text)
         const id = BigInt(text)
         return owned.has(id >> 56n) && (id & LOW) === before ? String(((id >> 32n) << 32n) | after) : text
     }

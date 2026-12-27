@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { vehicleGuid } from './vehicle-guid.js'
 import { movementCostIds, specialAttributes } from './battle-attribute-units.js'
 import { ensure } from './handlers/common.js'
 import { repairMountSelection, mountSelection, requireWheelSlotEditable } from './mounts.js'
@@ -54,15 +55,12 @@ export function grantVehicle(tables, state, id) {
     vehicleDefinition(tables, id)
     const owned = vehicleSnapshot(tables, state).owned_vehicles
     if (owned.some((vehicle) => vehicle.conf_id === id)) return null
-    const sequence = state.nextVehicleGuid ?? 1
-    ensure(uint(sequence), 'Vehicle identity sequence is exhausted', ErrorCode.GameConfig)
-    const guid = ((32n << 56n) | (BigInt(id) << 32n) | BigInt(sequence)).toString()
+    const guid = vehicleGuid(state.player?.basic_info?.id, id)
     ensure(!owned.some((vehicle) => vehicle.guid === guid), 'Vehicle identity collision', ErrorCode.GameConfig)
     // Local neutral ratio: the current IL stores speed but GetVehicleShowSpeed
     // uses template attribute 35 instead. No official backend speed roll is known.
     const vehicle = { guid, conf_id: id, roulette_pos: 0, speed: 10000 }
     state.vehicles = [...owned, vehicle]
-    state.nextVehicleGuid = sequence + 1
     state.vehicleRevision = (state.vehicleRevision ?? 0) + 1
     return vehicle
 }

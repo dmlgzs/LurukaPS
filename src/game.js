@@ -486,6 +486,7 @@ import { registerWorld, reconcileSceneMountState } from './handlers/world.js'
 import { registerMail } from './handlers/mail.js'
 import { registerBulletRebounds } from './bullet-rebound.js'
 import { registerVehicles, vehicleSnapshot, vehicleBattleAttributes } from './vehicles.js'
+import { restoreVehicleGuids } from './vehicle-guid.js'
 import { mailboxLegacyPush } from './mailbox.js'
 import { tryReadQuery } from './read-query-paths.js'
 import { registerClientReports } from './client-reports.js'
@@ -1732,6 +1733,7 @@ export class Game {
                 if (!transaction.staged) this.legacyMatchTeams.onLogin(session.id)
                 const previousMapId = state.world.map_id
                 delete state.world.mountActionLifecycle // A login never inherits prior-session exit authorization.
+                restoreVehicleGuids(state)
                 delete state.mountNoFoodRuntime
                 delete state.world.eventRuntime // Re-authorize saved event admissions through a fresh10715 after scene load.
                 // A full entry can reuse the same transport token. Unconfirmed

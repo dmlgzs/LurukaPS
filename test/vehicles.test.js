@@ -9,18 +9,22 @@ import { ownedMount, repairMountSelection } from '../src/mounts.js'
 import { mallConditions } from '../src/mall-conditions.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { petCosmeticsFixture } from './pet-cosmetics-fixture.js'
+import { restoreVehicleGuids, vehicleGuid } from '../src/vehicle-guid.js'
+import { copyPlayerState } from '../src/player-copy.js'
 
 const tables = new Tables(configuration().tables)
 const reward = parseRewards(tables.find('game_events_day_attendance', 200102).reward)[0]
 
 test('current attendance vehicle grants a stable dedicated instance and all vehicle model/base references validate', () => {
     for (const row of tables.get('vehicle')) vehicleDefinition(tables, row.id)
-    const state = { pets: [] }
+    const state = { pets: [], player: { basic_info: { id: 71 } } }
     const granted = grantRewards(tables, state, [reward])
     assert.equal(granted.length, 1)
     assert.equal(granted[0].itemtype, 41)
     assert.equal(granted[0].itemid, 500930)
     assert.equal(BigInt(granted[0].guid) >> 56n, 32n)
+    assert.equal(BigInt(granted[0].guid) & 0xffffffffn, 71n)
+    assert.equal((BigInt(granted[0].guid) >> 32n) & 0xffffffn, 500930n)
     assert.equal(state.pets.length, 0)
     const attributes = vehicleBattleAttributes(tables, state)[0]
     assert.equal(attributes.type, 32)
@@ -62,6 +66,41 @@ test('current attendance vehicle grants a stable dedicated instance and all vehi
         () => grantVehicle(tables, state, 0),
         (error) => error.code === ErrorCode.GameConfig,
     )
+})
+
+test('vehicle owner repair preserves the selected and active mounts across a legacy copy and a second login', () => {
+    const guid = vehicleGuid(1, 500930),
+        second = vehicleGuid(2, 500945)
+    const old = {
+        player: { basic_info: { id: 17 } },
+        vehicles: [
+            { guid, conf_id: 500930, roulette_pos: 2, speed: 10000 },
+            { guid: second, conf_id: 500945, roulette_pos: 1, speed: 10000 },
+        ],
+        mountRideId: guid,
+        mountLastRideId: second,
+        mountLastFlyRideId: '0',
+        world: { status: 1, mount: guid, status_arg: guid },
+    }
+    const before = structuredClone(old)
+    const copy = copyPlayerState(null, old, 17, 35)
+    assert.deepEqual(old, before)
+    const check = (state, id) => {
+        const live = vehicleGuid(id, 500930)
+        assert.equal(state.mountRideId, live)
+        assert.equal(state.world.mount, live)
+        assert.equal(state.world.status_arg, live)
+        assert.equal(state.mountLastFlyRideId, '0')
+        assert.equal(state.mountLastRideId, vehicleGuid(id, 500945))
+        assert.equal(vehicleSnapshot(tables, state).owned_vehicles[0].guid, live)
+        assert.equal(vehicleBattleAttributes(tables, state)[0].hero_guid, live)
+    }
+    check(copy, 35)
+    restoreVehicleGuids(old)
+    check(old, 17)
+    assert.equal(old.vehicleRevision, 1)
+    restoreVehicleGuids(old)
+    assert.equal(old.vehicleRevision, 1)
 })
 
 test('vehicle acquisition and 6590/6591 roulette synchronize before ACK, survive reconnect and support ride/exit', () => {

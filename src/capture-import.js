@@ -517,11 +517,21 @@ export function captureState({ tables, game, capture, openId, now }) {
         () => ({ pamiMail: letters(tables, messages('CSProtoPamiMailSync'), uid) }),
         (draft) => pamiMailSnapshot(tables, draft, at),
     )
+    // Validate the vehicle roster first. Both wheels can supply any of
+    // the three selection GUIDs in 6565, independent of login packet order.
+    part(
+        '载具',
+        () => {
+            const vehicles = rows('SCProtoVehicleDataSync', 'owned_vehicles')
+            if (vehicles.length) return { vehicles }
+        },
+        (draft) => vehicleSnapshot(tables, draft),
+    )
     part(
         '坐骑',
         () => {
             const data = first('CSProtoRideMountInfo'),
-                ride = (id) => (petIds.has(id) ? id : '0')
+                ride = (id) => (petIds.has(id) || state.vehicles?.some((v) => v.guid === id) ? id : '0')
             return (
                 data && {
                     mountSaddles: data.mount_saddlerys ?? [],
@@ -532,19 +542,6 @@ export function captureState({ tables, game, capture, openId, now }) {
             )
         },
         (draft) => mountPayload(tables, draft),
-    )
-    part(
-        '载具',
-        () => {
-            const vehicles = rows('SCProtoVehicleDataSync', 'owned_vehicles')
-            if (vehicles.length)
-                return {
-                    vehicles,
-                    nextVehicleGuid:
-                        Math.max(...vehicles.map((row) => Number((BigInt(row.guid) >> 32n) & 0xffffffn))) + 1,
-                }
-        },
-        (draft) => vehicleSnapshot(tables, draft),
     )
     part('快捷轮盘', () => ({
         roulettes: byKey(
