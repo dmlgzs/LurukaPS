@@ -66,7 +66,16 @@ export function playerDataWire(schema, value, context) {
             if (!context?.tables || !value) return value
             const trial_heros = value.trial_heros?.map((hero) => {
                 const levels = cultivationTrialLevels(context.tables, hero)
-                return levels ? { ...hero, system_skill_levels: levels } : hero
+                if (!levels) return hero
+                const row = { ...hero, type: 2, system_skill_levels: levels }
+                // Cultivation keeps the assigned GUID in pet_id internally.
+                // OnSocket_CSProtoTrialDatas compares trialPet for changes,
+                // while petId is reserved for a permanent companion.
+                if (hero.pet_id && BigInt(hero.pet_id) >> 56n === 9n) {
+                    row.trial_pet = hero.pet_id
+                    row.pet_id = '0'
+                }
+                return row
             })
             const trial_pets = value.trial_pets?.map((pet) => trialPetPresentation(context.tables, pet))
             return { ...value, trial_heros, trial_pets }

@@ -5,6 +5,45 @@ import { effectiveGrowupSkills } from '../src/growup-skills.js'
 import { cultArchiveLoadout } from '../src/cult-archive-trial.js'
 import { createCultRoster, ensureCultFormation } from '../src/cult-formation.js'
 
+test('5988 publishes the linked cultivation companion as trialPet on preview, entry and reconnect', () => {
+    const name = 'cult-hero-trial-binding'
+    const f = permanentFixture(name)
+    try {
+        f.unlock()
+        f.start()
+        f.call('EnterWorldMap', { map_id: 101001, point_id: 10100101 })
+        f.atTrial(1, 248)
+        const owned = structuredClone(f.state().player.heros_info.heros)
+        const check = (packets) => {
+            const data = f.decode(packets, 'CSProtoTrialDatas')
+            assert.equal(data.trial_heros.length, 3)
+            const manager = f.state().player.group_mgrs.find((m) => m.type === 8)
+            const slots = manager.groups.find((g) => g.id === manager.cur_group).heros
+            const source = f.state().cultTrial ?? f.state().cultTrialPreparation
+            for (const hero of data.trial_heros) {
+                const slot = slots.find((s) => s.hero_id === hero.guid)
+                assert.equal(hero.trial_pet, slot.pet_id)
+                assert.equal(hero.pet_id, '0')
+                assert.equal(hero.type, 2)
+                assert.equal(data.trial_pets.find((p) => p.guid === hero.trial_pet).hero_id, hero.guid)
+                assert.equal(source.heroes.find((h) => h.guid === hero.guid).pet_id, slot.pet_id)
+            }
+            assert.deepEqual(f.state().player.heros_info.heros, owned)
+        }
+        check(f.call('GetTrialGroup', { u32: 60001 }))
+        check(f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 }))
+        const login = f.protocol.byName.get('CSProtoEnterGame')
+        check(
+            f.game.dispatch(
+                {},
+                { id: login.id, seq: 1, payload: f.protocol.encode(login.req, { open_id: name, reconnect: true }) },
+            ),
+        )
+    } finally {
+        f.store.close()
+    }
+})
+
 test('5989 and 9610 choose active pet slots once per generation and agree with 10006', () => {
     const f = permanentFixture('cult-pet-slot-order')
     try {
