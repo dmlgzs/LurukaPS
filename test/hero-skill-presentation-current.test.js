@@ -50,6 +50,22 @@ test('current owned hero player-data projection matches battle levels without ch
     assert.equal(playerDataWire('cs.UnrelatedActor', player, context), player)
 })
 
+test('10006 links combo, aerial and backup levels to their own parent without changing slot bindings', () => {
+    const hero = { ...actor(), hero_rank: 1, rune_ids: [], system_skill_levels: [7, 5, 7, 5, 1, 1] }
+    const skills = heroPublishedSkills(tables, {}, hero)
+    const level = (id, slot) => skills.find((s) => s.skill_id === id && s.skill_slot === slot)?.skill_lv
+    assert.equal(level(10101002, 0), 7)
+    assert.equal(level(10101010, 2), 7)
+    assert.equal(level(10101011, 301), 7)
+    assert.equal(level(10101015, 204), 7)
+    assert.equal(level(1010100113, 4), 7)
+    assert.equal(level(10101025, 207), 5)
+    assert.equal(level(10101026, 208), 5)
+    assert.equal(level(10101049, 0), 5)
+    assert.equal(level(10101048, 103), 1)
+    assert.equal(level(10101041, 0), 1)
+})
+
 test('rune equip, base upgrade, rank transition and relog publish final levels exactly once', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hero-skill-presentation-'))
     const filename = path.join(dir, 'save.sqlite'),

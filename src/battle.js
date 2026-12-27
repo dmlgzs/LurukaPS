@@ -124,10 +124,15 @@ function heroSkills(
         .map(Number)
     const add = (id, slot = 0) => {
         if (!id) return
-        // CBT3 HeroSkinHelper.IsSkinnedSkill maps battleInfo*100+suffix
-        // back to the base hero skill. Skin variants share its upgrade level.
+        // Keep the actual skin and cast slot. Non-upgradable combo, aerial
+        // and backup skills use their parent's level in 10006.
         const canonical = canonicalHeroSkillId(battleInfo, id)
-        const index = system.indexOf(gradeSources.get(canonical) ?? canonical)
+        const source = gradeSources.get(canonical) ?? canonical
+        let index = system.indexOf(source)
+        if (index < 0) {
+            const parent = tables.find('skill', source)?.parentSkill
+            if (parent) index = system.indexOf(gradeSources.get(parent) ?? parent)
+        }
         skills.set(`${slot}:${id}`, {
             skill_id: id,
             skill_lv: index < 0 ? 1 : (levels[index] ?? 1),
