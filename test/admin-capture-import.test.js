@@ -6,6 +6,7 @@ import { startServer } from '../src/server.js'
 import { seedPlayer } from '../src/player.js'
 import { grantRewards } from '../src/rewards.js'
 import { parsePetGuid } from '../src/pet-guid.js'
+import { ErrorCode } from '../src/error-codes.js'
 import { connectObtClient } from './helpers/obt-tcp-client.js'
 import { officialCapture } from './helpers/official-capture.js'
 
@@ -237,6 +238,42 @@ test('9512 import matches stage, dungeon and scene without converting historical
     assert.equal(state.crisisDungeons.records[10201].score, 0)
     assert.deepEqual(state.crisisDungeons.victories, {})
     assert.deepEqual(state.crisisDungeons.claims, {})
+})
+
+test('10400 captured deletion keeps completed attendance closed without inventing sign receipts', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture().map((line) => {
+        const { msg } = JSON.parse(line)
+        if (msg.msgId !== 10400) return line
+        msg.protoData.activitys = msg.protoData.activitys?.filter((row) => row.id !== 2001)
+        msg.protoData.delActivitys = [2001, 2002, 70001]
+        return JSON.stringify({ direction: 'receive', msg })
+    })
+    const preview = await f.preview('closed-cards', lines)
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const id = made.data.playerId
+    f.store.transact(id, 0, (s) => {
+        s.taskRecords = [{ task_id: 106010, count: 1 }]
+        s.tasks = []
+    })
+    const client = await f.play('closed-cards')
+    const frames = client.trace
+        .filter((p) => p.id === 10400)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(10400).rsp, p.payload))
+    const removed = frames.flatMap((m) => m.del_activitys)
+    assert(removed.includes(2001) && removed.includes(70001))
+    assert(!removed.includes(2002))
+    assert(!frames.some((m) => m.activitys.some((r) => r.id === 2001 || r.id === 70001)))
+    assert(!client.trace.some((p) => p.id === 10772))
+    const before = structuredClone(f.state(id).activities[2001])
+    assert.equal(before.sign.reward_count, 0)
+    assert.equal(before.sign.count, 0)
+    const result = await client.call('ActivityDailySign', { u32: 2001 })
+    assert.equal(result.frame.error, ErrorCode.ActivityNotOpen)
+    assert.deepEqual(f.state(id).activities[2001], before)
 })
 
 test('nothing is imported while a part of the login is missing', async (t) => {

@@ -983,30 +983,46 @@ function handbook(tables, state, infos) {
 function activities(game, syncs, nday, at) {
     const catalog = game.activities,
         result = {}
-    for (const row of syncs.flatMap((data) => data.activitys ?? [])) {
-        const config = catalog.rows.find((value) => value.id === row.id)
-        if (!config) continue
-        const data = row.data ?? {},
-            sign = data.sign ?? data.daily_sign ?? data.version_sign
-        const entry = (result[row.id] = {
-            opened: row.time || at,
-            claims: (row.rewards ?? []).filter((reward) => reward.state === 2).map((reward) => reward.id),
-            sign: { count: 0, time: 0, reward_count: 0 },
-            ...(row.quick_unlock_status && { quick_unlock_status: row.quick_unlock_status }),
-        })
-        if (config.type === 150 && data.activity_follow)
-            entry.follow = { claimed_click_ids: [], claimed_sdk_ids: [], claimed_types: [], ...data.activity_follow }
-        if (config.type === 30)
-            entry.submissions = (data.submit_item_task?.data_list ?? [])
-                .filter((value) => value.state === 2)
-                .map((value) => value.id)
-        if (sign) {
-            const saved = { count: sign.count ?? 0, time: sign.time ?? 0, reward_count: sign.reward_count ?? 0 }
-            if (config.type === 1) entry.sign = { ...saved, hidden: !sign.show }
-            else if (config.type === 3) entry.sign = saved
-            // One receipt stands for everything claimed there.
-            const receipt = saved.reward_count ? [{ from: 1, to: saved.reward_count, time: saved.time, key: null }] : []
-            if (config.type === 4) entry.versionSign = { version: 1, ...saved, claims: receipt }
+    for (const sync of syncs) {
+        for (const row of sync.activitys ?? []) {
+            const config = catalog.rows.find((value) => value.id === row.id)
+            if (!config) continue
+            const data = row.data ?? {},
+                sign = data.sign ?? data.daily_sign ?? data.version_sign
+            const entry = (result[row.id] = {
+                opened: row.time || at,
+                claims: (row.rewards ?? []).filter((reward) => reward.state === 2).map((reward) => reward.id),
+                sign: { count: 0, time: 0, reward_count: 0 },
+                ...(row.quick_unlock_status && { quick_unlock_status: row.quick_unlock_status }),
+            })
+            if (config.type === 150 && data.activity_follow)
+                entry.follow = {
+                    claimed_click_ids: [],
+                    claimed_sdk_ids: [],
+                    claimed_types: [],
+                    ...data.activity_follow,
+                }
+            if (config.type === 30)
+                entry.submissions = (data.submit_item_task?.data_list ?? [])
+                    .filter((value) => value.state === 2)
+                    .map((value) => value.id)
+            if (sign) {
+                const saved = { count: sign.count ?? 0, time: sign.time ?? 0, reward_count: sign.reward_count ?? 0 }
+                if (config.type === 1) entry.sign = { ...saved, hidden: !sign.show }
+                else if (config.type === 3) entry.sign = saved
+                // One receipt stands for everything claimed there.
+                const receipt = saved.reward_count
+                    ? [{ from: 1, to: saved.reward_count, time: saved.time, key: null }]
+                    : []
+                if (config.type === 4) entry.versionSign = { version: 1, ...saved, claims: receipt }
+            }
+        }
+        // GameEventStore applies del_activitys after the payload of the same
+        // packet. A later explicit activity row can bring it back.
+        for (const id of sync.del_activitys ?? []) {
+            if (!catalog.removableCards.has(id)) continue
+            const entry = (result[id] ??= { claims: [], sign: { count: 0, time: 0, reward_count: 0 } })
+            entry.removedByCapture = true
         }
     }
     const seven = catalog.rows.find((row) => row.type === 70)

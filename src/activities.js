@@ -69,6 +69,9 @@ export class ActivityCatalog {
         }
         // LOCAL 15102 is a server removal, not a client progress threshold.
         const close = loginPolicy.rewardCardClose
+        this.removableCards = new Set(
+            this.rows.filter((row) => sameFinishConditionLeaf(row.eventClosed, [15102, row.id])).map((row) => row.id),
+        )
         this.receiptCards = new Map()
         if (close?.afterAllRewards === 'next-main-entry-except-reconnect') {
             for (const row of this.rows) {
@@ -76,8 +79,7 @@ export class ActivityCatalog {
                     row.type === 70
                         ? close.sevenDay === 'all-targets-pages-and-totals'
                         : close.ordinaryTypes.includes(row.type)
-                if (supported && sameFinishConditionLeaf(row.eventClosed, [15102, row.id]))
-                    this.receiptCards.set(row.id, row)
+                if (supported && this.removableCards.has(row.id)) this.receiptCards.set(row.id, row)
             }
         }
         // 13123 belongs to a specific level. No activity scans on ordinary
@@ -192,7 +194,13 @@ export class ActivityCatalog {
         }
         return null
     }
+    // A captured server deletion is not a locally inferred claim receipt.
+    // Never initialize the card again as a new sign-in or permit a new claim.
+    removedByCapture(state, id) {
+        return this.removableCards.has(id) && readDraftField(state, 'activities')?.[id]?.removedByCapture === true
+    }
     active(row, state, now, systemGate) {
+        if (this.removedByCapture(state, row.id)) return false
         const w = this.window(row, now)
         return now >= w.start_time && now <= w.end_time && this.unlocked(row, state, systemGate)
     }
@@ -408,7 +416,7 @@ export class ActivityCatalog {
         if (!activities) return
         for (const [id, row] of this.receiptCards) {
             const entry = activities[id]
-            if (!entry) continue
+            if (!entry || entry.removedByCapture === true) continue
             const rewards = this.rewardsByGroup.get(id)
             const closed =
                 row.type === 70
@@ -423,7 +431,9 @@ export class ActivityCatalog {
         }
     }
     rewardCardClosed(state, id) {
-        return this.receiptCards.has(id) && readDraftField(state, 'activities')?.[id]?.rewardCardClosed === true
+        if (!this.removableCards.has(id)) return false
+        const entry = readDraftField(state, 'activities')?.[id]
+        return entry?.removedByCapture === true || (this.receiptCards.has(id) && entry?.rewardCardClosed === true)
     }
     activityRow(state, row, now, rankFacts, freshEntry = false) {
         const facts = new Map()
