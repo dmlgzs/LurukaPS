@@ -11,7 +11,7 @@ import { submitActivityItems } from '../activity-submit-items.js'
 import { rewardSource } from '../reward-source.js'
 import { rollActivityRewardDrop } from '../activity-drop-currency.js'
 import { activityConditionUnlocked } from '../activity-access.js'
-import { claimVersionSign } from '../activity-version-sign.js'
+import { claimAttendance } from '../activity-version-sign.js'
 import { claimActivityFollow } from '../activity-follow.js'
 import { repeatTaskSnapshot } from '../repeat-event.js'
 
@@ -20,7 +20,7 @@ export function registerActivities(on, tables, options = {}) {
         drops = new WorldObjectCatalog(tables)
     registerKiboTours(on, catalog)
     const activityTables = catalog.tables
-    on('ActivityVersionSign', (c, r) => claimVersionSign(c, catalog, r.u32))
+    on('ActivityVersionSign', (c, r) => claimAttendance(c, catalog, r.u32, 4))
     on('ActivityFollowReward', (c, r) => claimActivityFollow(c, catalog, r))
     const publish = (c) => catalog.notify(c, true)
     const grant = (c, items) => {
@@ -100,26 +100,7 @@ export function registerActivities(on, tables, options = {}) {
         if (nday) c.pushBefore('SCProtoNDayInfoSync', nday)
         return { confs: snapshot.confs }
     })
-    on('ActivityDailySign', (c, r) => {
-        const { row, entry } = catalog.require(c.state, c.now, r.u32, [3])
-        if (entry.sign.reward_count >= entry.sign.count) {
-            publish(c)
-            return { rewards: [] }
-        }
-        const rewards = []
-        // Missed claims may be collected together, but only actual login days count.
-        for (let day = entry.sign.reward_count + 1; day <= entry.sign.count; day++) {
-            const reward = activityTables
-                .get('game_events_day_attendance')
-                .find((x) => x.eventId === row.systemId && x.date === day)
-            ensure(reward, 'Missing attendance reward configuration', ErrorCode.ActivityRewardConfNone)
-            rewards.push(...parseRewards(reward.reward))
-        }
-        const granted = grant(c, rewards)
-        entry.sign.reward_count = entry.sign.count
-        publish(c)
-        return { rewards: granted, src: rewardSource(tables, 'activityDailySign') }
-    })
+    on('ActivityDailySign', (c, r) => claimAttendance(c, catalog, r.u32, 3))
     on('ActivitySign', (c, r) => {
         const { entry } = catalog.require(c.state, c.now, r.u32, [1])
         entry.sign.hidden = true

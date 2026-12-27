@@ -7,7 +7,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
-import { versionSignSnapshot } from '../src/activity-version-sign.js'
+import { attendanceSnapshot } from '../src/activity-version-sign.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
@@ -91,6 +91,72 @@ function fixture({ unlocked = true, prepareTables, now: initial = Date.UTC(2026,
         close: () => store.close(),
     }
 }
+
+test('10403 advances on a new active day only and cannot consume another day with a prior claim', () => {
+    const f = fixture()
+    try {
+        const sign = () => f.state().activities[2001].sign
+        const claim = () => f.call('ActivityDailySign', { u32: 2001 })
+        const initial = f.frame('ActivityDailySign', { u32: 2001 })
+        const first = f.dispatch(initial)
+        assert.equal(first.data.src, 96)
+        assert.equal(first.data.rewards[0].itemid, 501000)
+        f.advance(-86400)
+        assert.deepEqual(claim().data.rewards, [])
+        assert.equal(sign().count, 1)
+        f.advance(86400 + 20)
+        assert.deepEqual(f.dispatch(initial).data.rewards, [])
+        assert.equal(sign().count, 2)
+        assert.equal(sign().reward_count, 1)
+        f.advance(3 * 86400)
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(10403).rsp) throw Error('daily-sign-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(claim, /daily-sign-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const { packets, data } = claim()
+        assert.deepEqual(
+            data.rewards.map((r) => [r.itemtype, r.itemid, r.itemnum]),
+            [
+                [41, 500930, 1],
+                [1, 199003, 1],
+            ],
+        )
+        const ack = packets.findIndex((p) => p.id === 10403)
+        const prior = packets.slice(0, ack)
+        assert(prior.some((p) => p.id === 10400))
+        const vehicle = prior.find((p) => p.id === 6592)
+        assert(vehicle)
+        assert(
+            f.protocol
+                .decode(f.protocol.byId.get(6592).rsp, vehicle.payload)
+                .owned_vehicles.some((v) => v.guid === data.rewards[0].guid),
+        )
+        assert(
+            prior
+                .filter((p) => p.id === 5008)
+                .some((p) =>
+                    f.protocol
+                        .decode('cs.PlayerData', p.payload)
+                        .heros_info?.heros.some((h) => h.guid === data.rewards[1].guid),
+                ),
+        )
+        assert.equal(sign().count, 3)
+        assert.equal(sign().reward_count, 3)
+        f.login()
+        assert.deepEqual(claim().data.rewards, [])
+        assert.throws(() => f.call('ActivityDailySign', { u32: 2002 }), { code: ErrorCode.ActivityTypeNotEqual })
+    } finally {
+        f.close()
+    }
+})
 
 test('current10428 publishes nonnull VersionSign, grants real2D-table tickets, logs unknown source without blocking, and replays no reward', () => {
     const f = fixture()
@@ -253,7 +319,7 @@ test('version-sign reward or response failure rolls back grants and claim receip
                 },
             }
         assert.throws(
-            () => versionSignSnapshot(broken, empty, row, 1800000000, (time) => f.game.activities.day(time)),
+            () => attendanceSnapshot(broken, empty, row, 1800000000, (time) => f.game.activities.day(time)),
             (error) => error.code === ErrorCode.ActivityRewardConfNone,
         )
         assert.deepEqual(empty, {})

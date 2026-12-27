@@ -27,7 +27,7 @@ import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuide
 import { readDraftField, readDraftBranch } from './dirty-rows.js'
 import { activityTeachingComplete } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
-import { versionSignSnapshot } from './activity-version-sign.js'
+import { attendanceSnapshot } from './activity-version-sign.js'
 import { followActivitySnapshot } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
 import { kiboSurveySnapshot } from './activity-kibo-survey.js'
@@ -320,22 +320,22 @@ export class ActivityCatalog {
         const entry = this.entry(state, row.id)
         entry.opened ||= now
         const data = {}
-        if ([1, 3].includes(row.type)) {
+        if (row.type === 1) {
             const days = this.tables.get('game_events_day_attendance').filter((x) => x.eventId === row.systemId)
-            if ((!entry.sign.time || this.day(entry.sign.time) !== this.day(now)) && entry.sign.count < days.length) {
+            if ((!entry.sign.time || this.day(entry.sign.time) < this.day(now)) && entry.sign.count < days.length) {
                 entry.sign.count++
                 entry.sign.time = now
                 entry.sign.hidden = false
             }
-            if (row.type === 3)
-                data.daily_sign = {
-                    count: entry.sign.count,
-                    time: entry.sign.time,
-                    reward_count: entry.sign.reward_count,
-                }
-            else data.sign = { count: entry.sign.count, time: entry.sign.time, show: !entry.sign.hidden }
-        } else if (row.type === 4) {
-            data.version_sign = versionSignSnapshot(this.tables, entry, row, now, (time) => this.day(time))
+            data.sign = { count: entry.sign.count, time: entry.sign.time, show: !entry.sign.hidden }
+        } else if (row.type === 3 || row.type === 4) {
+            data[row.type === 3 ? 'daily_sign' : 'version_sign'] = attendanceSnapshot(
+                this.tables,
+                entry,
+                row,
+                now,
+                (time) => this.day(time),
+            )
         } else if (row.type === 30) {
             data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
         } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
