@@ -49,7 +49,17 @@ test('18004 mixed layers pay both tracks without a single-track source or a dupl
     }
 })
 test('paid battle pass batch leaves the marked soul tier unclaimed while granting ordinary paid levels and free level30', () => {
-    const f = achievementFixture('pass-batch-paid')
+    // This case exercises the legacy direct-choice box. The current useType 28
+    // stored gift is covered by battle-pass-stored-soul-current.test.js.
+    const f = achievementFixture('pass-batch-paid', ':memory:', {
+        prepareTables(tables) {
+            const find = tables.find.bind(tables)
+            tables.find = (name, id) => {
+                const row = find(name, id)
+                return name === 'common_item' && id === 1520900 && row ? { ...row, useType: 3 } : row
+            }
+        },
+    })
     try {
         f.store.transact(f.session.id, 0, (s) => {
             const { ledger } = prepareBattlePass(f.tables, s, 1800000000)
