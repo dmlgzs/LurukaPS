@@ -465,7 +465,7 @@ function isPhotoScene(c, map) {
 
 // worldSync may change the active formation or initialize a new encounter.
 // Restore the surviving permanent members only after that work has finished.
-function syncTransferredParty(c, request, party, cmd = WORLD_MAP_CMD_ENTER) {
+export function syncTransferredParty(c, request, party, cmd = WORLD_MAP_CMD_ENTER) {
     worldSync(c, request, cmd)
     restoreDungeonParty(c, party)
     syncBattle(c)

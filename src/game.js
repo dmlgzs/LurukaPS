@@ -284,7 +284,8 @@ import {
 } from './handlers/trial-groups.js'
 import { prepareTaskScenes } from './task-scenes.js'
 import { beginSceneTransition } from './scene-transition.js'
-import { worldSync, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
+import { worldSync, syncTransferredParty, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
+import { detachSceneParty, restoreDungeonParty } from './dungeon-party-return.js'
 import { worldMarkPayload } from './world-marks.js'
 import {
     TaskGraphs,
@@ -1121,6 +1122,19 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
 // No network protocol, command string or decoded request can supply a handler.
 const administrativeEdits = new WeakMap()
 
+// Keep the no-transfer observer independent of combat clocks and rosters.
+// Only capture the outgoing party once, before the first real map change.
+function prepareTaskTransition(c, login = false) {
+    let party
+    const changed = prepareTaskScenes(c.tables, c.state, {
+        login,
+        beforeTransfer() {
+            if (!c.state.sharedTeamRun) party = detachSceneParty(c)
+        },
+    })
+    return changed && { party }
+}
+
 function complete(steps) {
     let step
     do step = steps.next()
@@ -1804,7 +1818,8 @@ export class Game {
                 yield
                 ensureAppearance(this.tables, state)
                 recoverRetiredAbyssRun(this.tables, state, now)
-                prepareTaskScenes(this.tables, state, { login: true })
+                const taskContext = { tables: this.tables, state, now, arena_now_ms: arenaNowMs }
+                const taskMove = prepareTaskTransition(taskContext, true)
                 expireSoloCampaign(this.tables, state, arenaNowMs)
                 expireStoryWaves(state, arenaNowMs)
                 ensureEntrustSceneObjects(this.tables, state, now)
@@ -1838,6 +1853,8 @@ export class Game {
                     settleStoryCampaignScene({ state, tables: this.tables, id: session.id, now, push: () => {} })
                 expireTaskTrialGroup(this.tables, state)
                 restoreMixedTrialGroup(this.tables, state)
+                // Login publishes the full battle snapshot below. 9151 replays live cooldowns.
+                if (taskMove?.party) restoreDungeonParty(taskContext, taskMove.party, false)
                 repairSoulEssenceStars(state)
                 refundPendingCatchCards(state)
                 syncCurrencyMirrors(state.player)
@@ -3096,11 +3113,11 @@ export class Game {
                     technologyPoints(this.tables, state)
                     state.homeRevision = (state.homeRevision || 0) + 1
                 }
-                if (!battleReport && check('task-scenes', (c) => prepareTaskScenes(c.tables, c.state))) {
+                const taskMove = !battleReport && check('task-scenes', prepareTaskTransition)
+                if (taskMove) {
                     markAchievementSource(state, 'pet-roster')
                     markAchievementSource(state, 'hero-roster')
-                    worldSync({ ...context, push: context.pushBefore })
-                    syncBattle({ ...context, push: context.pushBefore })
+                    syncTransferredParty({ ...context, push: context.pushBefore }, {}, taskMove.party)
                 }
                 if (!battleReport && check('trial-group', (c) => expireTaskTrialGroup(c.tables, c.state))) {
                     context.pushBefore('CSProtoTrialDatas', trialPayload(state))

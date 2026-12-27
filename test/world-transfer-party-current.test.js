@@ -78,3 +78,39 @@ test('9100 task transfer keeps the real party through the configured village int
     f.check(enter(250, 25001), 250)
     f.check(enter(251, 25101), 251)
 })
+
+function stageRecovery(f) {
+    const graph = new TaskGraphs(f.tables).get(106018)
+    f.edit((s) => {
+        s.tasks = [
+            {
+                task_id: 106018,
+                nodes: [{ ...makeNode(graph, 22, s), client_before: true }],
+                finish_nodes: [],
+                reward_nodes: [],
+            },
+        ]
+        s.taskEpochs[106018] = 1
+        s.taskRecords = f.tables
+            .get('task')
+            .filter((r) => r.type === 1 && r.id !== 106018)
+            .map((r) => ({ task_id: r.id, count: 1, time: 1 }))
+        s.taskSceneReceipts = {}
+    })
+}
+
+test('a live task scene correction restores the real party after transfer', (t) => {
+    const f = fixture(t, 'task-live-party')
+    stageRecovery(f)
+    f.check(f.call('SetHomeName', { name: Buffer.from('test').toString('base64') }), 250)
+    assert.equal(f.state().worldHistory.at(-1).point_id, 10045)
+})
+
+test('login task scene correction preserves downed progress without advancing the offline clock', (t) => {
+    const f = fixture(t, 'task-login-party')
+    stageRecovery(f)
+    const session = {}
+    f.call('EnterGame', { open_id: f.name }, session)
+    assert.equal(f.state().world.map_id, 250)
+    f.check(f.call('EnterWorldMap', { map_id: 250, reconnect: true }, session), 250)
+})

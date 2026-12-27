@@ -62,7 +62,7 @@ export function snapshotDungeonParty(c, notify = false) {
     return { pets, cooldowns }
 }
 
-export function restoreDungeonParty(returning, saved) {
+export function restoreDungeonParty(returning, saved, notify = true) {
     if (!saved || returning.state.sharedTeamRun) return
     const restored = permanentParty(returning.state)
     const cooldowns = saved.cooldowns && dungeonReturnCooldowns(returning, restored, saved.cooldowns)
@@ -80,6 +80,6 @@ export function restoreDungeonParty(returning, saved) {
     }
     if (cooldowns) {
         battle.heroCooldowns = cooldowns
-        publishHeroCooldowns(returning)
+        if (notify) publishHeroCooldowns(returning)
     }
 }
