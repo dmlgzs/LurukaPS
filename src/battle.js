@@ -24,7 +24,7 @@ import { currentHeroAvailable } from './hero-compatibility.js'
 import { actorTotemAttributes, homeTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
 import { gmBattleBoostModule, gmBattleBoosted, isGmBattleSubmodule } from './gm-session-battle.js'
 import { sharedRow } from './shared-rows.js'
-import { friendlyPetBattleInfo, rebaseFriendlyPetMax } from './friendly-pet-state.js'
+import { friendlyPetBattleInfo, friendlyPetSp, rebaseFriendlyPetMax } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
@@ -586,8 +586,7 @@ export function syncBattle(
     }
     const active = readFormationManager(c.state),
         formation = active?.groups.find((entry) => entry.id === active.cur_group),
-        heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0')),
-        petSp = c.state.combat?.map_id === c.state.world.map_id ? (c.state.combat.petSp ?? {}) : {}
+        heroIds = new Set((formation?.heros ?? []).map((entry) => entry.hero_id).filter((id) => id && id !== '0'))
     const infos = [
         ...readDraftField(c.state.player, 'heros_info')
             .battle_infos.filter((h) => selected(h.hero_id))
@@ -612,7 +611,7 @@ export function syncBattle(
                 (pet) =>
                     friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason) ?? {
                         uuid: pet.guid,
-                        sp: petSp[pet.guid] ?? 0,
+                        sp: friendlyPetSp(c.state, pet.guid),
                         reason: petSyncReason,
                     },
             ),

@@ -3,8 +3,40 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-current-fixture.js'
 import { activeFormationManager } from '../src/trial-actors.js'
-import { heroModules, petModules, heroBattleLimits } from '../src/battle.js'
+import { heroModules, petModules, heroBattleLimits, syncBattle } from '../src/battle.js'
+import { currentWorldActorInfo } from '../src/current-world-player.js'
 import { combatState } from '../src/combat-state.js'
+
+test('10009 and map snapshots agree on current pet SP before the first hurt and after a spend', (t) => {
+    const f = petModelFixture('friendly-pet-sp-snapshot')
+    t.after(() => f.store.close())
+    f.store.transact(f.session.id, 0, (s) => qualifyCurrentCombatWorld(f.tables, s))
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    f.call('MapLoadFinish')
+    const { guid } = f.owned(500001)
+    const manager = activeFormationManager(f.state())
+    const owner = manager.groups.find((g) => g.id === manager.cur_group).control
+    f.call('WearPet', { hero_guid: owner, pet_guid: guid })
+    const state = structuredClone(f.state())
+    const combat = combatState(state, f.game.clock())
+    combat.entities[guid] = { uuid: guid, sp: 17 }
+    combat.petSp = {}
+    const snapshots = () => {
+        const frames = []
+        syncBattle({ state, tables: f.tables, push: (name, value) => frames.push(f.game.packet(name, value)) })
+        const packet = frames.find((p) => p.id === 10009)
+        return [
+            f.protocol.decode(f.protocol.byId.get(10009).rsp, packet.payload),
+            currentWorldActorInfo(f.tables, state).battle,
+        ].map((b) => b.infos.find((row) => row.uuid === guid).sp)
+    }
+    assert.deepEqual(snapshots(), [17, 17])
+    combat.petSp[guid] = 0
+    assert.deepEqual(snapshots(), [0, 0])
+    combat.petSp[guid] = 19
+    combat.map_id++
+    assert.deepEqual(snapshots(), [0, 0])
+})
 
 test('ordinary pet life shares accepted hurt, pause-aware recovery and explicit revival state', () => {
     const f = petModelFixture('friendly-pet-life-current'),

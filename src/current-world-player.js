@@ -1,4 +1,5 @@
 import { currentMapFormation, currentMapPet } from './current-map-member.js'
+import { friendlyPetSp } from './friendly-pet-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { heroModules, petModules, heroBattleLimits } from './battle.js'
 import { ErrorCode } from './error-codes.js'
@@ -99,10 +100,9 @@ export function currentWorldActorInfo(tables, original) {
                     reason: 1,
                 }
             })
-        const petSp = state.combat?.map_id === state.world.map_id ? (state.combat.petSp ?? {}) : {}
         for (const pet of pets.filter(Boolean)) {
             const id = guid(pet.guid),
-                sp = petSp[id] ?? 0
+                sp = friendlyPetSp(state, id)
             ensure(uint(sp), 'World player pet energy is malformed', ErrorCode.GameConfig)
             attributes.push(petModules(tables, state, pet, heroAttributes))
             infos.push({ uuid: id, sp, reason: 1 })

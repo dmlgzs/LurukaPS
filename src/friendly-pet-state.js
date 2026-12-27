@@ -1,4 +1,4 @@
-import { readDraftField } from './dirty-rows.js'
+import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import policy from '../configs/friendly-pet-life-policy.json' with { type: 'json' }
@@ -46,7 +46,11 @@ export function friendlyPetBattleInfo(state, id, reason = 0) {
     return row ? { uuid: id, hp: row.hp, sp: friendlyPetSp(state, id), alive_state: row.alive_state, reason } : null
 }
 export function friendlyPetSp(state, id) {
-    return state.combat.petSp?.[id] ?? state.combat.entities?.[id]?.sp ?? 0
+    const battle = readDraftBranch(state, 'combat')
+    if (!battle || battle.map_id !== state.world?.map_id) return 0
+    // The first accepted SP may still be on the entity. An explicit zero
+    // in petSp is a later spend and must take precedence.
+    return readDraftField(battle, 'petSp')?.[id] ?? readDraftField(battle, 'entities')?.[id]?.sp ?? 0
 }
 // The combat/explicit-revival callers already have isolated combat roots.
 // Replace the map and row rather than mutating a shared deferred child.

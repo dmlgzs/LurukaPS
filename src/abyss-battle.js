@@ -8,6 +8,7 @@ import { abyssModeRecord, abyssDungeonInfo } from './abyss-run.js'
 import { abyssDataSnapshot } from './abyss-data.js'
 import { completedEnemyGroup } from './enemy-group-completion.js'
 import { heroBattleLimits } from './battle.js'
+import { friendlyPetSp } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { beginAbyssIntro, publishAbyssIntro } from './abyss-intro.js'
@@ -183,7 +184,7 @@ export function abyssPetVitals(c, id) {
     const saved = abyssPetHealth(c, id)
     if (!saved) return null
     const hp = saved.hp
-    return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
+    return { uuid: id, hp, sp: friendlyPetSp(c.state, id), alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
 export function updateAbyssPetHealth(c, id, delta, hurt) {
     const previous = abyssPetHealth(c, id)
@@ -192,7 +193,7 @@ export function updateAbyssPetHealth(c, id, delta, hurt) {
         hp = previous.hp === 0 ? 0 : Math.max(0, Math.min(max, previous.hp + delta))
     run.pet_hp = { ...run.pet_hp, [id]: hp }
     recordPetDefeat(c, { actorId: id, previousHp: previous.hp, hp, delta, hurt, lifecycle: 'abyss-formation' })
-    return { uuid: id, hp, sp: c.state.combat?.petSp?.[id] ?? 0, alive_state: hp > 0 ? 0 : 1, reason: 0 }
+    return { uuid: id, hp, sp: friendlyPetSp(c.state, id), alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
 function settleAbyssRoom(c, win, expiredRotation = false) {
     forkAbyssScene(c)
