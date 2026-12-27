@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import policy from '../configs/pet-birth-gene-policy.json' with { type: 'json' }
+import { skillLevelIndex } from './skill-level-index.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -38,12 +39,7 @@ function data(tables) {
         count,
         maximum,
         models: new Map(),
-        levels: new Set(
-            tables
-                .get('skill_level')
-                .filter((r) => r.level === 1)
-                .map((r) => r.skillId),
-        ),
+        levels: skillLevelIndex(tables).get(1) ?? new Map(),
     }
     caches.set(tables, result)
     return result

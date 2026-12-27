@@ -16,6 +16,10 @@ const amount = (state, type, id) =>
 function fixture(name) {
     const account = 'pet-star-soul-current-' + name,
         f = achievementFixture(account)
+    // A fresh 1.0 account no longer owns the entire pet collection.
+    f.store.transact(f.session.id, 0, (state) =>
+        grantRewards(f.tables, state, [{ itemtype: 5, itemid: 500001, itemnum: 1 }]),
+    )
     const guid = f.state().pets.find((pet) => pet.config_id === 500001)?.guid
     assert(guid)
     const edit = (fn) => f.store.transact(f.session.id, 0, fn)

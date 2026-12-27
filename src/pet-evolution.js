@@ -1,5 +1,6 @@
 import { readTable } from './table-source.js'
 const rows = readTable('pet_rank')
+import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { initialPetSkills } from './skills.js'
@@ -38,9 +39,10 @@ function evolvedSkills(tables, pet, next) {
     } catch (error) {
         ensure(false, 'Malformed evolved pet skill configuration: ' + error.message, ErrorCode.GameConfig)
     }
+    const levels = skillLevelIndex(tables)
     return template.map((skill) => {
         ensure(
-            tables.get('skill_level').some((row) => row.skillId === skill.skill_id && row.level === skill.skill_lv),
+            levels.get(skill.skill_lv)?.has(skill.skill_id),
             'Evolved pet skill configuration unavailable',
             ErrorCode.GameConfig,
         )
@@ -50,7 +52,7 @@ function evolvedSkills(tables, pet, next) {
         // Unrelated newly unlocked active skills use their initial level.
         const old = same ?? (skill.skill_slot >= 200 ? bySlot.get(skill.skill_slot) : null)
         const level = old?.skill_lv ?? skill.skill_lv
-        const defined = tables.get('skill_level').some((row) => row.skillId === skill.skill_id && row.level === level)
+        const defined = levels.get(level)?.has(skill.skill_id)
         ensure(defined || !same, 'Evolved pet skill training level unavailable', ErrorCode.GameConfig)
         return { ...skill, skill_lv: defined ? level : skill.skill_lv }
     })

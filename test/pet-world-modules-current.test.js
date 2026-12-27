@@ -7,6 +7,7 @@ import { petModules, petSkillSlotBindings } from '../src/battle.js'
 import { playerDataWire } from '../src/player-data-wire.js'
 import { petSyncPresentation } from '../src/pet-model-presentation.js'
 import { hydrateTrialPet } from '../src/trial-pet-hydration.js'
+import { geneStartupSkills } from '../src/pet-dna-skills.js'
 import { Protocol } from '../src/protocol.js'
 
 const cfg = configuration(),
@@ -30,6 +31,20 @@ function slots(skills) {
     assert.equal(map.size, skills.length)
     return map
 }
+test('trial skill validation and gene startup share a single scan of skill_level', () => {
+    let reads = 0
+    const source = Object.create(tables)
+    const rows = new Proxy(tables.get('skill_level'), {
+        get(target, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+            return target[key]
+        },
+    })
+    source.get = (name) => (name === 'skill_level' ? rows : tables.get(name))
+    const pet = hydrateTrialPet(source, 310, ((9n << 56n) | (310n << 32n) | 1n).toString())
+    assert.equal(geneStartupSkills(source, pet, { includeNumeric: true }).length, 5)
+    assert.equal(reads, rows.length)
+})
 test('6517 and 10006 separate owned profile, blink, mount and duel skills', () => {
     const state = seedPlayer(tables, 1, 'owned-skill-view')
     const pet = petData(tables, 500072, '144115188075855873', 0, 1001, () => 0)

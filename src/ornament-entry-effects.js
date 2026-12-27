@@ -1,3 +1,4 @@
+import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { specialAttributes } from './battle.js'
@@ -18,12 +19,7 @@ function catalog(tables) {
             entries.set(key, row)
             max.set(row.skillEntryId, Math.max(max.get(row.skillEntryId) ?? 0, row.skillLv))
         }
-        const levelOne = new Map(
-            tables
-                .get('skill_level')
-                .filter((row) => row.level === 1)
-                .map((row) => [row.skillId, row]),
-        )
+        const levelOne = skillLevelIndex(tables).get(1) ?? new Map()
         catalogs.set(tables, { groups, entries, max, levelOne })
     }
     return catalogs.get(tables)

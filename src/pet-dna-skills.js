@@ -1,4 +1,5 @@
 import policy from '../configs/pet-dna-skill-policy.json' with { type: 'json' }
+import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { isElementBackedGene, petGeneProjection } from './pet-gene-projection.js'
@@ -40,12 +41,7 @@ function data(tables) {
         dna: unique(tables.get('pet_dna'), 'id'),
         skills: unique(tables.get('skill'), 'id'),
         logic: unique(tables.get('skillsub_logic'), 'skillId'),
-        levelOne: new Set(
-            tables
-                .get('skill_level')
-                .filter((row) => row.level === 1)
-                .map((row) => row.skillId),
-        ),
+        levelOne: skillLevelIndex(tables).get(1) ?? new Map(),
         numeric: new Set(tables.get('skillsub_attrup').map((row) => row.id)),
         unlock,
         maximum,

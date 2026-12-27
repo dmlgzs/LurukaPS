@@ -1,3 +1,4 @@
+import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petAbilityDecay } from './pet-ability-decay.js'
@@ -102,17 +103,14 @@ function upgradedSkills(tables, pet, config, next) {
     )
     const target = Math.max(1, next.skillSumParam)
     ensure(Array.isArray(pet.inherent_skills), 'Saved pet skills unavailable', ErrorCode.GameConfig)
+    const available = skillLevelIndex(tables).get(target)
     return pet.inherent_skills.map((skill) => {
         const chosen =
             skill.skill_slot === signature ||
             skill.skill_slot === burst ||
             (skill.skill_slot >= range[0] && skill.skill_slot <= range[1] && !fixed.has(skill.skill_slot))
         if (!chosen) return { ...skill }
-        ensure(
-            tables.get('skill_level').some((r) => r.skillId === skill.skill_id && r.level === target),
-            'Star-soul skill level unavailable',
-            ErrorCode.PetSoulLinkConfig,
-        )
+        ensure(available?.has(skill.skill_id), 'Star-soul skill level unavailable', ErrorCode.PetSoulLinkConfig)
         return { ...skill, skill_lv: target }
     })
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import programs from '../configs/pet-gene-element-programs.json' with { type: 'json' }
+import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeArtifactSource } from './source-diagnostics.js'
@@ -36,7 +37,7 @@ function data(tables) {
         skills: index('skill'),
         logic: index('skillsub_logic', 'skillId'),
         numeric: index('skillsub_attrup'),
-        levels: new Map(tables.get('skill_level').map((row) => [row.skillId + ':' + row.level, row])),
+        levels: skillLevelIndex(tables),
     }
     caches.set(tables, result)
     return result
@@ -92,7 +93,7 @@ function elementProgram(tables, config, geneId) {
         ensure(
             binding.level === 1 &&
                 binding.skillType === config.skills.get(geneId)?.skillType &&
-                binding.subSkillId === config.levels.get(geneId + ':1')?.subSkillId &&
+                binding.subSkillId === config.levels.get(1)?.get(geneId)?.subSkillId &&
                 binding.skillLogicType === config.logic.get(geneId)?.skillLogicType &&
                 Array.isArray(program.elements) &&
                 program.elements.length > 0 &&
@@ -131,7 +132,7 @@ export function petGeneProjection(tables, geneId, level = 1) {
         dna = config.dna.get(geneId),
         skill = config.skills.get(geneId)
     ensure(
-        dna && skill && config.levels.has(geneId + ':' + level),
+        dna && skill && config.levels.get(level)?.has(geneId),
         'Gene projection definition unavailable',
         ErrorCode.GeneConfIsNull,
     )

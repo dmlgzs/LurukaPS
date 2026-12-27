@@ -1,3 +1,4 @@
+import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petGrade, initialPetGenes, initialPetLabor, initialPetTalents } from './pets.js'
@@ -105,13 +106,11 @@ function definition(tables, id) {
     })
     const signatureSlot = Number(tables.get('game').find((r) => r.title === 'PET_SIGNATURESKILLLIST')?.value)
     valid(positive(signatureSlot), 'Current trial signature slot is missing')
+    const levelOne = skillLevelIndex(tables).get(1)
     const skills = new Map()
     const add = (slot, skill_id) => {
         valid(
-            positive(slot) &&
-                positive(skill_id) &&
-                tables.find('skill', skill_id) &&
-                tables.get('skill_level').some((r) => r.skillId === skill_id && r.level === 1),
+            positive(slot) && positive(skill_id) && tables.find('skill', skill_id) && levelOne?.has(skill_id),
             'Current trial skill configuration is missing',
         )
         valid(!skills.has(slot) || skills.get(slot).skill_id === skill_id, 'Current trial skill slot is ambiguous')
@@ -149,10 +148,7 @@ function definition(tables, id) {
             fixedGenes.length <= maxGenes &&
             fixedGenes.every(
                 (gene) =>
-                    positive(gene) &&
-                    tables.find('pet_dna', gene) &&
-                    tables.find('skill', gene) &&
-                    tables.get('skill_level').some((r) => r.skillId === gene && r.level === 1),
+                    positive(gene) && tables.find('pet_dna', gene) && tables.find('skill', gene) && levelOne?.has(gene),
             ),
         'Current trial fixed DNA configuration is missing',
     )
