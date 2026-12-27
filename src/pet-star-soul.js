@@ -3,6 +3,7 @@ import policy from '../configs/pet-star-soul-progress-policy.json' with { type: 
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petAbilityDecay } from './pet-ability-decay.js'
+import { petAttributePairs } from './pet-attribute-pairs.js'
 const caches = new WeakMap()
 function catalog(tables) {
     if (caches.has(tables)) return caches.get(tables)
@@ -62,25 +63,8 @@ export function petSoulRow(tables, pet) {
 }
 export function petSoulAttributes(tables, pet) {
     if (!pet.soul_link_level || pet.soul_link_level === '0') return new Map()
-    const { row } = petSoulRow(tables, pet),
-        result = new Map()
-    for (const token of String(row.attrSumParam ?? '')
-        .split('|')
-        .filter(Boolean)) {
-        const a = token.split('#').map(Number)
-        ensure(
-            a.length === 2 &&
-                Number.isInteger(a[0]) &&
-                a[0] > 0 &&
-                Number.isSafeInteger(a[1]) &&
-                tables.get('battle_info').some((r) => r.attrVal === a[0]),
-            'Invalid cumulative star-soul attributes',
-            ErrorCode.PetSoulLinkConfig,
-        )
-        ensure(!result.has(a[0]), 'Duplicate star-soul attribute', ErrorCode.PetSoulLinkConfig)
-        result.set(a[0], a[1])
-    }
-    return result
+    const { row } = petSoulRow(tables, pet)
+    return new Map(petAttributePairs(tables, row, 'attrSumParam'))
 }
 function constant(tables, name) {
     const r = tables.get('game').find((r) => r.title === name)

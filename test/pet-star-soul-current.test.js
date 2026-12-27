@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+import { numericGeneAttributes } from '../src/pet-gene-numeric.js'
 import { petSoulRow, petSoulAttributes, planPetSoulUpgrade } from '../src/pet-star-soul.js'
 import { petData } from '../src/pets.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
@@ -17,6 +20,41 @@ const amount = (state, type, id) =>
         : state.player.sbag_infos.items
               .filter((item) => item.itemid === id)
               .reduce((total, item) => total + item.itemnum, 0)
+test('star-soul and numeric gene attributes reuse validated rows without sharing pet values', () => {
+    const base = new Tables(configuration().tables)
+    const tables = Object.create(base)
+    let reads = 0
+    const info = new Proxy(base.get('battle_info'), {
+        get(target, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+            return Reflect.get(target, key)
+        },
+    })
+    tables.get = (key) => (key === 'battle_info' ? info : base.get(key))
+    const pet = {
+        config_id: 500001,
+        soul_link_level: packed(3, 1),
+        lv: 60,
+        gene_infos: [{ gene_id: 533079, pos: 1, gene_lv: 1 }],
+    }
+    const first = petSoulAttributes(tables, pet)
+    assert.equal(first.get(2005), 3200)
+    first.clear()
+    const gene = numericGeneAttributes(tables, pet)
+    assert.equal(gene.get(1001), 300)
+    gene.set(1001, 0)
+    assert(reads > 0)
+    reads = 0
+    assert.equal(petSoulAttributes(tables, pet).get(2005), 3200)
+    assert.equal(numericGeneAttributes(tables, pet).get(1001), 300)
+    assert.equal(reads, 0)
+    const row = petSoulRow(tables, pet).row
+    row.attrSumParam = '2005#3200|2005#1'
+    assert.throws(() => petSoulAttributes(tables, pet), { code: ErrorCode.PetSoulLinkConfig })
+    tables.find('skillsub_attrup', 533079).attributeList = '99999999#2'
+    assert.throws(() => numericGeneAttributes(tables, pet), { code: ErrorCode.GeneConfIsNull })
+})
+
 function fixture(name) {
     const account = 'pet-star-soul-current-' + name,
         f = achievementFixture(account)
