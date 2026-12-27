@@ -20,14 +20,49 @@ function roll(rng, chance) {
     ensure(Number.isSafeInteger(value) && value >= 0 && value < 10000, 'Invalid crafting roll', ErrorCode.InvalidLogic)
     return value < chance
 }
-// The lowest rarity, then the material used most: the "basic" ore, wood,
-// leather or crop, not a rare catalyst.
-function basicMaterial(tables, job) {
-    const rows = (job.costs ?? [])
-        .filter((cost) => cost.itemtype === 3)
-        .map((cost) => ({ cost, rarity: tables.find('common_item', cost.itemid)?.rarity ?? 0 }))
-    rows.sort((a, b) => a.rarity - b.rarity || b.cost.itemnum - a.cost.itemnum || a.cost.itemid - b.cost.itemid)
-    return rows[0]?.cost ?? null
+// 2023 is restricted to paid basic resources. The smelter condition
+// (station type 5) returns ore, while the handwork nodes list wood,
+// stone, leather and textile crops. A pet's 2013 has its own conditions.
+const returnable = new WeakMap()
+function technologyMaterials(tables) {
+    const game = tables.get('game')
+    let ids = returnable.get(game)
+    if (!ids) {
+        const raw = game.find((row) => row.title === 'HOME_TECHNOLOGY_RESOURCE_RETURN')?.value
+        const values = String(raw ?? '')
+            .split('|')
+            .map(Number)
+        ensure(
+            values.every((id) => Number.isSafeInteger(id) && id > 0),
+            'Invalid technology material return list',
+            ErrorCode.GameConfig,
+        )
+        ids = new Set(values)
+        returnable.set(game, ids)
+    }
+    return ids
+}
+const handworkTypes = new Set([300, 301, 302, 305])
+// LOCAL tie break: lowest rarity, then most consumed, then lowest ID.
+function basicMaterial(tables, job, stationType) {
+    const eligible = stationType === undefined ? null : technologyMaterials(tables)
+    let best, rarity
+    for (const cost of job.costs ?? []) {
+        if (cost.itemtype !== 3 || !(cost.itemnum > 0) || (eligible && !eligible.has(cost.itemid))) continue
+        const row = tables.find('common_item', cost.itemid)
+        if (eligible && !(stationType === 5 ? row?.type === 303 : handworkTypes.has(row?.type))) continue
+        const rank = row?.rarity ?? 0
+        if (
+            !best ||
+            rank < rarity ||
+            (rank === rarity &&
+                (cost.itemnum > best.itemnum || (cost.itemnum === best.itemnum && cost.itemid < best.itemid)))
+        ) {
+            best = cost
+            rarity = rank
+        }
+    }
+    return best
 }
 const chanceOf = (values) =>
     Math.min(
@@ -63,19 +98,24 @@ export function sealProductionBonuses(tables, state, now, rng) {
                 job.bonusThrough = done
                 changed = true
             }
-            if (!extra.length && !refund.length && !talent.length) continue
+            if (from >= done || (!extra.length && !refund.length && !talent.length)) continue
             const rewards = job.bonusRewards ?? [],
-                material = basicMaterial(tables, job)
+                refundItem = refund.length && type ? basicMaterial(tables, job, type) : null,
+                talentItem = talent.length ? basicMaterial(tables, job) : null,
+                extraChance = job.kind === 'accessory' ? 0 : chanceOf(extra),
+                extraCount = countOf(extra),
+                refundChance = chanceOf(refund),
+                refundCount = countOf(refund),
+                talentChance = chanceOf(talent)
+            if (!extraChance && !refundItem && !talentItem) continue
             for (let unit = from; unit < done; unit++) {
-                if (job.kind !== 'accessory' && roll(rng, chanceOf(extra)))
+                if (roll(rng, extraChance))
                     for (const reward of job.cookingUnits?.[unit]?.rewards ?? job.rewards.slice(0, 1))
-                        merge(rewards, { ...reward, itemnum: countOf(extra) })
-                if (material) {
-                    if (roll(rng, chanceOf(refund)))
-                        merge(rewards, { itemtype: 3, itemid: material.itemid, itemnum: countOf(refund) })
-                    if (roll(rng, chanceOf(talent)))
-                        merge(rewards, { itemtype: 3, itemid: material.itemid, itemnum: 1 })
-                }
+                        merge(rewards, { ...reward, itemnum: extraCount })
+                if (refundItem && roll(rng, refundChance))
+                    merge(rewards, { itemtype: 3, itemid: refundItem.itemid, itemnum: refundCount })
+                if (talentItem && roll(rng, talentChance))
+                    merge(rewards, { itemtype: 3, itemid: talentItem.itemid, itemnum: 1 })
             }
             if (rewards.length) job.bonusRewards = rewards
         }
