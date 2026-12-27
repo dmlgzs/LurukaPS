@@ -40,8 +40,20 @@ export function growupPresentation(tables, g, systemId) {
         growup_status: statusPresentation(tables, g.growup_status),
     }
     delete data.max_stamina_add
-    if (systemId !== undefined)
+    if (systemId !== undefined) {
         data.growup_stamina = { ...g.growup_stamina, max_stamina: growupStaminaLimit(tables, g, systemId) }
+        // The client displays actionCount - ActionDoCount. Completing the
+        // last examination does not open a fresh day of training.
+        if (g.cur_stage === 4 && g.cur_growup_trail_stage === 4) {
+            const limit = tables.get('game_events_cul').find((row) => row.Id === systemId)?.actionCount
+            ensure(
+                Number.isSafeInteger(limit) && limit > 0 && limit <= 0xffffffff,
+                'Invalid cultivation action count',
+                ErrorCode.ActivityInvalidGrowUpConf,
+            )
+            data.action_count = limit
+        }
+    }
     if (g.day_start_snapshot) data.day_start_snapshot = growupDayStartPresentation(tables, g.day_start_snapshot)
     return data
 }

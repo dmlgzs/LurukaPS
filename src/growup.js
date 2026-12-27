@@ -67,6 +67,16 @@ function saveDayStart(g) {
         statuses: structuredClone(g.growup_status),
     }
 }
+function restChance(g) {
+    ensure(
+        Number.isSafeInteger(g.rest_interact_chance) &&
+            g.rest_interact_chance >= 0 &&
+            g.rest_interact_chance <= 0xffffffff,
+        'Invalid cultivation rest budget',
+        ErrorCode.GameConfig,
+    )
+    return g.rest_interact_chance
+}
 export class GrowupSystem {
     #endingCompletionProofs = new WeakMap()
     #eventSteps
@@ -715,6 +725,11 @@ export class GrowupSystem {
     completeTrialDay(entry, id, randomInt) {
         const g = entry.growup,
             config = this.config(id)
+        // Both 9613 and 9617 reach this point only after the first accepted
+        // non-final success. Unspent interaction chances carry across phases.
+        const left = restChance(g)
+        ensure(left < 0xffffffff, 'Cultivation rest budget overflow', ErrorCode.GameConfig)
+        g.rest_interact_chance = left + 1
         g.cur_stage++
         g.cur_growup_stage =
             Array.from({ length: g.cur_stage - 1 }, (_, i) => config[`trainingDayNum${i + 1}`]).reduce(
@@ -869,15 +884,9 @@ export class GrowupSystem {
     rest(entry, id, randomInt) {
         const g = this.requireRun(entry, id)
         this.prepare(entry, id, randomInt)
-        ensure(
-            Number.isSafeInteger(g.rest_interact_chance) && g.rest_interact_chance >= 0,
-            'Invalid cultivation rest budget',
-            ErrorCode.GameConfig,
-        )
+        const left = restChance(g)
         const row = this.weighted(
-            this.tables
-                .get('game_events_cul_rest')
-                .filter((x) => x.systemId === id && (x.type !== 3 || g.rest_interact_chance > 0)),
+            this.tables.get('game_events_cul_rest').filter((x) => x.systemId === id && (x.type !== 3 || left > 0)),
             'weight',
             randomInt,
         )

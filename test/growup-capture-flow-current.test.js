@@ -89,6 +89,7 @@ test('official60002 uses two dice, retains examination day until victory and the
             [10422, 10434, 10425, 10400, 9617],
         )
         assert.equal(f.entry().growup.cur_stage, 2)
+        assert.equal(f.entry().growup.rest_interact_chance, 2, 'Initial chance plus one, not two extra dice')
         assert.equal(f.entry().growup.cur_growup_stage, 4)
         assert.equal(f.entry().growup.action_count, 0)
         assert.equal(f.entry().growup.is_touch_head, 0)
