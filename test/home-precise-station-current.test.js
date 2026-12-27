@@ -7,6 +7,59 @@ import { allocateHomeGuid } from '../src/home-identities.js'
 import { petSyncPresentation } from '../src/pet-model-presentation.js'
 import { ranchBonusFixture } from './ranch-bonus-fixture.js'
 
+test('6156 precise farm assignment, retry, cancellation and hub withdrawal follow the station UI', (t) => {
+    const f = petModelFixture('farm-precision-current')
+    t.after(() => f.store.close())
+    const pet = f.owned(500002)
+    const building = f.store.transact(f.session.id, 0, (s) => {
+        s.home.level = 30
+        const guid = allocateHomeGuid(s.home)
+        s.home.builds.push({
+            guid,
+            build_id: 20171,
+            build_type: 16,
+            status: 1,
+            locate: { block_id: 101, anchor: 6750200, direction: 0 },
+        })
+        return guid
+    })
+    const role = () => f.state().home.builds.find((b) => b.guid === building).auto_info.water_pet
+    const send = (seq, options) =>
+        f.game.dispatch(f.session, {
+            id: 6156,
+            seq,
+            payload: f.protocol.encode(f.protocol.byId.get(6156).req, {
+                pet_guid: pet.guid,
+                build_guid: building,
+                work_type: 1002,
+                ...options,
+            }),
+        })
+    const locked = (frames) =>
+        frames
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(6517).rsp, p.payload).pet_infos?.pets ?? [])
+            .find((p) => p.guid === pet.guid)?.station_lock
+    const set = { out_hub: false }
+    assert.equal(locked(send(101, set)), true)
+    const goal = f.tables.get('achievement').find((row) => row.finishCondition === '15025#1').id
+    assert(f.state().achievements.entries[goal].finishTime > 0)
+    send(101, set)
+    send(102, {})
+    assert.equal(role(), pet.guid)
+    assert.equal(locked(send(103, set)), false)
+    assert.equal(role(), '0')
+    assert(f.state().home.stationPets.includes(pet.guid))
+    send(103, set)
+    assert.equal(role(), '0')
+    assert.equal(locked(send(104, set)), true)
+    send(103, set)
+    assert.equal(role(), pet.guid)
+    assert.equal(locked(send(105, { out_hub: true })), false)
+    assert(!f.state().home.stationPets.includes(pet.guid))
+    assert(f.state().achievements.entries[goal].finishTime > 0)
+})
+
 test('current fixed collection workers publish station lock atomically and clear it on cancel or formation transfer', () => {
     const f = petModelFixture('home-precise-station-current'),
         state = () => f.state(),

@@ -25,37 +25,11 @@ import { grantRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
-import { createHash } from 'node:crypto'
+import { workReceipt } from '../home-work-receipt.js'
 import { isPreciseStationLocked } from '../home-station-lock.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { preparedSystemAccess } from '../system-access.js'
 import { requireHomeManagement } from '../farm-storage.js'
-
-function workReceipt(c, request) {
-    if (!c.requestKey) return { repeated: false, commit() {} }
-    const hash = (value) => createHash('sha256').update(value).digest('hex')
-    const key = hash(c.requestKey),
-        payload = hash(JSON.stringify(request)),
-        rows = c.state.ranchWorkReceipts ?? []
-    ensure(
-        Array.isArray(rows) &&
-            rows.every((row) => /^[a-f0-9]{64}$/.test(row?.key) && /^[a-f0-9]{64}$/.test(row?.payload)),
-        'Invalid ranch work request receipts',
-        ErrorCode.GameConfig,
-    )
-    const previous = rows.find((row) => row.key === key)
-    ensure(
-        !previous || previous.payload === payload,
-        'Ranch work sequence reused with different payload',
-        ErrorCode.InvalidPacket,
-    )
-    return {
-        repeated: !!previous,
-        commit() {
-            c.state.ranchWorkReceipts = [...rows, { key, payload }].slice(-256)
-        },
-    }
-}
 
 export function ranchContext(c, block) {
     const map = ranchCatalog(c.tables).constants.get('HOME_ID')
@@ -153,7 +127,7 @@ export function registerRanch(on, tables) {
         return {}
     })
     on('RanchSetPetOption', (c, request) => {
-        const receipt = workReceipt(c, request)
+        const receipt = workReceipt(c, request, 'ranchWorkReceipts')
         if (receipt.repeated) return {}
         let ranch = ranchDispatchContext(c, request.block_id)
         const data = ranchCatalog(tables)

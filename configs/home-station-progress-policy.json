@@ -10,7 +10,7 @@
     "removedHistoryBackfill": false,
     "TODO": [
         "Official backend predicate timing is not recovered. A valid current explicit fixed assignment proves that at least one precision assignment occurred; completed achievement receipts remain terminal after withdrawal.",
-        "Reuse only the permanent production, home-collection and ranch-harvest bindings corroborated by the current station-lock adapter. Hub membership, automatic roles and uncorroborated legacy station_lock values are not proof.",
+        "Use corroborated fixed production, home-collection, farm-house and ranch-harvest assignments. Current 6517 shows station_lock for farm jobs 1001 and 1002. Apply the same UI contract to 1003. Hub membership, free dispatch and orphan flags do not qualify.",
         "Do not reconstruct removed old assignments, manufacture event history or treat every possible future work model as precision stationing."
     ]
 }

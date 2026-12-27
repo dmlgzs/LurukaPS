@@ -1,6 +1,7 @@
 import { petView } from './roster-draft.js'
 import { parsePetGuid } from './pet-guid.js'
 import { isFreeStation } from './home-free-station.js'
+import { farmWorkSlots } from './farm-work-context.js'
 
 const indices = new WeakMap(),
     warned = new Set(),
@@ -43,6 +44,16 @@ function index(tables, state) {
                     .map((build) => String(build.station_pet_guid ?? '0')),
                 ...ranches.map((ranch) => String(ranch?.harvest_pet ?? '0')),
             ])
+        const farmSlots = []
+        for (const build of builds) {
+            if (build?.build_type !== 16 || !build.locate || build.status !== 1 || !build.auto_info) continue
+            for (const [capacity, field] of farmWorkSlots) {
+                const guid = String(build.auto_info[field] ?? '0')
+                if (guid === '0') continue
+                candidates.add(guid)
+                farmSlots.push({ build, capacity, guid })
+            }
+        }
         candidates.delete('0')
         for (const pet of candidates.size ? (petView(state) ?? []) : []) {
             if (
@@ -104,6 +115,16 @@ function index(tables, state) {
             )
                 collecting.add(pet.guid)
             if (!isFreeStation(state, build.guid, pet.guid)) add(pet)
+        }
+        for (const { build, capacity, guid } of farmSlots) {
+            const pet = owned.get(guid)
+            if (pet?.work_status !== 5 || pet.work_build !== build.guid || pet.capacity_id !== capacity) continue
+            const config = tables.find('home_building', build.build_id)
+            if (
+                config &&
+                tables.get('home_building_group').some((row) => row.groupId === config.groupId && row.type === 16)
+            )
+                add(pet)
         }
         if (ranches.some((ranch) => owned.has(String(ranch?.harvest_pet ?? '0')))) {
             const capacity = Number(

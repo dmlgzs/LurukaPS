@@ -1,5 +1,7 @@
 import { editPet } from '../roster-draft.js'
 import { clearProductionPetSlots } from '../home-free-station.js'
+import { workReceipt } from '../home-work-receipt.js'
+import { isPreciseStationLocked } from '../home-station-lock.js'
 import { ErrorCode } from '../error-codes.js'
 import { registerFarmStorage, requireHomeManagement } from '../farm-storage.js'
 import { farmWorkSlots } from '../farm-work-context.js'
@@ -33,6 +35,11 @@ export function registerFarmWorkers(on, tables) {
     registerFarmStorage(on, tables)
     const capacities = new Map(tables.get('home_labor_capacity').map((row) => [row.laborCapacityId, row]))
     on('ChoseAutoWorkPet', (c, r) => {
+        // Current Req_ChoosePet writes outHub even when false. Legacy
+        // requests without it retain their idempotent assignment semantics.
+        const explicit = Object.hasOwn(r, 'out_hub') && r.pet_guid && r.pet_guid !== '0'
+        const receipt = explicit ? workReceipt(c, r, 'farmWorkReceipts') : null
+        if (receipt?.repeated) return {}
         requireHomeManagement(c)
         ensure((r.operate_type ?? 0) === 0, 'Unsupported farm dispatch operation', ErrorCode.InvalidProtoID)
         const home = ensureHome(tables, c.state),
@@ -49,8 +56,8 @@ export function registerFarmWorkers(on, tables) {
         ensure(field, 'Unknown farm work slot', ErrorCode.InvalidArgument)
         ensure(capacity, 'Farm work slot configuration is missing', ErrorCode.GameConfig)
         ensureHomeFarmHouses(tables, c.state)
-        const id = String(r.pet_guid ?? '0'),
-            chosen = id === '0' ? null : editPet(c.state, id)
+        const id = String(r.pet_guid ?? '0')
+        let chosen = id === '0' ? null : editPet(c.state, id)
         ensure(id === '0' || chosen, 'Farm worker pet is not owned', ErrorCode.PetNotExist)
         if (chosen) {
             ensure(
@@ -91,15 +98,17 @@ export function registerFarmWorkers(on, tables) {
         }
         const oldId = build.auto_info[field] ?? '0'
         let outHub = !!r.out_hub
+        if (!chosen && oldId === '0') return {}
         if (
-            (!chosen && oldId === '0') ||
-            (chosen &&
-                oldId === chosen.guid &&
-                chosen.work_status === 5 &&
-                chosen.work_build === build.guid &&
-                chosen.capacity_id === r.work_type)
-        )
-            return {}
+            chosen &&
+            oldId === chosen.guid &&
+            chosen.work_status === 5 &&
+            chosen.work_build === build.guid &&
+            chosen.capacity_id === r.work_type
+        ) {
+            if (!explicit || !isPreciseStationLocked(tables, c.state, chosen)) return {}
+            chosen = null
+        }
         if (chosen) {
             const admission = homeHubStationAdmission(
                 c.state,
@@ -148,6 +157,7 @@ export function registerFarmWorkers(on, tables) {
         }
         c.state.petRevision = (c.state.petRevision || 0) + 1
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
+        receipt?.commit()
         return {}
     })
 }
