@@ -750,10 +750,14 @@ export class GrowupSystem {
         const additions = new Map()
         for (const assistant of assigned) {
             const data = assistantLevel(this, assistant)
-            assistModifier += data.assistTrainModifier
-            if (assistant.is_bond_train) bondModifier = (bondModifier * BigInt(data.bondTrainModifier)) / 10000n
-            const [attr, amount] = String(data.assistTrainAdd).split('|').map(Number)
-            additions.set(attr, (additions.get(attr) ?? 0) + amount)
+            if (data.assistTrainModifier > 0) {
+                assistModifier += data.assistTrainModifier
+                if (assistant.is_bond_train) bondModifier = (bondModifier * BigInt(data.bondTrainModifier)) / 10000n
+            }
+            if (data.assistTrainAdd) {
+                const [attr, amount] = String(data.assistTrainAdd).split('|').map(Number)
+                if (amount !== undefined) additions.set(attr, (additions.get(attr) ?? 0) + amount)
+            }
             staminaModifier += data.assistStaminacost > 0 ? data.assistStaminacost - 10000 : 0
             moodBoost += data.assistmoodModifieradd
         }
@@ -814,6 +818,9 @@ export class GrowupSystem {
             .get('game_events_cul_mood')
             .find((x) => x.systemId === id && x.moodLevel === g.growup_mood.mood_level)
         ensure(mood, 'Unknown cultivation mood', ErrorCode.GameConfig)
+        // MoodModifier.Apply scales the mood itself, then truncates the
+        // multiplier before TrainValue applies it to each attribute.
+        const moodRate = (BigInt(mood.moodModifier) * BigInt(10000 + moodBoost)) / 10000n
         const modifier =
             result === 1 ? config.failModifier : result === 3 ? config.greatSuccessModifier : config.successModifier
         const changes = []
@@ -823,7 +830,7 @@ export class GrowupSystem {
             let amount = BigInt(value + (additions.get(attr) ?? 0)) * 10000n
             amount = (amount * BigInt(modifier)) / 10000n
             amount = (amount * BigInt(statusModifiers.get(attr))) / 10000n
-            amount = (amount * BigInt(mood.moodModifier + moodBoost)) / 10000n
+            amount = (amount * moodRate) / 10000n
             amount = (amount * BigInt(assistModifier)) / 10000n
             amount = (amount * bondModifier) / 10000n
             const before = target.attr_value

@@ -34,6 +34,23 @@ test('assistant rank boundaries follow CBT3 lookup and preview stays stable acro
     })
     assert.deepEqual(g, before)
 })
+test('assistant 105 scales low mood before computing the current training gain without an additive stat', () => {
+    const entry = start(),
+        g = entry.growup
+    g.growup_mood.mood_level = 1
+    g.assist_chars.push({ assist_char_id: 105, bond: 0, is_bond_train: false })
+    g.train_options.find((option) => option.train_option_id === 2).assist_char_ids = [105]
+    const before = g.growup_train_attr.find((x) => x.attr_id === 102).attr_value
+    const result = system.train(entry, 60001, 2, high)
+    // Base 15, mood 8000 * 12000 / 10000 = 9600, then 11000 assist.
+    assert.equal(result.result, 2)
+    assert.deepEqual(
+        result.changes.map((x) => x.attr_value),
+        [3, 15, 3, 0],
+    )
+    assert.equal(g.growup_train_attr.find((x) => x.attr_id === 102).attr_value, before + 15)
+    assert.equal(g.assist_chars.find((x) => x.assist_char_id === 105).bond, 8)
+})
 test('preselected bond training yields client result 3 and table bonuses, then adds table bond points', () => {
     const entry = start(),
         g = entry.growup
