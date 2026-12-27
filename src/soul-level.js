@@ -24,14 +24,21 @@ export function soulExperienceCurve(tables, rarity) {
     return index.get(rarity)
 }
 
-// 1.0 SoulEssenceManager0600f66a/0600f66b derives the level cap from
-// player-unlocked rank conditions, not from the legacy item.rank field.
-export function soulLevelLimit(tables, state, item) {
-    const rows = tables
-        .get('soulessence_rank')
-        .filter((row) => row.relatedId === item.id)
-        .sort((a, b) => a.rank - b.rank)
-    ensure(rows.length > 0, 'Soul rank configuration unavailable', ErrorCode.SoulEssenceHadNotRank)
+const rankGroups = new WeakMap()
+function rankCurve(tables, id) {
+    const source = tables.get('soulessence_rank')
+    let groups = rankGroups.get(source)
+    if (!groups) {
+        groups = new Map()
+        for (const row of source) {
+            if (!groups.has(row.relatedId)) groups.set(row.relatedId, [])
+            groups.get(row.relatedId).push(row)
+        }
+        for (const rows of groups.values()) rows.sort((a, b) => a.rank - b.rank)
+        rankGroups.set(source, groups)
+    }
+    const rows = groups.get(id)
+    ensure(rows?.length, 'Soul rank configuration unavailable', ErrorCode.SoulEssenceHadNotRank)
     ensure(
         rows.every(
             (row, index) =>
@@ -44,6 +51,13 @@ export function soulLevelLimit(tables, state, item) {
         'Malformed soul level limit curve',
         ErrorCode.GameConfig,
     )
+    return rows
+}
+
+// SoulEssenceManager.getMaxUnlockedRank walks the current item's bands.
+// Only the table rows are shared; re-evaluate the player's level on each use.
+export function soulLevelLimit(tables, state, item) {
+    const rows = rankCurve(tables, item.id)
     ensure(
         Number.isInteger(item.rank) && rows.some((row) => row.rank === item.rank),
         'Invalid saved soul essence rank',

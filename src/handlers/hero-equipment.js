@@ -126,10 +126,7 @@ export function registerHeroEquipment(on) {
             (item) => !plan.selected.has(item.guid),
         )
         const rewards = grantRewards(c.tables, c.state, plan.rewards)
-        syncPlayer(
-            { ...c, push: c.pushBefore },
-            { soulessence_infos: { soulessences: [], del_pos: [...plan.selected] } },
-        )
+        // Game merges the refund and soulBagDelta deletions into the same 5008.
         return { rewards, src: rewardSource(c.tables, 'soulDecompose') }
     })
     on('RisingStarSoulEssence', (c, r) => {

@@ -102,6 +102,7 @@ function checkDeletionBeforeAck(packets, guids) {
             : []
     })
     assert(guids.every((guid) => removed.includes(guid)))
+    assert.equal(removed.length, guids.length, 'each confirmed GUID is removed exactly once')
 }
 
 test('6051 returns the two restored current previews before ACK and retains the unselected soul', (t) => {

@@ -12,12 +12,11 @@ export function soulDecomposePlan(tables, state, guids) {
         'Soul decompose limit configuration unavailable',
         ErrorCode.GameConfig,
     )
-    ensure(
-        Array.isArray(guids) && guids.length > 0 && guids.length <= limit && new Set(guids).size === guids.length,
-        'Invalid or duplicate soul decompose selection',
-    )
+    ensure(Array.isArray(guids) && guids.length > 0 && guids.length <= limit, 'Invalid soul decompose selection')
+    const selected = new Set(guids)
+    ensure(selected.size === guids.length, 'Duplicate soul decompose selection')
     const materials = soulMaterials(state, guids)
-    const selected = new Set(),
+    const counts = new Map(),
         rewards = new Map()
     for (const guid of guids) {
         const item = materials.items.get(guid)
@@ -42,24 +41,25 @@ export function soulDecomposePlan(tables, state, guids) {
             !item.zombie && item.lv === 1 && item.advance === 1 && config.rarity !== 4,
             'Soul essence is not eligible for decomposition',
         )
+        counts.set(config.decomposed, (counts.get(config.decomposed) ?? 0) + 1)
+    }
+    // The same refund can occur hundreds of times in a single selection.
+    // Validate ownership and locks per GUID, but parse each reward list once.
+    for (const [text, count] of counts) {
         // Current decompose UI admits an otherwise eligible item even when its
         // configured preview is empty. Confirmation still submits its GUID;
         // that explicit empty string means no refund, not a missing column.
+        ensure(typeof text === 'string', 'Soul decomposition reward configuration unavailable', ErrorCode.GameConfig)
+        const configured = parseRewards(text)
         ensure(
-            typeof config.decomposed === 'string',
-            'Soul decomposition reward configuration unavailable',
-            ErrorCode.GameConfig,
-        )
-        const configured = parseRewards(config.decomposed)
-        ensure(
-            configured.length > 0 || config.decomposed === '',
+            configured.length > 0 || text === '',
             'Soul decomposition reward configuration is malformed',
             ErrorCode.GameConfig,
         )
         for (const reward of configured) {
             const key = reward.itemtype + ':' + reward.itemid
             const previous = rewards.get(key),
-                total = (previous?.itemnum ?? 0) + reward.itemnum
+                total = (previous?.itemnum ?? 0) + reward.itemnum * count
             ensure(
                 Number.isSafeInteger(total) && total <= 0xffffffff,
                 'Soul decomposition reward overflow',
@@ -67,7 +67,6 @@ export function soulDecomposePlan(tables, state, guids) {
             )
             rewards.set(key, { ...reward, itemnum: total })
         }
-        selected.add(guid)
     }
     // Preview adds the table list once per instance; no grade/level multiplier
     // or returned strengthening XP is part of that current client calculation.
