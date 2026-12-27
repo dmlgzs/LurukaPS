@@ -125,6 +125,10 @@ test('a captured login becomes a new player that can log in', async (t) => {
     const state = f.state(id)
     assert.deepEqual(summary(state), summary(source))
     assert(state.pets.every((pet) => parsePetGuid(pet.guid).ownerId === id))
+    assert(
+        state.pets.every((pet) => pet.type === 1),
+        'wire PT_NORMAL must restore the internal permanent marker',
+    )
     assert(state.player.heros_info.heros.every((hero) => Number(BigInt(hero.guid) & 0xffffffffn) === id))
     assert.equal(Buffer.from(state.player.basic_info.account, 'base64').toString(), 'imported')
 

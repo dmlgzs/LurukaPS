@@ -1,6 +1,7 @@
 import { seedPlayer } from './player.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
 import { petGuidAllocationFloor } from './pet-guid.js'
+import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 import { ensureHome } from './home.js'
 import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
@@ -100,8 +101,12 @@ export function captureState({ tables, game, capture, openId, now }) {
     const heroIds = new Set(heroes.map((hero) => hero.guid))
     const pets = new Map()
     for (const pet of messages('CSProtoPetInfoSync').flatMap((data) => data.pet_infos?.pets ?? []))
-        if (BigInt(pet.guid) >> 56n === 2n) pets.set(pet.guid, pet)
-    state.pets = known('奇波', 'pet', [...pets.values()], 'config_id').map((pet) => ({ ...pet, ...idlePet }))
+        if (ownedWirePet(pet, uid)) pets.set(pet.guid, pet)
+    state.pets = known('奇波', 'pet', [...pets.values()], 'config_id').map((pet) => {
+        const saved = { ...pet, ...idlePet }
+        restoreWirePet(tables, saved)
+        return saved
+    })
     const petIds = new Map(state.pets.map((pet) => [pet.guid, pet]))
     // The hero names its partner; the other side must agree.
     for (const pet of state.pets) pet.hero_id = '0'

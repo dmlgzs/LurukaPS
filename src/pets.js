@@ -22,6 +22,7 @@ import { customizedPetAppearanceDefinition, customizedPetAppearance } from './cu
 import { initialPetGenes } from './pet-birth-genes.js'
 import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
 import { provenHatchAptitudePets } from './hatch-aptitude.js'
+import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 export { initialPetGenes } from './pet-birth-genes.js'
 
 const oldGradeTables = new WeakMap()
@@ -167,6 +168,17 @@ export function repairPetProfiles(tables, state, now) {
     for (const pet of state.pets) {
         const config = tables.find('pet', pet.config_id)
         if (!config) continue
+        // Earlier capture imports saved the wire type on boxed permanent pets.
+        // Reuse the existing login pass; never touch an active proposal's proof.
+        if (
+            pet.type === 0 &&
+            pet.box_id > 0 &&
+            !state.petMutation?.pets?.[pet.guid]?.pending &&
+            ownedWirePet(pet, state.player?.basic_info?.id)
+        ) {
+            restoreWirePet(tables, pet)
+            changed = true
+        }
         if (ensurePetName(tables, pet, config)) changed = true
         if (now !== undefined && refreshPetCaressPeriod(tables, state, pet, now)) changed = true
         // PetDuelStore.getPetName indexes by PetItem:isSpecialPet(), which returns
