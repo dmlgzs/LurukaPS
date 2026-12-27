@@ -2838,6 +2838,9 @@ export class Game {
                 const eliteBefore = readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
+                // Combat producers replace the pass root only when recording
+                // progress. Leave unrelated damage reports off the task path.
+                const combatPassBefore = battleReport && readDraftField(state, 'battlePass')
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
                 const acquisitionBefore =
                     this.syncOptimization &&
@@ -3157,6 +3160,8 @@ export class Game {
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
                 if (notifySystems) check('battle-pass', notifyBattlePassTasks, battlePassTime)
+                else if (battleReport && !pendingDirectory && combatPassBefore !== readDraftField(state, 'battlePass'))
+                    notifyBattlePassTasks(context)
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.

@@ -91,6 +91,14 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             f.advanceMs(2)
             victory.push(...f.hurt())
         }
+        const pass = f.packet(victory, 'SCProtoBattlePassBatchTaskSync')
+        assert.equal(pass.one_task.find((row) => row.task_id === 1001202)?.curr_count, 1)
+        assert(
+            victory.findIndex((p) => p.id === 18006) <
+                victory.findIndex(
+                    (p) => p.id === 9513 && f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 4,
+                ),
+        )
         const stars = f.packet(victory, 'CSProtoEntrustOverStarRewardSync')
         assert.deepEqual(
             stars.data.map(({ star, rewards }) => [
