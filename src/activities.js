@@ -313,6 +313,40 @@ export class ActivityCatalog {
         // Unknown mall IDs still need explicit policy or authorized definitions.
         return { data_list: [...times.values()] }
     }
+    // Admission needs the selected activity's ledger, not a projection of
+    // every activity and reward. Only a wire snapshot supplies reward facts.
+    prepareEntry(state, row, now, facts) {
+        const entry = this.entry(state, row.id)
+        entry.opened ||= now
+        const data = {}
+        if ([1, 3].includes(row.type)) {
+            const days = this.tables.get('game_events_day_attendance').filter((x) => x.eventId === row.systemId)
+            if ((!entry.sign.time || this.day(entry.sign.time) !== this.day(now)) && entry.sign.count < days.length) {
+                entry.sign.count++
+                entry.sign.time = now
+                entry.sign.hidden = false
+            }
+            if (row.type === 3)
+                data.daily_sign = {
+                    count: entry.sign.count,
+                    time: entry.sign.time,
+                    reward_count: entry.sign.reward_count,
+                }
+            else data.sign = { count: entry.sign.count, time: entry.sign.time, show: !entry.sign.hidden }
+        } else if (row.type === 4) {
+            data.version_sign = versionSignSnapshot(this.tables, entry, row, now, (time) => this.day(time))
+        } else if (row.type === 30) {
+            data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
+        } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
+        else if (row.type === 60) {
+            const g = this.growup.ensure(entry, row.systemId)
+            if (facts) data.grow_up = growupPresentation(this.tables, g, row.systemId)
+        } else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
+        else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
+        else if (row.type === 130 && facts)
+            data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
+        return { entry, data }
+    }
     snapshot(state, now, context) {
         const rankFacts = this.rankFacts(
             context?.state === state && context.now === now ? context : { state, now, id: context?.id },
@@ -347,37 +381,8 @@ export class ActivityCatalog {
                 !(row.type === 80 && this.tours.hasRuns(state.activities?.[row.id]))
             )
                 continue
-            const entry = this.entry(state, row.id)
-            entry.opened ||= now
-            const data = {}
             const facts = new Map()
-            if ([1, 3].includes(row.type)) {
-                const days = this.tables.get('game_events_day_attendance').filter((x) => x.eventId === row.systemId)
-                if (
-                    (!entry.sign.time || this.day(entry.sign.time) !== this.day(now)) &&
-                    entry.sign.count < days.length
-                ) {
-                    entry.sign.count++
-                    entry.sign.time = now
-                    entry.sign.hidden = false
-                }
-                if (row.type === 3)
-                    data.daily_sign = {
-                        count: entry.sign.count,
-                        time: entry.sign.time,
-                        reward_count: entry.sign.reward_count,
-                    }
-                else data.sign = { count: entry.sign.count, time: entry.sign.time, show: !entry.sign.hidden }
-            } else if (row.type === 4) {
-                data.version_sign = versionSignSnapshot(this.tables, entry, row, now, (time) => this.day(time))
-            } else if (row.type === 30) {
-                data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
-            } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
-            else if (row.type === 60)
-                data.grow_up = growupPresentation(this.tables, this.growup.ensure(entry, row.systemId), row.systemId)
-            else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
-            else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
-            else if (row.type === 130) data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
+            const { entry, data } = this.prepareEntry(state, row, now, facts)
             // Complex activities don't receive made-up grow-up/party/tour state.
             // Their configuration is visible; gameplay awaits its own implementation.
             const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
@@ -568,7 +573,7 @@ export class ActivityCatalog {
         ensure(this.active(row, state, now), 'Activity is locked or outside its time window', ErrorCode.ActivityNotOpen)
         this.requireGuideConfiguration(row)
         if (types) ensure(types.includes(row.type), 'Wrong activity type')
-        this.snapshot(state, now)
-        return { row, entry: this.entry(state, id) }
+        const { entry } = this.prepareEntry(state, row, now)
+        return { row, entry }
     }
 }
