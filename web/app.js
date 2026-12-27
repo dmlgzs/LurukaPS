@@ -36,6 +36,7 @@ const titles = {
     resources: '资源发放',
     mail: '邮件发送',
     gifts: '兑换管理',
+    openings: '活动卡池',
     tasks: '任务流程',
     commands: '快捷 GM',
     records: '操作记录',
@@ -44,6 +45,7 @@ const PLAYER_KEY = 'lurukaps-gm-player'
 const DRAFT_KEY = 'lurukaps-gm-draft'
 const MAIL_KEY = 'lurukaps-gm-mail'
 const GIFT_KEY = 'lurukaps-gm-gift'
+const OPENING_KEY = 'lurukaps-gm-opening'
 const AVATAR = '/gm/assets/starborn-female-avatar-v1.webp'
 const kinds = {
     3: '物品',
@@ -198,6 +200,8 @@ function loggedOut() {
     sessionStorage.removeItem(MAIL_KEY)
     closeGift()
     sessionStorage.removeItem(GIFT_KEY)
+    selectOpening(null)
+    sessionStorage.removeItem(OPENING_KEY)
     state.history = []
     state.pickSignature = ''
     state.resourceMeta = null
@@ -290,8 +294,9 @@ function playerRow(player, onSelect) {
     return row
 }
 // Editors keep their edits while other pages are open, so all of them are checked by default.
-// Mail and gift-code drafts do not belong to a player, so only leaving the page counts for them.
-const allEditors = ['account', 'asset', 'task', 'mail', 'gift']
+// These drafts do not belong to a player, so only leaving the page counts for them.
+const serverEditors = ['gift', 'opening']
+const allEditors = ['account', 'asset', 'task', 'mail', ...serverEditors]
 function unsavedChanges(kinds = ['account', 'asset', 'task']) {
     const account = Object.keys(accountChanges()).length,
         asset = Object.keys(assetChanges()).length,
@@ -304,6 +309,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailEditor.input()),
         gift: giftChanged() && giftLabel(giftInput().code),
+        opening: openingChanged() && openingLabel(opening.row),
     }
     return kinds.map((kind) => labels[kind]).filter(Boolean)
 }
@@ -314,7 +320,7 @@ async function confirmDiscard(action, kinds) {
     if (!changes.length) return true
     const dialog = $('#discard-dialog')
     $('#discard-text').textContent =
-        `${state.player && !kinds?.every((kind) => kind === 'gift') ? `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的` : ''}以下修改尚未保存，${action}后会丢失：`
+        `${state.player && !kinds?.every((kind) => serverEditors.includes(kind)) ? `${state.player.name || '未命名玩家'}（UID ${state.player.id}）的` : ''}以下修改尚未保存，${action}后会丢失：`
     $('#discard-list').replaceChildren(...changes.map((text) => el('li', '', text)))
     dialog.showModal()
     return new Promise((resolve) => {
@@ -338,6 +344,7 @@ function storedDraft() {
 function saveDraft() {
     saveMail()
     saveGift()
+    saveOpening()
     if (!draftReady) return
     const labels = unsavedChanges()
     if (!labels.length) {
@@ -569,6 +576,7 @@ async function navigate(page) {
     if (page === 'resources') await loadResources(state.resourcePage)
     if (page === 'mail') await mailEditor.load(mailEditor.page)
     if (page === 'gifts') await loadGiftPage()
+    if (page === 'openings') await loadOpenings()
     if (page === 'records') await loadRecords(state.recordPage)
     if (page === 'tasks') await loadTasks(state.taskPage)
     if (page === 'saves') await loadSaves()
@@ -2013,13 +2021,21 @@ const giftPeriod = ({ startsAt, endsAt }) =>
 const giftLevel = ({ minimumLevel }) => (minimumLevel ? `${minimumLevel} 级以上` : '不限等级')
 const giftLimit = ({ maxRedemptions }) =>
     maxRedemptions ? `全服共 ${maxRedemptions.toLocaleString('zh-CN')} 次` : '不限'
+// Zero stands for an empty time field.
+const readTimes = ({ startsAt, endsAt }) => {
+    const read = (input) => (input.value ? readLocalTime(input) : 0)
+    return { startsAt: read(startsAt), endsAt: read(endsAt) }
+}
+function fillTimes(form, input) {
+    for (const name of ['startsAt', 'endsAt'])
+        if (input[name]) setLocalTime(form[name], input[name])
+        else form[name].value = ''
+}
 function giftInput() {
-    const form = $('#gift-form').elements,
-        time = (input) => (input.value ? readLocalTime(input) : 0)
+    const form = $('#gift-form').elements
     return {
         code: form.code.value.trim(),
-        startsAt: time(form.startsAt),
-        endsAt: time(form.endsAt),
+        ...readTimes(form),
         minimumLevel: Number(form.minimumLevel.value),
         maxRedemptions: Number(form.maxRedemptions.value),
         ...giftEditor.input(),
@@ -2041,9 +2057,7 @@ function openGift(row, input = row, items = row?.attachments ?? []) {
     form.code.readOnly = !!row
     form.minimumLevel.value = String(input.minimumLevel)
     form.maxRedemptions.value = String(input.maxRedemptions ?? 0)
-    for (const name of ['startsAt', 'endsAt'])
-        if (input[name]) setLocalTime(form[name], input[name])
-        else form[name].value = ''
+    fillTimes(form, input)
     // Another length than the listed ones must not turn into "permanent".
     if (![...form.days.options].some((option) => option.value === String(input.days)))
         form.days.add(new Option(`${input.days} 天`, String(input.days)))
@@ -2320,6 +2334,170 @@ async function previewMail() {
     openSimplePreview(all || !!mailEditor.warning())
     if (all) $('#risk-label').textContent = '确认向全部玩家发送这封邮件及其附件'
 }
+// The activity or pool being edited, with the values it started from.
+let opening = null,
+    openingRows = [],
+    openingVersion = 0
+const openingStates = { active: '开放中', pending: '未开始', expired: '已结束', disabled: '已关闭' }
+const openingKind = () => $('#opening-search').elements.kind.value
+const openingNames = { activity: '活动', gacha: '卡池' }
+const openingLabel = (row) => `${openingNames[row.kind]}「${row.name}」（ID ${row.id}）`
+const timeOr = (seconds, text) => (seconds ? dateText(seconds) : text)
+// The times in force once `input` is saved.
+const openingTimes = (row, input) => ({
+    start: input.startsAt || row.defaults.start,
+    end: input.endsAt || row.defaults.end,
+})
+function openingPeriod(row, input = row) {
+    const { start, end } = openingTimes(row, input)
+    return `${timeOr(start, '不限')} 至 ${timeOr(end, '不限')}`
+}
+function openingInput() {
+    const form = $('#opening-form').elements
+    return { enabled: form.enabled.checked, ...readTimes(form) }
+}
+function openingChanged() {
+    return !!opening && JSON.stringify(openingInput()) !== opening.saved
+}
+function selectOpening(row, input = row) {
+    opening = row && { row, saved: '' }
+    $('#opening-form').hidden = !row
+    $('#opening-empty').hidden = !!row
+    $('#opening-error').textContent = ''
+    if (row) {
+        const form = $('#opening-form').elements
+        form.enabled.checked = input.enabled
+        fillTimes(form, input)
+        opening.saved = JSON.stringify({ enabled: row.enabled, startsAt: row.startsAt, endsAt: row.endsAt })
+        $('#opening-title').textContent = row.name
+        $('#opening-meta').textContent = `${openingNames[row.kind]} · ID ${row.id}`
+        $('#opening-start').textContent = `自动开启时间（留空为${timeOr(row.defaults.start, '不限')}）`
+        $('#opening-end').textContent = `自动关闭时间（留空为${timeOr(row.defaults.end, '不限')}）`
+        $('#opening-note').textContent =
+            row.kind === 'activity'
+                ? '开启后，玩家仍需满足活动自己的解锁条件。时间按本机时区填写，对所有玩家生效。'
+                : '关闭卡池不影响玩家的保底次数和抽卡记录。时间按本机时区填写，对所有玩家生效。'
+        $('#opening-reset').disabled = !row.custom
+    }
+    for (const node of document.querySelectorAll('#opening-list .gift-row'))
+        node.setAttribute('aria-current', String(node.dataset.key === `${row?.kind}:${row?.id}`))
+}
+let openingReady = false
+function saveOpening() {
+    if (!openingReady) return
+    if (!openingChanged()) sessionStorage.removeItem(OPENING_KEY)
+    else sessionStorage.setItem(OPENING_KEY, JSON.stringify({ row: opening.row, input: openingInput() }))
+}
+function restoreOpening() {
+    if (openingReady) return
+    openingReady = true
+    const stored = JSON.parse(sessionStorage.getItem(OPENING_KEY) ?? 'null')
+    if (!stored) return
+    $('#opening-search').elements.kind.value = stored.row.kind
+    selectOpening(stored.row, stored.input)
+}
+function openingRow(row) {
+    const node = el('article', 'gift-row'),
+        copy = el('div', 'gift-copy'),
+        head = el('div', 'gift-head'),
+        actions = el('div', 'gift-actions')
+    node.dataset.key = `${row.kind}:${row.id}`
+    head.append(
+        el('strong', '', row.name),
+        el(
+            'span',
+            `badge${{ active: '', pending: ' task-active' }[row.status] ?? ' offline'}`,
+            openingStates[row.status],
+        ),
+    )
+    copy.append(
+        head,
+        el('small', '', `ID ${row.id} · ${row.custom ? '已自定义' : '默认设置'}`),
+        el('small', '', openingPeriod(row)),
+    )
+    actions.append(
+        button('设置', async () => {
+            if (await confirmDiscard('切换', ['opening'])) selectOpening(row)
+        }),
+        button(
+            row.enabled ? '关闭' : '开启',
+            async () => {
+                const editing = opening?.row.kind === row.kind && opening.row.id === row.id
+                if (editing && !(await confirmDiscard('保存', ['opening']))) return
+                previewOpening(row, { enabled: !row.enabled, startsAt: row.startsAt, endsAt: row.endsAt })
+            },
+            row.enabled ? 'danger' : 'secondary',
+        ),
+    )
+    node.append(copy, actions)
+    return node
+}
+function renderOpenings() {
+    const query = $('#opening-search').elements.query.value.trim().toLocaleLowerCase(),
+        rows = openingRows.filter((row) => `${row.name} ${row.id}`.toLocaleLowerCase().includes(query))
+    $('#opening-list').replaceChildren(...rows.map(openingRow))
+    if (!rows.length) empty($('#opening-list'), '没有匹配的活动或卡池。')
+    for (const node of document.querySelectorAll('#opening-list .gift-row'))
+        node.setAttribute(
+            'aria-current',
+            String(!!opening && node.dataset.key === `${opening.row.kind}:${opening.row.id}`),
+        )
+}
+async function loadOpenings() {
+    const version = ++openingVersion
+    const { items } = await whileLoading($('#opening-list'), '正在读取开放设置…', () =>
+        api(`openings?kind=${openingKind()}`),
+    )
+    if (version !== openingVersion) return
+    openingRows = items
+    renderOpenings()
+    // An untouched form follows the server; edits wait for the user.
+    const current = opening && items.find((row) => row.kind === opening.row.kind && row.id === opening.row.id)
+    if (current && !openingChanged()) selectOpening(current)
+}
+// `input` null returns to the default.
+function previewOpening(row, input) {
+    const now = Date.now() / 1000,
+        after = input ?? { enabled: row.defaults.enabled, startsAt: 0, endsAt: 0 },
+        { start, end } = openingTimes(row, after),
+        open = after.enabled && start <= now && (!end || end >= now)
+    if (after.startsAt && after.endsAt && after.endsAt <= after.startsAt)
+        throw new Error('自动关闭时间必须晚于自动开启时间。')
+    const others = openingRows.filter((other) => other.kind === 'gacha' && other.id !== row.id)
+    const warnings = [
+        after.enabled && end && end < now && '自动关闭时间已过，保存后立即关闭',
+        row.kind === 'activity' &&
+            row.status === 'active' &&
+            !open &&
+            '进行中的玩法会立即无法继续，也不能领取奖励；进度会保留，重新开启后可继续',
+        row.kind === 'activity' &&
+            start !== openingTimes(row, row).start &&
+            '修改自动开启时间会开始新的一期：累计登录天数和通关次数重新计算，按天解锁的内容从新时间算起；已领取的奖励不能再领',
+        row.kind === 'gacha' &&
+            row.status === 'active' &&
+            !open &&
+            !others.some((other) => other.status === 'active') &&
+            '保存后没有开放中的卡池，玩家打开抽卡页可能显示异常',
+    ].filter(Boolean)
+    state.draft = {
+        path: 'opening',
+        kind: row.kind,
+        id: row.id,
+        revision: row.revision,
+        opening: input,
+        requestId: requestId(),
+    }
+    previewRows([
+        ['操作', input ? '修改开放设置' : '恢复默认设置'],
+        [openingNames[row.kind], `${row.name} · ID ${row.id}`],
+        ['状态', after.enabled ? '开启' : '关闭'],
+        ['开放时间', openingPeriod(row, after)],
+        ...warnings.map((text) => ['提醒', text, 'warning']),
+        ['生效方式', '立即保存，对所有玩家生效；在线玩家自动刷新，到时间自动开关'],
+    ])
+    openSimplePreview(warnings.length > 0)
+    if (warnings.length) $('#risk-label').textContent = '确认开放设置的影响'
+}
 function requestId() {
     if (globalThis.crypto?.randomUUID) return crypto.randomUUID()
     // getRandomValues is available on LAN HTTP even where randomUUID is not.
@@ -2392,6 +2570,7 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest,
             giftSaved = state.draft.path === 'gift-code',
+            openingSaved = state.draft.path === 'opening' && `${state.draft.kind}:${state.draft.id}`,
             giftEdited = !!state.draft.giftCode
         const result = await api(
             account
@@ -2402,7 +2581,7 @@ async function execute(event) {
             state.draft,
         )
         await closePreviewDialog()
-        if (mail === 'mail-all' || giftSaved)
+        if (mail === 'mail-all' || giftSaved || openingSaved)
             notice(`${result.repeated ? '已查询到原请求结果\n' : ''}${result.message}`, result.failed > 0)
         else
             notice(
@@ -2420,6 +2599,9 @@ async function execute(event) {
             renderMailTarget()
         }
         if (giftEdited) closeGift()
+        // The list below refills this form from the server; an edit of another entry stays.
+        if (openingSaved && openingSaved === `${opening?.row.kind}:${opening?.row.id}`)
+            opening.saved = JSON.stringify(openingInput())
         if (account) {
             state.accountProfile = null
             $('#account-editor').hidden = true
@@ -2429,6 +2611,7 @@ async function execute(event) {
         }
         await refresh()
         if (giftSaved && state.page === 'gifts') await loadGiftPage()
+        if (openingSaved && state.page === 'openings') await loadOpenings()
         if ((banned || kicked) && state.page === 'players') await loadPlayers(state.playerPage)
         if (account && state.page === 'saves') {
             await loadSaves()
@@ -2468,6 +2651,8 @@ const recordLabels = {
     'gift-code-edit': '修改兑换码',
     'gift-code-enable': '启用兑换码',
     'gift-code-disable': '停用兑换码',
+    'opening-set': '修改活动或卡池开放设置',
+    'opening-reset': '恢复活动或卡池默认设置',
 }
 function recordRow(record) {
     const row = el('article', 'record'),
@@ -2534,6 +2719,7 @@ async function enterWorkspace(csrf) {
     for (const id of ['#account-error', '#asset-error', '#task-error']) $(id).textContent = ''
     restoreMail()
     restoreGift()
+    restoreOpening()
     renderPlayer()
     const draft = draftReady ? null : storedDraft()
     let report = null
@@ -2786,6 +2972,30 @@ $('#mail-form').addEventListener('submit', (event) => {
 for (const node of $('#mail-form').elements.recipients) node.addEventListener('change', renderMailTarget)
 $('#mail-clear').addEventListener('click', clearMail)
 clearMail()
+$('#opening-search').addEventListener('submit', (event) => {
+    event.preventDefault()
+    loadOpenings().catch(showError)
+})
+$('#opening-search').elements.query.addEventListener('input', renderOpenings)
+for (const node of $('#opening-search').elements.kind)
+    node.addEventListener('change', () => {
+        $('#opening-list').replaceChildren()
+        loadOpenings().catch(showError)
+    })
+$('#opening-form').addEventListener('input', () => {
+    $('#opening-error').textContent = ''
+})
+$('#opening-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    $('#opening-error').textContent = ''
+    try {
+        if (!openingChanged()) throw new Error('没有修改。')
+        previewOpening(opening.row, openingInput())
+    } catch (error) {
+        $('#opening-error').textContent = error.message
+    }
+})
+$('#opening-reset').addEventListener('click', () => previewOpening(opening.row, null))
 $('#gift-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadGifts().catch(showError)
@@ -2917,10 +3127,12 @@ try {
     if (error.status !== 401) $('#login-error').textContent = error.message
     const mail = JSON.parse(sessionStorage.getItem(MAIL_KEY) ?? 'null')
     const storedGift = JSON.parse(sessionStorage.getItem(GIFT_KEY) ?? 'null')
+    const storedOpening = JSON.parse(sessionStorage.getItem(OPENING_KEY) ?? 'null')
     const labels = [
         ...(storedDraft()?.labels ?? []),
         ...(mail?.unsent ? [mailLabel(mail.input)] : []),
         ...(storedGift?.unsaved ? [giftLabel(storedGift.input.code)] : []),
+        ...(storedOpening ? [openingLabel(storedOpening.row)] : []),
     ]
     if (labels.length && !state.csrf) {
         $('#login-notice').hidden = false

@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { configTime, staticTimeRow } from './time-definitions.js'
+import { openingSetting } from './opening-settings.js'
 import { taskNodeCompleted } from './tasks.js'
 import { homeCondition } from './home-grid.js'
 import { ensure } from './handlers/common.js'
@@ -12,12 +13,27 @@ export const ACTIVITY_SYSTEM_ID = 34
 
 // Shared with condition 32005. These windows retain the user's explicit offline
 // scheduling policy; they are not recovered official server calendar values.
-export function activityWindow(tables, row, now) {
+export function activityTableWindow(tables, row, now) {
     const limit = staticTimeRow(tables, row.timelimit)
     const start = limit ? configTime(limit.startTime) : 0
     let end = limit ? configTime(limit.endTime) : configTime(policy.missingTimeEndTime)
     if (end && end < now) end = configTime(policy.expiredEndTime)
     return { activity_id: row.id, start_time: start, end_time: end }
+}
+
+// The window in force: the one above unless the panel sets this activity.
+export function activityWindow(tables, row, now) {
+    const window = activityTableWindow(tables, row, now),
+        setting = openingSetting(tables, 'activity', row.id)
+    if (!setting) return window
+    const start_time = setting.starts_at || window.start_time
+    if (setting.enabled) return { ...window, start_time, end_time: setting.ends_at || window.end_time }
+    // Switched off reads as already ended. The client has no other way to close
+    // and later reopen a card: del_activitys lasts until the next login. The
+    // start stays, because progress of several activities is kept under it.
+    return start_time < now
+        ? { ...window, start_time, end_time: Math.max(1, start_time) }
+        : { ...window, start_time: 0, end_time: 1 }
 }
 
 export function activityConditionUnlocked(condition, state) {

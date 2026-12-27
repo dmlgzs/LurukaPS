@@ -62,13 +62,20 @@ function model(catalog, activityId, tokens, now) {
         return { error: 'Limited-login reward predicate is not supported', code: ErrorCode.FunctionClosed }
     const { hour, timezoneHours } = loginDayCalendar(catalog.external),
         window = catalog.window(row, now),
-        source = { timeId: tokens[1], start: window.start_time, end: window.end_time, resetHour: hour, timezoneHours }
+        // Days are kept under this source. An end moved in the panel must not
+        // start the count again, so the source keeps the default end.
+        end = catalog.tableWindow(row, now).end_time,
+        source = { timeId: tokens[1], start: window.start_time, end, resetHour: hour, timezoneHours }
     if (
         ![source.start, source.end, now].every((value) => Number.isSafeInteger(value) && value >= 0) ||
         (source.end !== 0 && source.end < source.start)
     )
         return { error: 'Invalid limited-login effective window', code: ErrorCode.GameConfig }
-    return { source, active: now >= source.start && (!source.end || now <= source.end) }
+    return {
+        source,
+        until: source.end && Math.max(source.end, window.end_time),
+        active: now >= source.start && (!window.end_time || now <= window.end_time),
+    }
 }
 
 function ledger(state, borrow = false) {
@@ -82,7 +89,7 @@ function ledger(state, borrow = false) {
     return { data: saved }
 }
 
-function entryValid(entry, source) {
+function entryValid(entry, { source, until }) {
     return (
         object(entry) &&
         object(entry.source) &&
@@ -94,7 +101,7 @@ function entryValid(entry, source) {
         Number.isSafeInteger(entry.lastTime) &&
         entry.firstTime >= source.start &&
         entry.lastTime >= entry.firstTime &&
-        (!source.end || entry.lastTime <= source.end) &&
+        (!until || entry.lastTime <= until) &&
         entry.firstDay === day(entry.firstTime, source) &&
         entry.lastDay === day(entry.lastTime, source) &&
         entry.lastDay >= entry.firstDay &&
@@ -145,7 +152,7 @@ export function recordActivityLoginDays(catalog, state, now) {
         if (!current.active) continue
         const sourceKey = key(current.source),
             old = windows[sourceKey]
-        if (old !== undefined && !entryValid(old, current.source)) {
+        if (old !== undefined && !entryValid(old, current)) {
             warn(catalog, state, 'Malformed scoped limited-login facts', activityId)
             continue
         }
@@ -179,7 +186,7 @@ export function activityLoginDayValue(catalog, state, tokens, activityId, now, s
     if (!current.active) return 0
     const entry = saved.data.windows[key(current.source)]
     if (entry === undefined) return 0
-    if (!entryValid(entry, current.source)) {
+    if (!entryValid(entry, current)) {
         if (strict) ensure(false, 'Malformed scoped limited-login facts', ErrorCode.GameConfig)
         warn(catalog, state, 'Malformed scoped limited-login facts', activityId)
         return null

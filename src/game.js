@@ -1491,6 +1491,15 @@ export class Game {
         })
         return this.dispatch(session, frame)
     }
+    // Sends an online player everything that depends on opening times, in the
+    // order of a login: the calendar comes before the caches that read it.
+    refreshOpenings(session) {
+        return this.dispatchAdminEdit(session, (context) => {
+            context.pushBefore('CSProtoSyncCommonTimeConf', this.activities.commonTimes(context.now, context.state))
+            context.pushBefore('CSProtoGachaData', this.gacha.snapshot(context.state))
+            this.activities.notify(context, true)
+        })
+    }
     // `pause` lets a login give way to other players between its steps.
     dispatch(session, frame, commitOwner, pause) {
         if (

@@ -62,6 +62,10 @@
                         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#nav-gifts" /></svg
                         >兑换管理</button
+                    ><button data-page="openings" class="nav-button">
+                        <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <use href="/gm/assets/menu-icons.svg#nav-openings" /></svg
+                        >活动卡池</button
                     ><button data-page="tasks" class="nav-button">
                         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#nav-tasks" /></svg
@@ -710,6 +714,58 @@
                                 <div id="gift-resource-list" class="pane-scroll"></div>
                                 <div id="gift-resource-pages" class="pagination"></div>
                             </article>
+                        </div>
+                    </section>
+                    <section id="panel-openings" class="panel" hidden>
+                        <div class="split split-players">
+                            <article class="card">
+                                <form id="opening-search" class="toolbar">
+                                    <fieldset class="segmented">
+                                        <legend class="visually-hidden">类别</legend>
+                                        <label
+                                            ><input type="radio" name="kind" value="activity" checked /><span
+                                                >活动</span
+                                            ></label
+                                        >
+                                        <label><input type="radio" name="kind" value="gacha" /><span>卡池</span></label>
+                                    </fieldset>
+                                    <label class="search-field"
+                                        ><span class="visually-hidden">搜索活动或卡池</span
+                                        ><input name="query" type="search" placeholder="搜索名称或 ID" maxlength="100"
+                                    /></label>
+                                </form>
+                                <div id="opening-list" class="gift-list"></div>
+                            </article>
+                            <aside class="card pane-sticky">
+                                <div id="opening-empty" class="empty-state">
+                                    从列表中选择活动或卡池，设置开启状态和自动开关时间。
+                                </div>
+                                <form id="opening-form" hidden>
+                                    <div class="section-title">
+                                        <h2 id="opening-title"></h2>
+                                        <small id="opening-meta"></small>
+                                    </div>
+                                    <div class="opening-fields">
+                                        <label class="check-row"
+                                            ><input name="enabled" type="checkbox" /><span>开启</span></label
+                                        >
+                                        <label
+                                            ><span id="opening-start"></span
+                                            ><input name="startsAt" type="datetime-local" step="1"
+                                        /></label>
+                                        <label
+                                            ><span id="opening-end"></span
+                                            ><input name="endsAt" type="datetime-local" step="1"
+                                        /></label>
+                                    </div>
+                                    <p id="opening-note" class="muted"></p>
+                                    <p id="opening-error" class="error" role="alert"></p>
+                                    <div class="action-bar">
+                                        <button class="primary">预览修改</button>
+                                        <button id="opening-reset" class="secondary" type="button">恢复默认</button>
+                                    </div>
+                                </form>
+                            </aside>
                         </div>
                     </section>
                     <section id="panel-commands" class="panel" hidden>

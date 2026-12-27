@@ -9,6 +9,7 @@ import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
 import { banNotice, kickNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
+import { openingKinds, openingList, parseOpening } from './admin-openings.js'
 import { giftCodeLevelLimit, giftCodeView, parseGiftCode } from './admin-gift-codes.js'
 
 export const adminCommands = [
@@ -71,8 +72,10 @@ export function parseAdminCommand(command, args) {
 }
 
 export class AdminGM {
-    constructor({ game, store, protocol, runtime, connection, deliver, expel, gmEnabled, logger = console }) {
-        Object.assign(this, { game, store, protocol, runtime, connection, deliver, expel, gmEnabled, logger })
+    constructor({ logger = console, ...dependencies }) {
+        // game, store, protocol, runtime, connection, deliver, expel, openingsChanged and gmEnabled.
+        Object.assign(this, dependencies, { logger })
+        const { store, gmEnabled } = dependencies
         this.runner = createGMRunner({ enabled: gmEnabled })
         store.db.exec(`CREATE TABLE IF NOT EXISTS admin_operations (
             id INTEGER PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL,
@@ -544,6 +547,57 @@ export class AdminGM {
                 JSON.stringify(body),
             ),
         )
+        return body
+    }
+    openings(kind) {
+        if (!Object.hasOwn(openingKinds, kind)) throw new AdminError(400, '类别无效')
+        return { items: openingList(this.game, kind, this.game.clock()) }
+    }
+    // `opening` null returns to the default times.
+    saveOpening({ requestId, kind, id, revision, opening: input }) {
+        if (
+            typeof requestId !== 'string' ||
+            !/^[a-zA-Z0-9-]{16,80}$/.test(requestId) ||
+            typeof kind !== 'string' ||
+            !Object.hasOwn(openingKinds, kind) ||
+            !Number.isSafeInteger(id) ||
+            !Number.isSafeInteger(revision)
+        )
+            throw new AdminError(400, '活动、卡池或请求 ID 无效')
+        const current = openingList(this.game, kind, this.game.clock()).find((row) => row.id === id)
+        if (!current) throw new AdminError(404, `${openingKinds[kind]}不存在`)
+        const opening = input === null ? null : parseOpening(input, current)
+        const fingerprint = JSON.stringify(['opening', kind, id, revision, opening])
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+        if (current.revision !== revision) throw new AdminError(409, '开放设置已被修改，请重新读取')
+        if (!opening && !current.custom) throw new AdminError(409, '当前已经是默认设置')
+        const body = {
+            requestId,
+            playerId: 0,
+            mode: 'server',
+            persisted: true,
+            sync: 'done',
+            message: `${openingKinds[kind]}「${current.name}」（ID ${id}）${opening ? '的开放设置已保存' : '已恢复默认设置'}，在线玩家会自动刷新`,
+        }
+        this.game.openings.save(kind, id, opening && { ...opening, revision: revision + 1 }, () =>
+            this.insert.run(
+                requestId,
+                fingerprint,
+                0,
+                'server',
+                opening ? 'opening-set' : 'opening-reset',
+                JSON.stringify([kind, String(id), ...(opening ? [JSON.stringify(opening)] : [])]),
+                Date.now(),
+                200,
+                JSON.stringify(body),
+            ),
+        )
+        this.openingsChanged?.()
         return body
     }
     setBan({ playerId, requestId, ban: input }) {

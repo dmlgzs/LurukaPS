@@ -23,7 +23,13 @@ import { activityAbyssStarValue } from './activity-abyss-star.js'
 import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
-import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuideIssues } from './activity-access.js'
+import {
+    activityWindow,
+    activityTableWindow,
+    activityUnlocked,
+    activitySystemUnlocked,
+    activityGuideIssues,
+} from './activity-access.js'
 import { readDraftField, readDraftBranch } from './dirty-rows.js'
 import { editStatePath } from './borrowed-state.js'
 import { teachingRewardSource } from './activity-teaching.js'
@@ -76,6 +82,10 @@ export class ActivityCatalog {
     }
     window(row, now) {
         return activityWindow(this.tables, row, now)
+    }
+    // Without the panel's opening settings.
+    tableWindow(row, now) {
+        return activityTableWindow(this.tables, row, now)
     }
     unlocked(row, state, systemGate) {
         return activityUnlocked(row, state, this.tables, systemGate)

@@ -10,6 +10,7 @@ import { configTime } from './shops.js'
 import { grantGachaAcquisition, gachaWireItem, gachaPresentationResult } from './gacha-acquisition.js'
 import { bindGachaProbabilityModel, gachaRulesForDraw } from './gacha-probabilities.js'
 import { staticTimeRow } from './time-definitions.js'
+import { openingSetting } from './opening-settings.js'
 
 const max64 = 0xffffffffffffffffn
 // Key by the exact sealed history, never by account or a reusable pool ID.
@@ -57,7 +58,16 @@ export class GachaDrawEngine {
         }
         this.poolRows = new Map(tables.get('gacha_pool').map((row) => [row.gachaId, row]))
     }
+    // The window in force: the default one unless the panel sets this pool.
     window(config) {
+        const window = this.defaultWindow(config),
+            setting = openingSetting(this.tables, 'gacha', config.gachaId)
+        if (!setting) return window
+        if (!setting.enabled) return { start: 0, end: 0, closed: true }
+        const { start, end } = window.closed ? this.offlineWindow() : window
+        return { start: setting.starts_at || start, end: setting.ends_at || end, closed: false }
+    }
+    defaultWindow(config) {
         const policy = this.policy
         ensure(
             ['offline_open', 'closed'].includes(policy.missing_schedule) &&

@@ -88,7 +88,8 @@ export function nextCultRankInstance(state) {
 export function acceptCultRankRun(catalog, row, trial, run, now) {
     const period = cultRankPeriod(row.id, now)
     if (!run.archive_id || trial.phase !== 4 || !period) return undefined
-    const window = catalog.window(row, now)
+    // The ranking calendar follows the default window, not the panel's opening times.
+    const window = catalog.tableWindow(row, now)
     fail(
         window.start_time === period.start_time && window.end_time === period.end_time,
         'Cultivation rank calendar migration required',

@@ -15,6 +15,7 @@ import { SlowRequests } from './slow-requests.js'
 import { sourceRevision } from './build-info.js'
 import { AccountBans } from './account-bans.js'
 import { ManagedGiftCodes } from './managed-gift-codes.js'
+import { OpeningSettings } from './opening-settings.js'
 import { DelayedCrc } from './wire-crc.js'
 import { randomBytes } from 'node:crypto'
 import { ReplayWindow } from './replay.js'
@@ -138,6 +139,7 @@ export async function startServer(config, logger = console) {
         game = createGame(store)
     game.bans = new AccountBans(store.db)
     game.giftCodes.managed = new ManagedGiftCodes(store.db)
+    game.openings = new OpeningSettings(store.db, tables)
     if (config.warmUp) {
         await warmUp({ protocol, store, createGame, logger })
         collectStartupGarbage()
@@ -976,6 +978,7 @@ export async function startServer(config, logger = console) {
                         ? { socket, ...connection }
                         : null
                 },
+                openingsChanged: () => void refreshOpenings(),
                 // Also reaches a connection that is still entering the game.
                 expel: (id, packet) => {
                     const socket = owners.get(id),
@@ -1021,6 +1024,40 @@ export async function startServer(config, logger = console) {
         return setInterval(poll, 1000).unref()
     }
     slow.watch(() => owners.size > 0)
+    // The client opens and closes by its own clock, but a newly opened activity
+    // needs its data, so online players are refreshed at every opening change.
+    async function refreshOpenings() {
+        scheduleOpenings()
+        const command = protocol.byName.get('CSProtoGMCommand').id
+        for (const id of [...owners.keys()]) {
+            await yieldTurn()
+            if (closing) return
+            try {
+                await store.afterFlush(() => {
+                    const socket = owners.get(id),
+                        { session, replay } = (socket && sessions.get(socket)) ?? {}
+                    if (closing || !session?.entered || session.expelled || socket.destroyed) return
+                    const packets = game.refreshOpenings(session).filter((packet) => packet.id !== command)
+                    sendUpdates(socket, session, replay, packets, { invalidateReplay: false })
+                })
+            } catch (error) {
+                logger.warn(`Opening times for ${id}: ${error.message}`)
+            }
+        }
+    }
+    let openingTimer
+    function scheduleOpenings() {
+        clearTimeout(openingTimer)
+        const now = game.clock(),
+            at = game.openings.nextChange(now)
+        if (closing || at === null) return
+        // Timers cannot span more than about 24 days, so long waits are renewed daily.
+        openingTimer = setTimeout(
+            () => (game.clock() >= at ? void refreshOpenings() : scheduleOpenings()),
+            Math.min(at - now, 86400) * 1000,
+        ).unref()
+    }
+    scheduleOpenings()
     let ticking = false
     const productionTimer = maintenanceTimer(async () => {
         if (ticking) return
@@ -1082,6 +1119,7 @@ export async function startServer(config, logger = console) {
         closing = true
         clearInterval(productionTimer)
         clearInterval(teamChangeTimer)
+        clearTimeout(openingTimer)
         for (const connection of sessions.values()) connection.cancelCombat()
         clearInterval(store.flushTimer)
         const listeners = [

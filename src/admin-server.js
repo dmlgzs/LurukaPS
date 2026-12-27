@@ -271,6 +271,9 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     case '/api/admin/gift-codes':
                         json(200, gm.giftCodes(query, pageNumber(url)))
                         return
+                    case '/api/admin/openings':
+                        json(200, gm.openings(url.searchParams.get('kind') ?? 'activity'))
+                        return
                     case '/api/admin/commands':
                         json(200, { items: adminCommands })
                         return
@@ -307,6 +310,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
             if (req.method === 'POST' && url.pathname === '/api/admin/ban') {
                 const body = await jsonBody(req)
                 json(200, await write(() => gm.setBan(body)))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/opening') {
+                const body = await jsonBody(req)
+                json(200, await write(() => gm.saveOpening(body)))
                 return
             }
             if (req.method === 'POST' && url.pathname === '/api/admin/kick') {

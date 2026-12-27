@@ -254,6 +254,16 @@ export function registerGacha(on, tables, options = {}) {
             engine ??= new GachaDrawEngine(data(), tables, options.policy)
             return gachaPoolDetail(data(), engine, tables, poolId, images)
         },
+        // Every pool with its window in force and its default one.
+        openings: () => {
+            engine ??= new GachaDrawEngine(data(), tables, options.policy)
+            return [...data().pools.values()].map((config) => ({
+                id: config.gachaId,
+                name: config.gachaName,
+                window: engine.window(config),
+                defaults: engine.defaultWindow(config),
+            }))
+        },
         commonTimes: () => {
             engine ??= new GachaDrawEngine(data(), tables, options.policy)
             return engine.commonTimes()

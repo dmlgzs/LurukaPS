@@ -1378,6 +1378,17 @@ main:focus {
     margin-top: 0.4rem;
 }
 
+/* Openings */
+.opening-fields {
+    display: grid;
+    gap: 0.9rem;
+    margin-bottom: 0.9rem;
+}
+.gift-row[aria-current='true'] {
+    border-color: #e6b3c8;
+    background: #fdf2f7;
+}
+
 /* Gift codes */
 .gift-list {
     display: grid;
