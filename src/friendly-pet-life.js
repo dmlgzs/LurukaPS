@@ -1,10 +1,11 @@
-import { petView } from './roster-draft.js'
+import { heroView, petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { readDraftField } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/friendly-pet-life-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { activeFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
+import { readFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { heroModules, petModules, heroBattleLimits } from './battle.js'
 import { recordPetDefeat } from './pet-defeat-progress.js'
 import {
@@ -32,12 +33,13 @@ function scope(key) {
 function admitted(state, id) {
     if (state.combat?.npcDuel || state.sharedTeamRun || state.abyssRun?.map_id === state.world.map_id) return null
     if (!['2', '9'].includes((BigInt(id) >> 56n).toString())) return null
-    const manager = activeFormationManager(state),
+    const manager = readFormationManager(state),
         group = manager?.groups.find((row) => row.id === manager.cur_group),
         slot = group?.heros.find((row) => row.hero_id && row.hero_id !== '0' && row.pet_id === id)
     if (!slot) return null
-    const pet = [...petView(state), ...temporaryPets(state)].find((row) => row.guid === id),
-        hero = [...state.player.heros_info.heros, ...temporaryHeroes(state)].find((row) => row.guid === slot.hero_id)
+    const pet = findActor(petView(state), id) ?? temporaryPets(state).find((row) => row.guid === id),
+        hero =
+            findActor(heroView(state), slot.hero_id) ?? temporaryHeroes(state).find((row) => row.guid === slot.hero_id)
     return pet && hero ? { pet, hero } : null
 }
 function recoveryDefinition(tables) {
@@ -69,7 +71,7 @@ export function friendlyPetTarget(c, id) {
     if (c.sharedBattle) return null
     const source = admitted(c.state, id)
     if (!source) return null
-    const modules = petModules(c.tables, c.state, source.pet, [heroModules(c.tables, c.state, source.hero)]),
+    const modules = petModules(c.tables, c.state, source.pet, [heroModules(c.tables, c.state, source.hero, true)]),
         definition = recoveryDefinition(c.tables),
         values = modules.modules
             .flatMap((m) => m.sub_modules)

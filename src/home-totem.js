@@ -1,6 +1,7 @@
 import policy from '../configs/home-totem-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 
@@ -119,7 +120,7 @@ export function isHomeTotemRecipient(state, actor, kind, slot) {
     // Full roster sync already knows this position. A reordered list or
     // detached actor still needs the ordinary ownership check.
     if (Number.isInteger(slot) && slot >= 0 && slot < owned.length && owned[slot] === actor) return true
-    return owned.some((row) => row.guid === actor.guid)
+    return !!findActor(owned, actor.guid)
 }
 export function actorTotemAttributes(tables, state, actor, kind, slot) {
     if (!isHomeTotemRecipient(state, actor, kind, slot)) return new Map()
