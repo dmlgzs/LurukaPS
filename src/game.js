@@ -4801,7 +4801,10 @@ export class Game {
             ...permanentSync,
         )
         yield
-        const activitySnapshot = this.activities.snapshot(state, now, { id: session.id })
+        const activitySnapshot = this.activities.snapshot(state, now, {
+            id: session.id,
+            freshEntry: id === this.protocol.byName.get('CSProtoEnterGame').id && !r.reconnect,
+        })
         const sevenDay = this.activities.nday(state, now)
         packets.push(
             this.packet('CSProtoActivitySync', activitySnapshot),

@@ -4,6 +4,8 @@ import { ensure } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import { queueGrantedHeroes } from './hero-change-sources.js'
+import { sameFinishConditionLeaf } from './finish-condition-engine.js'
+import loginPolicy from '../configs/login-day-progress-policy.json' with { type: 'json' }
 
 const uint = (value) => Number.isInteger(value) && value >= 0 && value <= 0xffffffff
 const models = new WeakMap()
@@ -107,6 +109,20 @@ export function attendanceSnapshot(tables, entry, row, now, day) {
         if (row.type === 3) data.hidden = false
     }
     return { count: data.count, time: data.time, reward_count: data.reward_count }
+}
+
+// 10400 deletes the client card. Delay that until the next login so that
+// the final 10403 callback can still read the active sign page and its cells.
+export function closeCompletedAttendance(tables, entry, row, freshEntry) {
+    if (
+        row.type !== 3 ||
+        loginPolicy.dailySignClose?.afterAllRewards !== 'next-main-entry-except-reconnect' ||
+        !sameFinishConditionLeaf(row.eventClosed, [15102, row.id]) ||
+        entry.sign.reward_count !== model(tables, row).length
+    )
+        return false
+    if (freshEntry && !entry.sign.hidden) entry.sign.hidden = true
+    return entry.sign.hidden === true
 }
 
 export function claimAttendance(c, catalog, id, type) {

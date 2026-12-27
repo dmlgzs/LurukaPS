@@ -27,7 +27,7 @@ import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuide
 import { readDraftField, readDraftBranch } from './dirty-rows.js'
 import { activityTeachingComplete } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
-import { attendanceSnapshot } from './activity-version-sign.js'
+import { attendanceSnapshot, closeCompletedAttendance } from './activity-version-sign.js'
 import { followActivitySnapshot, paidFollowReward } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
 import { kiboSurveySnapshot } from './activity-kibo-survey.js'
@@ -351,9 +351,10 @@ export class ActivityCatalog {
             data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
         return { entry, data }
     }
-    activityRow(state, row, now, rankFacts) {
+    activityRow(state, row, now, rankFacts, freshEntry = false) {
         const facts = new Map()
         const { entry, data } = this.prepareEntry(state, row, now, facts)
+        if (row.type === 3 && closeCompletedAttendance(this.tables, entry, row, freshEntry)) return null
         const paidFollow = row.type === 150 ? paidFollowReward(this.tables, row, data.activity_follow) : undefined
         const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
             if (x.id === paidFollow) return { id: x.id, val: 0, state: 2, flag: 1 }
@@ -385,7 +386,8 @@ export class ActivityCatalog {
         const confs = this.rows
                 .filter((row) => !this.guideIssues.has(row.id))
                 .map((row) => this.tours.presentationWindow(this.window(row, now), state, row)),
-            activitys = []
+            activitys = [],
+            removed = [...this.guideIssues.keys()]
         // This synchronous observation only initializes activity data; it
         // never changes the prepared system ledger. Keep the common gate
         // local to this pass, with ordinary per-row conditions still fresh.
@@ -412,12 +414,17 @@ export class ActivityCatalog {
             )
                 continue
             // Do not dereference null subtype data in the client's specialized stores.
-            if (![8, 20, 40, 50].includes(row.type)) activitys.push(this.activityRow(state, row, now, rankFacts))
-            else this.prepareEntry(state, row, now)
+            if ([8, 20, 40, 50].includes(row.type)) {
+                this.prepareEntry(state, row, now)
+                continue
+            }
+            const activity = this.activityRow(state, row, now, rankFacts, context?.freshEntry)
+            if (activity) activitys.push(activity)
+            else removed.push(row.id)
         }
         // 10400's del_activitys also evicts a card cached before this capability
         // restriction. This is a client projection, never deletion of save data.
-        return { confs, activitys, del_activitys: [...this.guideIssues.keys()] }
+        return { confs, activitys, del_activitys: removed }
     }
     due(state, now) {
         return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
@@ -429,7 +436,7 @@ export class ActivityCatalog {
         const activity = this.activityRow(c.state, row, c.now, this.rankFacts(c))
         // Do not let a prior full snapshot suppress a later return to that state.
         delete c.state.activitySyncSignature
-        c.pushBefore('CSProtoActivitySync', { activitys: [activity] })
+        c.pushBefore('CSProtoActivitySync', activity ? { activitys: [activity] } : { del_activitys: [row.id] })
         if (row.type === 60) {
             publishGrowupCredit(c, this, forceExtras, [row])
             publishGrowupShop(c, this, forceExtras, [row])

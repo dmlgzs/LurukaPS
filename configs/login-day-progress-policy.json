@@ -7,6 +7,11 @@
     "resetHourSource": "game.DAILY_REFRESH_TIME",
     "continuousProgress": "maximum-observed-consecutive-entry-days",
     "history": "no-age-calendar-reward-or-limited-calendar-backfill",
+    "dailySignClose": {
+        "origin": "LOCAL",
+        "afterAllRewards": "next-main-entry-except-reconnect",
+        "todo": "The observed login removes completed daily attendance. Verify final-claim timing with an official sample. Keep the current reward page alive through reconnect and daily reset."
+    },
     "limitedActivityProgress": {
         "condition": 16083,
         "window": "existing-activityWindow",

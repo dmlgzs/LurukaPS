@@ -48,9 +48,9 @@ function fixture({ unlocked = true, prepareTables, now: initial = Date.UTC(2026,
             }
         },
         call = (name, data) => dispatch(frame(name, data)),
-        login = () => {
+        login = (reconnect = false) => {
             const next = {}
-            const result = dispatch(frame('EnterGame', { open_id: 'version-sign-current' }), next)
+            const result = dispatch(frame('EnterGame', { open_id: 'version-sign-current', reconnect }), next)
             session = next
             loginPackets = result.packets
             return result
@@ -113,6 +113,67 @@ function checkAttendanceSync(f, packets, id, activityId, itemId) {
     assert.equal(assets.length, 1)
     assert(!assets[0].heros_info?.heros.length)
 }
+
+test('10400 retires fully claimed daily attendance on the next login, not on day seven, reconnect or version sign', () => {
+    const f = fixture()
+    try {
+        const view = ({ packets }) =>
+            f.protocol.decode(f.protocol.byId.get(10400).rsp, packets.find((p) => p.id === 10400).payload)
+        const claim = () => f.call('ActivityDailySign', { u32: 2001 })
+        const daily = (sync) => sync.activitys.find((r) => r.id === 2001)?.data.daily_sign
+        const closed = (sync) => {
+            assert(sync.confs.some((r) => r.activity_id === 2001))
+            assert.equal(daily(sync), undefined)
+            assert(sync.del_activitys.includes(2001))
+            assert(!sync.del_activitys.includes(2002))
+            assert.equal(sync.activitys.find((r) => r.id === 2002).data.version_sign.reward_count, 7)
+        }
+        // Old saves only have a paid prefix. No individual requests are reconstructed.
+        f.edit((s) => {
+            const { sign } = s.activities[2001]
+            Object.assign(sign, { count: 7, reward_count: 6 })
+            s.activities[2002].versionSign.count = 7
+        })
+        f.call('ActivityVersionSign', { u32: 2002 })
+        assert.equal(daily(view(f.login())).reward_count, 6)
+        const paid = claim()
+        assert.equal(paid.data.rewards[0].itemnum, 3)
+        assert.equal(daily(view(paid)).reward_count, 7)
+        assert.equal(f.state().activities[2001].sign.claimedBeforeTracking, 6)
+        assert.equal(daily(view(f.login(true))).reward_count, 7)
+        f.advance(86400)
+        assert.equal(daily(view(claim())).reward_count, 7)
+        const before = structuredClone(f.state().activities[2001].sign)
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(10400).rsp) throw Error('attendance-close-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.login(), /attendance-close-codec/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state().activities[2001].sign, before)
+        closed(view(f.login()))
+        const duplicate = claim()
+        assert.deepEqual(duplicate.data.rewards, [])
+        assert(
+            !duplicate.packets
+                .filter((p) => p.id === 10400)
+                .some((p) => daily(f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload))),
+        )
+        assert.deepEqual(f.state().activities[2001].sign.claims, before.claims)
+        f.edit((s) => {
+            const { time } = s.activities[2001].sign
+            s.activities[2001].sign = { count: 7, reward_count: 7, time, hidden: false }
+        })
+        closed(view(f.login()))
+        assert.deepEqual(claim().data.rewards, [])
+    } finally {
+        f.close()
+    }
+})
 
 test('10403 advances on a new active day only and cannot consume another day with a prior claim', () => {
     const f = fixture()
