@@ -2,6 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { sceneModePayload } from '../src/scene-mode.js'
+import { soloTimeFields } from '../src/solo-dungeon-history.js'
+
+test('solo history compares one victory at a time, then effective milliseconds and never recovery', () => {
+    const start = 1800000000000
+    const win = (old, mask, ms, fresh = true) =>
+        soloTimeFields(
+            old,
+            {
+                kind: 'material',
+                battle_start_time: start / 1000,
+                battle_start_ms: start,
+                end_time: Math.floor((start + ms) / 1000),
+                battle_end_ms: start + ms,
+            },
+            mask,
+            fresh,
+        )
+    const first = win({ material_star: 7 }, 5, 5000)
+    const next = win(first, 3, 4999)
+    assert.equal(next.bestSoloTime.stars, 2)
+    assert.equal(next.bestSoloTime.elapsed, 4999)
+    assert.deepEqual(win(next, 6, 5000), next)
+    assert.deepEqual(win(next, 7, 2000, false), next)
+    const higher = win(next, 7, 7000)
+    assert.equal(higher.bestSoloTime.elapsed, 7000)
+    assert.deepEqual(win(higher, 5, 2000), higher)
+})
 
 // Current BasePlayTimer0602a3f7/409 and PausableClockManager060289bb:
 // no campaign mirror reads0; elapsed from an epoch start is clamped to0.
@@ -131,6 +158,7 @@ test('current30101 material entry replaces stale campaign clocks with same-domai
         assert.equal(BigInt(restored.now_ms), BigInt(restored.sync_time_ms) - 120500n)
         assert.equal(f.run().instance_id, run.instance_id)
         f.win()
+        const won = f.run()
         assert.equal(
             f.state().materialDungeonRecords[30101].material_star,
             7,
@@ -147,6 +175,9 @@ test('current30101 material entry replaces stale campaign clocks with same-domai
         assert.equal(previous.star, 7)
         assert.equal(previous.status, 4)
         assert.equal(previous.stage_id, 30101)
+        assert.equal(previous.start_time, String(won.battle_start_ms))
+        assert.equal(previous.end_time, String(won.battle_end_ms))
+        assert.equal(previous.clearance_time, String(won.battle_end_ms - won.battle_start_ms - 120500))
         assert.equal(previous.dungeon_scene_id, f.run().map_id)
         assert(!previous.reward_claimed_num && !previous.dungeon_player_num)
         assert.equal(

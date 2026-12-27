@@ -1,5 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
-import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { soloDungeonHistory, soloTimeFields } from './solo-dungeon-history.js'
 import { chestsFor } from './stamina-chest-rules.js'
 import { materialClearCatalogue, materialClearFacts, materialClearRevision } from './material-clear-progress.js'
 import { recordBattlePassMaterialClear } from './battle-pass-tasks.js'
@@ -9,7 +9,7 @@ import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { grantDungeonStars } from './dungeon-star-rewards.js'
 
 export function materialDungeonSnapshot(state) {
-    return { infos: Object.values(state.materialDungeonRecords ?? {}) }
+    return { infos: Object.values(state.materialDungeonRecords ?? {}).map(({ bestSoloTime, ...info }) => info) }
 }
 
 export function materialCampaignSnapshot(tables, state) {
@@ -70,7 +70,15 @@ export function materialDungeonUnlocked(rule, state) {
         })
 }
 
-export function recordMaterialVictory(tables, state, run, mask, now, freshMaterialVictory = false) {
+export function recordMaterialVictory(
+    tables,
+    state,
+    run,
+    mask,
+    now,
+    freshMaterialVictory = false,
+    singlePlayer = false,
+) {
     materialClearFacts(tables, state)
     const material = tables.find('dungeon_material', run.entrust_id)
     ensure(
@@ -91,6 +99,7 @@ export function recordMaterialVictory(tables, state, run, mask, now, freshMateri
         success_time: String(run.end_time),
         difficulty_id: material.diff,
         success_count: count,
+        ...soloTimeFields(old, run, mask, freshMaterialVictory && singlePlayer),
     }
     const earned = mask & ~(old?.material_star ?? 0)
     if (freshMaterialVictory) grantDungeonStars(tables, state, run, material, earned)

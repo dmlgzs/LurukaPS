@@ -351,14 +351,22 @@ export function settleEntrustVictory(
         return true
     }
     if (run.kind === 'material') {
-        recordMaterialVictory(tables, state, run, mask, now, freshMaterialVictory)
+        recordMaterialVictory(
+            tables,
+            state,
+            run,
+            mask,
+            now,
+            freshMaterialVictory,
+            !sharedVictory && !state.sharedTeamRun,
+        )
         return true
     }
     if (run.kind === 'weekly') {
         const previous = state.weeklyDungeonRecords?.[run.entrust_id]?.star ?? 0
-        recordWeeklyVictory(tables, state, run, mask)
-        if (freshActiveDungeonVictory && !sharedVictory && !state.sharedTeamRun)
-            grantDungeonStars(tables, state, run, entrust, mask & ~previous)
+        const freshSolo = freshActiveDungeonVictory && !sharedVictory && !state.sharedTeamRun
+        recordWeeklyVictory(tables, state, run, mask, freshSolo)
+        if (freshSolo) grantDungeonStars(tables, state, run, entrust, mask & ~previous)
         return true
     }
     if (run.kind === 'crisis') {

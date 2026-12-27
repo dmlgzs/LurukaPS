@@ -1,6 +1,6 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { chestsFor } from './stamina-chest-rules.js'
-import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { soloDungeonHistory, soloTimeFields } from './solo-dungeon-history.js'
 import { campaignElapsedMillis } from './solo-campaign-time.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -338,6 +338,7 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         score: 0,
         clearance_time: String(elapsed),
         success_time: now,
+        ...soloTimeFields(previous, run, mask, singlePlayer && !state.sharedTeamRun),
     }
     value.victories[key] = {
         instance_id: run.instance_id,

@@ -183,6 +183,9 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(current.status, 4, 'claiming keeps the current native settlement; idle would enter Exit')
         assert.equal(current.stage_id, 102)
         assert.equal(history.stage_id, 102)
+        assert.equal(history.start_time, String(epoch))
+        assert.equal(history.end_time, String(f.run().battle_end_ms))
+        assert.equal(history.clearance_time, String(elapsed))
         assert.deepEqual(
             claimed.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
             [9609, 9606, 9974],

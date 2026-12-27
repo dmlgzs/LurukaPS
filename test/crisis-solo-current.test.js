@@ -164,6 +164,8 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.strictEqual(store.pending.get(session.id), pending)
         assert.deepEqual(pending.state, borrowed, 'failed settlement does not mutate borrowed pending receipts')
         const victory = hurt(plan.story.boss_id)
+        const firstHistory = decode(victory.find((p) => p.id === 9512)).camp[0]
+        assert.equal(firstHistory.end_time, String(run().battle_end_ms))
         assert(run().battle_complete)
         assert(crisisRevision(state()) > 0)
         assert.equal(crisisClearCount(state()), 1)
@@ -252,6 +254,8 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             'failed11880 does not write through a borrowed journey or victory receipt',
         )
         const slower = hurt(plan.story.boss_id)
+        assert.deepEqual(decode(slower.find((p) => p.id === 9512)).camp[0], firstHistory)
+        assert(BigInt(decode(slower.find((p) => p.id === 9513)).clearance_time) > BigInt(firstHistory.clearance_time))
         assert(run().battle_complete)
         assert.equal(crisisClearCount(state()), 2)
         assert.equal(state().journey.targets[1320205].complete, true)
