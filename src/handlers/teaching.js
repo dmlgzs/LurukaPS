@@ -3,6 +3,7 @@ import { ensure } from './common.js'
 import { teachingConfig } from '../teaching.js'
 import { ensureStoryCampaignScene, storyCampaignSnapshot } from '../story-campaign.js'
 import { worldSync } from './world.js'
+import { snapshotDungeonParty } from '../dungeon-party-return.js'
 import { syncBattle } from '../battle.js'
 import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { assertCurrentTeachingProofCapabilities } from '../teaching-kill-conditions.js'
@@ -51,8 +52,16 @@ export function registerTeaching(on, tables) {
             )
             ensure(c.activityCatalog.unlocked(activity, c.state), 'Teaching activity is locked', ErrorCode.TeachUnlock)
         }
+        // Only a forced roster suspends the whole permanent party. A retry
+        // inherits the original snapshot in restartStoryCampaign.
         const w = c.state.world
+        const party =
+            !c.campaignRestart &&
+            config.scenes.every(({ trialGroupId }) => tables.find('heropet_interim_group', trialGroupId)?.force === 1)
+                ? snapshotDungeonParty(c)
+                : undefined
         const run = (c.state.storyCampaign = {
+            ...(party ? { return_party: party } : {}),
             dungeon_id: config.dungeon.id,
             group_id: config.dungeon.groupId,
             difficulty: config.dungeon.dungeonGroupOrder,

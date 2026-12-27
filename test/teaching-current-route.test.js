@@ -6,6 +6,8 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { teachingConfig } from '../src/teaching.js'
+import { combatState } from '../src/combat-state.js'
+import { createPets } from '../src/pets.js'
 
 function fixture(name, mutate) {
     const config = configuration(),
@@ -79,6 +81,56 @@ test('all28 current non-duel teaching routes compile from current trial identiti
         hero.scenes.map((row) => row.scene.id),
         [6251, 6252],
     )
+})
+
+test('11002 forced teaching preserves permanent pet through trial, retry and 9503 return', (t) => {
+    const f = fixture('teaching-205-party')
+    t.after(() => f.store.close())
+    f.edit((s) => {
+        createPets(f.tables, s, 500001, 1)
+    })
+    const pet = f.state().pets[0]
+    const hero = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail)
+    f.call('WearPet', { hero_guid: hero.guid, pet_guid: pet.guid })
+    f.edit((s) => {
+        const b = combatState(s, 1800000000)
+        b.petSp = { [pet.guid]: 38 }
+        b.friendlyPets = {
+            [pet.guid]: {
+                version: 1,
+                uuid: pet.guid,
+                hp: 132,
+                max_hp: 1000,
+                alive_state: 0,
+                remaining: 0,
+                duration: 30,
+            },
+        }
+    })
+    f.call('TeachStart', { id: 205 })
+    f.call('TrialGroupChange', { open: true, trial_id: 615 })
+    f.call('StartDungeonClientOk')
+    const copy = f.state().trialGroup.pets[0].guid
+    assert.notEqual(copy, pet.guid)
+    assert(!f.state().combat.friendlyPets?.[pet.guid])
+    f.call('EndDungeonScene', { result: 4 })
+    f.call('CampaignRestart')
+    f.call('StartDungeonClientOk')
+    f.reconnect()
+    const frames = f.call('CampaignQuit')
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+    assert(cut > 0)
+    const infos = frames
+        .slice(0, cut)
+        .filter((p) => p.id === 10009)
+        .flatMap((p) => decode(p).infos)
+    const original = infos.find((v) => v.uuid === pet.guid)
+    assert.deepEqual([original?.hp, original?.sp], [132, 38])
+    assert.equal(f.state().combat.petSp[pet.guid], 38)
+    assert(!f.state().combat.friendlyPets[copy])
+    assert(!f.state().teachingRecords?.includes(205))
+    assert(!f.state().trialGroup)
 })
 
 test('actual TeachStart201 enters601, current5987 syncs its true trial group, rejects early victory and preserves assets across login/quit', () => {

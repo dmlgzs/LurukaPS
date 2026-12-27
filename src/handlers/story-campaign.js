@@ -23,7 +23,7 @@ import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory } from '../teaching-scene-victory.js'
 import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
-import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
+import { leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
 import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
@@ -472,7 +472,7 @@ export function exitStoryCampaign(c) {
     publishDungeonMapQuit(returning)
     // A wave trial can use the permanent party without a dungeon_task chain.
     // The return snapshot itself excludes trial actors and removed members.
-    const restoreParty = leaveSoloDungeonParty(returning)
+    const restoreParty = run.return_party ? null : leaveSoloDungeonParty(returning)
     Object.assign(c.state.world, storyCampaignReturnWorld(c.tables, c.state, run))
     // An activity guide can explicitly wait for a configured exterior scene
     // after its dungeon condition. Respect that return point only after a
@@ -490,7 +490,8 @@ export function exitStoryCampaign(c) {
     }
     delete c.state.combat
     const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
-    restoreParty?.(returning)
+    if (run.return_party) restoreDungeonParty(returning, run.return_party)
+    else restoreParty?.(returning)
     syncDungeonReturnBattle(returning, () => {
         publishWorld()
         pushSceneMode(returning)
@@ -586,6 +587,7 @@ export function restartStoryCampaign(c, start) {
         ErrorCode.GameConfig,
     )
     fresh.return_world = exterior
+    if (prior.return_party) fresh.return_party = prior.return_party
     fresh.restart_of = instance ?? null
     fresh.restart_pending_load = true
     c.state.lastCampaignRestart = {
