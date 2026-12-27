@@ -93,7 +93,29 @@ test('current public source is timed web click, type-level once reward, with tab
         )
         assert.equal(f.state().player.basic_info.diamond, before + 80)
         assert.deepEqual(sync(f).data.activity_follow.claimed_types, [2])
+        const followed = sync(f)
+        assert.deepEqual(followed.data.activity_follow.claimed_click_ids, [members[0]])
+        assert.deepEqual(followed.rewards, [{ id: reward.id, val: 0, state: 2, flag: 1 }])
+        const update = f.packets().find((p) => p.id === 10400)
+        assert.deepEqual(
+            f.protocol.decode(f.protocol.byId.get(10400).rsp, update.payload).activitys.map((r) => r.id),
+            [event.id],
+        )
+        assert(!f.packets().some((p) => p.id === 10772))
         const responseId = f.protocol.byName.get('CSProtoActivityFollowReward').id
+        assert(
+            f
+                .packets()
+                .slice(
+                    0,
+                    f.packets().findIndex((p) => p.id === responseId),
+                )
+                .some(
+                    (p) =>
+                        p.id === 5008 &&
+                        Number(f.protocol.decode('cs.PlayerData', p.payload).basic_info?.diamond) === before + 80,
+                ),
+        )
         const syncId = f.protocol.byName.get('CSProtoActivitySync').id
         assert(f.packets().findIndex((p) => p.id === syncId) < f.packets().findIndex((p) => p.id === responseId))
         const same = f.state()
@@ -101,9 +123,28 @@ test('current public source is timed web click, type-level once reward, with tab
         assert.deepEqual(f.state(), same)
         f.login()
         assert.deepEqual(sync(f).data.activity_follow.claimed_types, [2])
+        assert.deepEqual(sync(f).rewards, followed.rewards)
+        assert.deepEqual(sync(f).data.activity_follow.claimed_click_ids, [members[0]])
         fails(() => f.claim(), ErrorCode.ActivityFollowAlreadyClaimed)
         const ids = f.packets().map((p) => p.id)
         assert(ids.includes(10400))
+    } finally {
+        f.close()
+    }
+})
+
+test('legacy type-only follow receipt shows the paid reward without inventing the click or granting it again', () => {
+    const f = fixture()
+    try {
+        f.store.transact(f.id(), 0, (s) => {
+            s.activities[event.id].follow = { claimed_types: [2], claimed_click_ids: [], claimed_sdk_ids: [] }
+        })
+        const before = f.state().player.basic_info.diamond
+        f.login()
+        assert.deepEqual(sync(f).data.activity_follow.claimed_click_ids, [])
+        assert.deepEqual(sync(f).rewards, [{ id: reward.id, val: 0, state: 2, flag: 1 }])
+        fails(() => f.claim(), ErrorCode.ActivityFollowAlreadyClaimed)
+        assert.equal(f.state().player.basic_info.diamond, before)
     } finally {
         f.close()
     }

@@ -28,7 +28,7 @@ import { readDraftField, readDraftBranch } from './dirty-rows.js'
 import { activityTeachingComplete } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
 import { attendanceSnapshot } from './activity-version-sign.js'
-import { followActivitySnapshot } from './activity-follow.js'
+import { followActivitySnapshot, paidFollowReward } from './activity-follow.js'
 import { activityLoginDayValue } from './activity-login-days.js'
 import { kiboSurveySnapshot } from './activity-kibo-survey.js'
 import { activitySubmissionSnapshot } from './activity-submit-items.js'
@@ -351,7 +351,9 @@ export class ActivityCatalog {
     activityRow(state, row, now, rankFacts) {
         const facts = new Map()
         const { entry, data } = this.prepareEntry(state, row, now, facts)
+        const paidFollow = row.type === 150 ? paidFollowReward(this.tables, row, data.activity_follow) : undefined
         const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
+            if (x.id === paidFollow) return { id: x.id, val: 0, state: 2, flag: 1 }
             const result = this.finishConditionResult(
                     x.finishCondition,
                     state,

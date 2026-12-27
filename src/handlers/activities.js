@@ -21,7 +21,7 @@ export function registerActivities(on, tables, options = {}) {
     registerKiboTours(on, catalog)
     const activityTables = catalog.tables
     on('ActivityVersionSign', (c, r) => claimAttendance(c, catalog, r.u32, 4))
-    on('ActivityFollowReward', (c, r) => claimActivityFollow(c, catalog, r))
+    on('ActivityFollowReward', (c, r) => claimActivityFollow(c, catalog, r, drops))
     const publish = (c) => catalog.notify(c, true)
     const grant = (c, items) => {
         const rewards = grantRewards(tables, c.state, items)

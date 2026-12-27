@@ -1,9 +1,9 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
-import { WorldObjectCatalog } from './world-objects.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
+const definitions = new WeakMap()
 function ids(value, message) {
     const rows = String(value ?? '')
         .split('|')
@@ -12,6 +12,9 @@ function ids(value, message) {
     return rows
 }
 function definition(tables, row) {
+    let cache = definitions.get(tables)
+    if (!cache) definitions.set(tables, (cache = new WeakMap()))
+    if (cache.has(row)) return cache.get(row)
     const group = tables.find('game_events_follow_group', row.systemId)
     ensure(group, 'Follow activity configuration is missing', ErrorCode.ActivityExConfNone)
     const members = ids(group.showType, 'Invalid follow activity membership')
@@ -31,7 +34,9 @@ function definition(tables, row) {
         ErrorCode.FunctionClosed,
     )
     const pools = ids(reward.dropId, 'Invalid follow reward drop definition')
-    return { members, pools }
+    const model = { members, pools, rewardId: reward.id }
+    cache.set(row, model)
+    return model
 }
 function ledger(entry) {
     const data =
@@ -51,7 +56,12 @@ export function followActivitySnapshot(tables, entry, row) {
     definition(tables, row)
     return structuredClone(ledger(entry))
 }
-export function claimActivityFollow(c, catalog, request) {
+// The legacy server only saved the type, which is also what IsClaimed
+// reads. It proves this reward was paid but not which link was clicked.
+export function paidFollowReward(tables, row, follow) {
+    return follow.claimed_types.includes(2) ? definition(tables, row).rewardId : undefined
+}
+export function claimActivityFollow(c, catalog, request, drops) {
     const config = catalog.rows.find((row) => row.id === request.activity_id)
     ensure(config, 'Unknown follow activity', ErrorCode.ActivityNotFond)
     ensure(config.type === 150, 'Activity is not a follow activity', ErrorCode.ActivityTypeNotEqual)
@@ -70,19 +80,16 @@ export function claimActivityFollow(c, catalog, request) {
         'Follow reward was already claimed',
         ErrorCode.ActivityFollowAlreadyClaimed,
     )
-    const drops = new WorldObjectCatalog(c.tables)
     const items = model.pools.flatMap((pool) => drops.drops(pool, c.randomInt))
     ensure(items.length > 0, 'Follow reward pool is empty', ErrorCode.ActivityRewardConfNone)
     const granted = grantRewards(c.tables, c.state, items)
     // LOCAL save representation of the native type-level claim contract. The
     // public sender supplies no external-account verification or SDK token.
-    entry.follow = { ...progress, claimed_types: [...progress.claimed_types, follow.type] }
-    c.pushBefore('CSProtoSyncPlayerData', {
-        basic_info: c.state.player.basic_info,
-        sbag_infos: c.state.player.sbag_infos,
-        attr_infos: c.state.player.attr_infos,
-        heros_info: c.state.player.heros_info,
-    })
-    catalog.notify(c, true)
+    entry.follow = {
+        ...progress,
+        claimed_click_ids: [...new Set([...progress.claimed_click_ids, request.follow_id])],
+        claimed_types: [...progress.claimed_types, follow.type],
+    }
+    catalog.notifyOne(c, config)
     return { rewards: granted }
 }
