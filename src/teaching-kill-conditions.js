@@ -223,7 +223,22 @@ export function assertCurrentTeachingProofCapabilities(tables, config) {
                         ErrorCode.GameConfig,
                     )
                 }
-                selectedCurrentRule(tables, group, scene.id)
+                const rule = selectedCurrentRule(tables, group, scene.id)
+                if (config.routeModel === 'local-scripted-course') {
+                    const goals = String(scene.stringParam)
+                        .split('|')
+                        .find((s) => s.startsWith('battle_challenge#'))
+                        ?.split('#')[1]
+                    const ids = goals?.split(';').map((s) => Number(s.split(':')[0]))
+                    const triggers = rule?.ops.filter((op) => op.kind !== 'wait')
+                    ensure(
+                        ids?.length > 0 &&
+                            triggers?.length === ids.length &&
+                            triggers.every((op, i) => op.stage === i && op.challengeId === ids[i]),
+                        'Teaching course challenge sequence changed',
+                        ErrorCode.GameConfig,
+                    )
+                }
             }
     }
 }

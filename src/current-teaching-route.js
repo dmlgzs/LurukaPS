@@ -1,4 +1,5 @@
 import { currentSceneTrialRoster } from './current-scene-trials.js'
+import courses from '../configs/teaching-course-routes.json' with { type: 'json' }
 import { teachingSceneVictory } from './teaching-scene-victory.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -43,6 +44,55 @@ function roster(tables, scene) {
     teachingSceneVictory(tables, scene)
     return { counts, groups }
 }
+// The mechanics preview describes the first team, but counts enemies across
+// the whole course. Only a verified LOCAL sequence may change trial teams.
+function courseRooms(tables, route, first) {
+    ensure(
+        courses.version === 1 &&
+            courses.origin === 'LOCAL' &&
+            Array.isArray(route) &&
+            route.length > 1 &&
+            route[0] === first.scene.id &&
+            new Set(route).size === route.length,
+        'Teaching course entrance is inconsistent',
+        ErrorCode.GameConfig,
+    )
+    return route.map((map, index) => {
+        const scene = tables.find('dungeon_scene', map)
+        ensure(
+            scene?.mapId === map &&
+                tables.find('world_city', map)?.type === 2 &&
+                scene.blueprintId === first.scene.blueprintId,
+            'Teaching continuation scene is unavailable',
+            ErrorCode.InstanceSceneConfNotExist,
+        )
+        const room =
+            index === 0 ? first : { scene, current: currentSceneTrialRoster(tables, scene), ...roster(tables, scene) }
+        ensure(
+            room.current?.force && room.groups.length === 1 && room.groups[0].normalPoolWithFsm,
+            'Teaching continuation requires a scripted group and a forced team',
+            ErrorCode.GameConfig,
+        )
+        // DungeonPhaseTransferAction parses the second comma-delimited field.
+        const doors = []
+        for (const row of tables.get('worldmap_' + map)) {
+            if (!row.interactOptions) continue
+            const ids = String(row.interactOptions).split('|')
+            for (const [slot, id] of ids.entries()) {
+                if (tables.find('world_interact', Number(id))?.interactAction !== 14) continue
+                const param = String(row.interactOverrideParams).split('|')[slot]
+                doors.push(/^14#[^,]+,([01])$/.exec(param)?.[1])
+            }
+        }
+        ensure(
+            doors.length === 1 && doors[0] === (index === route.length - 1 ? '0' : '1'),
+            'Teaching course exit direction is inconsistent',
+            ErrorCode.GameConfig,
+        )
+        return room
+    })
+}
+
 // Current preview identities select typed trial groups, never old trailGroup
 // strings. Static character trials require complete current roster equality.
 // Mechanics lessons keep the actual Normal-group/FSM pool (enum3 is Normal): preview counts must not
@@ -125,6 +175,16 @@ export function currentTeachingRoute(tables, dungeon, train) {
             exact.length ? 'Current teaching route is ambiguous' : 'Current teaching route is unavailable',
             exact.length ? ErrorCode.GameConfig : ErrorCode.InstanceSceneConfNotExist,
         )
+    const route = train.groupType === 1 && courses.routes[train.taskid]
+    if (route) {
+        selected = courseRooms(tables, route, selected[0])
+        ensure(
+            signature(merge(selected)) === signature(expected),
+            'Teaching course enemy roster changed',
+            ErrorCode.GameConfig,
+        )
+        routeModel = 'local-scripted-course'
+    }
     const scenes = selected.map(({ scene, current }) => {
         const points = tables.get('world_borthpos').filter((row) => row.cityId === scene.id && row.mainPoint === 1)
         ensure(
