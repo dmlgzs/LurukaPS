@@ -1,6 +1,6 @@
 import { isQueryDraft, readDraftField } from './query-draft.js'
 import { projectCurrentBag } from './current-bag-presentation.js'
-import { heroSystemSkillLevels } from './hero-equipment.js'
+import { cultivationTrialLevels, heroSystemSkillLevels } from './hero-equipment.js'
 import { ornamentPresentation } from './ornament-presentation.js'
 
 function heroSkillPresentation(tables, value) {
@@ -61,6 +61,14 @@ function messageName(schema) {
 }
 export function playerDataWire(schema, value, context) {
     switch (messageName(schema)) {
+        case 'CSTrialDatas': {
+            if (!context?.tables || !value?.trial_heros?.length) return value
+            const trial_heros = value.trial_heros.map((hero) => {
+                const levels = cultivationTrialLevels(context.tables, hero)
+                return levels ? { ...hero, system_skill_levels: levels } : hero
+            })
+            return { ...value, trial_heros }
+        }
         case 'SCUpdateOrnament':
         case 'SCGetAllEquipOrnament':
             return context?.tables ? ornamentPresentation(context.tables, value) : value

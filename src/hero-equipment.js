@@ -74,9 +74,36 @@ export function runeBonuses(tables, hero) {
     }
     return { attrs, skills }
 }
+// In cultivation the 5988 and 10006 captures agree on base 1 plus runes,
+// even when the interim template lists a uniform preview level of 8 or 11.
+const cultivationHeroes = new WeakMap()
+function cultivationTrial(tables, hero) {
+    if (!hero.trail || hero.abyss || !hero.guid) return false
+    const guid = BigInt(hero.guid)
+    if (guid >> 56n !== 5n) return false
+    let templates = cultivationHeroes.get(tables)
+    if (!templates) {
+        templates = new Set()
+        for (const name of ['game_events_cul', 'game_events_cul_skill_tree'])
+            for (const row of tables.get(name))
+                if (row.herointerimid)
+                    for (const id of row.herointerimid.split('|').map(Number)) if (id > 0) templates.add(id)
+        cultivationHeroes.set(tables, templates)
+    }
+    return templates.has(Number((guid >> 32n) & 0xffffffn))
+}
+export function cultivationTrialLevels(tables, hero, bonuses) {
+    if (!cultivationTrial(tables, hero)) return
+    const system = tables.find('hero', hero.conf_id)?.skillSystem
+    if (!system) return
+    bonuses ??= runeBonuses(tables, hero).skills
+    return system.split('|').map((_, slot) => 1 + (bonuses.get(slot) ?? 0))
+}
 // Persistence and upgrade costs use base levels. Both the current HeroStore
 // presentation and battle skills need the completed/current rune bonuses.
 export function heroSystemSkillLevels(tables, hero, bonuses = runeBonuses(tables, hero).skills) {
+    const trial = cultivationTrialLevels(tables, hero, bonuses)
+    if (trial) return trial
     const count = String(tables.find('hero', hero.conf_id)?.skillSystem ?? '')
             .split('|')
             .filter(Boolean).length,

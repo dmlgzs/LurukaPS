@@ -10,6 +10,7 @@ import { ornamentAttributes, ornamentSkills } from '../src/hero-equipment.js'
 import { ornamentEntryEffects } from '../src/ornament-entry-effects.js'
 import { createCustomOrnaments } from '../src/ornaments.js'
 import { nextOrnamentLevel } from '../src/ornament-upgrade.js'
+import { playerDataWire } from '../src/player-data-wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
@@ -59,6 +60,33 @@ function equipment(info) {
         skills: { skills: parts(info).flatMap((sub) => sub.skills.skills) },
     }
 }
+
+test('5988 and 10006 agree on cultivation trial rune levels without stacking the template preview', () => {
+    const state = seedPlayer(tables, 1, 'trial-rune-levels')
+    const hero = heroFor(tables.find('hero_interim', 30009))
+    const second = heroFor(tables.find('hero_interim', 31009))
+    const unrelated = heroFor(tables.find('hero_interim', 6000033))
+    const snapshot = { trial_heros: [hero, second, unrelated], trial_pets: [] }
+    const saved = structuredClone(snapshot)
+    const schema = protocol.byId.get(5988).rsp
+    const wire = playerDataWire(schema, snapshot, { tables, protocol })
+    const sent = protocol.decode(schema, protocol.encode(schema, wire))
+    const expected = [7, 5, 7, 5, 1, 1]
+    for (const [i, actor] of [hero, second].entries()) {
+        assert.deepEqual(sent.trial_heros[i].system_skill_levels, expected)
+        const base = projection(tables, state, actor).modules.find((m) => m.module_type === 0)
+        const skills = new Map(base.sub_modules[0].skills.skills.map((s) => [s.skill_id, s.skill_lv]))
+        const system = tables.find('hero', actor.conf_id).skillSystem.split('|').map(Number)
+        assert.deepEqual(
+            system.map((id) => skills.get(id)),
+            expected,
+        )
+        assert.equal(skills.get(actor.conf_id * 100 + 10), 7)
+        assert.equal(skills.get(actor.conf_id * 100 + 25), 5)
+    }
+    assert.deepEqual(sent.trial_heros[2].system_skill_levels, unrelated.system_skill_levels)
+    assert.deepEqual(snapshot, saved)
+})
 
 test('10006 trial 30009 reproduces the captured slots, two elemental bonuses and two active sets', () => {
     const hero = heroFor(tables.find('hero_interim', 30009))
