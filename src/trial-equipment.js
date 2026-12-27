@@ -2,6 +2,7 @@ import trialPolicy from '../configs/trial-equipment-policy.json' with { type: 'j
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { soulEssenceValue } from './soul-values.js'
+import { ornamentBaseRows } from './ornament-values.js'
 import { ornamentEntryEffects } from './ornament-entry-effects.js'
 export function trialSoulEssence(tables, interim) {
     const text = String(interim?.soulessence ?? '')
@@ -64,20 +65,7 @@ export function trialOrnaments(tables, interim) {
         ids.add(id)
         const config = tables.find('accessory', id)
         ensure(config, 'Trial ornament configuration unavailable', ErrorCode.OrnamentConfFail)
-        const mains = tables
-            .get('accessory_main')
-            .filter((row) => row.groupId === config.mainAttr && row.level === level)
-        ensure(mains.length > 0, 'Trial ornament level attributes unavailable', ErrorCode.OrnamentConfFail)
-        ensure(
-            mains.every(
-                (row) =>
-                    Number.isFinite(row.value) &&
-                    Number.isSafeInteger(Number(String(row.battleInfo).split('|')[0])) &&
-                    Number(String(row.battleInfo).split('|')[0]) > 0,
-            ),
-            'Invalid trial ornament main attributes',
-            ErrorCode.GameConfig,
-        )
+        ornamentBaseRows(tables, config, level)
         ensure(
             quality === 0 || Number.isFinite(tables.find('accessory_quality', quality)?.value),
             'Trial ornament quality unavailable',

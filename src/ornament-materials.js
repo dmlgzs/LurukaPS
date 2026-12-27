@@ -3,20 +3,12 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
 
-const levels = new WeakMap()
+import { ornamentLevels } from './ornament-values.js'
+
 export function ornamentLevelReturn(tables, item, missingCode) {
     const level = item.lv === undefined ? 0 : item.lv
     ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid saved ornament level', ErrorCode.GameConfig)
-    if (!levels.has(tables)) {
-        const byItem = new Map()
-        for (const row of tables.get('accessory_level')) {
-            const key = row.accessoryId + ':' + row.level
-            if (!byItem.has(key)) byItem.set(key, [])
-            byItem.get(key).push(row)
-        }
-        levels.set(tables, byItem)
-    }
-    const matches = levels.get(tables).get(item.id + ':' + level)
+    const matches = ornamentLevels(tables, item.id)?.get(level)
     ensure(matches?.length, 'Ornament level return unavailable', missingCode)
     ensure(
         matches.every((row) => row.return_item === matches[0].return_item),

@@ -9,6 +9,7 @@ import { heroModules } from '../src/battle.js'
 import { ornamentAttributes, ornamentSkills } from '../src/hero-equipment.js'
 import { ornamentEntryEffects } from '../src/ornament-entry-effects.js'
 import { createCustomOrnaments } from '../src/ornaments.js'
+import { nextOrnamentLevel } from '../src/ornament-upgrade.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
@@ -261,6 +262,27 @@ test('malformed tuples and unknown current level/grade/quality reject instead of
         code(ErrorCode.GameConfig),
         'actual unlinked malformed debug row is not silently repaired',
     )
+})
+
+test('6021 and trial equipment share level indexes and reject missing elemental rows before use', () => {
+    const item = { id: 1460311, lv: 4 }
+    const row = tables.find('hero_interim', 30009)
+    const missing = provider({
+        accessory_main: tables.get('accessory_main').filter((x) => x.groupId !== 1460312 || x.level !== 5),
+    })
+    assert.throws(() => nextOrnamentLevel(missing, item), code(ErrorCode.OrnamentConfFail))
+    assert.throws(() => trialOrnaments(missing, row), code(ErrorCode.OrnamentConfFail))
+    const seen = new Map()
+    const source = provider()
+    source.get = (name) => {
+        seen.set(name, (seen.get(name) ?? 0) + 1)
+        return tables.get(name)
+    }
+    assert.equal(trialOrnaments(source, row).length, 5)
+    assert.equal(nextOrnamentLevel(source, item).level, 5)
+    assert.equal(nextOrnamentLevel(source, { id: 1460111, lv: 0 }).level, 1)
+    assert.equal(seen.get('accessory_main'), 1)
+    assert.equal(seen.get('accessory_level'), 1)
 })
 
 test('missing current attribute and entry definitions reject the temporary loadout before it can be accepted', () => {

@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
 import { readDraftField } from './dirty-rows.js'
+import { ornamentBaseRows } from './ornament-values.js'
 import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
 import { ornamentEntryEffects, ornamentSkillLevelOne } from './ornament-entry-effects.js'
 
@@ -22,8 +23,7 @@ export function runeSkillPairs(text) {
             }),
     )
 }
-const rankIndices = new WeakMap(),
-    mainIndices = new WeakMap()
+const rankIndices = new WeakMap()
 function ranksFor(tables, heroId) {
     let index = rankIndices.get(tables)
     if (!index) {
@@ -35,19 +35,6 @@ function ranksFor(tables, heroId) {
         rankIndices.set(tables, index)
     }
     return index.get(heroId) ?? []
-}
-function mainsFor(tables, group, level) {
-    let index = mainIndices.get(tables)
-    if (!index) {
-        index = new Map()
-        for (const row of tables.get('accessory_main')) {
-            const key = row.groupId + ':' + row.level
-            if (!index.has(key)) index.set(key, [])
-            index.get(key).push(row)
-        }
-        mainIndices.set(tables, index)
-    }
-    return index.get(group + ':' + level) ?? []
 }
 export function currentRunes(tables, hero) {
     const rank = ranksFor(tables, hero.conf_id).find((x) => x.rank === hero.hero_rank)
@@ -182,13 +169,10 @@ export function ornamentParts(tables, state, hero) {
         const attrs = part.attrs
         const quality = item.quality ? tables.find('accessory_quality', item.quality)?.value : 0
         ensure(quality !== undefined, 'Ornament quality unavailable', ErrorCode.OrnamentConfFail)
-        const mains = mainsFor(tables, cfg.mainAttr, item.lv)
-        ensure(mains.length, 'Ornament main attributes unavailable', ErrorCode.OrnamentConfFail)
-        for (const row of mains) addBase(attrs, row, quality)
-        if (cfg.elementAttr) {
-            const [element] = mainsFor(tables, cfg.elementAttr, item.lv)
-            ensure(element, 'Ornament element attributes unavailable', ErrorCode.OrnamentConfFail)
-            addBase(attrs, element, quality)
+        for (const row of ornamentBaseRows(tables, cfg, item.lv)) {
+            const id = Number(String(row.battleInfo).split('|')[0])
+            const value = Math.trunc(row.value * (1 + quality / 10000))
+            attrs.set(id, (attrs.get(id) ?? 0) + value)
         }
         for (const row of item.infos ?? []) {
             // OrnamentSecondAttr.key is the attribute ID, val its actual roll.
@@ -199,12 +183,6 @@ export function ornamentParts(tables, state, hero) {
     parts.set(6, setEffects(tables, worn))
     parts.set(7, ornamentEntryEffects(tables, worn))
     return parts
-}
-function addBase(attrs, row, quality) {
-    const id = Number(String(row.battleInfo).split('|')[0])
-    ensure(Number.isInteger(id) && id > 0, 'Ornament battle attribute unavailable', ErrorCode.GameConfig)
-    const value = Math.trunc(row.value * (1 + quality / 10000))
-    attrs.set(id, (attrs.get(id) ?? 0) + value)
 }
 export function ornamentAttributes(tables, state, hero) {
     const attrs = new Map()
