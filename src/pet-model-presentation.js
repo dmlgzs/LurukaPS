@@ -11,6 +11,7 @@ import { withDuelComprehension } from './pet-duel-comprehension.js'
 import { captureTalentTier } from './capture-talent-progress.js'
 import { presentLaborInfo } from './pet-labor.js'
 import { presentGeneSlots } from './pet-gene-slots.js'
+import { initialPetSatiety } from './pet-initial-satiety.js'
 import { petProfileSkills } from './pet-world-skills.js'
 import { presentPetFavor } from './pet-favor.js'
 import { sharedRow } from './shared-rows.js'
@@ -128,24 +129,40 @@ export function petSyncPresentation(tables, state, payload, protocol, { profiles
     // Wire projections depend only on the pet and current tables.
     // Keep the original sealed row as the cache key.
     const pets = bag.pets.map((pet) => {
-        const present = () => {
-            const talents = presentHomeTalentIds(tables, pet.talent_id)
-            const profile = talents === pet.talent_id ? pet : { ...pet, talent_id: talents }
-            const row = withDuelComprehension(tables, presentPetFavor(petProfileSkills(tables, profile)))
-            // 1 is the server's permanent roster marker. PetbaseInfo uses
-            // PT_NORMAL=0, independently of the combat GUID's actor type.
-            // Full profiles have a fresh duel projection. Partial updates
-            // must not manufacture a tier or overwrite an existing one.
-            if (!Array.isArray(pet.comprehension)) return row.type === 1 ? { ...row, type: 0 } : row
-            if (row.type === 1) row.type = 0
-            row.talent_grade = captureTalentTier(tables, pet)
-            if (Array.isArray(pet.gene_infos)) row.gene_state = presentGeneSlots(tables, pet)
-            // Hunger is independent of assignment and of the pause flag.
-            if (pet.satiety_val !== undefined) row.work_hungry = pet.satiety_val === 0
-            if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)
-            return row
-        }
+        const present = () => presentProfile(tables, pet)
         return sharedRow(protocol, 'CSProtoPetInfoSync', pet, tables, present) ?? present()
     })
     return { ...result, pet_infos: { ...bag, pets } }
+}
+
+function presentProfile(tables, pet) {
+    const talents = presentHomeTalentIds(tables, pet.talent_id)
+    const profile = talents === pet.talent_id ? pet : { ...pet, talent_id: talents }
+    const row = withDuelComprehension(tables, presentPetFavor(petProfileSkills(tables, profile)))
+    // 1 is the server's permanent roster marker. PetbaseInfo uses
+    // PT_NORMAL=0, independently of the combat GUID's actor type.
+    // Full profiles have a fresh duel projection. Partial updates
+    // must not manufacture a tier or overwrite an existing one.
+    if (!Array.isArray(pet.comprehension)) return row.type === 1 ? { ...row, type: 0 } : row
+    if (row.type === 1) row.type = 0
+    row.talent_grade = captureTalentTier(tables, pet)
+    if (Array.isArray(pet.gene_infos)) row.gene_state = presentGeneSlots(tables, pet)
+    // Hunger is independent of assignment and of the pause flag.
+    if (pet.satiety_val !== undefined) row.work_hungry = pet.satiety_val === 0
+    if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)
+    return row
+}
+
+// 5988 uses a normal PetbaseInfo. Keep server ownership, internal gene-pair
+// counts and the temporary hunger exemption out of the client profile.
+export function trialPetPresentation(tables, pet) {
+    if (pet?.type !== 2 || !pet.customized_id || !Array.isArray(pet.comprehension)) return petProfileSkills(tables, pet)
+    const custom = tables.find('pet_customized', pet.customized_id)
+    if (!custom || custom.petId !== pet.config_id) return petProfileSkills(tables, pet)
+    const profile = { ...pet, type: 0, rank: 0, base_lv: custom.level, catch_item: custom.starlinkCard }
+    if (pet.satiety_val === initialPetSatiety(tables, pet.config_id, { temporary: true }))
+        profile.satiety_val = initialPetSatiety(tables, pet.config_id)
+    if ((!pet.soul_link_level || pet.soul_link_level === '0') && tables.find('pet', pet.config_id)?.starsoulId)
+        profile.soul_link_level = ((1n << 32n) | 1n).toString()
+    return presentProfile(tables, profile)
 }

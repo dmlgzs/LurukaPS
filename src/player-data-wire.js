@@ -2,7 +2,7 @@ import { isQueryDraft, readDraftField } from './query-draft.js'
 import { projectCurrentBag } from './current-bag-presentation.js'
 import { cultivationTrialLevels, heroSystemSkillLevels } from './hero-equipment.js'
 import { ornamentPresentation } from './ornament-presentation.js'
-import { petProfileSkills } from './pet-world-skills.js'
+import { trialPetPresentation } from './pet-model-presentation.js'
 
 function heroSkillPresentation(tables, value) {
     const info = value?.heros_info,
@@ -68,7 +68,7 @@ export function playerDataWire(schema, value, context) {
                 const levels = cultivationTrialLevels(context.tables, hero)
                 return levels ? { ...hero, system_skill_levels: levels } : hero
             })
-            const trial_pets = value.trial_pets?.map((pet) => petProfileSkills(context.tables, pet))
+            const trial_pets = value.trial_pets?.map((pet) => trialPetPresentation(context.tables, pet))
             return { ...value, trial_heros, trial_pets }
         }
         case 'SCUpdateOrnament':

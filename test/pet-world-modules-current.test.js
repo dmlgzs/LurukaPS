@@ -45,6 +45,32 @@ test('6517 and 10006 separate owned profile, blink, mount and duel skills', () =
     assert(!petSkillSlotBindings(tables, state, pet).has(51020022))
     assert.deepEqual(pet, saved)
 })
+test('5988 publishes trial level, card, aptitude, open gene slots and initial satiety without touching the save', () => {
+    const pet = trial(310),
+        saved = structuredClone(pet)
+    const row = wire(5988, { trial_pets: [pet] }).trial_pets[0]
+    assert.equal(row.type, 0)
+    assert.equal(row.rank, 0)
+    assert.equal(row.base_lv, 80)
+    assert.equal(row.catch_item, 1000009)
+    assert.equal(row.satiety_val, 60)
+    assert.equal(row.soul_link_level, '4294967297')
+    assert.equal(row.talent_grade, 2)
+    assert.equal(row.gene_state, 8)
+    assert.equal(row.gene_infos.length, 5)
+    assert.deepEqual(Object.fromEntries(row.kibo_comprehension.map((c) => [c.attr_id, c.value])), {
+        1: 102,
+        3: 110,
+        5: 102,
+        7: 375,
+        229: 102,
+        230: 102,
+    })
+    assert.equal(row.labor_infos[0].upper_labor_grade, 0)
+    assert.deepEqual(pet, saved)
+    const partial = wire(5988, { trial_pets: [{ guid: pet.guid }] }).trial_pets[0]
+    assert(!Object.hasOwn(partial, 'base_lv') && !Object.hasOwn(partial, 'talent_grade'))
+})
 test('5988 pet-only update and 10006 trial 310 include exact movement and gene skill lists', () => {
     const state = seedPlayer(tables, 1, 'trial-skill-view')
     const pet = trial(310),
