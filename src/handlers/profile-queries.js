@@ -3,7 +3,7 @@ import { markAchievementSource } from '../dirty-rows.js'
 import { queryPlayerInfo } from '../query-player-info.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPlayer } from './common.js'
-import { abyssGlobalView } from '../abyss-global-view.js'
+import { abyssOverview } from '../abyss-global-view.js'
 import { abyssTables } from '../abyss-catalog.js'
 import { abyssDataSnapshot } from '../abyss-data.js'
 import { grantRewards } from '../rewards.js'
@@ -160,11 +160,13 @@ export function registerProfileQueries(on, tables, store) {
     }))
     on('AbyssGlobalView', (c, r) => {
         if (r.clear_inherit_flag && c.state.abyss?.inheritNotify === true) c.state.abyss.inheritNotify = false
-        const response = abyssGlobalView(tables, c.state, c.now)
+        const current = abyssTables(tables)
+        const data = abyssDataSnapshot(current, c.state, c.now)
+        const response = abyssOverview(current, data)
         // The map's non-rotation branch reads cached mode records rather than
         // response.mode. Prime the registered 11450 consumer before its callback.
         // Local sync order; no completion, inherited star or reward is created.
-        c.pushBefore('SCProtoAbyssData', abyssDataSnapshot(abyssTables(tables), c.state, c.now))
+        c.pushBefore('SCProtoAbyssData', data)
         return response
     })
 }

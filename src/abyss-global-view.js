@@ -38,6 +38,10 @@ function isModeOpen(tables, passed, row) {
 export function abyssGlobalView(external, state, now, policy) {
     const tables = abyssTables(external),
         data = abyssDataSnapshot(tables, state, now, policy)
+    return abyssOverview(tables, data)
+}
+
+export function abyssOverview(tables, data) {
     const rows = modeFields.map((field) => data[field + '_mode_info']),
         passed = new Set(
             rows
