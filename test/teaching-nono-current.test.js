@@ -65,15 +65,28 @@ test('current Nono teaching observes ordered owner buffs from both charged attac
         // Node4 starts Wait(3s) and StoryKillReq together. The 10799 caller
         // does not wait for the other parallel action to finish.
         kill()
-        f.call('EndDungeonScene', { result: 3 })
+        const firstScene = f.call('EndDungeonScene', { result: 3 })
+        assert(!firstScene.some((p) => p.id === 10400))
         assert(!f.state().teachingRecords?.includes(profile.train))
         f.nextScene(profile.scenes[1])
         assert.throws(() => f.call('EndDungeonScene', { result: 3 }))
         f.killOrdinaryScene()
-        f.call('EndDungeonScene', { result: 3 })
+        const completed = f.call('EndDungeonScene', { result: 3 })
+        const update = completed.find((p) => p.id === 10400)
+        assert(update, 'normal course clear must refresh the matching trial without relogging')
+        const data = f.protocol.decode(f.protocol.byId.get(10400).rsp, update.payload)
+        assert.deepEqual(
+            data.activitys.map((row) => row.id),
+            [110002],
+        )
+        assert.deepEqual(
+            data.activitys[0].rewards.find((r) => r.id === 1100022),
+            { id: 1100022, state: 1, val: 1, flag: 1 },
+        )
+        assert(!f.state().activityTeachingRecords?.[110002]?.includes(profile.train))
         assert.equal(f.state().teachingRecords.filter((id) => id === profile.train).length, 1)
         assert.equal(f.tables.get('train_task').find((row) => row.taskid === profile.train).passReward, '')
-        f.call('EndDungeonScene', { result: 3 })
+        assert(!f.call('EndDungeonScene', { result: 3 }).some((p) => p.id === 10400))
         assert.equal(f.state().teachingRecords.filter((id) => id === profile.train).length, 1)
         f.call('CampaignQuit')
         assert.deepEqual(teachingProfileAssets(f.state()), f.initialAssets)

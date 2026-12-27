@@ -154,6 +154,8 @@ test('current Chiyo trial326 counts authored event branches, then six fresh mark
             .decode(activityProtocol.rsp, activityPacket.payload)
             .activitys.find((row) => row.id === 110002)
         assert.equal(activity.rewards.find((row) => row.id === 1100021).state, 1)
+        assert.equal(activity.rewards.find((row) => row.id === 1100021).flag, 0)
+        assert.equal(f.protocol.decode(activityProtocol.rsp, activityPacket.payload).activitys.length, 1)
         f.call('EndDungeonScene', { result: 3 })
         assert.equal(f.state().teachingRecords.filter((id) => id === 326).length, 1)
         assert.equal(f.tables.get('train_task').find((row) => row.taskid === 326).passReward, '')

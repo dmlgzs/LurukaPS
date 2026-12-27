@@ -75,8 +75,7 @@ function records(state, activityId) {
 }
 
 export function activityTeachingComplete(tables, state, activityId, teachingId, contextActivityId) {
-    if (activityId !== contextActivityId || !activityTeachingCourse(tables, activityId, teachingId)) return false
-    return records(state, activityId).includes(teachingId)
+    return teachingRewardSource(tables, state, activityId, teachingId, contextActivityId) === 'activity'
 }
 
 // A regular introductory course can qualify for the matching trial reward
@@ -105,4 +104,15 @@ export function creditActivityTeaching(tables, state, run) {
         [activityId]: [...completed, run.teaching_id],
     }
     return true
+}
+
+export function notifyTeachingRewards(c, teachingId) {
+    const catalog = c.activityCatalog
+    for (const event of catalog.rows) {
+        if (event.type !== 110 || catalog.guideIssues.has(event.id) || !catalog.active(event, c.state, c.now)) continue
+        const rewardId = coursesFor(c.tables, event).get(teachingId)
+        if (!rewardId || readDraftField(c.state, 'activities')?.[event.id]?.claims?.includes(rewardId)) continue
+        if (catalog.due(c.state, c.now)) return catalog.notify(c, true)
+        catalog.notifyOne(c, event)
+    }
 }

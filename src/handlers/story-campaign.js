@@ -14,7 +14,7 @@ import { activateSceneCombatGroup } from '../scene-combat-group-lifecycle.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { localCampaignSatisfied } from '../campaign-playable-route.js'
 import { registerTeaching } from './teaching.js'
-import { creditActivityTeaching } from '../activity-teaching.js'
+import { creditActivityTeaching, notifyTeachingRewards } from '../activity-teaching.js'
 import { ErrorCode } from '../error-codes.js'
 import { visibleEnemySlots } from '../enemy-group-visibility.js'
 import { storyCampaignStagePlan } from '../table-wave-campaign.js'
@@ -320,17 +320,17 @@ function creditStoryCampaign(c, dungeonId) {
     if (teaching) {
         const activityChanged = creditActivityTeaching(c.tables, c.state, c.state.storyCampaign)
         const records = readDraftField(c.state, 'teachingRecords') ?? []
-        if (records.includes(teaching)) {
-            if (activityChanged) c.activityCatalog.notify(c, true)
-            return activityChanged
+        const firstClear = !records.includes(teaching)
+        if (!firstClear && !activityChanged) return false
+        if (firstClear) {
+            const train = c.tables.get('train_task').find((row) => row.taskid === teaching)
+            ensure(train, 'Unknown teaching task', ErrorCode.TrainTaskConfNone)
+            c.state.storyCampaign.rewards = grantRewards(c.tables, c.state, parseRewards(train.passReward))
+            c.state.teachingRecords = [...records, teaching]
+            c.pushBefore('CSProtoTeachInfoSync', { u32s: c.state.teachingRecords })
+            if (c.state.storyCampaign.rewards.length) c.pushBefore('CSProtoSyncPlayerData', c.state.player)
         }
-        const train = c.tables.get('train_task').find((row) => row.taskid === teaching)
-        ensure(train, 'Unknown teaching task', ErrorCode.TrainTaskConfNone)
-        c.state.storyCampaign.rewards = grantRewards(c.tables, c.state, parseRewards(train.passReward))
-        c.state.teachingRecords = [...records, teaching]
-        c.pushBefore('CSProtoTeachInfoSync', { u32s: c.state.teachingRecords })
-        c.pushBefore('CSProtoSyncPlayerData', c.state.player)
-        if (activityChanged) c.activityCatalog.notify(c, true)
+        notifyTeachingRewards(c, teaching)
         return true
     }
     // Battle reports borrow the published ledger. Own only its container
