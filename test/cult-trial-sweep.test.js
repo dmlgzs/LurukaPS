@@ -152,7 +152,19 @@ test('9613 requires the actual current phase, exact selection, history and inclu
             (e) => e.code === ErrorCode.CultTrailNotReachSweep,
         )
         atTrial(f, 2, 201, 300)
+        const beforeSweep = f.g()
         const frames = f.call('SweepCultTrial', { activity_id: 60001, trial_id: 201 })
+        assert.deepEqual(
+            frames.map((p) => p.id).filter((id) => [10422, 10425, 10400, 10417, 9616, 9613].includes(id)),
+            [10422, 10425, 10400, 10417, 9613],
+        )
+        const assistants = f.decode(frames, 'CSProtoSyncGrowupTrainAssistCharData')
+        assert.equal(assistants.activity_id, 60001)
+        assert.equal(assistants.starting_id, beforeSweep.cur_starting_id)
+        assert(assistants.train_datas.length > 0)
+        assert.deepEqual(assistants.train_datas, f.g().assist_chars)
+        const day = f.decode(frames, 'CSProtoActivityGrowUpDayChangeSync')
+        assert.deepEqual(day.snapshot.train_attrs, beforeSweep.growup_train_attr)
         assert.equal(f.g().cur_stage, 3, 'Exactly total1200 reaches rank3, no strict-greater sweep gate')
         const wire = f.decode(frames, 'CSProtoActivitySync').activitys.find((x) => x.id === 60001).data.grow_up
         assert.equal(wire.trails[0].rate, 15000, 'The previous real battle retains its multiplier')
@@ -271,6 +283,10 @@ test('9613 final sweep produces the configured ending and keeps the 9811 present
         assert.equal(f.g().cur_stage, 4)
         assert.equal(f.g().cur_growup_trail_stage, 4)
         assert.equal(f.g().trails[2].trail_id, 301)
+        assert.deepEqual(
+            packets.map((p) => p.id).filter((id) => [10425, 10400, 10417, 9616, 9613].includes(id)),
+            [10400, 10417, 9613],
+        )
         assert.equal(f.g().trails[2].score, '6000')
         const wire = f.decode(packets, 'CSProtoActivitySync').activitys.find((x) => x.id === 60001).data.grow_up
         assert.equal(wire.trails[2].rate, 0)

@@ -8,9 +8,7 @@ import { growupTrialAvailable } from './growup-definition-index.js'
 import { commitPermanentEnding } from './growup-permanent.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { growupArchiveSnapshot } from './growup-archive.js'
 import { cultAttributeRank } from './cult-scoring.js'
-import { growupDayStartPresentation } from './growup-status-presentation.js'
 
 export function sweepCultTrial(c, r, catalog) {
     ensure(!r.archive_id, 'Archived endless cultivation cannot be swept', ErrorCode.CultTrailCannotSweep)
@@ -105,20 +103,17 @@ export function sweepCultTrial(c, r, catalog) {
     if (trial.phase === 3) {
         const completed = system.finish(g, row.systemId, trial)
         commitPermanentEnding(c, catalog, row, entry, completed, 'sweep-completion')
+        catalog.notify(c, true)
     } else {
         system.completeTrialDay(entry, row.systemId, c.randomInt)
+        catalog.notifyGrowupTurn(c, row, g, { dayChanged: true, daySnapshot, refreshRun: true })
     }
+    // 9613 reports the fixed sweep delta after the new activity state.
+    // No new battle history or archive was produced.
     c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
         activity_id: row.id,
         change_type: 3,
         growup_attr_change: changes,
     })
-    catalog.notify(c, true)
-    if (trial.phase !== 3)
-        c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
-            activity_id: row.id,
-            snapshot: growupDayStartPresentation(c.tables, daySnapshot),
-        })
-    c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
     return {}
 }

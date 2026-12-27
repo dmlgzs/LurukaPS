@@ -19,7 +19,7 @@ import { GrowupSystem } from './growup.js'
 import { growupRewardDisplay } from './growup-score.js'
 import { publishGrowupCredit } from './growup-finance.js'
 import { publishGrowupShop } from './growup-shop.js'
-import { growupPresentation } from './growup-status-presentation.js'
+import { growupDayStartPresentation, growupPresentation } from './growup-status-presentation.js'
 import { activityAbyssStarValue } from './activity-abyss-star.js'
 import { activityRepeatStarValue } from './activity-repeat-star.js'
 import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
@@ -519,19 +519,40 @@ export class ActivityCatalog {
     due(state, now) {
         return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
     }
+    notifyGrowupTurn(c, row, g, result = {}) {
+        // OnSync_AssistCharacter updates the runtime companion cache. The
+        // train option IDs in 10400 cannot refresh bond or joint training.
+        c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', {
+            activity_id: row.id,
+            starting_id: g.cur_starting_id,
+            train_datas: g.assist_chars,
+        })
+        const day = result.dayChanged ? (result.daySnapshot ?? g.day_start_snapshot) : undefined
+        this.notifyOne(c, row, result.refreshRun, day)
+    }
     // Use only for actions local to one event. The client already knows
     // its config from login. Keep calendar rollover on the full path.
-    notifyOne(c, row, forceExtras = false) {
-        if (this.due(c.state, c.now)) return this.notify(c, true)
-        if (this.rewardCardClosed(c.state, row.id)) return
-        const activity = this.activityRow(c.state, row, c.now, this.rankFacts(c))
+    notifyOne(c, row, forceExtras = false, daySnapshot) {
+        const full = this.due(c.state, c.now)
+        if (!full && this.rewardCardClosed(c.state, row.id)) return
+        const activity = full ? null : this.activityRow(c.state, row, c.now, this.rankFacts(c))
+        if (row.type === 60) {
+            if (!full) {
+                publishGrowupCredit(c, this, forceExtras, [row])
+                publishGrowupShop(c, this, forceExtras, [row])
+            }
+            // OnSync_DayChange samples the OLD IsInTrial before 10400
+            // replaces CurStage and CurTrialStage, even on calendar rollover.
+            if (daySnapshot)
+                c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
+                    activity_id: row.id,
+                    snapshot: growupDayStartPresentation(c.tables, daySnapshot),
+                })
+        }
+        if (full) return this.notify(c, true)
         // Do not let a prior full snapshot suppress a later return to that state.
         delete c.state.activitySyncSignature
         c.pushBefore('CSProtoActivitySync', activity ? { activitys: [activity] } : { del_activitys: [row.id] })
-        if (row.type === 60) {
-            publishGrowupCredit(c, this, forceExtras, [row])
-            publishGrowupShop(c, this, forceExtras, [row])
-        }
     }
     notifyAbyssStars(c, level, previous, current) {
         const rewards = this.abyssRewards.get(level)
