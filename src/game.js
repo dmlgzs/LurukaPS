@@ -31,7 +31,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
-import { heroView, petView, editedPetProfiles } from './roster-draft.js'
+import { heroView, petView, petByGuid, editedPetProfiles } from './roster-draft.js'
 import { homeTotemAttributes } from './home-totem.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
@@ -2501,7 +2501,7 @@ export class Game {
                         if ((state.mountNoFoodProgress?.revision ?? 0) !== hungryRevision)
                             notifyConditionAchievements(context, 'mount-no-food')
                         if ((state.petRevision ?? 0) !== petRevision) {
-                            const pet = context.mountSpeedChanged ?? findActor(petView(state), state.world.mount)
+                            const pet = context.mountSpeedChanged ?? petByGuid(state, state.world.mount)
                             if (context.mountSpeedChanged) publishMountSpeed(context, pet)
                             if (pet)
                                 before.unshift(
@@ -3374,7 +3374,7 @@ export class Game {
                             ...context,
                             pushBefore: (name, value) => before.unshift(statePacket(name, value)),
                         },
-                        findActor(petView(state), previousMount),
+                        petByGuid(state, previousMount),
                         true,
                     )
                 }

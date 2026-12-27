@@ -1,4 +1,4 @@
-import { editPet, petView } from './roster-draft.js'
+import { editPet, petByGuid, petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { endMountActionLifecycle } from './mount-action-lifecycle.js'
 import { ErrorCode } from './error-codes.js'
@@ -26,7 +26,7 @@ export function isRidingPet(state, guid) {
 // mode. A glider can fill the flight wheel slot without supporting FLY.
 export function acceptsMountStatus(tables, state, status) {
     const guid = state.world.mount
-    const mount = findActor(petView(state), guid) ?? findActor(state.vehicles ?? [], guid)
+    const mount = petByGuid(state, guid) ?? findActor(state.vehicles ?? [], guid)
     return !!mount && mountMoveTypes(tables, mount).includes(status)
 }
 export function ownedMountSaddles(tables, state) {
@@ -120,7 +120,7 @@ export function recordMountChoice(tables, state, mount) {
 }
 
 export function ownedMount(tables, state, id) {
-    const mount = petView(state).find((entry) => entry.guid === String(id))
+    const mount = petByGuid(state, String(id))
     if (!mount) return { mount: ownedVehicle(tables, state, id), vehicle: true }
     ensure(!mount.work_status, 'Stationed pet cannot be mounted')
     ensure(tables.find('mount', mount.config_id), 'Pet is not a mount', ErrorCode.PetIsNotMount)

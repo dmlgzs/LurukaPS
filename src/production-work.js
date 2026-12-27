@@ -1,6 +1,6 @@
 import { markAchievementSource, readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
-import { petView, editPet, hasPetDraft, petSlotReader } from './roster-draft.js'
+import { petView, editPet, hasPetDraft, petSlotReader, petByGuid } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds, usesWorkLedger } from './production-time.js'
@@ -380,7 +380,7 @@ function writePetSatiety(state, guid, wire) {
     else state.pets = state.pets.map((pet) => (pet.guid === guid ? { ...pet, satiety_val: wire } : pet))
 }
 export function debitMountPetSatiety(state, guid, cost) {
-    const pet = petView(state).find((row) => row.guid === guid),
+    const pet = petByGuid(state, guid),
         balance = currentPetSatietyBalance(state, pet),
         debit = nonnegative(cost, 'Invalid mount satiety cost'),
         after = sub(balance, min(balance, debit)),
@@ -408,7 +408,7 @@ function creditPetSatiety(state, guid, gain, cap, source) {
         'Invalid manual satiety recovery',
         ErrorCode.GameConfig,
     )
-    const pet = petView(state).find((row) => String(row.guid) === guid)
+    const pet = source === 'mount' ? petByGuid(state, guid) : petView(state).find((row) => String(row.guid) === guid)
     ensure(pet && uint(pet.satiety_val), 'Invalid manual satiety target', ErrorCode.PetSatietyInvalid)
     const ledger = state.home?.productionWork
     if (ledger !== undefined) validateLedger(ledger)
