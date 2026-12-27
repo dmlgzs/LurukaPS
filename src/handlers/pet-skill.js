@@ -1,7 +1,8 @@
 import { ErrorCode } from '../error-codes.js'
 import { requirePetFeedable } from '../pet-ability-decay.js'
-import { editPet } from '../roster-draft.js'
-import { ensure, pet } from './common.js'
+import { editPet, petView } from '../roster-draft.js'
+import { findActor } from '../roster-index.js'
+import { ensure } from './common.js'
 import { isRetiredTrialActor, temporaryPets } from '../trial-actors.js'
 import { petComprehensionPlan } from '../pet-comprehension-training.js'
 import { spend } from '../inventory.js'
@@ -48,11 +49,20 @@ export function registerPetSkill(on) {
         (c, r) => {
             if (isRetiredTrialActor(c.state, r.unit_id)) return
             const p =
-                    temporaryPets(c.state).find((p) => p.guid === r.unit_id) ??
-                    cultPreviewRoster(c)?.pets.find((p) => p.guid === r.unit_id) ??
-                    pet(c.state, r.unit_id),
-                rate = skillFailureRate(c.tables, c.state, p),
-                records = (c.state.petSkillRolls ??= {})
+                temporaryPets(c.state).find((p) => p.guid === r.unit_id) ??
+                cultPreviewRoster(c)?.pets.find((p) => p.guid === r.unit_id) ??
+                findActor(petView(c.state), String(r.unit_id))
+            ensure(p, 'Pet not owned')
+            const rate = skillFailureRate(c.tables, c.state, p)
+            if (c.readSkillFailure) {
+                // A positive rate needs RNG and a replay receipt. Clear a
+                // previous failure queue once in the original write path.
+                const prior = c.state.petSkillRolls?.[p.guid]
+                if (rate || (prior && (prior.rate !== 0 || prior.fail_vec?.length))) return null
+                c.push('SCProtoSkillFailVec', { unit_id: p.guid, success: true, fail_vec: [] })
+                return
+            }
+            const records = (c.state.petSkillRolls ??= {})
             let record = records[p.guid]
             if (!c.requestKey || record?.request_key !== c.requestKey || record.rate !== rate) {
                 // The wire format leaves the batch size to the server; 32 is local policy.

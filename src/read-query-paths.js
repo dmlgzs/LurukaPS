@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { invokeResourceHandler } from './currency-spending-context.js'
 import { novicePackObservationDue } from './novice-pack.js'
 import { worldDailyCollectionsDue } from './world-daily-collections.js'
+import { medicineDue } from './medicine.js'
 
 // Audited handler/helper reads, not a name-based classification. Keep writers
 // such as GachaData (initialization/inheritance), GetTrialGroup and technology
@@ -49,13 +50,24 @@ function mailboxDraft(base) {
 export function tryReadQuery(game, session, entry, request, { now, reply, pushSeq }) {
     const mailbox = mailboxQueryNames.has(entry.name)
     const needsMallTransaction = conditionalMallQueries.get(entry.name)
-    if (!mailbox && !needsMallTransaction && !readOnlyQueryNames.has(entry.name)) return null
+    const skillFailure = entry.name === 'CSProtoSkillFailVec'
+    if (!mailbox && !needsMallTransaction && !skillFailure && !readOnlyQueryNames.has(entry.name)) return null
     const historySource = entry.name === 'CSProtoGachaHistory' && game.store.historySource?.(session.id)
     const basicsOnly =
         entry.name === 'CSProtoPlayerInfo' && game.store.layoutVersion === 5 && !request.dungeon_query_list?.length
     const projection = mailbox && game.store.mailboxSource?.(session.id, entry.name === 'CSProtoSyncMailbox')
     const invoke = (base) => {
         if (needsMallTransaction?.(game.tables, base, now, request)) return null
+        // 11150 normally shares the combat transaction's medicine maintenance.
+        // Never skip pending delivery, cleanup or expiry notifications.
+        if (
+            skillFailure &&
+            base.medicine !== undefined &&
+            (medicineDue(base, now) ||
+                Object.keys(base.medicine.tracked).length ||
+                Object.keys(base.medicine.cleanup).length)
+        )
+            return null
         // The client caches 9170 answers. If it wins the race with the daily
         // tick, run the normal reset transaction before answering this batch.
         if (
@@ -72,6 +84,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
                 game.handlers.get(entry.id),
                 {
                     id: session.id,
+                    ...(skillFailure ? { readSkillFailure: true, activityCatalog: game.activities } : {}),
                     state,
                     historySource,
                     projectedMailbox: !!projection,
@@ -84,6 +97,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
                 },
                 request,
             )
+        if (skillFailure && response === null) return null
         // Do not publish speculative changes or consume their notifications.
         // Expiry/visibility/receipt changes rerun inside the original durable
         // transaction, including achievement observation and codec rollback.

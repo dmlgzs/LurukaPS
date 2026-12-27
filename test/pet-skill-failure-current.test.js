@@ -18,8 +18,10 @@ test('current owned pet failure queries return asynchronous success or fresh bou
         query = (guid) => f.call('SkillFailVec', { unit_id: guid }),
         disk = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id)
     const transact = f.store.transact
+    let transactions = 0
     f.store.transact = function (id, message, apply, options) {
         if (message === f.protocol.byName.get('CSProtoSkillFailVec').id) {
+            transactions++
             // The roll only matters to this connection: a reconnect always
             // draws a new one. It joins the ordinary combat flush.
             assert.equal(options.defer, true)
@@ -36,10 +38,14 @@ test('current owned pet failure queries return asynchronous success or fresh bou
         assert(Number.isSafeInteger(force) && force > 0)
         assert(row)
         f.game.rng = (maximum) => (maximum === 10000 ? (draws++ % 2 ? 9999 : 0) : 0)
+        const initialState = structuredClone(state())
         const initial = query(pet.guid)
         assert(!initial.some((p) => p.id === 11150), 'one-way11150 is answered through11151, not a fake ACK')
         assert.equal(decode(initial).success, true)
         assert.deepEqual(decode(initial).fail_vec, [])
+        assert.deepEqual(decode(query(pet.guid)), decode(initial))
+        assert.equal(transactions, 0, 'certain success does not fork combat or store a random batch')
+        assert.deepEqual(state(), initialState)
         assert.equal(draws, 0)
         f.store.transact(f.session.id, 0, (s) => {
             // Valid pre-existing suppression checkpoint for the retained local
@@ -88,6 +94,9 @@ test('current owned pet failure queries return asynchronous success or fresh bou
         })
         assert.equal(decode(query(pet.guid)).success, true)
         assert.deepEqual(state().petSkillRolls[pet.guid].fail_vec, [])
+        const afterClear = transactions
+        assert.equal(decode(query(pet.guid)).success, true)
+        assert.equal(transactions, afterClear, 'the previous batch only needs clearing once')
         assert.equal(draws, 96)
         f.store.close()
         f = petModelFixture(name, file)
