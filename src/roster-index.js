@@ -32,6 +32,13 @@ export function findActor(list, guid) {
 // One read pass only: a mutable draft may replace rows between passes.
 // Published rosters already own the index. Don't scan an unindexed roster
 // until an actual assignment needs resolving.
+export function actorGuidMatcher(list, batch) {
+    const index = indexes.get(list)
+    if (index) return (guid) => index.rows.has(guid)
+    if (!batch) return (guid) => list.some((actor) => String(actor.guid) === guid)
+    const ids = new Set(list.map((actor) => String(actor.guid)))
+    return (guid) => ids.has(guid)
+}
 export function actorReader(list) {
     const index = indexes.get(list)
     let local

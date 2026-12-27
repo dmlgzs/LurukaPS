@@ -1,4 +1,5 @@
-import { petView } from './roster-draft.js'
+import { heroView, petView } from './roster-draft.js'
+import { actorGuidMatcher } from './roster-index.js'
 import { temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { currentSummonRecord } from './current-summon-record.js'
 // GUID bit layouts are not an ownership check: older pet saves can still use
@@ -16,32 +17,27 @@ function resolvePlayerDamageSource(state, source, owned) {
     }
     return false
 }
-export function isPlayerDamageSource(state, source) {
-    return resolvePlayerDamageSource(
-        state,
-        source,
-        (id) =>
-            state.player.heros_info.heros.some((hero) => String(hero.guid) === id) ||
-            petView(state).some((pet) => String(pet.guid) === id) ||
-            temporaryHeroes(state).some((hero) => String(hero.guid) === id) ||
-            temporaryPets(state).some((pet) => String(pet.guid) === id),
-    )
+// Only membership is stable during a report. Follow live owner links on
+// every lookup, including after a summon changes sides or a form ends.
+function rosterMatcher(state, batch) {
+    let heroes, pets, trialHeroes, trialPets
+    return (id) => {
+        heroes ??= actorGuidMatcher(heroView(state), batch)
+        if (heroes(id)) return true
+        trialHeroes ??= temporaryHeroes(state)
+        if (trialHeroes.some((actor) => String(actor.guid) === id)) return true
+        pets ??= actorGuidMatcher(petView(state), batch)
+        if (pets(id)) return true
+        trialPets ??= temporaryPets(state)
+        return trialPets.some((actor) => String(actor.guid) === id)
+    }
 }
-// A battle report cannot change the formation/owned roster during its hurt
-// rows. Build membership only on first use, and discard it after this report;
-// owner links still resolve against the current combat state on every call.
+export function isPlayerDamageSource(state, source) {
+    return resolvePlayerDamageSource(state, source, rosterMatcher(state, false))
+}
 export function playerDamageSourceMatcher(state) {
-    let heroIds, petIds
-    return (source) =>
-        resolvePlayerDamageSource(state, source, (id) => {
-            heroIds ??= new Set(
-                [...state.player.heros_info.heros, ...temporaryHeroes(state)].map((actor) => String(actor.guid)),
-            )
-            if (heroIds.has(id)) return true
-            // Hero-only reports need not scan a potentially large pet roster.
-            petIds ??= new Set([...petView(state), ...temporaryPets(state)].map((actor) => String(actor.guid)))
-            return petIds.has(id)
-        })
+    const owned = rosterMatcher(state, true)
+    return (source) => resolvePlayerDamageSource(state, source, owned)
 }
 
 // A creator chain is distinct from an actor's pet/master association. Each

@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { readFormationManager } from './trial-actors.js'
 import { petView } from './roster-draft.js'
+import { linkedPets } from './roster-index.js'
 
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value)
 function identity(value) {
@@ -66,7 +67,7 @@ function playerRelations(state, includeBoundPets = true) {
     for (const entry of formation?.heros ?? [])
         for (const id of [entry.hero_id, entry.pet_id]) if (id && id !== '0') owned.add(identity(id))
     if (formation?.control && formation.control !== '0') owned.add(identity(formation.control))
-    for (const pet of includeBoundPets ? (petView(state) ?? []) : [])
+    for (const pet of includeBoundPets ? linkedPets(petView(state) ?? []) : [])
         if (pet.hero_id && pet.hero_id !== '0' && owned.has(String(pet.hero_id))) owned.add(identity(pet.guid))
     const belongs = (initial) => {
         let id = initial

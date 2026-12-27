@@ -1,6 +1,7 @@
 import { playableEnemyScope } from '../playable-enemy-attempts.js'
 import { stopArenaCastsOnWipe } from '../npc-kibo-interrupt.js'
 import { findActor } from '../roster-index.js'
+import { heroView, petView } from '../roster-draft.js'
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
 import { ownedVehicle } from '../vehicles.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
@@ -143,13 +144,13 @@ export function actor(c, value) {
             'Abyss actor is not in the active challenge team',
         )
     }
-    if (kind === 1) ensure(!!findActor(c.state.player.heros_info.heros, id), 'Hero not owned')
+    if (kind === 1) ensure(!!findActor(heroView(c.state), id), 'Hero not owned')
     if (kind === 5)
         ensure(
             temporaryHeroes(c.state).some((h) => h.guid === id),
             'Trial hero not active',
         )
-    if (kind === 2) ensure(!!findActor(c.state.pets, id), 'Pet not owned')
+    if (kind === 2) ensure(!!findActor(petView(c.state), id), 'Pet not owned')
     if (kind === 9)
         ensure(
             temporaryPets(c.state).some((p) => p.guid === id),
@@ -258,8 +259,7 @@ export function registerCombat(on) {
             { unit_id: u64(r.unit_id), skill: structuredClone(r.skill), op_time: u64(r.op_time), updated_at: c.now },
             256,
         )
-        const hero =
-                findActor(c.state.player.heros_info.heros, id) ?? temporaryHeroes(c.state).find((h) => h.guid === id),
+        const hero = findActor(heroView(c.state), id) ?? temporaryHeroes(c.state).find((h) => h.guid === id),
             config = hero && (heroBattleConfig(c.tables, hero) || c.tables.find('hero', hero.conf_id))
         if (config && pairs(config.skillList).get(4) === r.skill.skill_id) {
             settleCombatEnergy(c, id)
@@ -273,7 +273,7 @@ export function registerCombat(on) {
                 })
             }
         }
-        const p = findActor(c.state.pets, id) ?? temporaryPets(c.state).find((pet) => pet.guid === id)
+        const p = findActor(petView(c.state), id) ?? temporaryPets(c.state).find((pet) => pet.guid === id)
         if (p) {
             recordPetCooldown(c, p, r)
             const signature = String(c.tables.find('pet', p.config_id)?.signatureSkillList ?? '')
