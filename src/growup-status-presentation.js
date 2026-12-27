@@ -29,6 +29,9 @@ export function growupDayStartPresentation(tables, snapshot) {
 export function growupPresentation(tables, g, systemId) {
     const data = {
         ...g,
+        // RuntimeData.RefreshData copies this into LastTrialID. Earlier
+        // examinations use the opening and difficulty, not an ending choice.
+        select_trail_id: g.cur_stage >= 3 && g.cur_growup_trail_stage >= 3 ? g.select_trail_id : 0,
         event_datas: growupEventPresentation(tables, g),
         cur_stage: g.cur_stage === 4 && g.cur_growup_trail_stage === 4 ? 3 : g.cur_stage,
         growup_status: statusPresentation(tables, g.growup_status),

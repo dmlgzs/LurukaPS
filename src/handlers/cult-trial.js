@@ -110,6 +110,18 @@ export function registerCultTrial(on, tables, catalog) {
             'Cultivation examination is not ready',
             ErrorCode.CultTrailStageNotEqual,
         )
+        if (!archive && trial.phase === 3) {
+            ensure(
+                g.select_trail_id > 0,
+                'Select a cultivation ending before entering',
+                ErrorCode.CultTrailNotSelectTrial,
+            )
+            ensure(
+                g.select_trail_id === trial.trialId,
+                'Cultivation examination selection differs',
+                ErrorCode.CultTrailSelectTrialNotEqual,
+            )
+        }
         ensure(
             archive || (growupTrialAvailable(g, trial) && catalog.growup.condition(trial.condition, g)),
             'Cultivation trial condition or opening is locked',
@@ -306,11 +318,22 @@ export function registerCultTrial(on, tables, catalog) {
             g = catalog.growup.ensure(entry, row.systemId),
             { trial } = cultTrialRoute(tables, catalog, r.activity_id, r.trial_id)
         ensure(
-            g.cur_stage === trial.phase &&
+            g.cur_starting_id > 0 &&
+                g.cur_stage === trial.phase &&
                 g.cur_growup_trail_stage === trial.phase &&
-                growupTrialAvailable(g, trial) &&
-                catalog.growup.condition(trial.condition, g),
+                trial.phase <= 3,
+            'This stage cannot select a trial',
+            ErrorCode.CurStageCannotSelectTrial,
+        )
+        ensure(
+            !g.select_trail_id || g.select_trail_id === trial.trialId,
+            'A different cultivation trial was already selected',
+            ErrorCode.AlreadySelectTrial,
+        )
+        ensure(
+            growupTrialAvailable(g, trial) && catalog.growup.condition(trial.condition, g),
             'Cultivation trial is not selectable',
+            ErrorCode.CannotSelectTrial,
         )
         g.select_trail_id = trial.trialId
         catalog.notify(c, true)
