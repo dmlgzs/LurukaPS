@@ -1,5 +1,7 @@
 import { ErrorCode } from '../error-codes.js'
-import { ensure, syncPlayer } from './common.js'
+import { ensure } from './common.js'
+import { hasPaidCurrencyDebt, spendPaidCurrency } from '../paid-currency.js'
+import { queueGrantedHeroes } from '../hero-change-sources.js'
 import { MallCatalog } from '../mall.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -61,8 +63,16 @@ export function registerMall(on, tables) {
             if (cost.itemtype === 3) spend(c.state, new Map([[cost.itemid, amount]]), 0, c.now)
             else {
                 ensure(cost.itemtype === 10, 'Unsupported mall currency', ErrorCode.InvalidProtoID)
-                if ([901, 902].includes(cost.itemid)) spendStars(c, amount)
-                else spendCurrency(c.state, cost.itemid, amount)
+                if ([901, 902].includes(cost.itemid)) spendPaidCurrency(c.state, amount)
+                else {
+                    if (cost.itemid === 1)
+                        ensure(
+                            !hasPaidCurrencyDebt(c.state),
+                            'Diamond debt requires repayment support',
+                            ErrorCode.FunctionClosed,
+                        )
+                    spendCurrency(c.state, cost.itemid, amount)
+                }
             }
         }
         const output = []
@@ -88,7 +98,8 @@ export function registerMall(on, tables) {
             period: period.start,
             count: current + count,
         }
-        syncPlayer({ ...c, push: c.pushBefore })
+        // Game publishes wallet, inventory and soul changes before the ACK.
+        queueGrantedHeroes(c, rewards)
         return {
             diamond_shop_id: shop.shopId,
             diamond_goods: catalog.goods(false, goods.goodsId, c.state, c.now),
@@ -98,10 +109,10 @@ export function registerMall(on, tables) {
     on('MallExchangeDiamond', (c, r) => {
         const amount = r.u32
         ensure(Number.isInteger(amount) && amount > 0 && amount <= 0xffffffff, 'Invalid diamond exchange amount')
-        spendStars(c, amount)
+        spendPaidCurrency(c.state, amount)
         const rewards = grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 1, itemnum: amount }])
-        // The success callback immediately resumes the purchase; update balances first.
-        syncPlayer({ ...c, push: c.pushBefore })
+        // ShopStore already sent the shortfall. Never subtract the existing
+        // free balance again or emit a second full player snapshot.
         return { rewards }
     })
     on('PlayerMallGetPayGoodsList', (c, r) => ({
@@ -123,14 +134,4 @@ export function registerMall(on, tables) {
         } else c.push('SCProtoMallReddotSync', dots)
         return {}
     })
-}
-function spendStars(c, amount) {
-    const balance = (id) => BigInt(c.state.player.attr_infos.attrs.find((a) => a.attr_id === id)?.attr_val ?? 0)
-    const paid = balance(901),
-        bonus = balance(902)
-    ensure(paid >= 0n && bonus >= 0n && paid + bonus >= BigInt(amount), 'Insufficient currency')
-    // CBT3 displays 901 + 902 as one balance. Bonus-first spending is local policy.
-    const bonusCost = Number(bonus < BigInt(amount) ? bonus : BigInt(amount))
-    if (bonusCost) spendCurrency(c.state, 902, bonusCost)
-    if (amount > bonusCost) spendCurrency(c.state, 901, amount - bonusCost)
 }
