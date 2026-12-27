@@ -16,6 +16,32 @@ const fund = (f, entries) =>
         ),
     )
 
+test('9701 one free slot admits one full ten-pull without trimming rewards or charging on retry', () => {
+    const f = petModelFixture('gacha-last-slot')
+    try {
+        f.tables.cache.set(
+            'game',
+            f.tables.get('game').map((row) => (row.title === 'BAG_LIMIT_SOULESSENCE' ? { ...row, value: '1' } : row)),
+        )
+        f.game.rng = (n) => n - 1
+        fund(f, [[1, 3200]])
+        const frame = {
+            id: 9701,
+            seq: 803,
+            payload: f.protocol.encode(f.protocol.byId.get(9701).req, { pool_id: 2002, draw_count: 10 }),
+        }
+        const first = read(f, f.game.dispatch(f.session, frame), 9701)
+        assert.equal(f.state().gacha.history.length, 10)
+        assert(f.state().player.soulessence_infos.soulessences.length > 1)
+        assert.equal(balance(f, 1), 1600)
+        assert.deepEqual(read(f, f.game.dispatch(f.session, frame), 9701), first)
+        assert.throws(() => f.game.dispatch(f.session, { ...frame, seq: 804 }), { code: ErrorCode.SoulEssenceBagFull })
+        assert.equal(balance(f, 1), 1600)
+        assert.equal(f.state().gacha.history.length, 10)
+    } finally {
+        f.store.close()
+    }
+})
 test('9701 rejects a full soul bag before payment but an existing draw receipt still replays', () => {
     const f = petModelFixture('gacha-capacity')
     try {

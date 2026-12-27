@@ -549,7 +549,8 @@ export class GachaDrawEngine {
             ErrorCode.InvalidArgument,
         )
         // GachaManager.Gacha checks the current list count before a new
-        // request. A previous receipt above never allocates another soul.
+        // request. LOCAL 17A: one free slot admits the entire draw, including
+        // ten pulls. Never reroll or truncate to fit. Prior receipts replay above.
         requireSoulCapacity(this.tables, c.state, 1)
         payGachaTickets(c, this.tables, type.costItem, fee)
         this.inherit(c.state, config, entry, model.rules)

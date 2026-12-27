@@ -11,7 +11,7 @@ import { setStamina } from '../src/stamina.js'
 
 function fixture(t, account) {
     const cfg = configuration(),
-        tables = new Tables(cfg.tables, { timedStaminaItems: true }),
+        tables = new Tables(cfg.tables),
         p = new Protocol(cfg.base),
         store = new Store(':memory:', { layoutVersion: 5 })
     t.after(() => store.close())

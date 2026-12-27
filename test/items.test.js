@@ -30,17 +30,24 @@ function setup() {
     })
     return { store, session, call }
 }
-test('stamina consumables and batch use debit stock and allow final-item overfill', () => {
+test('6038 rejects final-item overfill atomically and accepts the exact 6030 cap', () => {
     const { store, session, call } = setup()
     try {
-        const result = call('BatchUseItem', {
+        const batch = {
             items: [
                 { itemid: 100000, num: 1 },
                 { itemid: 100010, num: 1 },
             ],
+        }
+        const saved = store.load(session.id)
+        assert.throws(() => call('BatchUseItem', batch), /limit/)
+        assert.deepEqual(store.load(session.id), saved)
+        store.transact(session.id, 0, (s) => {
+            s.player.attr_infos.attrs.find((a) => a.attr_id === 3).attr_val = '880'
         })
+        const result = call('BatchUseItem', batch)
         let s = store.load(session.id).state
-        assert.equal(s.player.attr_infos.attrs.find((a) => a.attr_id === 3).attr_val, '1020')
+        assert.equal(s.player.attr_infos.attrs.find((a) => a.attr_id === 3).attr_val, '1000')
         assert.equal(s.player.sbag_infos.items[0].itemnum, 2)
         assert.equal(s.player.sbag_infos.items[1].itemnum, 1)
         const reply = protocol.decode('Rewards', result.find((p) => p.id === 6038).payload)

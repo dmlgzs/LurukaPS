@@ -20,7 +20,7 @@ function safeProduct(a, b) {
     return n
 }
 export function registerItems(on, store) {
-    const stamina = (c, items, batch) => {
+    const stamina = (c, items) => {
         const costs = aggregateCosts(items.map((i) => ({ item_id: i.itemid, item_num: i.num })))
         let gain = 0,
             unit
@@ -40,7 +40,7 @@ export function registerItems(on, store) {
                 'Invalid stamina item',
                 ErrorCode.GameConfig,
             )
-            if (!batch && maximum !== undefined)
+            if (maximum !== undefined)
                 ensure(count <= maximum, 'Stamina selection exceeds the item limit', ErrorCode.UseItemArgFail)
             ensure(unit === undefined || unit === value, 'Mixed stamina denominations require separate use')
             unit = value
@@ -50,14 +50,12 @@ export function registerItems(on, store) {
         const cap = manualStaminaLimit(c.tables)
         const current = Number(c.state.player.attr_infos.attrs.find((a) => a.attr_id === 3)?.attr_val)
         ensure(Number.isSafeInteger(current) && current >= 0, 'Invalid stamina balance', ErrorCode.GameConfig)
-        // Legacy 6038 batches have no verified PageBagUseStamina sender.
-        const available = batch ? Math.ceil((cap - current) / unit) * unit : cap - current
-        ensure(gain <= available, 'Stamina use would exceed the limit', ErrorCode.StaminaIsMax)
+        ensure(gain <= cap - current, 'Stamina use would exceed the limit', ErrorCode.StaminaIsMax)
         spend(c.state, costs, 0, c.now)
         const rewards = grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 3, itemnum: gain }])
         return { rewards }
     }
-    const use = (c, items, batch = false) => {
+    const use = (c, items) => {
         ensure(
             Array.isArray(items) && items.length > 0 && items.length <= 100,
             'Invalid use batch',
@@ -121,7 +119,7 @@ export function registerItems(on, store) {
             spend(c.state, costs, 0, c.now)
             rewards.push(...grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 205, itemnum: gain }]))
         }
-        if (staminaItems.length) rewards.push(...stamina(c, staminaItems, batch).rewards)
+        if (staminaItems.length) rewards.push(...stamina(c, staminaItems).rewards)
         const giftPlans = gifts.map(({ item, request }) => itemGiftRewards(c.tables, item, request, c.randomInt))
         if (giftPlans.length) requireGiftCapacity(c.tables, c.state, giftPlans)
         let newHero = false
@@ -167,7 +165,7 @@ export function registerItems(on, store) {
         // expects Rewards and reuses that cached ID, not an 11075 response.
         return { rewards: [] }
     })
-    on('BatchUseItem', (c, r) => use(c, r.items, true))
+    on('BatchUseItem', (c, r) => use(c, r.items))
     on('ExchangeItem', (c, r) => {
         ensure(Number.isInteger(r.item_num) && r.item_num > 0, 'Invalid exchange quantity')
         ensure(!r.args?.length, 'Exchange arguments are not yet supported', ErrorCode.FunctionClosed)
