@@ -632,12 +632,15 @@ export function exitEntrust(c, { multiQuit = false } = {}) {
     Object.assign(c.state.world, run.return_world)
     delete c.state.combat
     delete entrust.run
-    const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true }),
-        returnType = c.tables.find('world_city', c.state.world.map_id)?.type
+    const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, {
+        deferPublish: true,
+        soloDungeonExit: !!solo,
+    })
     restoreParty?.(returning)
     syncDungeonReturnBattle(returning, () => {
         publishWorld()
-        pushSceneMode(returning, { multiplayer: returnType === 4 })
+        if (c.state.sharedTeamRun)
+            pushSceneMode(returning, { multiplayer: c.tables.find('world_city', c.state.world.map_id)?.type === 4 })
     })
     return {}
 }

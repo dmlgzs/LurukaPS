@@ -7,7 +7,6 @@ import {
     storyCampaignStorySatisfied,
     storyCampaignStoryProof,
 } from '../story-campaign-story-receipts.js'
-import { pushSceneMode } from '../scene-mode.js'
 import { resetCampaignPlayableEntry, resetPlayableEntries } from '../campaign-playable-ledger.js'
 import { combatEntityStates } from '../combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from '../scene-combat-group-lifecycle.js'
@@ -492,10 +491,7 @@ export function exitStoryCampaign(c) {
     const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
     if (run.return_party) restoreDungeonParty(returning, run.return_party)
     else restoreParty?.(returning)
-    syncDungeonReturnBattle(returning, () => {
-        publishWorld()
-        pushSceneMode(returning)
-    })
+    syncDungeonReturnBattle(returning, publishWorld)
     return {}
 }
 

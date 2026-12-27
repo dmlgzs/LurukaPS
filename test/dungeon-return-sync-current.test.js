@@ -7,6 +7,19 @@ import { refreshBattleState, heroSkillSlotBindings } from '../src/battle.js'
 import { grantRewards } from '../src/rewards.js'
 import { combatState } from '../src/combat-state.js'
 
+function checkSoloMode(f, frames, mode) {
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const notifications = frames.filter(
+        (p) => p.id === 11055 || p.id === 9142 || (p.id === 9103 && decode(p).cmd === 256),
+    )
+    assert.deepEqual(
+        notifications.map((p) => p.id),
+        [9103, 11055, 9142],
+    )
+    assert.equal(decode(notifications[1]).mode, mode)
+    assert.equal(decode(notifications[2]).is_server_damage, false)
+}
+
 function checkReturn(f, frames, expected, retired = []) {
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
         cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256),
@@ -52,7 +65,7 @@ test('9511 solo exit acknowledges departure before releasing the old map and doe
         const hero = expectedHero(f).hero,
             pet = f.state().pets[0]
         f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
-        f.begin(30101)
+        checkSoloMode(f, f.begin(30101), 7)
         f.advance()
         const logic = new Map(f.tables.get('skillsub_logic').map((s) => [s.skillId, s]))
         const [id, slots] = [...heroSkillSlotBindings(f.tables, f.state(), hero)].find(
@@ -95,6 +108,7 @@ test('9511 solo exit acknowledges departure before releasing the old map and doe
         f.protocol.encode = encode
         assert.deepEqual(f.state(), prior)
         const frames = quit()
+        checkSoloMode(f, frames, 1)
         const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
         const ordered = frames
             .filter((p) => [9605, 9511, 9513, 9103].includes(p.id))
@@ -167,7 +181,7 @@ test('9503 ordinary commission carries the permanent pet and active cooldown acr
     const hero = expectedHero(f).hero,
         pet = f.state().pets.find((p) => p.config_id === 500024)
     f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
-    f.call('EnterEntrust', { entrust_id: 10 })
+    checkSoloMode(f, f.call('EnterEntrust', { entrust_id: 10 }), 6)
     const run = f.run()
     assert.equal(run.dungeon_id, 31370)
     assert.equal(run.map_id, 6345)
@@ -203,6 +217,7 @@ test('9503 ordinary commission carries the permanent pet and active cooldown acr
     })
     f.advanceMs(1000)
     const frames = f.call('CampaignQuit')
+    checkSoloMode(f, frames, 1)
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     const quit = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 6)
     const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)

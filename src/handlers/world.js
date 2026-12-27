@@ -11,6 +11,7 @@ import { worldBossDailySnapshot } from '../world-boss-daily.js'
 import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
+import { soloDungeonMember } from '../current-map-attributes.js'
 import { publishWorldCampaignClock } from '../world-campaign-clock.js'
 import { pendingChargeActors, publishMountCooldowns, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
@@ -373,13 +374,19 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         if (!s.sharedTeamRun && s.worldHabitatRuntime?.map_id === w.map_id)
             c.push('CSProtoDayWeatherSync', { weather: w.weather ?? 0 })
         if (!c.combatSnapshotsHandled) pushSceneMode(c)
-        if (
-            cmd === WORLD_MAP_CMD_ENTER &&
-            !s.sharedTeamRun &&
-            ([27, 29].includes(c.tables.find('world_city', w.map_id)?.type) ||
-                [27, 29].includes(c.tables.find('world_city', c.previousMapId)?.type))
-        )
-            c.push('SCProtoServerDamageModeSync', { is_server_damage: false })
+        // 11055 selects the map's rules. 9142 independently restores client
+        // damage reports. Type 12 also serves shared runs, so use the
+        // admitted solo instance (captured before disposal for a return).
+        if (cmd === WORLD_MAP_CMD_ENTER && !s.sharedTeamRun) {
+            const city = c.tables.find('world_city', w.map_id)
+            const from = c.tables.find('world_city', c.previousMapId)
+            if (
+                [2, 27, 29].includes(city?.type) ||
+                (city?.type === 12 && soloDungeonMember(s)) ||
+                (city?.type === 1 && (options.soloDungeonExit || [2, 27, 29].includes(from?.type)))
+            )
+                c.push('SCProtoServerDamageModeSync', { is_server_damage: false })
+        }
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) {
             publishSceneEcology({ ...c, pushBefore: c.push })
             publishWorldCampaignClock(c)
@@ -400,7 +407,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         // the entrust handler assigns the active group's control separately.
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.entrust?.run?.map_id === w.map_id) {
             const single = c.tables.find('world_city', w.map_id)?.type === 2
-            pushSceneMode(c)
+            if (s.sharedTeamRun) pushSceneMode(c)
             // Recovery may need to restore the destination manager. Fresh
             // admission already primed it before CutWorld; another9505 here
             // dispatches1020 and opens battle HUD before LoadPlayer completes.
@@ -410,11 +417,12 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
                     c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, s, c.now))
             }
         }
-        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.storyCampaign?.map_id === w.map_id) {
-            pushSceneMode(c)
-            if (!options.preparedDungeonInfo)
-                c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s, c.arena_now_ms))
-        }
+        if (
+            [WORLD_MAP_CMD_ENTER, 49].includes(cmd) &&
+            s.storyCampaign?.map_id === w.map_id &&
+            !options.preparedDungeonInfo
+        )
+            c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(s, c.arena_now_ms))
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.cultTrial?.map_id === w.map_id && !options.preparedDungeonInfo)
             c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(s, { entering: true }))
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && s.abyssRun?.map_id === w.map_id) pushSceneMode(c)
