@@ -1,4 +1,4 @@
-import { hatchProductReceipt } from './hatch-effects.js'
+import { hatchProductReceipt, hatchReceipt } from './hatch-effects.js'
 import { recordCrisisTrigger } from './crisis-surprise.js'
 import { ErrorCode } from './error-codes.js'
 import { recordActiveProgress } from './daily-active.js'
@@ -110,8 +110,12 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
             if (cancel) cancelHatch(c, job)
             else if (completed(job, c.now)) {
                 rewards.push(claimHatch(c, job))
-                const receipt = hatchProductReceipt(c.state, b.guid, job.guid)
-                ensure(receipt, 'Completed hatch receipt is unavailable', ErrorCode.GameConfig)
+                const receipt = hatchReceipt(c.state, b.guid, job.eggGuid)
+                ensure(
+                    receipt?.productGuid === job.guid,
+                    'Completed hatch receipt is unavailable',
+                    ErrorCode.GameConfig,
+                )
                 for (const id of receipt.triggered) triggeredAffixes.add(id)
                 claimed++
             }

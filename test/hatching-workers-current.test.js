@@ -77,6 +77,26 @@ test('current BuildLocate,6532 worker and6574/6576 cards hatch ordinary20004001 
     }
 })
 
+test('6111 uses the card binding to locate a hatch but only a matching delivery proves the claim', async () => {
+    const { hatchProductReceipt } = await import('../src/hatch-effects.js')
+    const receipt = { buildGuid: 18, eggGuid: 4, productGuid: 21, petGuid: '801', petId: 500023, triggered: [7] }
+    const state = {
+        hatchCardReceipts: { '18:21': { build_guid: 18, product_guid: 21, egg_guid: 4, status: 'claimed' } },
+        hatchReceipts: {
+            get '18:3'() {
+                assert.fail('should not inspect unrelated hatch history')
+            },
+            '18:4': receipt,
+        },
+    }
+    assert.equal(hatchProductReceipt(state, 18, 21), receipt)
+    state.hatchReceipts['18:4'] = { ...receipt, productGuid: 20 }
+    assert.equal(hatchProductReceipt(state, 18, 21), null)
+    delete state.hatchReceipts['18:4']
+    assert.equal(hatchProductReceipt(state, 18, 21), null)
+    assert.equal(hatchProductReceipt({ hatchReceipts: { '18:4': receipt } }, 18, 21), receipt)
+})
+
 test('6112 cannot undo a finished hatch when the confirmation arrives at the deadline', () => {
     const f = setupHatchWorker('hatch-cancel-after-finish', 500064)
     try {
@@ -99,6 +119,8 @@ test('6112 cannot undo a finished hatch when the confirmation arrives at the dea
         assert.equal(reward.length, 1)
         assert.equal(reward[0].itemid, first.petId)
         assert.equal(f.state().hatchCardReceipts[first.hatch_card.receipt_key].status, 'claimed')
+        const retried = f.call('ProductFinish', request).find((p) => p.id === 6111).data
+        assert.deepEqual(retried.reward.rewards, [])
         f.call('ProductCancel', { guid, product_guids: [second.guid] })
         assert.equal(f.state().hatchCardReceipts[second.hatch_card.receipt_key].status, 'cancelled')
         assert.equal(f.state().petEggs.find((e) => e.guid === second.eggGuid).hatch_state, 0)

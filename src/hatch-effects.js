@@ -2,12 +2,13 @@ import appearancePolicy from '../configs/hatch-appearance-policy.json' with { ty
 import probabilityPolicy from '../configs/hatch-affix-probability-policy.json' with { type: 'json' }
 import { createHash, randomInt } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
+import { readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { constrainedEggPools } from './egg-pools.js'
 import { hatchAptitudeRule } from './hatch-aptitude-rule.js'
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
-function privateMap(state, key) {
-    const value = state[key]
+function privateMap(state, key, readOnly = false) {
+    const value = readOnly ? readDraftField(state, key) : state[key]
     ensure(
         value === undefined || (value && typeof value === 'object' && !Array.isArray(value)),
         'Invalid saved ' + key,
@@ -345,7 +346,7 @@ export function hatchRandom(seed) {
     }
 }
 export function hatchReceipt(state, buildGuid, eggGuid) {
-    const value = privateMap(state, 'hatchReceipts')[buildGuid + ':' + eggGuid]
+    const value = privateMap(state, 'hatchReceipts', true)[buildGuid + ':' + eggGuid]
     if (!value) return null
     ensure(
         value.buildGuid === buildGuid &&
@@ -421,7 +422,21 @@ export function recordHatchReceipt(state, value) {
 }
 
 export function hatchProductReceipt(state, buildGuid, productGuid) {
-    for (const value of Object.values(privateMap(state, 'hatchReceipts'))) {
+    // The payment binding supplies an index, never proof of delivery. A
+    // successful receipt may already have aged out of the retained window.
+    const card = readDraftField(state, 'hatchCardReceipts')?.[buildGuid + ':' + productGuid]
+    if (
+        card?.status === 'claimed' &&
+        card.build_guid === buildGuid &&
+        card.product_guid === productGuid &&
+        uint(card.egg_guid) &&
+        card.egg_guid > 0
+    ) {
+        const receipt = hatchReceipt(state, buildGuid, card.egg_guid)
+        return receipt?.productGuid === productGuid ? receipt : null
+    }
+    // Previously accepted incubations had no payment binding.
+    for (const value of Object.values(privateMap(state, 'hatchReceipts', true))) {
         ensure(value && typeof value === 'object', 'Invalid saved hatch receipt record', ErrorCode.GameConfig)
         if (value.buildGuid === buildGuid && value.productGuid === productGuid)
             return hatchReceipt(state, buildGuid, value.eggGuid)
