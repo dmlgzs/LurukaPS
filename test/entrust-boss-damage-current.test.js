@@ -99,7 +99,13 @@ test('solo 9590 distinguishes boss HP loss from elite damage and restores both t
         now++
         const burst = report(boss, 1, 3)
         burst.battle_info = Array.from({ length: 33 }, (_, i) => report(boss, 1, i + 3).battle_info[0])
-        damage(f.call('BattleInfoReduce', burst, nextSession))
+        const original = f.call('BattleInfoReduce', burst, nextSession)
+        damage(original)
+        const issued = original
+            .filter((p) => p.id === 10706)
+            .flatMap((p) => protocol.decode(protocol.byId.get(10706).rsp, p.payload).battle_info)
+        assert.equal(issued.length, 33)
+        assert(issued.every((h) => h.hurt_info.cur_hp === boss.hp_phases[0] - 47))
         const after = f.state().combat.entities[boss.uuid].hp
         assert.equal(after, hp - 7 - 33)
         assert.equal(f.state().entrust.run.boss_damage_total, '47')

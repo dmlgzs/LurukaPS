@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, currentFixedGroup } from './combat-normal-current-fixture.js'
 import { expandBattleReport } from '../src/combat-state.js'
+import { enemyHpView } from '../src/enemy-hp-phases.js'
 
 test('ordinary hurt SP notifications do not feed report hundredths back into the native whole-point receiver', () => {
     const f = petModelFixture('combat-hurt-sp-current')
@@ -98,6 +99,38 @@ test('ordinary hurt SP notifications do not feed report hundredths back into the
         assert.equal(savedHero().sp, 91)
         assert.equal(retried.tar_sp, 91)
         assert.equal(retried.delta_sp, undefined)
+        // Match OnSocket 10706: two hits on the same enemy, then a return
+        // hit in the same report. Client snapshots are not server vitals.
+        const heroBefore = savedHero().hp
+        const enemyBefore = f.state().combat.entities[enemy].hp
+        const batch = f.call('BattleInfoReduce', {
+            base_time: '1800000000002',
+            uint64_dic: [hero, enemy],
+            battle_info: [
+                { hurt_info: { from_id: '1', tar_id: '2', hp_change: -2, dmg_inc_id: 17, from_hp: 999999 } },
+                { hurt_info: { from_id: '1', tar_id: '2', hp_change: -3, dmg_inc_id: 18 } },
+                { hurt_info: { from_id: '2', tar_id: '1', hp_change: -4, dmg_inc_id: 19 } },
+            ],
+        })
+        const hp = heroBefore - 4,
+            total = enemyBefore - 5,
+            monster = enemyHpView(f.state().combat.entities[enemy], total).hp
+        assert.equal(savedHero().hp, hp)
+        assert.equal(f.state().combat.entities[enemy].hp, total)
+        assert.deepEqual(
+            [17, 18, 19].map((i) => {
+                const h = notify(batch, i)
+                return [h.cur_hp, h.from_hp, h.hp_change]
+            }),
+            [
+                [monster, hp, -2],
+                [monster, hp, -3],
+                [hp, monster, -4],
+            ],
+        )
+        const self = notify(report(20, hero, hero, { hp_change: -1, from_hp: 0 }), 20)
+        assert.equal(self.cur_hp, hp - 1)
+        assert.equal(self.from_hp, hp - 1)
     } finally {
         f.store.close()
     }

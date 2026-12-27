@@ -52,8 +52,8 @@ function energyActors(c, battle) {
     const add = (id, info, kind, owner = id) => {
         const totals = battleAttributeTotals(info, true)
         const bases = combatBases(c.tables, totals)
-        const maxSp = heroBattleLimits(info, totals).sp
-        if (maxSp > 0) specs.set(id, { kind, maxSp, bases, owner })
+        const { sp: maxSp, hp: maxHp } = heroBattleLimits(info, totals)
+        if (maxSp > 0) specs.set(id, { kind, maxSp, bases, owner, ...(kind === 'pet' ? { maxHp } : {}) })
     }
     for (const info of modules) add(info.hero_guid, info, 'hero')
     for (const pet of activePets) add(pet.guid, petModules(c.tables, c.state, pet, modules), 'pet', pet.hero_id)

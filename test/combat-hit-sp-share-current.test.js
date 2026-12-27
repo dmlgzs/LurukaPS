@@ -13,6 +13,11 @@ test('10009 and 10706 retain pet life on a combined HP and SP hit and its retry'
         f.hit()
         const before = f.total(pet)
         assert(before > 3)
+        const petStrike = f.call('BattleInfoReduce', {
+            base_time: String(f.time()),
+            uint64_dic: [pet, enemy],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, dmg_inc_id: 101 } }],
+        })
         const hit = (index, hp) =>
             f.call('BattleInfoReduce', {
                 base_time: String(f.time()),
@@ -35,6 +40,7 @@ test('10009 and 10706 retain pet life on a combined HP and SP hit and its retry'
         const first = hit(2, -7)
         const saved = f.state().combat.friendlyPets[pet]
         assert.equal(saved.hp, saved.max_hp - 7)
+        assert.equal(ack(petStrike).from_hp, saved.max_hp)
         near(f.total(pet), before - 1)
         assert.equal(life(first).hp, saved.hp)
         assert.equal(life(first).alive_state, 0)

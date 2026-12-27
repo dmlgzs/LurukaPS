@@ -841,6 +841,7 @@ export function registerCombat(on) {
                             source: sourceIndex,
                             hp,
                             definition: c.sharedBattle ? null : targetDefinition,
+                            sourceDefinition,
                             duplicate: true,
                         })
                     c.sharedBattle?.noteHurt(sourceIndex, h)
@@ -965,6 +966,7 @@ export function registerCombat(on) {
                         source: sourceIndex,
                         hp: acceptedHp,
                         definition: c.sharedBattle ? null : targetDefinition,
+                        sourceDefinition,
                         transition:
                             targetDefinition?.hp_phases &&
                             enemyHpView(targetDefinition, prior ?? targetDefinition.max_hp).phase !==
@@ -1108,10 +1110,40 @@ export function registerCombat(on) {
             c.state.combatReportHighWaterMs = receivedBase
         // Preserve row order across phase edges:10010 resets phase HP and
         // pending indexes. An older10706 must never overwrite a newer phase.
-        const phased = new Set(
-                enemyHurts.filter((h) => h.definition?.hp_phases).map((h) => rows[h.source].hurt_info.tar_id),
-            ),
-            ordinary = [...changed.values()].filter((info) => !phased.has(info.uuid))
+        const phased = new Set(),
+            solo = !c.sharedBattle && !battle.npcDuel
+        let crossed
+        for (const hit of enemyHurts) {
+            if (!hit.definition?.hp_phases) continue
+            const id = rows[hit.source].hurt_info.tar_id
+            phased.add(id)
+            if (hit.transition) (crossed ??= new Set()).add(id)
+        }
+        // 10706 snapshots are final for the batch. Do not send the next
+        // bar's HP to a client that has not yet processed its 10010.
+        const sourceHealth = (id, definition) => {
+            if (!id || id === '0' || crossed?.has(id)) return
+            const current = changed.get(id)?.hp
+            if (definition) {
+                const value = current ?? entity(id)?.hp ?? definition.max_hp
+                return enemyHpView(definition, value).hp
+            }
+            if (current !== undefined) return current
+            const hero = c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)
+            if (hero) return hero.hp
+            const pet = energy.specs.get(id)
+            if (pet?.kind === 'pet') {
+                return (
+                    abyssPetVitals(c, id)?.hp ??
+                    friendlyPetBattleInfo(c.state, id)?.hp ??
+                    entity(id)?.hp ??
+                    pet.maxHp ??
+                    friendlyPetTarget(c, id)?.max_hp
+                )
+            }
+            return currentServerTransform(c.tables, c.state, id)?.hp
+        }
+        const ordinary = [...changed.values()].filter((info) => !phased.has(info.uuid))
         if (ordinary.length) pushEnemyBattleInfo(c, { infos: ordinary })
         let notifications = []
         const flush = () => {
@@ -1123,13 +1155,21 @@ export function registerCombat(on) {
             })
             notifications = []
         }
-        for (const { source, hp, definition, transition, duplicate } of enemyHurts) {
+        for (const { source, hp: rowHp, definition, sourceDefinition, transition, duplicate } of enemyHurts) {
             const hurt = rows[source].hurt_info,
-                // Arena rows share the final batch HP snapshot already sent in10009.
-                // World phase edges continue using their per-row transition HP.
-                replyHp = definition?.npc_duel ? (entity(hurt.tar_id)?.hp ?? hp) : hp,
-                view = enemyHpView(definition, replyHp),
+                hp = definition?.npc_duel
+                    ? (entity(hurt.tar_id)?.hp ?? rowHp)
+                    : solo && !crossed?.has(hurt.tar_id)
+                      ? (changed.get(hurt.tar_id)?.hp ?? rowHp)
+                      : rowHp,
+                view = enemyHpView(definition, hp),
                 accepted = acceptedHurtNotification(r.battle_info[source].hurt_info, hurt, view.hp, currentSp)
+            if (solo) {
+                const fromHp = hurt.from_id === hurt.tar_id ? view.hp : sourceHealth(hurt.from_id, sourceDefinition)
+                // from_hp is signed and optional. Never echo a client estimate.
+                if (Number.isSafeInteger(fromHp) && fromHp >= 0 && fromHp <= 0x7fffffff) accepted.from_hp = fromHp
+                else delete accepted.from_hp
+            }
             if (definition?.hp_phases) {
                 flush()
                 pushEnemyBattleInfo(
