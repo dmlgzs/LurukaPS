@@ -1,0 +1,8 @@
+{
+    "origin": "LOCAL",
+    "effectiveHpOnly": true,
+    "bossHealing": "active-boss-stage",
+    "mvp": false,
+    "historyBackfill": false,
+    "TODO": "核对官服 9608 伤害、承伤和治疗统计。首领伤害与承伤仅按直接关联的首领，首领治疗按实际首领战阶段。单人不指定 MVP，旧局不推算过去的分摊。"
+}

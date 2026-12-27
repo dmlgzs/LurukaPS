@@ -4,6 +4,7 @@ import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
+import { beginSoloStats, dungeonDetailedStats } from '../solo-dungeon-stats.js'
 import { campaignEnemySlots } from '../campaign-stage-plan.js'
 import { combatEntityView } from '../combat-enemy-lifecycle.js'
 import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
@@ -758,6 +759,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
     else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
+    beginSoloStats(c.state, entrust.run)
     const publishBattle = () => {
         if (deferPublish) syncBattle(entryOutput)
         else syncDungeonEntryBattle(entryOutput, publishScene)
@@ -930,6 +932,7 @@ export function registerEntrust(on, tables) {
     const sync = syncEntrust
     const start = (c, id, restart = false) => startEntrust(c, id, restart)
 
+    on('MultiCampaignDetailedStats', dungeonDetailedStats)
     on('MultiCampaignSetTeamOptionReq', (c, r) => {
         const stay = r.stay ?? false
         ensure(typeof stay === 'boolean', 'Invalid settlement stay choice', ErrorCode.ReqParamsError)

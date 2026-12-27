@@ -96,6 +96,7 @@ import { advanceEntrustCombat, syncEntrust } from './entrust.js'
 import { expireSoloCampaign } from '../material-campaign-clock.js'
 import { soloFormationDefeated } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
+import { soloStatsRecorder, isDungeonBoss } from '../solo-dungeon-stats.js'
 import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryCampaignDefeat } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js'
@@ -446,6 +447,7 @@ export function registerCombat(on) {
             c.state.entrust?.run?.map_id === c.state.world.map_id && c.state.entrust.run.status === 2
                 ? c.state.entrust.run
                 : null
+        const stats = soloStatsRecorder(c, entrustRun)
         const effectCursor = {}
         let entrustDamageChanged = false,
             fallenHeroes,
@@ -585,7 +587,16 @@ export function registerCombat(on) {
                 return
             }
             if (friendlyTarget && values.delta !== undefined) {
-                changed.set(id, changeFriendlyPetHealth(c, friendlyTarget, applyHp ? values.delta : 0, hurt))
+                changed.set(
+                    id,
+                    changeFriendlyPetHealth(
+                        c,
+                        friendlyTarget,
+                        applyHp ? values.delta : 0,
+                        hurt,
+                        stats && applyHp ? (delta) => stats.friendly(id, source, delta, sourceDefinition) : undefined,
+                    ),
+                )
                 return
             }
             const abyssPet = values.delta !== undefined && updateAbyssPetHealth(c, id, values.delta, hurt)
@@ -613,6 +624,8 @@ export function registerCombat(on) {
                 // a late ordinary heal must not bypass the downed contract.
                 if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
                     saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                if (applyHp && previousHp !== saved.hp)
+                    stats?.friendly(id, source, saved.hp - previousHp, sourceDefinition)
                 if (applyHp) observeNoDamageHeroLoss(id, previousHp, saved.hp)
                 const healingKind = applyHp && characterHealingSource(hurt, previousHp, saved.hp)
                 if (healingKind) {
@@ -702,14 +715,14 @@ export function registerCombat(on) {
                         if (pack && pack.ECampType !== 2) {
                             // 9590 separates BOSS (1) from Elite (2). Only the
                             // accepted HP loss belongs to the player's total.
-                            if (
-                                entrustRun &&
-                                pack.specialCreateType !== 1 &&
-                                c.tables.find('enemy', definition.config_id)?.enemyType === 1
-                            )
-                                entrustRun.boss_damage_total = String(
-                                    BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
-                                )
+                            if (entrustRun) {
+                                const boss = isDungeonBoss(c.tables, definition, pack)
+                                if (boss)
+                                    entrustRun.boss_damage_total = String(
+                                        BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
+                                    )
+                                stats?.damage(source, lost, boss)
+                            }
                             const overlimit = overlimitDamageElement(c, hurt)
                             if (overlimit !== null)
                                 overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)

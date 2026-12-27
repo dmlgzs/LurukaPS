@@ -3017,7 +3017,7 @@
     "req": "",
     "rsp": "cs.SCPlayerDetailedStatsSync",
     "desc": "多人副本拉取详细统计数据",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9609,
