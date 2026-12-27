@@ -1,7 +1,7 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { unclaimedChestExpired, chestPausedSeconds, chestDeadline } from './stamina-chest-rules.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
-import { combatEntityStates } from './combat-enemy-lifecycle.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { currentMapMember } from './current-map-member.js'
@@ -27,6 +27,21 @@ import { recordCrisisVictory } from './crisis-dungeons.js'
 import { campaignEndMillis, campaignElapsedMillis } from './material-campaign-clock.js'
 
 const catalogs = new WeakMap()
+const chestFilters = new WeakMap()
+function chestsFor(tables, kind, id) {
+    const rows = tables.get('stamina_chest_drop')
+    let groups = chestFilters.get(rows)
+    if (!groups) {
+        groups = new Map()
+        for (const row of rows) {
+            const matches = groups.get(row.worldFilter)
+            if (matches) matches.push(row)
+            else groups.set(row.worldFilter, [row])
+        }
+        chestFilters.set(rows, groups)
+    }
+    return groups.get(kind + '|' + id) ?? []
+}
 export function getEntrustCatalog(tables) {
     let catalog = catalogs.get(tables)
     if (!catalog) {
@@ -51,9 +66,7 @@ export class EntrustCatalog {
             ensure(crisis && dungeon, 'Crisis dungeon configuration unavailable', ErrorCode.DungeonConfNotExist)
             const key = `crisis:${id}`
             if (!this.scenes.has(key)) {
-                const boxes = this.tables
-                    .get('stamina_chest_drop')
-                    .filter((row) => row.worldFilter === `4|${dungeon.id}`)
+                const boxes = chestsFor(this.tables, 4, dungeon.id)
                 ensure(boxes.length > 0, 'Crisis chest configuration unavailable', ErrorCode.NoStaminaBoxDropConf)
                 ensure(boxes.length === 1, 'Crisis chest configuration is ambiguous', ErrorCode.GameConfig)
                 const chest = boxes[0],
@@ -97,9 +110,7 @@ export class EntrustCatalog {
         if (!this.scenes.has(key)) {
             // The box filter is the explicit dungeon-to-scene relationship.
             // Numbered [test] city labels do NOT correspond to entrust IDs.
-            const boxes = source
-                .get('stamina_chest_drop')
-                .filter((row) => row.worldFilter === `${material || weekly ? 4 : 1}|${dungeon.id}`)
+            const boxes = chestsFor(source, material || weekly ? 4 : 1, dungeon.id)
             if (weekly) {
                 ensure(boxes.length > 0, 'Weekly chest configuration unavailable', ErrorCode.NoStaminaBoxDropConf)
                 ensure(boxes.length === 1, 'Weekly chest configuration is ambiguous', ErrorCode.GameConfig)
@@ -190,10 +201,7 @@ export class EntrustCatalog {
     chest(id, kind) {
         const { dungeon, material, repeat, weekly, crisis } = this.get(id, kind)
         const source = repeat ? repeatEventTables(this.tables) : this.tables
-        const row = source.get('stamina_chest_drop').find((entry) => {
-            const [type, target] = String(entry.worldFilter).split('|').map(Number)
-            return type === (material || weekly || crisis ? 4 : 1) && target === dungeon.id
-        })
+        const [row] = chestsFor(source, material || weekly || crisis ? 4 : 1, dungeon.id)
         ensure(
             row && row.worldmapid === this.stages(id, kind).at(-1).row.id,
             'Entrust chest configuration unavailable',
@@ -774,12 +782,11 @@ export function ensureEntrustSceneObjects(
             active: record.active,
             now,
         })
-        const states = combatEntityStates(battle)
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString()
             const enemy = enemyDefinition(tables, state, uid)
             ensure(enemy, 'Entrust enemy attributes unavailable', ErrorCode.NoEnemyConf)
-            const old = states[uid]
+            const old = combatEntityView(battle, uid)
             if (old) battle.entities[uid] = old
             if (!old) {
                 battle.entities[uid] = {
@@ -793,9 +800,12 @@ export function ensureEntrustSceneObjects(
                 changed = true
             } else if (old.level !== enemy.level || old.max_hp !== enemy.max_hp) {
                 const ratio = old.max_hp > 0 ? old.hp / old.max_hp : 1
-                old.level = enemy.level
-                old.max_hp = enemy.max_hp
-                old.hp = old.hp === 0 ? 0 : Math.max(1, Math.min(enemy.max_hp, Math.round(enemy.max_hp * ratio)))
+                battle.entities[uid] = {
+                    ...old,
+                    level: enemy.level,
+                    max_hp: enemy.max_hp,
+                    hp: old.hp === 0 ? 0 : Math.max(1, Math.min(enemy.max_hp, Math.round(enemy.max_hp * ratio))),
+                }
                 changed = true
             }
             return {
@@ -811,7 +821,8 @@ export function ensureEntrustSceneObjects(
         })
         // VisibleEnemies is independent of the full attribute roster. Keep
         // dead slots' metadata, but never recreate them as visible monsters.
-        const world_indexes = visibleEnemySlots(monsters, combatEntityStates(battle))
+        // The loop above has already materialized each current slot.
+        const world_indexes = visibleEnemySlots(monsters, battle.entities)
         const previousIndexes = record.expand_data?.battle_group?.world_indexes
         if (
             !previousIndexes ||

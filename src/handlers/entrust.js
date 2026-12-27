@@ -4,6 +4,8 @@ import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
+import { campaignEnemySlots } from '../campaign-stage-plan.js'
+import { combatEntityView } from '../combat-enemy-lifecycle.js'
 import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
 import { settleDungeonPetFavor } from '../dungeon-pet-favor.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
@@ -413,7 +415,10 @@ export function completeEntrustObject(c, objectId, completing) {
     return [...rewards, ...(c.repeatExtraRewards ?? [])]
 }
 
-export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
+export function advanceEntrustCombat(c, deadGroups, ownedDeaths) {
+    // Loading/recovery has its own scene builder. An ordinary hit cannot
+    // have completed a wave unless this report actually killed a member.
+    if (!deadGroups?.size) return false
     const context = stageContext(c)
     if (!context || context.run.status !== 2 || materialStoryPending(context.run)) return false
     const { run, stages } = context
@@ -422,22 +427,16 @@ export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
     if (!stage || (stage.type !== 50 && !(run.kind === 'crisis' && [51, 53].includes(stage.type)))) return false
     if (ownedDeaths && [undefined, 'entrust', 'material', 'weekly'].includes(run.kind))
         settleDungeonPetFavor(c, ownedDeaths, [stage.row.id])
-    const group = c.tables.find('world_enemy_group', stage.row.expandId),
-        count = String(group?.enemyList ?? '')
-            .split('|')
-            .filter(Boolean).length
-    if (
-        !count ||
-        !Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).every((uid) => c.state.combat?.entities?.[uid]?.hp === 0)
-    )
-        return false
-    const dying = Object.values(c.state.combat.entities).filter(
-        (enemy) => enemy.object_id === stage.row.id && deadGroups.has(enemy.uuid),
-    )
-    if (!isSingleEntrust(c) && dying.length) {
-        const enemies = Object.values(c.state.combat.entities).filter((enemy) => enemy.object_id === stage.row.id)
+    const slots = campaignEnemySlots(c.tables, stage.row)
+    if (!slots.some(({ uuid }) => deadGroups.has(uuid))) return false
+    const enemies = []
+    for (const { uuid, pack } of slots) {
+        const enemy = combatEntityView(c.state.combat, uuid)
+        if (enemy?.hp !== 0 || enemy.alive_state !== 1 || enemy.pack_id !== pack || enemy.captured) return false
+        enemies.push(enemy)
+    }
+    if (!isSingleEntrust(c)) {
+        const dying = enemies.filter((enemy) => deadGroups.has(enemy.uuid))
         const duration = Math.max(
             ...enemies.map((enemy) => {
                 const config = c.tables.find('enemy', enemy.config_id),
@@ -474,31 +473,12 @@ export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
     }
     run.stage_index = stages[position + 1].index
     if ([30, 33].includes(stages[position + 1].type)) run.end_time = c.now
-    const freshMaterialVictory =
-        run.kind === 'material' &&
-        stages[position + 1].type === 30 &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
-    const freshMainVictory =
-        (run.kind === undefined || run.kind === 'entrust') &&
-        stages[position + 1].type === 30 &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
-    const freshRepeatVictory =
-        run.kind === 'repeat' &&
-        stages[position + 1].type === 30 &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
-    // Only the actual final wave supplies a fresh settlement witness.
+    const chest = stages[position + 1].type === 30
+    const freshMaterialVictory = chest && run.kind === 'material'
+    const freshMainVictory = chest && (run.kind ?? 'entrust') === 'entrust'
+    const freshRepeatVictory = chest && run.kind === 'repeat'
     const freshActiveDungeonVictory =
-        ['weekly', 'crisis'].includes(run.kind) &&
-        [30, 33].includes(stages[position + 1].type) &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
+        (chest || stages[position + 1].type === 33) && ['weekly', 'crisis'].includes(run.kind)
     // Only the authoritative death path can cross the no-marker boundary.
     // Prepare before publishing so the boss is preloaded without combat control.
     const automaticStory = beginAutomaticCrisisStory(c, stage.index)

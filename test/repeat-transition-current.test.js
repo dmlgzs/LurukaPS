@@ -57,6 +57,41 @@ test('first victory sends 10508 before settlement without requiring chest, exit 
     assert.equal(count(1600031), items[0] + 1)
 })
 
+test('last wave uses the current death receipt when a previously defeated enemy leaves the hot cache', (t) => {
+    const f = setup('repeat-wave-terminal-current')
+    t.after(() => f.close())
+    const object = f.readyLast(10101)
+    const s = f.state()
+    const hero = s.player.heros_info.heros.find((h) => h.type === 1).guid
+    const victims = Object.values(s.combat.entities).filter((e) => e.object_id === object)
+    assert.equal(victims.length, 6)
+    const [first, ...others] = victims
+    const hurt = (actors) => {
+        f.time(f.now() + 1)
+        return f.call('BattleInfoReduce', {
+            base_time: String(f.now() * 1000),
+            uint64_dic: [hero, ...actors.map((e) => e.uuid)],
+            battle_info: actors.map((e, i) => ({
+                hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -e.hp },
+            })),
+        })
+    }
+    hurt([first])
+    assert.equal(f.run().battle_complete, undefined)
+    assert.equal(f.state().combat.enemyTerminals[first.uuid].hp, 0)
+    f.edit((s) => {
+        delete s.combat.entities[first.uuid]
+    })
+    assert(!f.state().combat.entities[first.uuid])
+    const frames = hurt(others)
+    assert(others.every((e) => f.state().combat.entities[e.uuid].hp === 0))
+    assert.equal(f.run().status, 3)
+    assert.equal(frames.filter((p) => p.id === 10508).length, 1)
+    assert.equal(f.state().combat.entities[first.uuid].hp, 0)
+    assert.deepEqual(f.state().worldObjects['6558:' + object].expand_data.battle_group.world_indexes, [])
+    assert.equal(f.state().repeatEvent.levels['10001:10101'].mode_save_data[0].win_count, 1)
+})
+
 test('10503 retry before renewed combat keeps the new instance, reward ledger and entry roster', (t) => {
     const f = setup('repeat-rematch-current')
     t.after(() => f.close())
