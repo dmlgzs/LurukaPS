@@ -3100,6 +3100,9 @@ export class Game {
                         ))
                 )
                     this.activities.notify(context)
+                // Player XP can cross a level on any reward request, even
+                // when that protocol normally has no activity side effects.
+                else if (levelChanged && !pendingDirectory) this.activities.notifyLevelChange(context)
                 else if (
                     !pendingDirectory &&
                     (ndaySourceChanged ||

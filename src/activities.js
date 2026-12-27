@@ -25,6 +25,7 @@ import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-def
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuideIssues } from './activity-access.js'
 import { readDraftField, readDraftBranch } from './dirty-rows.js'
+import { editStatePath } from './borrowed-state.js'
 import { teachingRewardSource } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
 import { attendanceSnapshot, closeCompletedAttendance } from './activity-version-sign.js'
@@ -52,6 +53,9 @@ export class ActivityCatalog {
             if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
             this.rewardsByGroup.get(row.groupId).push(row)
         }
+        this.levelEvents = this.rows.filter((row) =>
+            this.rewardsByGroup.get(row.id)?.some((reward) => finishConditionHasKind(reward.finishCondition, 2004)),
+        )
         this.resetHour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
         this.productionTargets = new Map()
         this.guideIssues = new Map()
@@ -320,6 +324,9 @@ export class ActivityCatalog {
     // Admission needs the selected activity's ledger, not a projection of
     // every activity and reward. Only a wire snapshot supplies reward facts.
     prepareEntry(state, row, now, facts) {
+        // A combat reward can open a card for the first time on a shared
+        // account snapshot. Existing read-only cards need no copy.
+        if (!readDraftField(state, 'activities')?.[row.id]?.opened) editStatePath(state, ['activities', row.id])
         const entry = this.entry(state, row.id)
         entry.opened ||= now
         const data = {}
@@ -443,7 +450,18 @@ export class ActivityCatalog {
             publishGrowupShop(c, this, forceExtras, [row])
         }
     }
+    notifyLevelChange(c) {
+        if (this.due(c.state, c.now)) return this.notify(c, true)
+        for (const row of this.levelEvents) {
+            if (!this.guideIssues.has(row.id) && this.active(row, c.state, c.now)) this.notifyOne(c, row)
+        }
+        this.nday(c.state, c.now, (snapshot) => c.pushBefore('SCProtoNDayInfoSync', snapshot))
+    }
     notify(c, force = false) {
+        // Calendar rollover may advance unrelated sign-in and cultivation
+        // ledgers. Only detach them when a full combat-time refresh is due.
+        if (c.state.activities && Object.isFrozen(c.state.activities))
+            c.state.activities = structuredClone(c.state.activities)
         this.syncGrowupHistory(c)
         const activity = this.snapshot(c.state, c.now, c),
             nday = this.nday(c.state, c.now)
