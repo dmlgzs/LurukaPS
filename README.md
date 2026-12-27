@@ -1,4 +1,3 @@
-<h1 align="center">LurukaPS</h1>
 
 <p align="center">
   <img alt="LurukaPS" src="images/LurukaPS.webp">
@@ -17,6 +16,7 @@
   <a href="https://t.me/LurukaPS"><img alt="Telegram channel" src="https://img.shields.io/badge/Telegram-Channel-26A5E4?style=for-the-badge&logo=telegram&logoColor=white"></a>
   <a href="https://t.me/+VY_nbsZQeVc0YTdh"><img alt="Telegram group" src="https://img.shields.io/badge/Telegram-Group-26A5E4?style=for-the-badge&logo=telegram&logoColor=white"></a>
 </p>
+<h1 align="center">LurukaPS</h1>
 
 <p align="center">
   LurukaPS is a server emulator for Azur Promilia.
