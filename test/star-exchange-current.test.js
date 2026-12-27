@@ -16,6 +16,38 @@ const fund = (f, entries) =>
         ),
     )
 
+test('9701 rejects a full soul bag before payment but an existing draw receipt still replays', () => {
+    const f = petModelFixture('gacha-capacity')
+    try {
+        // Use one slot to reach the same threshold without creating 5000 instances.
+        f.tables.cache.set(
+            'game',
+            f.tables.get('game').map((row) => (row.title === 'BAG_LIMIT_SOULESSENCE' ? { ...row, value: '1' } : row)),
+        )
+        f.game.rng = (n) => n - 1
+        fund(f, [[1, 320]])
+        const request = {
+            id: 9701,
+            seq: 801,
+            payload: f.protocol.encode(f.protocol.byId.get(9701).req, { pool_id: 2002, draw_count: 1 }),
+        }
+        const first = read(f, f.game.dispatch(f.session, request), 9701)
+        assert.equal(f.state().player.soulessence_infos.soulessences.length, 1)
+        assert.equal(balance(f, 1), 160)
+        const paid = structuredClone(f.state())
+        assert.throws(() => f.game.dispatch(f.session, { ...request, seq: 802 }), {
+            code: ErrorCode.SoulEssenceBagFull,
+        })
+        assert.deepEqual(f.state(), paid)
+        assert.deepEqual(read(f, f.game.dispatch(f.session, request), 9701), first)
+        assert.equal(balance(f, 1), 160)
+        assert.equal(f.state().gacha.history.length, 1)
+        assert.equal(f.state().player.soulessence_infos.soulessences.length, 1)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('9701 and the mall use the same paid wallet, respecting debt, shortage and shared pity', () => {
     const f = petModelFixture('stars-shortfall-draw')
     f.game.rng = (n) => n - 1

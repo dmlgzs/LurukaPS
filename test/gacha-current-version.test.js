@@ -16,7 +16,11 @@ const cfg = configuration(),
 test('all current pools compile, including the selected SSR soul guarantee and its existing explicit soft model', () => {
     const catalog = new GachaCatalog(tables),
         engine = new GachaDrawEngine(catalog, tables)
-    assert.equal(catalog.pools.size, 5)
+    assert.equal(catalog.types.size, 5)
+    assert.deepEqual(
+        [...catalog.pools.keys()].sort((a, b) => a - b),
+        [1001, 1002, 2001, 2002, 8001, 9001, 10001],
+    )
     for (const config of catalog.pools.values()) assert(engine.compile(config).rules.length > 0)
     const model = engine.compile(catalog.configuration(10001))
     assert.equal(model.rules[0].selfchoose, 1)

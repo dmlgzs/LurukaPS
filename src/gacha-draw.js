@@ -5,6 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
 import { payGachaTickets } from './gacha-payment.js'
+import { requireSoulCapacity } from './gift-capacity.js'
 import { configTime } from './shops.js'
 import { grantGachaAcquisition, gachaWireItem, gachaPresentationResult } from './gacha-acquisition.js'
 import { bindGachaProbabilityModel, gachaRulesForDraw } from './gacha-probabilities.js'
@@ -547,6 +548,9 @@ export class GachaDrawEngine {
             'Choose a gacha target before drawing',
             ErrorCode.InvalidArgument,
         )
+        // GachaManager.Gacha checks the current list count before a new
+        // request. A previous receipt above never allocates another soul.
+        requireSoulCapacity(this.tables, c.state, 1)
         payGachaTickets(c, this.tables, type.costItem, fee)
         this.inherit(c.state, config, entry, model.rules)
         const history = readDraftField(ledger, 'history')
