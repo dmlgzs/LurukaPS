@@ -25,7 +25,7 @@ import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-def
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { activityWindow, activityUnlocked, activitySystemUnlocked, activityGuideIssues } from './activity-access.js'
 import { readDraftField, readDraftBranch } from './dirty-rows.js'
-import { activityTeachingComplete } from './activity-teaching.js'
+import { teachingRewardSource } from './activity-teaching.js'
 import { conditionCommonTimes } from './condition-time.js'
 import { attendanceSnapshot, closeCompletedAttendance } from './activity-version-sign.js'
 import { followActivitySnapshot, paidFollowReward } from './activity-follow.js'
@@ -232,7 +232,7 @@ export class ActivityCatalog {
             if (kind === 80004) return Number(ends.some((x) => x.id === b))
             return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
         }
-        if (kind === 61014) return Number(activityTeachingComplete(this.external, state, a, b, activityId))
+        if (kind === 61014) return Number(!!teachingRewardSource(this.external, state, a, b, activityId))
         if (kind === 13044) return (readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
         if (kind === 12046) {
             if (!facts.has(kind))
@@ -369,12 +369,13 @@ export class ActivityCatalog {
                     facts,
                 ),
                 val = row.type === 60 ? growupRewardDisplay(entry, result) : (result.wireValue ?? 0)
-            return {
-                id: x.id,
-                val,
-                state: entry.claims.includes(x.id) ? 2 : result.complete === true ? 1 : 0,
-                flag: 0,
-            }
+            const status = entry.claims.includes(x.id) ? 2 : result.complete === true ? 1 : 0
+            const tokens = result.program.ast?.tokens
+            const direct =
+                status === 1 &&
+                tokens?.[0] === 61014 &&
+                teachingRewardSource(this.external, state, tokens[1], tokens[2], row.id) === 'course'
+            return { id: x.id, val, state: status, flag: Number(direct) }
         })
         return { id: row.id, time: entry.opened, data, rewards, quick_unlock_status: entry.quick_unlock_status ?? 0 }
     }

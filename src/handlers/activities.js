@@ -150,7 +150,7 @@ export function registerActivities(on, tables, options = {}) {
                 ensure(
                     result.complete === true,
                     'Activity reward conditions not complete',
-                    [80008, 16083, 81011].some((kind) => finishConditionHasKind(row.finishCondition, kind))
+                    [61014, 80008, 16083, 81011].some((kind) => finishConditionHasKind(row.finishCondition, kind))
                         ? ErrorCode.ActivityRewardStateError
                         : ErrorCode.InvalidArgument,
                 )
@@ -198,7 +198,7 @@ export function registerActivities(on, tables, options = {}) {
             }
             entry.claims.push(row.id)
         }
-        if (event.type === 350) catalog.notifyOne(c, event)
+        if (event.type === 350 || event.type === 110) catalog.notifyOne(c, event)
         else publish(c)
         return { rewards, src: rewardSource(tables, 'activityReward') }
     }
