@@ -6,6 +6,8 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { Protocol } from '../src/protocol.js'
 import { ensureHome } from '../src/home.js'
+import { createRebornDoorRuntime } from '../src/reborn-door-runtime.js'
+import { validateWishlistSelections } from '../src/home-wishlist.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { cookingRecipe, cookingSelection, cookingOutcomes, qualityProductionRecipe } from '../src/cooking.js'
 import { productionJobOutput } from '../src/production-output.js'
@@ -124,6 +126,41 @@ test('all 55 current groups and 255 grade variants validate from fresh tables wi
     assert.throws(() => cookingRecipe(tables, 9000301), code(ErrorCode.CookConfFail))
 })
 
+test('6110, 10201 and 6185 share only the current definitions and never cache a user selection', () => {
+    const t = tables
+    let reads = 0,
+        lookups = 0
+    const source = t.get('products_multi_quality').map((row) => ({
+        ...row,
+        get productId() {
+            reads++
+            return row.productId
+        },
+    }))
+    const provider = {
+        get: (n) => (n === 'products_multi_quality' ? source : t.get(n)),
+        find: (n, id) => {
+            if (n === 'food_material_group') lookups++
+            return t.find(n, id)
+        },
+    }
+    assert.equal(qualityProductionRecipe(provider, 302001), false)
+    assert.equal(qualityProductionRecipe(provider, 9100201), true)
+    assert.equal(reads, source.length)
+    const product = t.find('products', 9100201)
+    assert.deepEqual(validateWishlistSelections(provider, product, [], true), [400101, 400301])
+    assert.equal(lookups, 2)
+    const recipe = cookingRecipe(provider, 1002)
+    assert.equal(cookingSelection(recipe, materials(recipe, [1, 2])).baseGrade, 1)
+    assert.deepEqual(validateWishlistSelections(provider, product, [400102, 400303], true), [400102, 400303])
+    assert.equal(cookingSelection(cookingRecipe(provider, 1002), materials(recipe, [3, 3])).baseGrade, 3)
+    assert.equal(qualityProductionRecipe(provider, 302001), false)
+    assert.equal(reads, source.length)
+    assert.equal(lookups, 2)
+    const separate = { get: (n) => (n === 'products_multi_quality' ? source.slice(0, 1) : t.get(n)) }
+    assert.equal(qualityProductionRecipe(separate, 9100201), false)
+    assert.equal(qualityProductionRecipe(provider, 9100201), true)
+})
 test('only calculating groups contribute quality; per-slot amount/order and complete materials are enforced', () => {
     const recipe = cookingRecipe(tables, 1006),
         selected = materials(recipe, [4, 1, 1])
@@ -391,8 +428,12 @@ test('current mill wheat-flour wire10201 spends grain, synchronizes its queue an
         session = {}
     let now = 1800000000,
         seq = 1
+    // Login also prepares the day's boss portals. Isolate only their random
+    // picks, keeping the no-draw assertion for the entire production path.
+    const doors = createRebornDoorRuntime(tables)
     const game = new Game(protocol, f.store, tables, {
         clock: () => now,
+        rebornDoorRuntime: { ...doors, project: (c) => doors.project({ ...c, randomInt: () => 0 }) },
         rng: () => assert.fail('integer flour grade never draws'),
     })
     const call = (name, data, who = session) => {

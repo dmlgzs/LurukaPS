@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { defaultProductionMaterialId, productionMaterialRows } from './production-materials.js'
 import { cookingMaterialRequirements } from './cooking.js'
+import { cookingProductIndex } from './cooking-output-catalogue.js'
 import { homeCondition } from './home-grid.js'
 import { TaskGraphs } from './tasks.js'
 import policy from '../configs/home-wishlist-identity-policy.json' with { type: 'json' }
@@ -73,27 +74,9 @@ function catalog(tables) {
         // empty placeholder. Retain existing saved rows but don't send them.
         if (!/^[1-9]\d*#[1-9]\d*(?:#|$)/.test(row.rewardId ?? '')) unavailable.add(row.id)
     }
-    const quality = new Map()
-    for (const row of tables.get('products_multi_quality')) {
-        valid(positive(row.id) && typeof row.productId === 'string', 'Wishlist cooking output directory is malformed')
-        for (const entry of row.productId.split('|')) {
-            const values = entry.split('#').map(Number)
-            valid(
-                values.length === 2 &&
-                    Number.isSafeInteger(values[0]) &&
-                    positive(values[1]) &&
-                    !quality.has(values[1]),
-                'Wishlist cooking output identity is ambiguous',
-            )
-            quality.set(values[1], row)
-        }
-    }
-    const result = {
-        products,
-        unavailable,
-        quality,
-        foodSlots: new Map(),
-    }
+    const { byProduct: quality, grouped } = cookingProductIndex(tables)
+    valid(grouped !== false, 'Wishlist cooking output directory is malformed')
+    const result = { products, unavailable, quality }
     catalogs.set(tables, result)
     return result
 }
@@ -148,12 +131,7 @@ export function validateWishlistSelections(tables, product, selects = [], resolv
         productionMaterialRows(tables, product, resolved, ErrorCode.ProductSelectMaterialFail)
         return resolved
     }
-    const cache = catalog(tables).foodSlots
-    let requirements = cache.get(quality)
-    if (!requirements) {
-        requirements = cookingMaterialRequirements(tables, quality)
-        cache.set(quality, requirements)
-    }
+    const requirements = cookingMaterialRequirements(tables, quality)
     // WishItem.RefreshMaterial picks the first includeItems dictionary key.
     const resolved = selections(requirements, selects, resolve, (slot) => slot.choices[0])
     ensure(

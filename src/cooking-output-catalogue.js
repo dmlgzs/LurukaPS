@@ -3,19 +3,65 @@ import { ensure } from './handlers/common.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 
-// The 1.0 Lua productsMultiQualityTpl maps configId -> grade/productId ->
-// products.rewardId's common item -> configId. It explicitly retires the old
-// productGroup/foodGroup API. This only classifies claimed output facts; it
-// does not implement the new material-quality selection or CookRequest rules.
+// Like TDProductsMultiQualityTable.EnsureProductIdCacheParsed, resolve
+// both directions once per table provider. Ordinary production must not
+// require the food catalogue or the material groups of unrelated recipes.
+const indexes = new WeakMap()
+export function cookingProductIndex(tables) {
+    const cached = indexes.get(tables)
+    if (cached) return cached
+    const recipes = new Map(),
+        byProduct = new Map()
+    let grouped
+    const source = tables.get('products_multi_quality')
+    ensure(Array.isArray(source), 'Cooking quality catalogue unavailable', ErrorCode.GameConfig)
+    for (const row of source) {
+        ensure(
+            positive(row?.id) && !recipes.has(row.id),
+            'Duplicate or invalid cooking quality row',
+            ErrorCode.GameConfig,
+        )
+        const text = row.productId,
+            current = typeof text === 'string'
+        grouped ??= current
+        ensure(
+            current === grouped && (current ? /^\d+#\d+(\|\d+#\d+)*$/.test(text) : positive(text)),
+            'Mixed or malformed cooking quality schemas',
+            ErrorCode.GameConfig,
+        )
+        const variants = current
+            ? text.split('|').map((pair) => pair.split('#').map(Number))
+            : [[row.productRarity, text]]
+        const grades = new Set()
+        for (const [grade, id] of variants) {
+            ensure(
+                Number.isSafeInteger(grade) &&
+                    grade >= 0 &&
+                    grade <= 0xffffffff &&
+                    !grades.has(grade) &&
+                    positive(id) &&
+                    !byProduct.has(id),
+                'Duplicate or invalid cooking quality variant',
+                ErrorCode.GameConfig,
+            )
+            grades.add(grade)
+            byProduct.set(id, row)
+        }
+        recipes.set(row.id, { row, variants })
+    }
+    const index = { recipes, byProduct, grouped }
+    indexes.set(tables, index)
+    return index
+}
+const outputs = new WeakMap()
 export function cookingOutputCatalogue(tables) {
-    const rows = tables.get('products_multi_quality')
-    ensure(Array.isArray(rows) && rows.length > 0, 'Cooking quality catalogue is empty', ErrorCode.GameConfig)
-    const grouped = rows.every((row) => typeof row?.productId === 'string'),
-        legacy = rows.every((row) => positive(row?.productId))
-    ensure(grouped || legacy, 'Mixed or malformed cooking quality schemas', ErrorCode.GameConfig)
+    const cached = outputs.get(tables)
+    if (cached) return cached
+    const { grouped, recipes } = cookingProductIndex(tables)
+    ensure(recipes.size > 0, 'Cooking quality catalogue is empty', ErrorCode.GameConfig)
+    const legacy = !grouped
     const foods = new Set(),
         legacyGroups = new Set(),
-        rowIds = new Set(),
         outputGroups = new Map(),
         nonCookingOutputs = new Set(),
         recipeOutputs = new Map()
@@ -32,38 +78,15 @@ export function cookingOutputCatalogue(tables) {
             )
             legacyGroups.add(row.id)
         }
-    for (const row of rows) {
-        ensure(
-            row && positive(row.id) && !rowIds.has(row.id),
-            'Duplicate or invalid cooking quality row',
-            ErrorCode.GameConfig,
-        )
-        rowIds.add(row.id)
-        let variants
-        if (grouped) {
+    for (const { row, variants } of recipes.values()) {
+        if (grouped)
             ensure(
-                typeof row.calculateNeedMaterial === 'string' &&
-                    typeof row.uncalculateNeedMaterial === 'string' &&
-                    /^\d+#\d+(\|\d+#\d+)*$/.test(row.productId),
+                typeof row.calculateNeedMaterial === 'string' && typeof row.uncalculateNeedMaterial === 'string',
                 'Malformed cooking recipe group',
                 ErrorCode.GameConfig,
             )
-            variants = row.productId.split('|').map((pair) => pair.split('#').map(Number))
-        } else variants = [[row.productRarity, row.productId]]
-        const grades = new Set(),
-            types = new Set()
-        for (const [grade, productId] of variants) {
-            ensure(
-                Number.isSafeInteger(grade) &&
-                    grade >= 0 &&
-                    grade <= 0xffffffff &&
-                    !grades.has(grade) &&
-                    positive(productId) &&
-                    !recipeOutputs.has(productId),
-                'Duplicate or invalid cooking quality variant',
-                ErrorCode.GameConfig,
-            )
-            grades.add(grade)
+        const types = new Set()
+        for (const [, productId] of variants) {
             const recipe = tables.find('products', productId),
                 reward = typeof recipe?.rewardId === 'string' && /^3#([1-9]\d*)#1$/.exec(recipe.rewardId),
                 outputId = reward ? Number(reward[1]) : null
@@ -97,7 +120,7 @@ export function cookingOutputCatalogue(tables) {
         if (recipe.type === 3 && !recipe.notReleased)
             ensure(recipeOutputs.has(recipe.id), 'Current cooking output is not classified', ErrorCode.GameConfig)
     ensure(outputGroups.size > 0, 'Cooking variety catalogue is empty', ErrorCode.GameConfig)
-    return {
+    const result = {
         schema: grouped ? 'recipe-groups' : 'legacy-output-rows',
         groupSource: grouped ? 'products_multi_quality.id' : 'products_multi_quality.productGroup',
         outputGroups,
@@ -105,4 +128,6 @@ export function cookingOutputCatalogue(tables) {
         recipeOutputs,
         groups: new Set(outputGroups.values()),
     }
+    outputs.set(tables, result)
+    return result
 }

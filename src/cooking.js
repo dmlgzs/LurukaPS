@@ -1,10 +1,10 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { cookingOutputCatalogue } from './cooking-output-catalogue.js'
+import { cookingOutputCatalogue, cookingProductIndex } from './cooking-output-catalogue.js'
 import { createHash } from 'node:crypto'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
-const catalogues = new WeakMap()
+const materialSlots = new WeakMap()
 
 export function cookingRequestReceipt(c, request) {
     if (!c.requestKey) return { repeated: false, commit() {} }
@@ -38,29 +38,20 @@ export function cookingRequestReceipt(c, request) {
         },
     }
 }
-function catalogue(tables) {
-    if (!catalogues.has(tables)) catalogues.set(tables, cookingOutputCatalogue(tables))
-    return catalogues.get(tables)
-}
 export function qualityProductionRecipe(tables, productId) {
-    return tables
-        .get('products_multi_quality')
-        .some((row) =>
-            typeof row.productId === 'string'
-                ? row.productId.split('|').some((pair) => Number(pair.split('#')[1]) === productId)
-                : row.productId === productId,
-        )
+    return cookingProductIndex(tables).byProduct.has(productId)
 }
 
 // 1.0 sends the products_multi_quality config ID, not the food/common-item ID.
 export function cookingRecipe(tables, id) {
-    const row = tables.find('products_multi_quality', id)
-    ensure(row, 'Unknown cooking recipe', ErrorCode.CookConfFail)
-    ensure(typeof row.productId === 'string', 'Unsupported cooking recipe schema', ErrorCode.GameConfig)
-    const outputs = catalogue(tables).recipeOutputs
+    const index = cookingProductIndex(tables)
+    const group = index.recipes.get(id)
+    ensure(group, 'Unknown cooking recipe', ErrorCode.CookConfFail)
+    ensure(index.grouped, 'Unsupported cooking recipe schema', ErrorCode.GameConfig)
+    const row = group.row
+    const outputs = cookingOutputCatalogue(tables).recipeOutputs
     const variants = new Map(
-        row.productId.split('|').map((pair) => {
-            const [grade, productId] = pair.split('#').map(Number)
+        group.variants.map(([grade, productId]) => {
             const product = tables.find('products', productId),
                 outputId = outputs.get(productId)
             ensure(
@@ -97,6 +88,9 @@ export function cookingRecipe(tables, id) {
 // Both the cooking request and wishlist follow GetAllNeedMaterial:
 // the quality-bearing slots come before the other ingredients.
 export function cookingMaterialRequirements(tables, row) {
+    let slots = materialSlots.get(tables)
+    if (!slots) materialSlots.set(tables, (slots = new WeakMap()))
+    if (slots.has(row)) return slots.get(row)
     const requirements = []
     for (const [field, calculate] of [
         ['calculateNeedMaterial', true],
@@ -138,6 +132,7 @@ export function cookingMaterialRequirements(tables, row) {
         }
     }
     ensure(requirements.length > 0 && requirements.length <= 4, 'Invalid cooking material slots', ErrorCode.GameConfig)
+    slots.set(row, requirements)
     return requirements
 }
 
