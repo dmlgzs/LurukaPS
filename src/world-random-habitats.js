@@ -102,8 +102,17 @@ function packs(tables, id) {
     cache.set(id, result)
     return result
 }
+// RandomEnemyGroupSync.RandomEnemyGroupId maps five clock periods to two masks.
+const periodMask = (period) => (period < 8 ? 1 : 2)
 function groupForPeriod(groups, period) {
-    return groups.find((row) => row.type === 0 || (row.type & (period < 8 ? 1 : 2)) !== 0)?.group_id ?? 0
+    const mask = periodMask(period)
+    return groups.find((row) => row.type === 0 || (row.type & mask) !== 0)?.group_id ?? 0
+}
+function sameSelection(group, previous, period) {
+    return (
+        periodMask(previous) === periodMask(period) ||
+        groupForPeriod(group.random_groups, period) === group.record_group_id
+    )
 }
 function checkGroups(tables, model, groups) {
     valid(Array.isArray(groups) && groups.length === model.length, 'Random habitat choices are incomplete')
@@ -415,13 +424,17 @@ export function refreshRandomHabitats(
             if (!conditions.has(model.common))
                 conditions.set(model.common, !model.common ? false : worldCondition(model.common, state, c.tables))
             const tag = conditions.get(model.common) && model.complete.length ? 'complete' : 'normal'
-            // A validated declaration already selects the right group for its
-            // period. Only a real transition needs lease or combat history.
-            const stable =
-                !rebuilding && old?.pool === tag && old.period === period && old.scene_epoch === runtime.scene_epoch
-            if (stable && verified.get(record) === model) continue
+            // world.weather holds the live clock. The habitat's period is the
+            // one that selected this group, not another clock to persist.
+            const samePool = !rebuilding && old?.pool === tag && old.scene_epoch === runtime.scene_epoch
+            if (
+                samePool &&
+                verified.get(record) === model &&
+                sameSelection(record.expand_data.random_battle_group, old.period, period)
+            )
+                continue
             const current = old ? managedRandomHabitat(c.tables, row.expandId, record) : null
-            if (stable && current) {
+            if (samePool && current && sameSelection(current.group, old.period, period)) {
                 if (trackedRows(objects) && Object.isFrozen(record)) verified.set(record, model)
                 continue
             }

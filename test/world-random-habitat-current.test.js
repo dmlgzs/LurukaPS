@@ -104,7 +104,15 @@ test('current random habitats declare real groups once, preserve unchanged death
             }
         })
         const deathGeneration = record(ordinaryId).claims.random_habitat.generation
+        const habitats = () =>
+            Object.entries(state().worldObjects).filter(
+                ([key, row]) => key.startsWith('100:') && row.claims?.random_habitat,
+            )
+        const morning = habitats()
+        assert(morning.length > 0)
         const noon = call('DayWeatherSync', { weather: 2 })
+        assert.equal(state().world.weather, 2)
+        assert.deepEqual(habitats(), morning)
         assert.equal(state().combat.entities[uid(ordinaryId)].hp, 0)
         assert.equal(record(ordinaryId).claims.random_habitat.generation, deathGeneration)
         assert.equal(
