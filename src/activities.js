@@ -4,7 +4,8 @@ import {
     currentFinishEvaluator,
 } from './finish-condition-service.js'
 import { ndayRule, readNday } from './nday-conditions.js'
-import { finishConditionLeaves, finishConditionHasKind } from './finish-condition-engine.js'
+import { finishConditionLeaves, finishConditionHasKind, sameFinishConditionLeaf } from './finish-condition-engine.js'
+import loginPolicy from '../configs/login-day-progress-policy.json' with { type: 'json' }
 import { KiboTourSystem } from './kibo-tours.js'
 import { createHash, randomInt } from 'node:crypto'
 import { configTime } from './shops.js'
@@ -40,6 +41,12 @@ import { activityLoginDayValue } from './activity-login-days.js'
 import { kiboSurveySnapshot } from './activity-kibo-survey.js'
 import { activitySubmissionSnapshot } from './activity-submit-items.js'
 
+function claimedAll(rows, receipts) {
+    if (!rows?.length || !Array.isArray(receipts) || receipts.length < rows.length) return false
+    const paid = new Set(receipts)
+    return rows.every((row) => paid.has(row.id))
+}
+
 export class ActivityCatalog {
     constructor(tables, { tourPolicy, cultRankReader, trialRandomInt = randomInt } = {}) {
         this.trialRandomInt = trialRandomInt
@@ -59,6 +66,19 @@ export class ActivityCatalog {
         for (const row of this.rewards) {
             if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
             this.rewardsByGroup.get(row.groupId).push(row)
+        }
+        // LOCAL 15102 is a server removal, not a client progress threshold.
+        const close = loginPolicy.rewardCardClose
+        this.receiptCards = new Map()
+        if (close?.afterAllRewards === 'next-main-entry-except-reconnect') {
+            for (const row of this.rows) {
+                const supported =
+                    row.type === 70
+                        ? close.sevenDay === 'all-targets-pages-and-totals'
+                        : close.ordinaryTypes.includes(row.type)
+                if (supported && sameFinishConditionLeaf(row.eventClosed, [15102, row.id]))
+                    this.receiptCards.set(row.id, row)
+            }
         }
         // 13123 belongs to a specific level. No activity scans on ordinary
         // combat reports, unrelated victories or replays below the best score.
@@ -381,6 +401,30 @@ export class ActivityCatalog {
             data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
         return { entry, data }
     }
+    // Only a normal entry can retire a card. Do not use completed-but-unpaid
+    // targets, the 35-target milestone, or a count of stale receipt IDs.
+    refreshRewardCards(state) {
+        const activities = readDraftField(state, 'activities')
+        if (!activities) return
+        for (const [id, row] of this.receiptCards) {
+            const entry = activities[id]
+            if (!entry) continue
+            const rewards = this.rewardsByGroup.get(id)
+            const closed =
+                row.type === 70
+                    ? claimedAll(this.tables.get('seven_day_target_reward'), entry.nday_totals) &&
+                      claimedAll(this.ndayModel(row).targets, entry.nday_claims) &&
+                      (!rewards?.length || claimedAll(rewards, entry.claims))
+                    : claimedAll(rewards, entry.claims)
+            if (closed === (entry.rewardCardClosed === true)) continue
+            const writable = editStatePath(state, ['activities', id])
+            if (closed) writable.rewardCardClosed = true
+            else delete writable.rewardCardClosed
+        }
+    }
+    rewardCardClosed(state, id) {
+        return this.receiptCards.has(id) && readDraftField(state, 'activities')?.[id]?.rewardCardClosed === true
+    }
     activityRow(state, row, now, rankFacts, freshEntry = false) {
         const facts = new Map()
         const { entry, data } = this.prepareEntry(state, row, now, facts)
@@ -413,6 +457,7 @@ export class ActivityCatalog {
         const rankFacts = this.rankFacts(
             context?.state === state && context.now === now ? context : { state, now, id: context?.id },
         )
+        if (context?.freshEntry) this.refreshRewardCards(state)
         state.activityDay = this.day(now)
         const confs = this.rows
                 .filter((row) => !this.guideIssues.has(row.id))
@@ -439,6 +484,10 @@ export class ActivityCatalog {
             // GameEventStore creates entries only from ActivitySync.confs.
             // Neither a current static row nor CommonTime creates the card.
             if (this.guideIssues.has(row.id)) continue
+            if (this.rewardCardClosed(state, row.id)) {
+                removed.push(row.id)
+                continue
+            }
             if (
                 !this.active(row, state, now, systemGate) &&
                 !(row.type === 80 && this.tours.hasRuns(state.activities?.[row.id]))
@@ -464,6 +513,7 @@ export class ActivityCatalog {
     // its config from login. Keep calendar rollover on the full path.
     notifyOne(c, row, forceExtras = false) {
         if (this.due(c.state, c.now)) return this.notify(c, true)
+        if (this.rewardCardClosed(c.state, row.id)) return
         const activity = this.activityRow(c.state, row, c.now, this.rankFacts(c))
         // Do not let a prior full snapshot suppress a later return to that state.
         delete c.state.activitySyncSignature
@@ -579,9 +629,9 @@ export class ActivityCatalog {
         this.sevenDayModel = { targets, byDay, members, tops, lastDay: Math.max(...days.values()) }
         return this.sevenDayModel
     }
-    nday(state, now, onChange) {
+    nday(state, now, onChange, { forClaim = false } = {}) {
         const row = this.rows.find((x) => x.type === 70)
-        if (!row || !this.active(row, state, now)) return null
+        if (!row || (!forClaim && this.rewardCardClosed(state, row.id)) || !this.active(row, state, now)) return null
         const activities = readDraftField(state, 'activities')
         const old = activities?.[row.id]
         const entry = {

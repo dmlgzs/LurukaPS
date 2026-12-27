@@ -230,7 +230,7 @@ export function registerActivities(on, tables, options = {}) {
         return { rewards: submitActivityItems(c, catalog, r, grant), src: rewardSource(tables, 'activityReward') }
     })
     on('GetNDayReward', (c, r) => {
-        const snapshot = catalog.nday(c.state, c.now)
+        const snapshot = catalog.nday(c.state, c.now, undefined, { forClaim: true })
         ensure(snapshot, 'Seven-day activity is locked', ErrorCode.ActivityNotOpen)
         const row = catalog.rows.find((x) => x.type === 70),
             entry = catalog.entry(c.state, row.id)
@@ -268,7 +268,7 @@ export function registerActivities(on, tables, options = {}) {
         // OnSocket_10772 updates the page and red dots directly. Reuse the
         // snapshot evaluated for admission unless a calendar refresh is due.
         if (catalog.due(c.state, c.now)) publish(c)
-        else {
+        else if (!catalog.rewardCardClosed(c.state, row.id)) {
             delete c.state.activitySyncSignature
             c.pushBefore('SCProtoNDayInfoSync', snapshot)
         }

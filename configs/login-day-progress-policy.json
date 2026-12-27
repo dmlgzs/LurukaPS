@@ -12,6 +12,13 @@
         "afterAllRewards": "next-main-entry-except-reconnect",
         "todo": "The observed login removes completed daily attendance. Verify final-claim timing with an official sample. Keep the current reward page alive through reconnect and daily reset."
     },
+    "rewardCardClose": {
+        "origin": "LOCAL",
+        "afterAllRewards": "next-main-entry-except-reconnect",
+        "ordinaryTypes": [2, 7, 131, 290, 350],
+        "sevenDay": "all-targets-pages-and-totals",
+        "todo": "Verify 15102 removal on official logins after the last claim. Keep claim receipts and recheck current reward IDs on each normal login."
+    },
     "limitedActivityProgress": {
         "condition": 16083,
         "window": "existing-activityWindow",
