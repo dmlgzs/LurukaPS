@@ -1,3 +1,4 @@
+import { growupEffects, growupStatus } from './growup-definition-index.js'
 import policy from '../configs/growup-reward-modifier-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -35,15 +36,13 @@ export function growupAttributeReward(tables, g, systemId, source, base) {
             'Cultivation reward status is damaged',
             ErrorCode.GameConfig,
         )
-        const definition = tables
-            .get('game_events_cul_status')
-            .find((s) => s.statusID === status.status_id && s.activityid === systemId)
+        const definition = growupStatus(tables, status.status_id, systemId)
         ensure(definition, 'Cultivation reward status configuration is missing', ErrorCode.GameConfig)
         for (const id of String(definition.effect ?? '')
             .split('|')
             .filter(Boolean)
             .map(Number)) {
-            const effect = tables.get('game_events_cul_effect').find((row) => row.Id === id)
+            const effect = growupEffects(tables).get(id)
             ensure(effect, 'Cultivation reward status effect is missing', ErrorCode.GameConfig)
             const counted = source === 2 && [57, 58].includes(effect.type)
             if (effect.type !== policy.sources[source] && !counted) continue
@@ -68,7 +67,7 @@ export function growupAttributeReward(tables, g, systemId, source, base) {
 }
 
 export function cultTrialAttributeChanges(tables, g, systemId, effectId) {
-    const effect = tables.get('game_events_cul_effect').find((row) => row.Id === effectId),
+    const effect = growupEffects(tables).get(effectId),
         config = tables.get('game_events_cul').find((row) => row.Id === systemId),
         seen = new Set()
     ensure(

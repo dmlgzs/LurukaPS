@@ -1,3 +1,4 @@
+import { growupEffects } from './growup-definition-index.js'
 import { compileFinishCondition, evaluateFinishCondition } from './finish-condition-engine.js'
 import { normalizeGrowupCondition } from './growup-conditions.js'
 import fs from 'node:fs'
@@ -80,7 +81,7 @@ export function permanentModel(system, id) {
             bond = {},
             initialEffectIds = []
         for (const effectId of list(row.effect)) {
-            const effect = system.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
+            const effect = growupEffects(system.tables).get(effectId)
             fail(effect, 'Missing permanent cultivation effect')
             ensure(
                 [1, 3, 10, 13, 32, 53].includes(effect.type),

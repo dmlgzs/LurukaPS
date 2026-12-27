@@ -1,3 +1,4 @@
+import { growupStatus } from './growup-definition-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -51,7 +52,7 @@ export function grantGrowupStatus(g, source, entry) {
 
 function managedCharge(tables, status, systemId, ledger) {
     if (!ledger?.status_ids.includes(status.status_id)) return null
-    const source = tables.get('game_events_cul_status').find((row) => row.statusID === status.status_id)
+    const source = growupStatus(tables, status.status_id)
     ensure(
         source?.activityid === systemId &&
             uint(source.charge) &&

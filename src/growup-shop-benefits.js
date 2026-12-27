@@ -1,3 +1,4 @@
+import { growupStatus } from './growup-definition-index.js'
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import mapping from '../configs/growup-shop-effects-local.json' with { type: 'json' }
@@ -110,9 +111,7 @@ export function applyGrowupShopBenefits(system, entry, id, commands, randomInt) 
                 target.attr_value = Math.min(system.config(id).maxAttr, target.attr_value + amount)
             }
         } else if (command.kind === 'status') {
-            const row = system.tables
-                .get('game_events_cul_status')
-                .find((row) => row.activityid === id && row.statusID === command.id)
+            const row = growupStatus(system.tables, command.id, id)
             ensure(row, 'Cultivation shop status is unavailable', ErrorCode.GameConfig)
             grantGrowupStatus(g, row, entry)
         } else if (command.kind === 'train-experience')

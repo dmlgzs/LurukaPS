@@ -4,6 +4,8 @@ import { advanceGrowupStatusCounts, growupCountModifier } from './growup-status-
 import { offerGrowupEvent } from './growup-event-offer.js'
 import {
     growupDefinitions,
+    growupEffects,
+    growupStatus,
     growupStarting,
     growupStaminaLimit,
     growupActiveEffects,
@@ -369,9 +371,7 @@ export class GrowupSystem {
                     if (!g.unlock_events.includes(eventId)) g.unlock_events.push(eventId)
             } else if (row.type === 10) {
                 for (const statusId of ids(row.param)) {
-                    const status = this.tables
-                        .get('game_events_cul_status')
-                        .find((x) => x.statusID === statusId && x.activityid === id)
+                    const status = growupStatus(this.tables, statusId, id)
                     ensure(status, 'Unknown cultivation status', ErrorCode.GameConfig)
                     grantGrowupStatus(g, status, this.permanentEntries.get(g))
                 }
@@ -759,10 +759,10 @@ export class GrowupSystem {
         }
         const statusModifiers = new Map(g.growup_train_attr.map((x) => [x.attr_id, 10000]))
         for (const status of g.growup_status) {
-            const source = this.tables.get('game_events_cul_status').find((x) => x.statusID === status.status_id)
+            const source = growupStatus(this.tables, status.status_id, id)
             ensure(source, 'Unknown cultivation status', ErrorCode.GameConfig)
             for (const effectId of ids(source.effect)) {
-                const effect = this.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
+                const effect = growupEffects(this.tables).get(effectId)
                 ensure(effect, 'Cultivation status training effect missing', ErrorCode.GameConfig)
                 if (effect.type === 15)
                     for (const [attr, bonus] of pairs(effect.param))
@@ -1017,15 +1017,13 @@ export class GrowupSystem {
             // each active status contributes only a positive aggregate bonus.
             let traitBonus = 0
             for (const status of g.growup_status) {
-                const definition = this.tables
-                    .get('game_events_cul_status')
-                    .find((x) => x.statusID === status.status_id && x.activityid === id)
+                const definition = growupStatus(this.tables, status.status_id, id)
                 ensure(definition, 'Cultivation check status is unavailable', ErrorCode.GameConfig)
                 if (definition.charge ? status.cur_enable_time >= definition.charge : status.cur_duration_time <= 0)
                     continue
                 let bonus = 0
                 for (const effectId of ids(definition.effect)) {
-                    const effect = this.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
+                    const effect = growupEffects(this.tables).get(effectId)
                     ensure(effect, 'Cultivation check effect is unavailable', ErrorCode.GameConfig)
                     if (![16, 17, 61].includes(effect.type)) continue
                     const value = Number(String(effect.param).split('|')[0].split('#')[0])

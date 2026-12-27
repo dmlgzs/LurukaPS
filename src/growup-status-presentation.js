@@ -1,11 +1,11 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { growupStaminaLimit } from './growup-definition-index.js'
+import { growupStaminaLimit, growupStatus } from './growup-definition-index.js'
 import { growupEventPresentation } from './growup-event-presentation.js'
 
 function statusPresentation(tables, statuses = []) {
     return statuses.map((status) => {
-        const source = tables.get('game_events_cul_status').find((row) => row.statusID === status.status_id)
+        const source = growupStatus(tables, status.status_id)
         if (!source || source.duration <= 0 || source.duration >= 999) return { ...status }
         ensure(
             Number.isSafeInteger(status.cur_duration_time) &&
