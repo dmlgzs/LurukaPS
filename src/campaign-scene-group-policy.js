@@ -1,6 +1,5 @@
 import { campaignStageSatisfied, campaignFriendlyGroupAvailable } from './campaign-stage-plan.js'
 import { storyCampaignStagePlan } from './table-wave-campaign.js'
-import { combatEntityStates } from './combat-enemy-lifecycle.js'
 
 export function campaignUsesLegacySceneWaves(run) {
     return !run.task_ids?.length && !run.stage_conditions
@@ -21,18 +20,19 @@ export function campaignSceneGroupPhase(tables, state, run, row, record, waves) 
     if (!run.stage_conditions) return 'task-scene'
     const plan = storyCampaignStagePlan(tables, run),
         phase = plan.findIndex((stage) => stage.some((entry) => entry.id === row.id))
-    const view = { ...state, combat: { ...state.combat, entities: combatEntityStates(state.combat) } }
+    // Keep lazy player fields closed. The stage check resolves each slot
+    // against the current activation, including its accepted terminal.
     if (phase >= 0) {
         const active = phase === (run.stage_index ?? 0),
             finished = phase < (run.stage_index ?? 0)
-        const complete = finished || (active && campaignStageSatisfied(tables, view, [row]))
+        const complete = finished || (active && campaignStageSatisfied(tables, state, [row]))
         record.active =
             active &&
             !complete &&
             (!run.victory_stage_count ||
-                row.id === plan[phase].find((entry) => !campaignStageSatisfied(tables, view, [entry]))?.id)
+                row.id === plan[phase].find((entry) => !campaignStageSatisfied(tables, state, [entry]))?.id)
         record.complete = complete
         record.state_data = { ...record.state_data, step: complete ? 1 : 0, complete }
-    } else if (campaignFriendlyGroupAvailable(tables, view, row) && !record.complete) record.active = true
+    } else if (campaignFriendlyGroupAvailable(tables, state, row) && !record.complete) record.active = true
     return `condition-stage:${phase}`
 }

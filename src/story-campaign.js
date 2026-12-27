@@ -5,7 +5,7 @@ import { currentTaskChainFinished } from './task-chain-completion.js'
 import { storyCampaignStorySatisfied } from './story-campaign-story-receipts.js'
 import { storyWaveElapsed } from './story-wave-timeout.js'
 import { localPlayableCampaignRoute, localCampaignSatisfied } from './campaign-playable-route.js'
-import { combatEntityStates } from './combat-enemy-lifecycle.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { campaignSceneGroupPhase } from './campaign-scene-group-policy.js'
 import { currentCampaignStageRoute } from './current-campaign-stage-route.js'
@@ -419,12 +419,11 @@ export function ensureStoryCampaignScene(tables, state, now) {
         // outside that queue; a new run still resets objects normally.
         record.time = run.start_time
         record.next_time = 0
-        const states = combatEntityStates(battle)
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString()
             const definition = enemyDefinition(tables, state, uid)
             ensure(definition, 'Campaign enemy attributes unavailable', ErrorCode.NoEnemyConf)
-            const entity = (battle.entities[uid] = states[uid] ?? {
+            const entity = (battle.entities[uid] = combatEntityView(battle, uid) ?? {
                 uuid: uid,
                 ...definition,
                 hp: definition.max_hp,
@@ -447,9 +446,8 @@ export function ensureStoryCampaignScene(tables, state, now) {
             ...(record.expand_data ?? {}),
             battle_group: {
                 monsters,
-                // CBT3 EnemyGroupSync parses these as VisibleEnemies, not the
-                // full configured roster. Never advertise dead/captured slots again.
-                world_indexes: visibleEnemySlots(monsters, combatEntityStates(battle)),
+                // The loop above already resolved all members of this group.
+                world_indexes: visibleEnemySlots(monsters, battle.entities),
             },
         }
     }
@@ -486,7 +484,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
                 record.state_data = { ...record.state_data, step: complete ? 1 : 0, complete }
                 if (record.expand_data?.battle_group)
                     record.expand_data.battle_group.monsters = record.expand_data.battle_group.monsters.map(
-                        (monster) => ({ ...monster, hp: combatEntityStates(battle)[monster.uid]?.hp ?? monster.hp }),
+                        (monster) => ({ ...monster, hp: combatEntityView(battle, monster.uid)?.hp ?? monster.hp }),
                     )
             }
         }

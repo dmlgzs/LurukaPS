@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { worldView } from './world-object-draft.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 
 // Key on the actual scene table, never on a player, instance or map ID alone.
 // Only the static rows and packed slot identities are shared between reports.
@@ -87,7 +88,7 @@ export function campaignStageSatisfied(tables, state, rows) {
             return (
                 packs.length > 0 &&
                 packs.every(({ pack, uuid }) => {
-                    const e = state.combat?.entities[uuid]
+                    const e = combatEntityView(state.combat, uuid)
                     return e?.hp === 0 && e.alive_state === 1 && !e.captured && e.pack_id === pack
                 })
             )
