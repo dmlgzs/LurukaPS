@@ -108,10 +108,20 @@ export function exchangeOrderWindow(tables, now) {
     ensure(windows.length === 1, 'Exchange order schedule is missing or ambiguous', ErrorCode.HomeOrderConfInvalid)
     return windows[0]
 }
+// The current 553 orders share four unlock expressions. Evaluate each once
+// per selection, preserving the table order and never caching player state.
+function orderFilter(state, exclude) {
+    const decisions = new Map()
+    return (row) => {
+        if (exclude.has(row.orderID)) return false
+        const key = row.orderUnlock
+        if (!decisions.has(key)) decisions.set(key, exchangeOrderUnlocked(key, state))
+        return decisions.get(key)
+    }
+}
 export function orderCandidates(tables, state, level, exclude = new Set()) {
-    return exchangeOrderCatalogue(tables).orders.filter(
-        (row) => row.orderLevel === level && !exclude.has(row.orderID) && exchangeOrderUnlocked(row.orderUnlock, state),
-    )
+    const eligible = orderFilter(state, exclude)
+    return exchangeOrderCatalogue(tables).orders.filter((row) => row.orderLevel === level && eligible(row))
 }
 export function exchangeOrderUnlocked(text, state) {
     const match = /^2004#(\d+)\|2004#(\d+)$/.exec(String(text))
@@ -128,7 +138,8 @@ export function exchangeOrderUnlocked(text, state) {
         'Invalid exchange order level bounds',
         ErrorCode.HomeOrderConfInvalid,
     )
-    return state.player.basic_info.lv >= lower && state.player.basic_info.lv <= upper
+    const level = state.player.basic_info.lv
+    return level >= lower && level <= upper
 }
 function rememberOrderSequence(exchange, slots) {
     let next = exchange.nextOrderGuid === undefined ? 1 : exchange.nextOrderGuid
@@ -192,15 +203,15 @@ function offer(exchange, row, level) {
 // years offline. Reuse the configured tier mix for the LOCAL initial fill.
 function refill(c, config, window, slots, initial, days) {
     if (!days || slots.length >= config.limit) return
-    const used = new Set(slots.map((s) => s.order_id)),
+    const eligible = orderFilter(c.state, new Set(slots.map((s) => s.order_id)).add(config.first)),
         pools = new Map()
     for (const row of config.orders) {
-        if (used.has(row.orderID) || row.orderID === config.first || !exchangeOrderUnlocked(row.orderUnlock, c.state))
-            continue
+        if (!eligible(row)) continue
         if (!pools.has(row.orderLevel)) pools.set(row.orderLevel, [])
         pools.get(row.orderLevel).push(row)
     }
-    const rng = c.randomInt ?? randomInt
+    const rng = c.randomInt ?? randomInt,
+        offeredLevel = c.state.player.basic_info.lv
     for (let i = days - 1; i >= 0 && slots.length < config.limit; i--) {
         const daily = initial || i === 0 ? window : exchangeOrderWindow(c.tables, window.start - i * 86400)
         const before = slots.length
@@ -209,7 +220,7 @@ function refill(c, config, window, slots, initial, days) {
             const pool = pools.get(tier)
             if (!pool?.length) continue
             const index = rng(0, pool.length)
-            slots.push(offer(c.state.homeExchange, pool[index], c.state.player.basic_info.lv))
+            slots.push(offer(c.state.homeExchange, pool[index], offeredLevel))
             pool[index] = pool.at(-1)
             pool.pop()
         }
