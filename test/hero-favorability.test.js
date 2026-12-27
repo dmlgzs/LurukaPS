@@ -58,6 +58,33 @@ test('personal favor helper uses all 21 current qualified heroes and every real 
             assert.deepEqual(s.player.attr_infos.attrs, [{ attr_id: 4, attr_val: '2850' }])
         }
 })
+test('favor rewards reuse validated table rows while observing current receipts and replaced sources', () => {
+    const sources = {}
+    let reads = 0
+    for (const key of ['hero', 'hero_favorability_exp', 'hero_favorability_info'])
+        sources[key] = new Proxy(tables.get(key), {
+            get(rows, id, receiver) {
+                if (typeof id === 'string' && /^\d+$/.test(id)) reads++
+                return Reflect.get(rows, id, receiver)
+            },
+        })
+    const provider = data(sources),
+        s = state()
+    const first = grantHeroFavorability(provider, s, id, 2000)
+    assert.equal(first.level, 2)
+    assert.deepEqual(first.unlockedRewardIds, [10100302])
+    assert(reads > 0)
+    reads = 0
+    assert.equal(grantHeroFavorability(provider, s, id, 5).exp, 5)
+    assert.equal(reads, 0)
+    actor(s).store_favor_rewards = [10100304]
+    assert.throws(() => grantHeroFavorability(provider, s, id, 1), { code: ErrorCode.GameConfig })
+    actor(s).store_favor_rewards = []
+    sources.hero_favorability_info = tables.get('hero_favorability_info').filter((row) => row.id !== 10100304)
+    assert.throws(() => grantHeroFavorability(provider, s, id, 1), { code: ErrorCode.HeroFavorConfNone })
+    assert.equal(actor(s).favorability_exp, 5)
+})
+
 test('personal favor plans are pure and applying changes only the explicitly selected owned hero', () => {
     const s = state(),
         other = { guid: '2', conf_id: 101007, trail: false, favorability_lv: 1, favorability_exp: 0 }

@@ -5,26 +5,29 @@ import { ensure } from './handlers/common.js'
 // 10006 module 0 captures use the same flat bonuses, separate from pet favor.
 const catalogs = new WeakMap()
 const empty = Object.freeze([])
-export function heroFavorAttributes(tables, heroId, level) {
-    if (!level) return empty
+export function heroFavorRows(tables, heroId) {
     const rows = tables.get('hero_favorability_info')
     let catalog = catalogs.get(rows)
     if (!catalog) {
+        ensure(Array.isArray(rows), 'Malformed hero favorability reward table', ErrorCode.GameConfig)
         catalog = new Map()
         for (const row of rows) {
-            if (!row.levelUpAttribute) continue
+            ensure(row && typeof row === 'object', 'Malformed hero favorability reward table', ErrorCode.GameConfig)
             if (!catalog.has(row.heroId)) catalog.set(row.heroId, [])
             catalog.get(row.heroId).push(row)
         }
-        for (const group of catalog.values()) group.sort((a, b) => a.favorabilityLevel - b.favorabilityLevel)
+        for (const group of catalog.values())
+            Object.freeze(group.sort((a, b) => a.favorabilityLevel - b.favorabilityLevel))
         catalogs.set(rows, catalog)
     }
-    const group = catalog.get(heroId)
-    if (!group) return empty
+    return catalog.get(heroId) ?? empty
+}
+export function heroFavorAttributes(tables, heroId, level) {
+    if (!level) return empty
     let result = empty
-    for (const row of group) {
+    for (const row of heroFavorRows(tables, heroId)) {
         if (row.favorabilityLevel > level) break
-        result = cumulative(row, result)
+        if (row.levelUpAttribute) result = cumulative(row, result)
     }
     return result
 }

@@ -1,13 +1,20 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { temporaryHeroes } from './trial-actors.js'
+import { heroFavorDefinition } from './hero-favor-ownership.js'
+import { heroFavorRows } from './hero-favor-attributes.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
 const guid = (value) => typeof value === 'string' && /^[1-9][0-9]*$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
 
-function configuration(tables, heroId) {
+// Validate table data once per source, never cache ownership, daily
+// balances, pending claims or a recipient's current favor level.
+const curves = new WeakMap()
+function curve(tables) {
     const rows = tables.get('hero_favorability_exp')
+    const saved = curves.get(rows)
+    if (saved) return saved
     ensure(
         Array.isArray(rows) && rows.length > 0,
         'Hero favorability curve is unavailable',
@@ -41,15 +48,18 @@ function configuration(tables, heroId) {
         total += required
         ensure(uint(total), 'Hero favorability curve exceeds wire limits', ErrorCode.GameConfig)
     }
+    const result = { levels, maximum, definitions: new WeakMap() }
+    curves.set(rows, result)
+    return result
+}
+function configuration(tables, heroId) {
+    const { levels, maximum, definitions } = curve(tables)
+    const rows = heroFavorRows(tables, heroId)
+    const saved = definitions.get(rows)
+    if (saved) return saved
     const info = new Map(),
-        ids = new Set(),
-        infoRows = tables.get('hero_favorability_info')
-    ensure(
-        Array.isArray(infoRows) && infoRows.every((row) => row && typeof row === 'object'),
-        'Malformed hero favorability reward table',
-        ErrorCode.GameConfig,
-    )
-    for (const row of infoRows.filter((row) => row.heroId === heroId)) {
+        ids = new Map()
+    for (const row of rows) {
         ensure(
             positive(row.id) &&
                 positive(row.favorabilityLevel) &&
@@ -64,10 +74,12 @@ function configuration(tables, heroId) {
             ErrorCode.GameConfig,
         )
         info.set(row.favorabilityLevel, row)
-        ids.add(row.id)
+        ids.set(row.id, row)
     }
     ensure(info.size === maximum, 'Hero favorability rewards have missing levels', ErrorCode.HeroFavorConfNone)
-    return { levels, maximum, info }
+    const result = { levels, maximum, info, ids }
+    definitions.set(rows, result)
+    return result
 }
 
 // The caller selects one recipient explicitly. This helper never selects the
@@ -93,21 +105,10 @@ export function heroFavorabilityPlan(tables, state, heroGuid, amount) {
         'Temporary hero cannot receive permanent favorability',
         ErrorCode.HeroFavorExpLocked,
     )
-    const heroRows = tables.get('hero')
-    ensure(
-        Array.isArray(heroRows) && heroRows.every((row) => row && typeof row === 'object'),
-        'Malformed hero qualification table',
-        ErrorCode.GameConfig,
-    )
-    const heroes = heroRows.filter((row) => row.id === actor.conf_id)
-    ensure(heroes.length > 0, 'Hero favorability qualification is unavailable', ErrorCode.HeroFavorConfNone)
-    ensure(
-        heroes.length === 1 && [0, 1].includes(heroes[0].favor),
-        'Malformed hero favorability qualification',
-        ErrorCode.GameConfig,
-    )
-    ensure(heroes[0].favor === 1, 'Hero favorability is not unlocked', ErrorCode.HeroFavorExpLocked)
-    const { levels, maximum, info } = configuration(tables, actor.conf_id)
+    const hero = heroFavorDefinition(tables, actor.conf_id)
+    ensure(hero, 'Hero favorability qualification is unavailable', ErrorCode.HeroFavorConfNone)
+    ensure(hero.favor === 1, 'Hero favorability is not unlocked', ErrorCode.HeroFavorExpLocked)
+    const { levels, maximum, info, ids } = configuration(tables, actor.conf_id)
     // Optional HeroItemInfo fields use protobuf zero defaults. Curve
     // structure remains mandatory and is never synthesized.
     const beforeLevel = actor.favorability_lv === undefined ? 0 : actor.favorability_lv,
@@ -129,7 +130,7 @@ export function heroFavorabilityPlan(tables, state, heroGuid, amount) {
         ErrorCode.GameConfig,
     )
     for (const id of pending) {
-        const row = [...info.values()].find((row) => row.id === id)
+        const row = ids.get(id)
         ensure(
             row && row.favorabilityLevel <= beforeLevel && row.reward.length > 0,
             'Hero favorability reward receipt does not match its owner or level',
