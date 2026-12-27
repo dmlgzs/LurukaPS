@@ -2,6 +2,7 @@ import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { invalidateMedicineContext } from './medicine-state.js'
 import { clearSceneMount } from './mounts.js'
 import { requestStateWrite } from './request-writes.js'
+import { retirePlayerTransform } from './player-transform-state.js'
 // Only server-authorized map changes can open this movement allowance.
 // Readiness acknowledgments or a valid destination move close it; old reports
 // are discarded, never applied to the destination or echoed to the client.
@@ -12,7 +13,7 @@ export function beginSceneTransition(state, previousMapId, now, command) {
     // Never recreate the destination player from the previous scene's ride.
     invalidateMedicineContext(state, 'scene-transition', now)
     clearSceneMount(state, previousMapId)
-    delete world.transform
+    retirePlayerTransform(state)
     world.scene_transition = { from_map_id: previousMapId, to_map_id: world.map_id, command, started_at: now }
     world.client_loaded = false
     delete world.loaded_at

@@ -3,18 +3,7 @@ import { activeFormationManager, temporaryHeroes } from '../trial-actors.js'
 import { combatState } from '../combat-state.js'
 import { clearSceneMount } from '../mounts.js'
 import { playerTransformMode, playerTransformMaxHp } from '../player-transform-vitals.js'
-
-function retire(state) {
-    const old = state.world.transform
-    if (!old) return
-    const battle = state.combat
-    if (battle) {
-        delete battle.skills[old.guid]
-        if (battle.entities[old.guid])
-            battle.entities[old.guid] = { ...battle.entities[old.guid], hp: 0, alive_state: 1 }
-    }
-    delete state.world.transform
-}
+import { retirePlayerTransform } from '../player-transform-state.js'
 
 export function registerTransform(on, tables, store) {
     on('TransformStart', (c, r) => {
@@ -36,7 +25,7 @@ export function registerTransform(on, tables, store) {
             transform.owner_id !== hero.guid ||
             transform.mode_key !== mode.key
         ) {
-            retire(c.state)
+            retirePlayerTransform(c.state)
             const sequence = store.nextSequence('transform-actor')
             ensure(sequence < 0x400000, 'Transform identity exhausted')
             // Local compatibility namespace, distinct from automatic summons
@@ -88,7 +77,7 @@ export function registerTransform(on, tables, store) {
         return {}
     })
     on('TransformEnd', (c) => {
-        retire(c.state)
+        retirePlayerTransform(c.state)
         c.pushBefore('CSProtoTransformSync', { cur_tran_id: 0 })
         return {}
     })

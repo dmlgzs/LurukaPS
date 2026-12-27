@@ -9,7 +9,10 @@ function resolvePlayerDamageSource(state, source, owned) {
     while (id !== '0' && !seen.has(id) && seen.size < 16) {
         seen.add(id)
         if (owned(id)) return true
-        id = String(state.combat?.summons?.[id]?.owner_id ?? state.combat?.entities?.[id]?.owner_id ?? '0')
+        const entity = state.combat?.entities?.[id]
+        // Old saves may retain the owner link after the form has ended.
+        if (entity?.transformed && state.world?.transform?.guid !== id) return false
+        id = String(state.combat?.summons?.[id]?.owner_id ?? entity?.owner_id ?? '0')
     }
     return false
 }

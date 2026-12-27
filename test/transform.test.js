@@ -41,9 +41,31 @@ test('logged transform310095 syncs before ACK, supports skills and restores the 
         assert.equal(store.load(session.id).state.world.transform.guid, guid)
         call('SkillStart', { unit_id: guid, skill: { skill_id: 31009502 }, op_time: '0' })
         call('SkillStop', { unit_id: guid, skill_id: '31009502', op_time: '0' })
+        const beforeEnd = store.load(session.id).state
+        const packet = game.packet
+        try {
+            game.packet = function (name, ...args) {
+                if (name === 'CSProtoTransformSync') throw Error('end-transform-encode')
+                return packet.call(this, name, ...args)
+            }
+            assert.throws(() => call('TransformEnd'), /end-transform-encode/)
+        } finally {
+            game.packet = packet
+        }
+        assert.deepEqual(store.load(session.id).state, beforeEnd)
         const ended = call('TransformEnd')
         assert.equal(p.decode('CSTransformSync', ended[0].payload).cur_tran_id, 0)
-        assert.equal(store.load(session.id).state.world.transform, undefined)
+        const retired = store.load(session.id).state
+        assert.equal(retired.world.transform, undefined)
+        assert.equal(isPlayerDamageSource(retired, guid), false, 'ended transform must not own damage')
+        assert.equal(retired.combat.entities[guid], undefined)
+        const legacy = structuredClone(retired)
+        legacy.combat.entities[guid] = {
+            uuid: guid,
+            transformed: true,
+            owner_id: formation.find((m) => m.type === 1).groups[0].control,
+        }
+        assert.equal(isPlayerDamageSource(legacy, guid), false)
         assert.deepEqual(store.load(session.id).state.player.group_mgrs, formation)
         call('TransformEnd')
         assert.throws(() => call('TransformStart', { tran_id: 4294967295 }), /Invalid transform enemy/)
@@ -51,16 +73,28 @@ test('logged transform310095 syncs before ACK, supports skills and restores the 
         call('TransformStart', { tran_id: other.id })
         assert.equal(store.load(session.id).state.world.transform.config_id, other.id)
         const state = store.load(session.id).state
-        const transitioned = structuredClone(state)
+        const otherGuid = state.world.transform.guid
+        const skillId = Number(other.skillList.split('|')[0].split('#')[1])
+        call('SkillStart', { unit_id: otherGuid, skill: { skill_id: skillId }, op_time: '0' })
+        assert(store.load(session.id).state.combat.skills[otherGuid])
+        const transitioned = structuredClone(store.load(session.id).state)
         transitioned.world.map_id = state.world.map_id + 1
         beginSceneTransition(transitioned, state.world.map_id, 1800000000, 256)
         assert.equal(transitioned.world.transform, undefined)
+        assert.equal(transitioned.combat.entities[otherGuid], undefined)
+        assert.equal(transitioned.combat.skills[otherGuid], undefined)
+        assert.equal(isPlayerDamageSource(transitioned, otherGuid), false)
+        assert.equal(isPlayerDamageSource(state, otherGuid), true)
         const login = p.byName.get('CSProtoEnterGame')
         game.dispatch(
             {},
             { id: login.id, seq: 1, payload: p.encode(login.req, { open_id: 'transform-test', reconnect: true }) },
         )
-        assert.equal(store.load(session.id).state.world.transform, undefined)
+        const loggedIn = store.load(session.id).state
+        assert.equal(loggedIn.world.transform, undefined)
+        assert.equal(loggedIn.combat?.entities?.[otherGuid], undefined)
+        assert.equal(loggedIn.combat?.skills?.[otherGuid], undefined)
+        assert.equal(isPlayerDamageSource(loggedIn, otherGuid), false)
     } finally {
         store.close()
     }

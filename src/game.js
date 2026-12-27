@@ -360,6 +360,7 @@ import { requestWatch } from './request-watch.js'
 import { wholeRequests } from './whole-requests.js'
 import { monsterSceneChangeUpdates } from './monster-scene-change.js'
 import { registerTransform } from './handlers/transform.js'
+import { retirePlayerTransform } from './player-transform-state.js'
 import { registerWorldCombat } from './handlers/world-combat.js'
 import { registerWorldSearch } from './handlers/world-search.js'
 import { trackPet } from './pet-tracking.js'
@@ -1708,7 +1709,7 @@ export class Game {
                 reconcileDuelAreaLevels(this.tables, state)
                 unlockAutomaticTasks(this.tables, state, now)
                 repairMainTaskTrace(this.tables, state)
-                delete state.world.transform
+                retirePlayerTransform(state)
                 if (state.combat?.npcDuel) {
                     state.combat.npcDuel.entities_sent = false
                     delete state.kiboDuelLoadingCompleteAt
