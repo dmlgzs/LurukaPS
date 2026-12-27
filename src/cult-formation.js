@@ -11,6 +11,7 @@ import { cultArchiveLoadout } from './cult-archive-trial.js'
 import { trialSoulEssence, trialOrnaments, trialRuneIds } from './trial-equipment.js'
 import { rememberCultActivityAttrReset } from './cult-activity-attributes.js'
 import { growupSkillNodes } from './growup-skills.js'
+import trialPolicy from '../configs/trial-equipment-policy.json' with { type: 'json' }
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
 const savedGroup = (state) => state.player.group_mgrs.find((manager) => manager.type === 8)
 const list = (value) =>
@@ -166,6 +167,26 @@ export function createCultRoster(tables, catalog, state, accountId, run) {
     })
     return { heroes, pets }
 }
+// Only call on a freshly constructed roster or the private copy adopted
+// for a new fight. Both 5988 and 10006 consume these same persisted slots.
+export function chooseCultPetSlots(catalog, pets, previous) {
+    if (trialPolicy.cultivationPetActiveOrder !== 'local-equal-on-preview-and-entry') return
+    for (const pet of pets) {
+        // Preserve template row order even when the adopted preview already
+        // has swapped slot labels. Draw the new assignment independently.
+        const active = pet.inherent_skills.filter((skill) => skill.skill_slot === 1 || skill.skill_slot === 2)
+        if (active.length !== 2) continue
+        const [first, second] = active
+        if (first.skill_slot === second.skill_slot || first.skill_id === second.skill_id) continue
+        // A grade-only refresh of the same preview must not reroll a pet.
+        const prior = previous
+            ?.find((p) => p.guid === pet.guid)
+            ?.inherent_skills.find((skill) => skill.skill_slot === 1)
+        const swap = prior ? prior.skill_id === second.skill_id : catalog.trialRandomInt(2) === 1
+        first.skill_slot = swap ? 2 : 1
+        second.skill_slot = swap ? 1 : 2
+    }
+}
 export function ensureCultFormation(tables, catalog, state, accountId) {
     const run = state.cultTrial
     if (!run || state.world.map_id !== run.map_id) return false
@@ -201,6 +222,7 @@ export function ensureCultFormation(tables, catalog, state, accountId) {
     const { heroes, pets } = adopt
         ? { heroes: structuredClone(prepared.heroes), pets: structuredClone(prepared.pets) }
         : createCultRoster(tables, catalog, state, accountId, run)
+    chooseCultPetSlots(catalog, pets)
     if (adopt) {
         invalidateMedicineContext(state, 'cult-roster-install')
         run.previous_cult_manager = structuredClone(prepared.previous_manager)

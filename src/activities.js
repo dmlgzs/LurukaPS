@@ -6,7 +6,7 @@ import {
 import { ndayRule, readNday } from './nday-conditions.js'
 import { finishConditionLeaves, finishConditionHasKind } from './finish-condition-engine.js'
 import { KiboTourSystem } from './kibo-tours.js'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { configTime } from './shops.js'
 import { TaskGraphs, nodeConditions, asList, acceptTask, taskUnlocked } from './tasks.js'
 import { ensure } from './handlers/common.js'
@@ -35,7 +35,8 @@ import { kiboSurveySnapshot } from './activity-kibo-survey.js'
 import { activitySubmissionSnapshot } from './activity-submit-items.js'
 
 export class ActivityCatalog {
-    constructor(tables, { tourPolicy, cultRankReader } = {}) {
+    constructor(tables, { tourPolicy, cultRankReader, trialRandomInt = randomInt } = {}) {
+        this.trialRandomInt = trialRandomInt
         this.cultRankReader = cultRankReader
         this.commonTimeSources = []
         this.external = tables

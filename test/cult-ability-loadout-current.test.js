@@ -3,7 +3,65 @@ import assert from 'node:assert/strict'
 import { permanentFixture } from './growup-permanent-fixture.js'
 import { effectiveGrowupSkills } from '../src/growup-skills.js'
 import { cultArchiveLoadout } from '../src/cult-archive-trial.js'
-import { createCultRoster } from '../src/cult-formation.js'
+import { createCultRoster, ensureCultFormation } from '../src/cult-formation.js'
+
+test('5989 and 9610 choose active pet slots once per generation and agree with 10006', () => {
+    const f = permanentFixture('cult-pet-slot-order')
+    try {
+        f.unlock()
+        f.start()
+        f.call('EnterWorldMap', { map_id: 101001, point_id: 10100101 })
+        f.atTrial(1, 248)
+        const owned = structuredClone(f.state().pets)
+        const rolls = [1, 0, 1, 0, 1, 0]
+        f.game.activities.trialRandomInt = (limit) => {
+            assert.equal(limit, 2)
+            assert(rolls.length)
+            return rolls.shift()
+        }
+        const pair = (skills) => [1, 2].map((slot) => skills.find((s) => s.skill_slot === slot).skill_id)
+        // The second preview can omit unchanged 10006 modules. Apply the
+        // actual deltas in order, as the client does, including on entry.
+        const world = new Map()
+        const check = (packets, expected) => {
+            assert.equal(packets.filter((p) => p.id === 5988).length, 1)
+            const profiles = f.decode(packets, 'CSProtoTrialDatas').trial_pets
+            const actors = packets
+                .filter((p) => p.id === 10006)
+                .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10006).rsp, p.payload).heros)
+            for (const actor of actors)
+                for (const m of actor.modules)
+                    if (m.module_type === 4) world.set(actor.hero_guid, m.sub_modules[0].skills.skills)
+            assert.equal(profiles.length, 3)
+            for (const profile of profiles) {
+                const skills = world.get(profile.guid)
+                assert.deepEqual(pair(profile.inherent_skills), expected[profile.customized_id])
+                assert.deepEqual(pair(skills), expected[profile.customized_id])
+                assert.equal(
+                    skills.find((s) => s.skill_slot === 206).skill_id,
+                    profile.inherent_skills.find((s) => s.skill_slot === 206).skill_id,
+                )
+            }
+        }
+        const preview = { 307: [502011, 504033], 308: [504051, 504073], 309: [507041, 504032] }
+        check(f.call('GetTrialGroup', { u32: 60001 }), preview)
+        check(f.call('GetTrialGroup', { u32: 60001 }), preview)
+        assert.equal(rolls.length, 3)
+        check(f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 }), {
+            307: [504033, 502011],
+            308: [504073, 504051],
+            309: [504032, 507041],
+        })
+        const restored = structuredClone(f.state())
+        const saved = structuredClone(restored.cultTrial.pets)
+        assert.equal(ensureCultFormation(f.tables, f.game.activities, restored, f.session.id), false)
+        assert.deepEqual(restored.cultTrial.pets, saved)
+        assert.equal(rolls.length, 0)
+        assert.deepEqual(restored.pets, owned)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('5989 grants the trial grade once instead of also issuing the capped attack buff', () => {
     const f = permanentFixture('cult-ability-grade')

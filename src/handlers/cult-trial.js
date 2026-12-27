@@ -123,7 +123,7 @@ export function registerCultTrial(on, tables, catalog) {
             )
         if (old) clearCultFormation(c.state)
         if (!archive && !old && c.state.world.map_id === catalog.growup.config(row.systemId).sceneID)
-            getCultTrialGroup(c, { u32: row.id })
+            getCultTrialGroup(c, { u32: row.id }, { forEntry: true })
         const w = c.state.world
         c.state.cultTrial = {
             activity_id: r.activity_id,

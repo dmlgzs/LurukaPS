@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import {
     createCultRoster,
+    chooseCultPetSlots,
     cultRosterFingerprint as fingerprintFor,
     checkedCultPreparation as checked,
     cultLoadoutFingerprint,
@@ -131,7 +132,7 @@ export function reconcileCultTrialPreparation(c, { notify = true } = {}) {
     remove(c, notify)
     return true
 }
-export function getCultTrialGroup(c, request) {
+export function getCultTrialGroup(c, request, { forEntry = false } = {}) {
     const { row, config, g, fingerprint } = source(c, request.u32)
     const existing = c.state.cultTrialPreparation,
         loadoutFingerprint = cultLoadoutFingerprint(c, row, config),
@@ -147,7 +148,7 @@ export function getCultTrialGroup(c, request) {
                 'Cultivation preview source changed during examination',
                 ErrorCode.GameConfig,
             )
-            publish(c)
+            if (!forEntry) publish(c)
             return {}
         }
         if (!sameRun) remove(c, false)
@@ -157,6 +158,9 @@ export function getCultTrialGroup(c, request) {
             : null,
         previous = sameRun ? existing.previous_manager : savedGroup(c.state)
     const roster = createCultRoster(c.tables, c.activityCatalog, c.state, c.id, { activity_id: row.id })
+    // 9610 needs the layout but publishes only the battle roster. Do not
+    // generate or send an intermediate 5988 with the previous preview slots.
+    if (!forEntry) chooseCultPetSlots(c.activityCatalog, roster.pets, sameRun ? existing.pets : undefined)
     const group = {
         id: 1,
         group_name: Buffer.from('考核编队').toString('base64'),
@@ -201,6 +205,6 @@ export function getCultTrialGroup(c, request) {
         ...c.state.player.group_mgrs.filter((x) => x.type !== 8),
         { type: 8, cur_group: 1, src: 0, groups: [group] },
     ]
-    publish(c)
+    if (!forEntry) publish(c)
     return {}
 }
