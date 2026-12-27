@@ -55,8 +55,8 @@ function merged(rows) {
     }
     return [...result.values()]
 }
-// Deliberately called only from full inventory transactions (end, quit, claim,
-// reentry and login). The high-frequency combat draft borrows inventory maps.
+// A fresh final wave and older won-but-unpaid saves share the same receipt.
+// The mode's free chest and daily extra quota are independent.
 export function claimRepeatFirstPass(c) {
     if (
         c.state.entrust?.run?.kind !== 'repeat' ||
@@ -66,6 +66,11 @@ export function claimRepeatFirstPass(c) {
         return []
     const { run, route, info, key, record, mode } = active(c)
     if (record.public_data?.frist_pass_reward_fetched) return []
+    ensure(
+        policy.firstPass?.timing === 'fresh-victory-before-settlement',
+        'Unknown first-pass reward timing',
+        ErrorCode.GameConfig,
+    )
     const drops = new WorldObjectCatalog(c.tables)
     const rolled = drops.drops(route.level.firstDrop, c.randomInt)
     const personalFavor = rolled.some((row) => row.itemtype === 10 && row.itemid === 4)

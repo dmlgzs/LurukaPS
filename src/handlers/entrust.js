@@ -219,7 +219,11 @@ export function syncEntrustStage(
     // The interaction reply completes the marker/chest locally. Publish the
     // next wave only after that reply so the client cannot apply the old
     // marker state after the new world-object snapshot.
-    syncEntrust({ ...c, pushBefore: c.push }, c.state.entrust.run)
+    // CancelReward can open the settlement page locally without a chest
+    // request. Populate its first-pass reward store before the victory sync.
+    const output = { ...c, pushBefore: c.push }
+    if (freshRepeatVictory && !c.state.sharedTeamRun) claimRepeatFirstPass(output)
+    syncEntrust(output, c.state.entrust.run)
     if (c.state.sharedTeamRun) {
         c.sharedTeamRuns.publishPersonalScene(c)
         return
