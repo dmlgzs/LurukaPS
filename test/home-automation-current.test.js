@@ -1150,6 +1150,49 @@ test('orchard catch-up resumes from a capped pass and rolls back a failed home s
     }
 })
 
+test('6118 interrupts watering without leaving a missing target on the farm house', (t) => {
+    const f = fixture({ pets: farmers, seeds: 2, fields: 2 })
+    t.after(() => f.close())
+    f.farmers()
+    f.call('FieldPlant', { plant_info: [100, 101].map((build_guid) => ({ build_guid, seed_id: WHEAT })) })
+    const water = (build_guid) => f.call('FieldWater', { is_pet: true, build_guid })
+    water(100)
+    assert.equal(f.build(20).auto_info.water_target, 100)
+    const frames = f.call('FieldUnplant', { u32: 100 })
+    const home = lastHome(frames)
+    assert.equal(home.home_builds.find((b) => b.guid === 20)?.auto_info.water_target, 0)
+    assert.equal(f.build(20).auto_info.water_target, 0)
+    assert.equal(f.build(20).auto_info.water_pet, f.guids.water)
+    f.call('FieldClose', { field_id: 100 })
+    water(101)
+    const prior = structuredClone(f.build(101).crop_info)
+    f.call('WaterFinish', { build_guid: 100, is_pet: true })
+    assert.equal(f.build(20).auto_info.water_target, 101)
+    assert.deepEqual(f.build(101).crop_info, prior)
+    f.call('WaterFinish', { build_guid: 101, is_pet: true })
+    assert.equal(f.build(20).auto_info.water_target, 0)
+})
+
+test('login drops a missing watering target but keeps a real worker and a new valid target', (t) => {
+    const f = fixture({ pets: { water: farmers.water }, seeds: 1, fields: 1 })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.water, work_type: 1002 })
+    f.edit((s) => {
+        s.home.builds.find((b) => b.guid === 20).auto_info.water_target = 13
+    })
+    const login = f.relogin()
+    const house = lastHome(login).home_builds.find((b) => b.guid === 20)
+    assert.equal(house.auto_info.water_target, 0)
+    assert.equal(house.auto_info.water_pet, f.guids.water)
+    assert.equal(f.build(20).auto_info.water_target, 0)
+    f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: WHEAT }] })
+    f.call('FieldWater', { is_pet: true, build_guid: 100 })
+    const crop = structuredClone(f.build(100).crop_info)
+    f.relogin()
+    assert.equal(f.build(20).auto_info.water_target, 100)
+    assert.deepEqual(f.build(100).crop_info, crop)
+})
+
 test('6156 withdrawal during watering releases both references and a late pet finish leaves manual watering intact', (t) => {
     const f = fixture({ pets: farmers, seeds: 2 })
     t.after(() => f.close())

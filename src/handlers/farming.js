@@ -50,8 +50,9 @@ function homeInScene(tables, state) {
     return ensureHome(tables, state)
 }
 
-function field(tables, home, guid) {
+function field(tables, home, guid, allowMissing = false) {
     const build = home.builds.find((item) => item.guid === guid)
+    if (allowMissing && !build && guid > 0) return
     ensure(
         build && tables.get('home_fieldtype').some((row) => row.homeBuildingId === build.build_id),
         'Farmland is not owned',
@@ -349,7 +350,9 @@ export function registerFarming(on, tables, farmPolicy) {
 
     on('WaterFinish', (c, r) => {
         const home = homeInScene(tables, c.state)
-        const build = field(tables, home, r.build_guid)
+        // 6170 only stops a presentation. A closed field has nothing to stop.
+        const build = field(tables, home, r.build_guid, true)
+        if (!build) return {}
         if (r.is_pet) {
             // Match the operation started on this field, not whichever
             // worker would be nearest if a new action started now.

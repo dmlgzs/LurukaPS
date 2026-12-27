@@ -65,11 +65,20 @@ export function ensureHomeCanteens(tables, state) {
 }
 export function ensureHomeFarmHouses(tables, state) {
     const home = ensureHome(tables, state)
-    let changed = false
+    let changed = false,
+        watering,
+        targets
     for (const build of [...home.builds, ...(home.storedBuilds ?? [])]) {
+        const crop = build.crop_info
+        if (crop?.seed_id && crop.water_pet && crop.water_pet !== '0' && build.locate)
+            (watering ??= new Map()).set(build.guid, crop.water_pet)
+        if (build.auto_info) {
+            if (build.auto_info.water_target) (targets ??= []).push(build)
+            continue
+        }
         const config = tables.find('home_building', build.build_id)
         const group = config && tables.get('home_building_group').find((row) => row.groupId === config.groupId)
-        if (group?.type !== 16 || build.auto_info) continue
+        if (group?.type !== 16) continue
         // CBT3 HomeBuildData.Populate calls HomeBuildAutoData.Populate without
         // a null check for field houses. An unstaffed house still needs this
         // empty message in both placement replies and home snapshots.
@@ -85,6 +94,15 @@ export function ensureHomeFarmHouses(tables, state) {
         }
         changed = true
     }
+    // HomePet._RefreshCropTarget dereferences every nonzero target. Uprooting,
+    // harvesting or retiring a field can end watering before its finish packet.
+    if (targets)
+        for (const house of targets) {
+            const info = house.auto_info
+            if (house.locate && info.water_pet && watering?.get(info.water_target) === info.water_pet) continue
+            house.auto_info = { ...info, water_target: 0 }
+            changed = true
+        }
     if (changed) state.homeRevision = (state.homeRevision || 0) + 1
     return changed
 }
