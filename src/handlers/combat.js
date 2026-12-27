@@ -66,7 +66,7 @@ import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from 
 import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
-import { acceptedHurtNotification } from '../combat-hurt-notifications.js'
+import { acceptedHurtNotification, hurtDictionary } from '../combat-hurt-notifications.js'
 import { syncShield, removeShields, applyShieldDamage } from '../combat-shields.js'
 import { friendlyPetTarget, changeFriendlyPetHealth } from '../friendly-pet-life.js'
 import { friendlyPetBattleInfo, friendlyPetSp } from '../friendly-pet-state.js'
@@ -1167,7 +1167,7 @@ export function registerCombat(on) {
         const flush = () => {
             if (!notifications.length) return
             c.push('SCProtoBattleInfoReduceNtf', {
-                uint64_dic: r.uint64_dic ?? [],
+                uint64_dic: solo ? hurtDictionary(r.uint64_dic, notifications) : (r.uint64_dic ?? []),
                 base_time: r.base_time ?? '0',
                 battle_info: notifications,
             })
