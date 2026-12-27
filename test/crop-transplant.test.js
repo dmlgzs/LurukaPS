@@ -55,7 +55,7 @@ function fixture(file = ':memory:', initialize = true) {
             plant_info: [{ seed_id: 310970, build_guid: 100, follower_build_guids: [101, 102, 103] }],
         })
     }
-    return { store, session, protocol, call, state: () => store.load(session.id).state }
+    return { store, session, protocol, call, game, state: () => store.load(session.id).state }
 }
 function request(state, dx = 0, dy = 2, turn = 0) {
     const fields = state.home.builds.filter((b) => b.guid >= 100),
@@ -201,6 +201,8 @@ test('current fertile FieldOpen enforces home levels17/18 and21/22, synchronizes
     const setLevel = (level) =>
         f.store.transact(f.session.id, 0, (state) => {
             state.tasks = []
+            state.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+            f.game.systemUnlocks.prepare(state)
             state.world.map_id = Number(tables.get('game').find((row) => row.title === 'HOME_ID').value)
             const total = tables
                 .get('home_level')

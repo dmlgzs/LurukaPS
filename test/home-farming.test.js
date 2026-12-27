@@ -7,6 +7,8 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { guidedConditionValue } from '../src/guided-conditions.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { grantRewards } from '../src/rewards.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -33,6 +35,13 @@ test('FieldOpen creates four placed dry fields and advances the home task', () =
     try {
         const first = {}
         call(first, 'EnterGame', { open_id: 'dry-field' })
+        store.transact(first.id, 0, (s) => {
+            s.world.map_id = 701
+        })
+        assert.throws(
+            () => call(first, 'FieldOpen', { field_type: 1, locate: { block_id: 102, anchor: gridAnchor(-60, 10) } }),
+            { code: ErrorCode.HomeFieldSysLock },
+        )
         store.transact(first.id, 0, (state) => {
             state.player.basic_info.lv = 4
             state.tasks = [
@@ -75,6 +84,19 @@ test('FieldOpen creates four placed dry fields and advances the home task', () =
             /limit/,
         )
 
+        // Opening fields is needed before the tutorial allows clearing them.
+        store.transact(session.id, 0, (s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 310001, itemnum: 1 }]))
+        call(session, 'FieldPlant', { plant_info: [{ build_guid: guids[1], seed_id: 310001 }] })
+        const before = structuredClone(store.load(session.id).state)
+        assert.throws(() => call(session, 'FieldClose', { field_id: guids[0] }), { code: ErrorCode.HomeFieldSysLock })
+        assert.throws(() => call(session, 'FieldUnplant', { u32: guids[1] }), { code: ErrorCode.HomeFieldSysLock })
+        assert.deepEqual(store.load(session.id).state, before)
+        store.transact(session.id, 0, (s) => {
+            s.tasks.find((t) => t.task_id === 106010).finish_nodes.push(191)
+            game.systemUnlocks.prepare(s)
+        })
+        const unplant = call(session, 'FieldUnplant', { u32: guids[1] })
+        assert(unplant.some((p) => p.id === 6118))
         const closed = call(session, 'FieldClose', { field_id: guids[0] })
         assert.deepEqual(closed.find((packet) => packet.id === 6102)?.data.del_builds, [guids[0]])
         state = store.load(session.id).state

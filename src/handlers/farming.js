@@ -22,7 +22,8 @@ import {
 import { ErrorCode } from '../error-codes.js'
 import { ensureHome } from '../home.js'
 import { homeConstant } from '../home-buffs.js'
-import { validatePlacement } from '../home-grid.js'
+import { validatePlacement, homeCondition } from '../home-grid.js'
+import { preparedSystemAccess } from '../system-access.js'
 import { spend } from '../inventory.js'
 import { grantRewards } from '../rewards.js'
 import { ensure } from './common.js'
@@ -48,6 +49,13 @@ function homeInScene(tables, state) {
     const mapId = Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
     ensure(state.world.map_id === mapId, 'Field work requires the home scene', ErrorCode.PlayerNotInHome)
     return ensureHome(tables, state)
+}
+
+function requireFieldAccess(tables, state, system) {
+    const open =
+        preparedSystemAccess(tables, state, system) ??
+        homeCondition(tables.find('system_unlock', system).unlockCondi, state)
+    ensure(open, 'Field operation is locked', ErrorCode.HomeFieldSysLock)
 }
 
 function field(tables, home, guid, allowMissing = false) {
@@ -242,6 +250,7 @@ export function registerFarming(on, tables, farmPolicy) {
     on('FieldOpen', (c, r) => {
         const home = homeInScene(tables, c.state),
             fieldType = tables.find('home_fieldtype', r.field_type)
+        requireFieldAccess(tables, c.state, 705)
         ensure(fieldType?.homeBuildingId && r.locate, 'Unknown field type or location')
         const buildId = fieldType.homeBuildingId,
             existing = home.builds.find(
@@ -281,6 +290,7 @@ export function registerFarming(on, tables, farmPolicy) {
     on('FieldClose', (c, r) => {
         const home = homeInScene(tables, c.state),
             build = field(tables, home, r.field_id)
+        requireFieldAccess(tables, c.state, 157)
         ensure(
             !build.crop_info?.seed_id && !build.crop_info?.main_build_guid,
             'Planted farmland cannot be closed',
@@ -376,6 +386,7 @@ export function registerFarming(on, tables, farmPolicy) {
     on('FieldUnplant', (c, r) => {
         const home = homeInScene(tables, c.state),
             build = field(tables, home, r.u32)
+        requireFieldAccess(tables, c.state, 156)
         ensure(build.crop_info?.seed_id, 'Farmland is empty', ErrorCode.HomeFieldNoCrop)
         const config = tables.find('home_seeds', build.crop_info.seed_id)
         ensure(config, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
