@@ -331,7 +331,14 @@ export function registerFarming(on, tables) {
         const home = homeInScene(tables, c.state)
         const build = field(tables, home, r.build_guid),
             house = waterField(tables, c, home, build, r.is_pet)
-        if (house) house.auto_info.water_target = build.guid
+        if (house) {
+            const prior = house.auto_info.water_target
+            if (prior && prior !== build.guid) {
+                const previous = home.builds.find((b) => b.guid === prior)?.crop_info
+                if (previous?.water_pet === house.auto_info.water_pet) previous.water_pet = '0'
+            }
+            house.auto_info.water_target = build.guid
+        }
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return {}
     })
@@ -340,15 +347,17 @@ export function registerFarming(on, tables) {
         const home = homeInScene(tables, c.state)
         const build = field(tables, home, r.build_guid)
         if (r.is_pet) {
-            const { house } = farmWorker(tables, c.state, build, 'water_pet')
-            if (
-                (build.crop_info.water_pet && build.crop_info.water_pet !== '0') ||
-                house.auto_info.water_target === build.guid
-            ) {
-                build.crop_info.water_pet = '0'
-                if (house.auto_info.water_target === build.guid) house.auto_info.water_target = 0
-                c.state.homeRevision = (c.state.homeRevision || 0) + 1
-            }
+            // Match the operation started on this field, not whichever
+            // worker would be nearest if a new action started now.
+            const guid = build.crop_info?.water_pet
+            if (!guid || guid === '0') return {}
+            const house = home.builds.find(
+                (b) => b.auto_info?.water_pet === guid && b.auto_info.water_target === build.guid,
+            )
+            if (house) house.auto_info.water_target = 0
+            build.crop_info.water_pet = '0'
+            c.state.homeRevision = (c.state.homeRevision || 0) + 1
+            return {}
         }
         if (build.crop_info?.is_player_water) {
             build.crop_info.is_player_water = false

@@ -1069,6 +1069,36 @@ test('orchard catch-up resumes from a capped pass and rolls back a failed home s
     }
 })
 
+test('6156 withdrawal during watering releases both references and a late pet finish leaves manual watering intact', (t) => {
+    const f = fixture({ pets: farmers, seeds: 2 })
+    t.after(() => f.close())
+    f.farmers()
+    f.stock()
+    const water = (build_guid) => f.call('FieldWater', { is_pet: true, build_guid })
+    const finish = (build_guid) => f.call('WaterFinish', { is_pet: true, build_guid })
+    f.call('FieldPlant', {
+        is_pet: true,
+        plant_info: [
+            { build_guid: 100, seed_id: 0 },
+            { build_guid: 101, seed_id: 0 },
+        ],
+    })
+    water(100)
+    assert.equal(f.build(20).auto_info.water_target, 100)
+    const crop = structuredClone(f.build(100).crop_info)
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.water, work_type: 1002, out_hub: false })
+    assert.equal(f.build(20).auto_info.water_pet, '0')
+    assert.equal(f.build(20).auto_info.water_target, 0)
+    assert.deepEqual(f.build(100).crop_info, { ...crop, water_pet: '0' })
+    finish(100)
+    f.call('FieldWater', { build_guid: 101, is_pet: false })
+    finish(101)
+    assert.equal(f.build(101).crop_info.is_player_water, true)
+    f.call('WaterFinish', { build_guid: 101, is_pet: false })
+    assert.equal(f.build(101).crop_info.is_player_water, false)
+    assert.equal(f.state().home.manualWaterCount, 1)
+})
+
 test('a sowing pet sends no seed and gets one from the farm house', () => {
     const f = fixture({ pets: farmers, seeds: 1 })
     try {

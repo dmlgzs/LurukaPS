@@ -18,12 +18,20 @@ export { farmWorkSlots }
 
 export function clearFarmPetSlots(state, guid) {
     let changed = false
-    for (const build of state.home?.builds ?? [])
+    for (const build of state.home?.builds ?? []) {
+        // The growth clock and outcome were settled at 6116. Only detach
+        // the interrupted animation, including after a move to another job.
+        if (build.crop_info?.water_pet === guid) {
+            build.crop_info.water_pet = '0'
+            changed = true
+        }
         for (const field of farmWorkSlots.values()) {
             if (build.auto_info?.[field] !== guid) continue
             build.auto_info[field] = '0'
+            if (field === 'water_pet') build.auto_info.water_target = 0
             changed = true
         }
+    }
     if (changed) {
         const chosen = editPet(state, guid)
         if (chosen) chosen.station_lock = false
