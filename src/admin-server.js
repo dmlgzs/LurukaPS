@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { once } from 'node:events'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { AdminGM, AdminError, adminCommands } from './admin-gm.js'
+import { CAPTURE_LIMIT } from './capture-file.js'
 import { AdminAccounts, ACCOUNT_BACKUP_LIMIT } from './admin-accounts.js'
 import { adminResourceTypes } from './admin-resources.js'
 
@@ -334,6 +335,15 @@ export async function startAdminServer(config, dependencies, logger = console) {
             if (req.method === 'POST' && url.pathname === '/api/admin/gift-code') {
                 const body = await jsonBody(req, 64 * 1024)
                 json(200, await write(() => gm.saveGiftCode(body)))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/capture-preview') {
+                json(200, accounts.previewCapture(await jsonBody(req, CAPTURE_LIMIT), token))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/capture-commit') {
+                const body = await jsonBody(req)
+                json(200, await write(() => accounts.commit(0, body, token)))
                 return
             }
             if (req.method === 'POST' && url.pathname === '/api/admin/mail-all') {

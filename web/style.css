@@ -1721,6 +1721,50 @@ dialog h2 {
     margin-bottom: 0.9rem;
     font-size: 20px;
 }
+.capture-dialog {
+    width: min(620px, calc(100% - 2rem));
+}
+.capture-dialog::backdrop {
+    background: #25374a60;
+}
+.capture-steps {
+    margin: 0.8rem 0 1.1rem;
+    padding-left: 1.4rem;
+    font-size: 14px;
+    line-height: 1.8;
+}
+.capture-fields {
+    display: grid;
+    gap: 0.8rem;
+}
+.capture-result {
+    max-height: 55dvh;
+    overflow-y: auto;
+}
+.capture-summary .preview-row {
+    grid-template-columns: 11em minmax(0, 1fr);
+}
+.capture-verdict {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.capture-list {
+    margin-top: 0.9rem;
+    font-size: 14px;
+    line-height: 1.7;
+}
+.capture-list h3 {
+    font-size: 14px;
+}
+.capture-list ul {
+    margin: 0.3rem 0;
+    padding-left: 1.3rem;
+}
+.capture-list.missing {
+    padding: 0.8rem 1rem;
+    border-radius: 8px;
+    background: #fff5e6;
+}
 .discard-dialog::backdrop {
     background: #25374a60;
 }
@@ -2175,6 +2219,9 @@ dialog h2 {
     }
     .preview-row {
         grid-template-columns: 5em minmax(0, 1fr);
+    }
+    .capture-summary .preview-row {
+        grid-template-columns: 7.5em minmax(0, 1fr);
     }
     .resource-list {
         grid-template-columns: 1fr;

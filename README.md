@@ -131,7 +131,7 @@ See [src/config.js](src/config.js) for the rest.
 
 ## GM panel
 
-Open <http://127.0.0.1:20003/gm/> and sign in with the key printed at startup. The panel can edit player saves, grant items, send mail, manage redeem codes, schedule events and banners, ban players, and put the server into maintenance.
+Open <http://127.0.0.1:20003/gm/> and sign in with the key printed at startup. The panel can edit player saves, import a login captured from the official server as a new player, grant items, send mail, manage redeem codes, schedule events and banners, ban players, and put the server into maintenance.
 
 ## GM commands
 

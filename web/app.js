@@ -2734,6 +2734,7 @@ const recordLabels = {
     'account-edit': '修改玩家资料',
     'account-restore': '恢复个人存档',
     'account-copy': '复制存档',
+    'account-import': '导入官服抓包',
     'account-asset': '修改存档资产',
     'account-task': '修改任务流程',
     ban: '封禁账号',
@@ -3001,6 +3002,157 @@ $('#copy-form').addEventListener('submit', (event) => {
         if (state.player?.id !== id || !(await confirmDiscard('复制存档'))) return
         showAccountPreview(result.playerId, 'copy', result.target.name, result, input)
     })
+})
+// Keeps the last complete login and what follows from it. A capture may be far
+// larger than that, and what the player sent stays on this computer.
+async function trimCapture(file, progress) {
+    const id = (line) => Number(/"msgId":\s*(\d+)/.exec(line)?.[1])
+    let current = null,
+        complete = null,
+        sample = [],
+        tail = '',
+        read = 0,
+        seen = 0
+    const take = (line) => {
+        const message = id(line)
+        if (!message) return
+        if (sample.length < 3) sample.push(line.slice(0, 1e6))
+        const sent = /"direction":\s*"send"/.test(line)
+        if (sent) {
+            if (message !== 5001 || /"reconnect":\s*true/.test(line)) return
+            if (current?.entered) complete = current
+            current = { lines: ['{"direction":"send","msg":{"msgId":5001}}'], entered: false }
+            seen = 0
+            return
+        }
+        if (!current) {
+            if (message !== 5001) return
+            current = { lines: [], entered: false }
+        }
+        if (current.entered) {
+            // Mails come whenever the mailbox is opened, the rest right away.
+            const mail = message >= 5900 && message <= 5909
+            if (!mail && !([6102, 9103].includes(message) && ++seen <= 60)) return
+        }
+        // The text already holds what the raw bytes say.
+        current.lines.push(line.replace(/"bytes":\s*"[^"]*"/, '"bytes":null'))
+        if (message === 9100 && !/"errorId":\s*[1-9]/.test(line)) current.entered = true
+    }
+    const reader = file.stream().getReader(),
+        decoder = new TextDecoder()
+    for (;;) {
+        const { done, value } = await reader.read()
+        const lines = (tail + decoder.decode(value, { stream: !done })).split('\n')
+        tail = lines.pop()
+        lines.forEach(take)
+        if (done) break
+        read += value.length
+        progress(Math.floor((read / file.size) * 100))
+    }
+    take(tail)
+    const result = current?.entered ? current : (complete ?? current)
+    return (result?.lines ?? sample).join('\n')
+}
+function captureStep(step) {
+    state.captureStep = step
+    $('#capture-input').hidden = step !== 'input'
+    $('#capture-back').hidden = step === 'input' || step === 'done'
+    $('#capture-submit').hidden = step === 'missing'
+    $('#capture-submit').textContent = { ready: '导入为新玩家', done: '查看玩家' }[step] ?? '检查抓包'
+    $('#capture-cancel').textContent = step === 'done' ? '关闭' : '取消'
+    $('#capture-error').textContent = ''
+    if (step === 'input') $('#capture-result').replaceChildren()
+}
+function captureList(title, rows, tone) {
+    const node = el('section', `capture-list${tone ? ' ' + tone : ''}`),
+        list = el('ul')
+    list.append(...rows.map((text) => el('li', '', text)))
+    node.append(el('h3', '', title), list)
+    return node
+}
+function showMissing(rows) {
+    const groups = new Map()
+    for (const { data, action } of rows) groups.set(action, [...(groups.get(action) ?? []), data])
+    $('#capture-result').replaceChildren(
+        el('p', 'capture-verdict', '抓包数据不完整，没有导入。'),
+        ...[...groups].map(([action, items]) => {
+            const node = captureList('缺少的数据', items, 'missing')
+            node.append(el('p', '', `需要的操作：${action}，然后重新选择新的抓包文件。`))
+            return node
+        }),
+    )
+    captureStep('missing')
+}
+function showCapture(result) {
+    const rows = el('div', 'capture-summary')
+    rows.append(
+        ...[...result.summary, ['新玩家的 openid', result.openId]].map(([title, value]) => {
+            const row = el('div', 'preview-row')
+            row.append(el('span', '', title), el('strong', '', value))
+            return row
+        }),
+    )
+    $('#capture-result').replaceChildren(
+        // What gets left out must be visible without scrolling.
+        ...(result.skipped.length ? [captureList('这次没能导入的内容', result.skipped, 'missing')] : []),
+        rows,
+        captureList('不会导入的内容', result.notImported),
+    )
+    captureStep('ready')
+}
+$('#capture-open').addEventListener('click', () => {
+    $('#capture-form').reset()
+    captureStep('input')
+    $('#capture-dialog').showModal()
+})
+$('#capture-cancel').addEventListener('click', () => $('#capture-dialog').close())
+$('#capture-back').addEventListener('click', () => {
+    $('#capture-form').elements.file.value = ''
+    captureStep('input')
+})
+$('#capture-dialog').addEventListener('cancel', (event) => {
+    if ($('#capture-submit').disabled) event.preventDefault()
+})
+$('#capture-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const { file, openId } = $('#capture-form').elements,
+        submit = $('#capture-submit'),
+        step = state.captureStep
+    if (step === 'done') {
+        $('#capture-dialog').close()
+        selectPlayer(state.captured).catch(showError)
+        return
+    }
+    if (submit.disabled || step === 'missing') return
+    $('#capture-error').textContent = ''
+    submit.disabled = $('#capture-cancel').disabled = $('#capture-back').disabled = true
+    try {
+        if (step === 'ready') {
+            submit.textContent = '正在导入…'
+            const result = await api('capture-commit', state.captureCommit)
+            state.captured = result.playerId
+            $('#capture-result').replaceChildren(el('p', 'capture-verdict done', result.message + '。'))
+            captureStep('done')
+            loadPlayers().catch(showError)
+        } else {
+            const capture = await trimCapture(file.files[0], (percent) => {
+                submit.textContent = `正在读取 ${percent}%`
+            })
+            submit.textContent = '正在检查…'
+            const result = await api('capture-preview', { openId: openId.value, capture })
+            if (result.missing.length) showMissing(result.missing)
+            else {
+                state.captureCommit = { token: result.token, requestId: requestId(), confirmed: true }
+                showCapture(result)
+            }
+        }
+    } catch (error) {
+        captureStep(step)
+        $('#capture-error').textContent = error.message
+        if (error.status === 401) $('#capture-dialog').close()
+    } finally {
+        submit.disabled = $('#capture-cancel').disabled = $('#capture-back').disabled = false
+    }
 })
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return

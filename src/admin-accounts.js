@@ -14,6 +14,8 @@ import { syncBattle } from './battle.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { setStamina, staminaBalance } from './stamina.js'
 import { carrySequences, copyPlayerState, keepRelations } from './player-copy.js'
+import { CaptureError, readCapture } from './capture-file.js'
+import { NOT_IMPORTED, captureState } from './capture-import.js'
 
 const ONLINE_RESET_REASON = '该活动的进度要在玩家离线后才能重置'
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
@@ -593,24 +595,111 @@ export class AdminAccounts {
             rollbackBackup: this.backup(id, current),
         }
     }
+    // Turns the login in a capture of the official server into a new account.
+    // Nothing is created while a part of it is missing, and an openid that
+    // already has an account is refused.
+    previewCapture(input, owner) {
+        check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
+        check(typeof input.capture === 'string', '请选择抓包文件')
+        const target = this.copyTarget({ openId: input.openId })
+        check(
+            target.id === undefined,
+            `openid「${target.openId}」已有账号（UID ${target.id}），不能覆盖，请换一个 openid`,
+            409,
+        )
+        const { game, protocol, store } = this.gm
+        let built
+        try {
+            const capture = readCapture(protocol, input.capture)
+            if (capture.missing.length) return { missing: capture.missing }
+            built = captureState({
+                tables: game.tables,
+                game,
+                capture,
+                openId: target.openId,
+                now: Math.floor(Date.now() / 1000),
+            })
+        } catch (error) {
+            if (error instanceof CaptureError) throw new AdminError(400, error.message)
+            console.warn('[capture-import] ' + error.stack)
+            throw new AdminError(400, '抓包里的玩家数据和当前版本的数据表对不上，无法导入：' + error.message)
+        }
+        const { state, uid, at, skipped } = built
+        delete state.player.basic_info.account
+        const id = (store.db.prepare('SELECT max(id) AS id FROM accounts').get().id ?? 0) + 1
+        try {
+            // Any problem shows now rather than at the first login.
+            const trial = this.importFor(state, uid, id)
+            game.loginPackets(
+                trial,
+                { id, token: 'capture-import' },
+                { reconnect: false },
+                { seq: 1, pushSeq: 0 },
+                protocol.byName.get('CSProtoEnterGame').id,
+            )
+        } catch (error) {
+            if (error instanceof AdminError) throw error
+            console.warn('[capture-import] ' + error.stack)
+            throw new AdminError(400, '试登录没有通过，无法导入：' + error.message)
+        }
+        const name = this.values(state).name || '未命名玩家',
+            { player } = state
+        const kept = this.keepPreview(owner, state, {
+            id: 0,
+            kind: 'capture',
+            source: state,
+            changes: { from: uid, name, openId: target.openId },
+        })
+        return {
+            ...kept,
+            missing: [],
+            openId: target.openId,
+            summary: [
+                ['玩家', `${name}（官服 UID ${uid}）`],
+                ['抓包里的登录时间', new Date(at * 1000).toLocaleString('zh-CN')],
+                ['玩家等级 / 家园等级', `${player.basic_info.lv} / ${state.home?.level ?? 1}`],
+                [
+                    '角色 / 奇波 / 灵子 / 装备',
+                    [player.heros_info.heros, state.pets, player.soulessence_infos.soulessences, state.ornaments]
+                        .map((rows) => rows.length)
+                        .join(' / '),
+                ],
+                ['道具种类', String(player.sbag_infos.items.length)],
+                ['尤尼 / 秘虹晶', `${player.basic_info.gold} / ${player.basic_info.diamond}`],
+                ['进行中 / 已完成的任务', `${state.tasks.length} / ${state.taskRecords.length}`],
+            ],
+            skipped,
+            notImported: NOT_IMPORTED,
+        }
+    }
+    importFor(source, from, id) {
+        const state = copyPlayerState(this.gm.protocol, source, from, id)
+        this.validateState(state, id, state.schema)
+        return state
+    }
     createCopy(input, preview, fingerprint) {
         const { store, insert } = this.gm,
-            { from, openId } = preview.changes
+            { from, openId, name } = preview.changes,
+            imported = preview.kind === 'capture'
         let result
         store.db
             .transaction(() => {
                 check(
                     !store.db.prepare('SELECT 1 FROM accounts WHERE open_id=?').get(openId),
-                    '这个 openid 刚刚有了账号，请重新操作并确认是否覆盖',
+                    imported
+                        ? '这个 openid 刚刚有了账号，不能覆盖，请换一个 openid'
+                        : '这个 openid 刚刚有了账号，请重新操作并确认是否覆盖',
                     409,
                 )
                 const { id } = store.login(openId, (id) => {
-                    const state = this.copyFor(preview.source, from, id)
+                    const state = imported
+                        ? this.importFor(preview.source, from, id)
+                        : this.copyFor(preview.source, from, id)
                     state.player.basic_info.account = Buffer.from(openId).toString('base64')
-                    this.checkCopy(preview.source, from, state, id)
+                    if (!imported) this.checkCopy(preview.source, from, state, id)
                     return state
                 })
-                carrySequences(store.db, from, id)
+                if (!imported) carrySequences(store.db, from, id)
                 result = {
                     requestId: input.requestId,
                     playerId: id,
@@ -618,14 +707,16 @@ export class AdminAccounts {
                     created: true,
                     sync: 'next-login',
                     mode: 'offline',
-                    message: `已新建账号并复制 UID ${from} 的存档，用 openid「${openId}」登录即可`,
+                    message: imported
+                        ? `已导入官服玩家 ${name}，UID ${id}，用 openid「${openId}」登录即可`
+                        : `已新建账号并复制 UID ${from} 的存档，用 openid「${openId}」登录即可`,
                 }
                 insert.run(
                     input.requestId,
                     fingerprint,
                     id,
                     'offline',
-                    'account-copy',
+                    imported ? 'account-import' : 'account-copy',
                     JSON.stringify([JSON.stringify(preview.changes)]),
                     Date.now(),
                     200,

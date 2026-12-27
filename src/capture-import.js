@@ -1,0 +1,1052 @@
+import { seedPlayer } from './player.js'
+import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
+import { petGuidAllocationFloor } from './pet-guid.js'
+import { ensureHome } from './home.js'
+import { technologyPayload } from './technology.js'
+import { dormPayload } from './home-dorm.js'
+import { achievementCatalogue, achievementSnapshot } from './achievements.js'
+import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
+import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
+import { initialActiveSnapshot } from './daily-active.js'
+import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
+import { bossFirstChestCatalogue, bossFirstChestInfo } from './boss-first-chests.js'
+import { repeatSnapshot } from './repeat-event.js'
+import { worldDifficultySnapshot } from './world-difficulty.js'
+import { firstShareSnapshot } from './activity-first-share.js'
+import { GachaCatalog } from './gacha.js'
+import { handbookPlan, preparePetHandbook } from './pet-handbook.js'
+import { astraxiomSnapshot } from './astraxiom.js'
+import { chatEmojiSnapshot } from './chat-emoji.js'
+import { chatBubbleSnapshot, chatBackgroundSnapshot } from './chat-cosmetics.js'
+import { crisisDungeonSnapshot } from './crisis-dungeons.js'
+import { materialClearCatalogue, materialClearFacts } from './material-clear-progress.js'
+import { weeklyDungeonSnapshot } from './weekly-dungeons.js'
+import { escBackgroundUnlockSnapshot } from './esc-background.js'
+import { snackBagsSnapshot } from './snack-bags.js'
+import { pamiMailSnapshot } from './pami-mail.js'
+import { vehicleSnapshot } from './vehicles.js'
+import { mountPayload } from './mounts.js'
+import { taskSnapshot } from './tasks.js'
+import { duelProgressSnapshot, duelRecordSnapshot } from './kibo-duel-progress.js'
+import { worldLevelLogin } from './world-level.js'
+import { CaptureError } from './capture-file.js'
+
+const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
+const heroGuid = (config, owner) => String((1n << 56n) | (BigInt(config) << 32n) | BigInt(owner))
+const present = (value) => value !== undefined && value !== '0' && value !== 0
+const encoded = (text) => Buffer.from(text).toString('base64')
+
+// Not part of a login. The page lists these before the import.
+export const NOT_IMPORTED = [
+    '好友、聊天和组队',
+    '家园里正在进行的生产、种植、孵化，以及驻守和进食中的奇波（建筑和科技会导入，奇波回到盒子）',
+    '大世界里开过的宝箱和采过的采集物',
+    '商店限购次数、商城购买记录、贸易订单和抽卡历史（抽卡保底会导入）',
+    '养成玩法的存档，以及每日、每周任务做到一半的进度',
+    '奇波对决的预设队伍',
+    '未完成的成就里，打怪次数一类的累计数',
+]
+
+function owned(value, map) {
+    if (typeof value === 'string') return map.get(value) ?? value
+    if (!value || typeof value !== 'object') return value
+    if (Array.isArray(value)) return value.map((row) => owned(row, map))
+    return Object.fromEntries(Object.entries(value).map(([key, row]) => [key, owned(row, map)]))
+}
+
+// Builds the save a captured login describes. It still belongs to the UID of
+// the capture; copyPlayerState then hands it to the new account. Parts that do
+// not fit the current tables are left out and named in `skipped`.
+export function captureState({ tables, game, capture, openId, now }) {
+    const list = (name) => capture.login.filter((row) => row.name === name).map((row) => row.data)
+    const entry = list('CSProtoEnterGame').at(-1),
+        uid = entry.data.basic_info.id,
+        // Mirrors and deadlines are read as of the login, not of the import.
+        at = entry.time || now,
+        skipped = []
+    if (!Number.isSafeInteger(uid) || uid <= 0 || uid > 0xffffffff) throw new CaptureError('抓包里的玩家 UID 无效')
+    // Heroes carry a running number there and their configuration here.
+    const ids = new Map(entry.data.heros_info.heros.map((hero) => [String(hero.guid), heroGuid(hero.conf_id, uid)]))
+    const messages = (name) => list(name).map((data) => owned(data, ids)),
+        first = (name) => messages(name)[0],
+        rows = (name, field) => messages(name).flatMap((data) => data[field] ?? [])
+    const player = owned(entry.data, ids),
+        state = seedPlayer(tables, uid, openId)
+    const known = (kind, table, items, key) => {
+        const kept = items.filter((row) => tables.find(table, row[key]))
+        if (kept.length < items.length) skipped.push(`${items.length - kept.length} 个${kind}（当前数据表里没有）`)
+        return kept
+    }
+
+    // The currencies of the entry follow in later updates of the same login.
+    const attrs = byKey(player.attr_infos.attrs ?? [], 'attr_id')
+    for (const data of messages('CSProtoSyncPlayerData'))
+        for (const row of data.attr_infos?.attrs ?? []) attrs[row.attr_id] = row
+    const amount = (id) => Number(attrs[id]?.attr_val ?? 0)
+    state.player.attr_infos = { ...player.attr_infos, attrs: Object.values(attrs) }
+    const basic = state.player.basic_info
+    for (const [key, value] of Object.entries(player.basic_info))
+        if (!accountFields.has(key) && (key !== 'sign' || value)) basic[key] = value
+    basic.diamond = amount(1) || player.basic_info.diamond || 0
+    basic.gold = amount(2) || player.basic_info.gold || 0
+    syncCurrencyMirrors(state.player)
+
+    const heroes = known(
+        '角色',
+        'hero',
+        (player.heros_info.heros ?? []).filter((hero) => !hero.trail && hero.type !== 2),
+        'conf_id',
+    )
+    const heroIds = new Set(heroes.map((hero) => hero.guid))
+    const pets = new Map()
+    for (const pet of messages('CSProtoPetInfoSync').flatMap((data) => data.pet_infos?.pets ?? []))
+        if (BigInt(pet.guid) >> 56n === 2n) pets.set(pet.guid, pet)
+    state.pets = known('奇波', 'pet', [...pets.values()], 'config_id').map((pet) => ({ ...pet, ...idlePet }))
+    const petIds = new Map(state.pets.map((pet) => [pet.guid, pet]))
+    // The hero names its partner; the other side must agree.
+    for (const pet of state.pets) pet.hero_id = '0'
+    for (const hero of heroes) {
+        const pet = petIds.get(hero.pet_id)
+        if (pet && pet.hero_id === '0') pet.hero_id = hero.guid
+        else hero.pet_id = '0'
+    }
+    state.recordPets = first('CSProtoPetInfoSync').record_pets ?? []
+    const named = byKey(rows('CSProtoPetBoxInfoSync', 'box_infos'), 'id')
+    state.petBoxes = [...new Set(state.pets.map((pet) => Math.floor((pet.box_id ?? 0) / 100)).filter(Boolean))]
+        .sort((a, b) => a - b)
+        .map((id) => named[id] ?? { id, box_name: encoded(`奇波小屋${id}`) })
+    delete state.petProvenance
+    delete state.petGuidAllocation
+    state.petGuidAllocation = { version: 1, ownerId: uid, nextIndex: petGuidAllocationFloor(tables, state) }
+
+    const items = known('道具', 'common_item', player.sbag_infos.items ?? [], 'itemid').filter((row) => row.itemnum > 0)
+    // Bag slots have their own running number in every save.
+    items.forEach((row, index) => (row.guid = String(index + 1)))
+    state.player.sbag_infos = { items }
+    state.inventoryVersion = 1
+    state.nextItemGuid = String(items.length + 1)
+
+    const souls = known('灵子', 'soulessence', player.soulessence_infos.soulessences ?? [], 'id'),
+        ornaments = rows('CSProtoAllEquipOrnamentSync', 'ornaments').filter((row) => !row.del),
+        soulIds = byKey(souls, 'guid'),
+        ornamentIds = byKey(ornaments, 'guid')
+    for (const row of [...souls, ...ornaments]) row.wear_hero = '0'
+    for (const hero of heroes) {
+        const soul = soulIds[hero.wguid]
+        if (soul && soul.wear_hero === '0') soul.wear_hero = hero.guid
+        else hero.wguid = 0
+        hero.oguid = (hero.oguid ?? []).map((guid) => {
+            const row = ornamentIds[guid]
+            if (!row || row.wear_hero !== '0') return 0
+            row.wear_hero = hero.guid
+            return guid
+        })
+    }
+    state.player.soulessence_infos = { soulessences: souls }
+    if (player.soulessence_infos.cfg_story_id?.length)
+        state.soulEssenceStoryRecords = player.soulessence_infos.cfg_story_id
+    state.nextEssenceGuid = Math.max(0, ...souls.map((row) => row.guid)) + 1
+    state.soulessenceAcquisition = { version: 1, complete: false, seen: [...new Set(souls.map((row) => row.id))] }
+    state.ornaments = ornaments
+    state.nextOrnamentGuid = Math.max(0, ...ornaments.map((row) => row.guid)) + 1
+    state.ornamentSmeltNum = first('CSProtoAllEquipOrnamentSync').smelt_num ?? 0
+
+    state.player.heros_info = {
+        heros: heroes,
+        battle_infos: (player.heros_info.battle_infos ?? []).filter((row) => heroIds.has(row.hero_id)),
+    }
+    state.player.group_mgrs = formations(player.group_mgrs ?? [], state.player.group_mgrs, heroIds, petIds)
+    for (const key of ['guide_infos', 'settings', 'home_settings', 'custom_options', 'catch_world_boss_info'])
+        if (player[key]) state.player[key] = player[key]
+    // This account chose its name and appearance long ago.
+    state.characterCustomized = true
+    delete state.normalStarterAvatar
+
+    state.taskRecords = rows('CSProtoTaskSync', 'task_records')
+    state.storyIds = [...new Set(messages('CSProtoStorySync').flatMap((data) => data.infos?.infos ?? []))]
+    state.exploration = merged(messages('CSProtoWorldExplorationSync'), {
+        mission_info: 'exploration_id',
+        map_info: 'map_id',
+    })
+    state.world.points = [...new Set(messages('CSProtoWorldMapPointSync').flatMap((data) => data.u32s ?? []))]
+    place(tables, state, capture, uid)
+
+    // Assigns top-level parts and keeps them only if the server can read them.
+    const part = (label, build, check) => {
+        const fields = build()
+        if (!fields) return
+        const before = Object.fromEntries(Object.keys(fields).map((key) => [key, state[key]]))
+        Object.assign(state, fields)
+        try {
+            check?.(structuredClone(state))
+        } catch (error) {
+            console.warn(`[capture-import] ${label}: ${error.message}`)
+            skipped.push(`${label}（和当前数据表不符）`)
+            for (const [key, value] of Object.entries(before))
+                if (value === undefined) delete state[key]
+                else state[key] = value
+        }
+    }
+    const trace = new Set(rows('CSProtoTaskSync', 'trace_list'))
+    part(
+        '进行中的任务',
+        () => ({
+            // World objects a task created belong to the map there.
+            tasks: rows('CSProtoTaskSync', 'tasks')
+                .filter((row) => tables.find('task', row.task_id))
+                .map(({ task_id, start_time, nodes, finish_nodes, reward_nodes }) => ({
+                    task_id,
+                    start_time,
+                    client_trace: trace.has(task_id),
+                    nodes: nodes ?? [],
+                    finish_nodes: finish_nodes ?? [],
+                    reward_nodes: reward_nodes ?? [],
+                })),
+            taskItems: rows('CSProtoTaskSync', 'task_items'),
+        }),
+        (draft) => taskSnapshot(tables, draft),
+    )
+    buildHome(tables, state, capture, ids, part)
+    // The starter's ledger says nothing about the balance that came along.
+    delete state.linkPowerLedger
+    syncLinkPower(tables, state)
+
+    part('奇波图鉴', () => handbook(tables, state, rows('CSProtoPetHandbookInfoSync', 'infos')))
+    part('奇波蛋', () => {
+        const data = first('CSProtoPetEggInfoSync'),
+            petEggs = known('奇波蛋', 'pet_egg', data.egg_infos?.eggs ?? [], 'configid').map((egg) => ({
+                ...egg,
+                hatch_state: 0,
+                hatch_build_guid: 0,
+            }))
+        return {
+            petEggs,
+            nextEggGuid: Math.max(0, ...petEggs.map((egg) => egg.guid)) + 1,
+            ...(data.default_catch_card_id && { hatchDefaultCatchCardId: data.default_catch_card_id }),
+        }
+    })
+    part(
+        '成就',
+        () => {
+            const params = new Map(achievementCatalogue(tables).rows.map((row) => [row.id, row.param])),
+                entries = {}
+            for (const row of rows('CSProtoAchievementSync', 'achievements')) {
+                const param = params.get(row.id),
+                    finishTime = Number(row.finish_time ?? 0),
+                    value = finishTime ? param : Math.min(row.count?.[0] ?? 0, param)
+                if (param === undefined || !value) continue
+                entries[row.id] = { value, finishTime, claimed: finishTime > 0 && !!row.is_reward }
+            }
+            return {
+                achievements: {
+                    lastAwardPoint: first('CSProtoAchievementSync').last_achievement_award_point ?? 0,
+                    entries,
+                },
+            }
+        },
+        (draft) => achievementSnapshot(tables, draft, at),
+    )
+    part(
+        '旅程',
+        () => {
+            const data = first('SCProtoJourneySync'),
+                { byTarget } = journeyModel(tables),
+                targets = {}
+            for (const row of messages('SCProtoJourneySync').flatMap((value) => value.journey_target ?? [])) {
+                const param = byTarget.get(row.target_id)?.targetParam,
+                    status = row.target_reward_status ?? 0,
+                    value = status ? param : Math.min(row.target_progress?.[0]?.condition_val ?? 0, param)
+                if (param !== undefined && value)
+                    targets[row.target_id] = { value, complete: status > 0, claimed: status === 2 }
+            }
+            const claimed = messages('SCProtoJourneySync')
+                .flatMap((value) => value.journey_task ?? [])
+                .filter((row) => row.task_reward_status === 2)
+            return {
+                journey: {
+                    version: 1,
+                    targets,
+                    tasks: Object.fromEntries(claimed.map((row) => [row.task_id, { complete: true, claimed: true }])),
+                    traceId: data.trace_id ?? 0,
+                    pointMask: data.reward_index ?? 0,
+                    windowShow: data.window_show ?? 0,
+                },
+            }
+        },
+        (draft) => [observeJourney(tables, draft, undefined, at), journeySnapshot(tables, draft, at)],
+    )
+    part(
+        '抽卡保底',
+        () => {
+            const pools = {},
+                { pools: configured } = new GachaCatalog(tables)
+            for (const { gacha_pool: pool, pity } of rows('CSProtoGachaData', 'gacha_pools')) {
+                const row = configured.get(pool.pool_id)
+                if (!row) continue
+                pools[pool.pool_id] = {
+                    gacha_pool: {
+                        ...pool,
+                        last_gacha_time: String(pool.last_gacha_time ?? 0),
+                        // The wire counts draws, the save counts stages.
+                        received_stage_count: tables
+                            .get('gacha_step')
+                            .filter((step) => step.stepId === row.stepId && step.stepCount <= pool.received_stage_count)
+                            .length,
+                        received_self_choose: !!pool.received_self_choose,
+                        triggered_special_rules: pool.triggered_special_rules ?? [],
+                        aimed_item_ids: pool.aimed_item_ids ?? [],
+                    },
+                    pity: (pity ?? []).map((item) => ({
+                        pity_id: item.pity_id,
+                        pity_count: item.pity_count ?? 0,
+                        is_completed: !!item.is_completed,
+                    })),
+                }
+            }
+            return { gacha: { pools, history: [], nextRecordId: '1' } }
+        },
+        (draft) => game.gacha.snapshot(draft),
+    )
+    part(
+        '活动领取记录',
+        () => ({ activities: activities(game, messages('CSProtoActivitySync'), first('SCProtoNDayInfoSync'), at) }),
+        (draft) => game.activities.snapshot(draft, at, { id: uid }),
+    )
+    part(
+        '战令',
+        () => battlePass(tables, first('SCProtoBattlePassSync'), at),
+        (draft) => battlePassSnapshot(tables, draft, at),
+    )
+    part(
+        '每日和每周活跃度',
+        () => dailyActive(tables, state, messages('CSProtoDailyActiveInfoSync')[0], at),
+        (draft) => initialActiveSnapshot(tables, draft, at),
+    )
+    part('月卡', () => {
+        const card = first('SCProtoMonthlyCardInfoSync')?.monthly_card_info,
+            end = Number(card?.monthly_card_endtime ?? 0),
+            rowsById = tables.get('monthly_card')
+        if (!end || !rowsById.length) return
+        const config = rowsById[0]
+        return {
+            monthlyCard: {
+                config_id: config.id,
+                purchase_sdk_id: config.purchaseSdkID,
+                end_time: end,
+                claim_until: Number(card.monthly_card_client_reward_endtime ?? 0),
+            },
+        }
+    })
+    part('声望', () => ({
+        reputations: byKey(
+            rows('CSProtoReputationInfo', 'infos').map(({ rep_id, value = 0, level = 1 }) => ({
+                rep_id,
+                value,
+                level,
+                total: tables
+                    .get('reputation_level')
+                    .filter((row) => row.reputationId === rep_id && row.reputationlevel < level)
+                    .reduce((sum, row) => sum + row.reputationNeed, value),
+            })),
+            'rep_id',
+        ),
+    }))
+    part(
+        '深渊',
+        () => ({ abyss: abyss(first('SCProtoAbyssData')) }),
+        (draft) => abyssWireData(abyssDataSnapshot(tables, draft, at)),
+    )
+    const instances = byKey(rows('CSProtoInstanceInfoSync', 'infos'), 'ins_id'),
+        camps = rows('CSProtoMultiCampaignInfoSync', 'camp').filter((row) => row.status === 4)
+    part('委托副本', () => ({
+        entrust: {
+            nextInstanceId: 1,
+            starRewards: byKey(rows('CSProtoEntrustStarRewardSync', 'data'), 'group_id'),
+            records: byKey(
+                rows('CSProtoEntrustInfoSync', 'data')
+                    .filter((row) => tables.find('dungeon_entrust', row.entrust_id))
+                    .map((row) => ({
+                        ...row,
+                        first_reward_claimed:
+                            !!instances[tables.find('dungeon_entrust', row.entrust_id).dungeonId]?.first_reward,
+                    })),
+                'entrust_id',
+            ),
+        },
+    }))
+    part(
+        '材料副本',
+        () => ({
+            materialDungeonRecords: byKey(
+                rows('SCProtoDungeonMaterialInfoSync', 'infos').flatMap((row) => {
+                    const config = materialClearCatalogue(tables).rows.get(row.material_id)
+                    return config ? [{ ...row, difficulty_id: config.diff, success_count: row.success_count || 1 }] : []
+                }),
+                'material_id',
+            ),
+        }),
+        (draft) => materialClearFacts(tables, draft),
+    )
+    part(
+        '周本',
+        () => ({
+            weeklyDungeonRecords: byKey(
+                camps
+                    .filter((row) => tables.find('dungeon_weekly', row.stage_id)?.dungeonId === row.dungeon_id)
+                    .map((row) => ({
+                        weekly_id: row.stage_id,
+                        map_id: row.dungeon_scene_id,
+                        dungeon_id: row.dungeon_id,
+                        star: row.star ?? 0,
+                        success_count: 1,
+                        success_time: String(Math.floor(Number(row.end_time ?? 0) / 1000)),
+                        clearance_time: String(row.clearance_time ?? 0),
+                    })),
+                'weekly_id',
+            ),
+        }),
+        (draft) => weeklyDungeonSnapshot(tables, draft),
+    )
+    part(
+        '危机讨伐',
+        () => {
+            const records = camps
+                .filter((row) => tables.find('dungeon_crisiscrusade', row.stage_id)?.dungeonId === row.dungeon_id)
+                .map((row) => ({
+                    entry_id: row.stage_id,
+                    dungeon_id: row.dungeon_id,
+                    clear_count: 1,
+                    achieved_mask: row.star ?? 0,
+                    last_star_mask: row.star ?? 0,
+                    score: 0,
+                    clearance_time: String(row.clearance_time ?? 0),
+                    success_time: Math.floor(Number(row.end_time ?? 0) / 1000),
+                }))
+            if (records.length)
+                return {
+                    crisisDungeons: {
+                        version: 1,
+                        revision: 1,
+                        records: byKey(records, 'entry_id'),
+                        victories: {},
+                        claims: {},
+                    },
+                }
+        },
+        (draft) => crisisDungeonSnapshot(tables, draft),
+    )
+    part(
+        '奇波对决记录',
+        () => {
+            const data = first('CSProtoKiboDuelGroupInfoSync')
+            return (
+                data && {
+                    kiboDuelRecords: byKey(data.records ?? [], 'id'),
+                    kiboDuelAreas: byKey(data.area_infos ?? [], 'id'),
+                }
+            )
+        },
+        (draft) => [duelRecordSnapshot(draft), duelProgressSnapshot(tables, draft)],
+    )
+    part('世界等级', () => {
+        worldLevelLogin(tables, state)
+        const { cur_level = 0, free_set = 0, set_time = 0 } = first('CSProtoWorldMapLevelSync') ?? {}
+        if (cur_level && state.globalWorldLevel && tables.find('world_difficulty', cur_level))
+            return { globalWorldLevel: { ...state.globalWorldLevel, cur_level, free_set, set_time } }
+    })
+    part(
+        '星脉供奉',
+        () => ({
+            astraxiom: {
+                version: 1,
+                regions: byKey(
+                    rows('SCProtoOculusSync', 'areas').map(({ area_id, submitted_count = 0, claimed_stage = 0 }) => ({
+                        area_id,
+                        submitted_count,
+                        claimed_stage,
+                    })),
+                    'area_id',
+                ),
+            },
+        }),
+        (draft) => astraxiomSnapshot(tables, draft),
+    )
+    part('玩法完成记录', () => {
+        const map = first('CSProtoWorldMapInfoSync')?.map_id
+        if (!map) return
+        return {
+            playableFinishes: byKey(
+                rows('CSProtoPlayableSync', 'finish').map(({ play_id, score = 0, reward_info = 0 }) => ({
+                    play_id,
+                    score,
+                    reward_info,
+                    finished_at: at,
+                    map_id: map,
+                })),
+                'play_id',
+            ),
+            playableStageClaims: Object.fromEntries(
+                rows('CSProtoPlayableSync', 'step_flags').map(({ play_id, flag }) => [play_id, { map_id: map, flag }]),
+            ),
+        }
+    })
+    part(
+        '帕米通信',
+        () => ({ pamiMail: letters(tables, messages('CSProtoPamiMailSync'), uid) }),
+        (draft) => pamiMailSnapshot(tables, draft, at),
+    )
+    part(
+        '坐骑',
+        () => {
+            const data = first('CSProtoRideMountInfo'),
+                ride = (id) => (petIds.has(id) ? id : '0')
+            return (
+                data && {
+                    mountSaddles: data.mount_saddlerys ?? [],
+                    mountRideId: ride(data.ride_id),
+                    mountLastRideId: ride(data.last_ride_id),
+                    mountLastFlyRideId: ride(data.last_fly_ride_id),
+                }
+            )
+        },
+        (draft) => mountPayload(tables, draft),
+    )
+    part(
+        '载具',
+        () => {
+            const vehicles = rows('SCProtoVehicleDataSync', 'owned_vehicles')
+            if (vehicles.length)
+                return {
+                    vehicles,
+                    nextVehicleGuid:
+                        Math.max(...vehicles.map((row) => Number((BigInt(row.guid) >> 32n) & 0xffffffn))) + 1,
+                }
+        },
+        (draft) => vehicleSnapshot(tables, draft),
+    )
+    part('快捷轮盘', () => ({
+        roulettes: byKey(
+            rows('CSProtoAllRouletteInfoSync', 'roulettes').filter((row) => row.type === 1),
+            'type',
+        ),
+    }))
+    part(
+        '零食袋',
+        () => {
+            const snackBags = {}
+            let next = Number(state.nextItemGuid)
+            for (const bag of rows('CSProtoAllSnackBagInfoSync', 'bags'))
+                snackBags[bag.type] = {
+                    type: bag.type,
+                    num: bag.num,
+                    items: Array.from({ length: 4 }, (_, index) => {
+                        const { item_id = 0, item_num = 0 } = bag.items?.[index] ?? {}
+                        if (!item_num || !tables.find('common_item', item_id))
+                            return { item_id: 0, item_num: 0, source_stacks: [] }
+                        return { item_id, item_num, source_stacks: [{ guid: String(next++), itemnum: item_num }] }
+                    }),
+                }
+            return { snackBags, nextItemGuid: String(next) }
+        },
+        (draft) => snackBagsSnapshot(tables, draft, at),
+    )
+    part('名片装扮', () => ({
+        playerCardItems: rows('CSProtoStandPlatesBagInfo', 'bags')
+            .filter((row) => !row.deleted)
+            .map(({ config, url = '', num, deadtime }) => ({
+                config,
+                url,
+                ...(num && { num }),
+                ...(deadtime && { deadtime }),
+            })),
+    }))
+    part('服装和角色皮肤', () => ({
+        unlockedClothes: rows('SCProtoClothesInfoSync', 'unlock_clothes'),
+        unlockedHeroSkins: Object.fromEntries(
+            rows('SCProtoHeroSkinMessageSync', 'hero_skin_info').map((row) => [row.hero_id, row.skin_id ?? []]),
+        ),
+        petSkins: rows('CSProtoPetSkinInfoSync', 'skin_infos').map((row) => row.skin_id),
+    }))
+    part(
+        'ESC 背景',
+        () => ({
+            escBackground: { unlocked: rows('SCProtoEscBackgroundUnlockBgs', 'unlock_bgs'), tabs: {}, active_tab: 1 },
+        }),
+        (draft) => escBackgroundUnlockSnapshot(tables, draft),
+    )
+    part(
+        '聊天表情和气泡',
+        () => {
+            const emoji = first('CSProtoChatEmojiSync')
+            if (!emoji) return
+            const bubble = first('SCProtoChatBubbleSync'),
+                background = first('SCProtoChatBackgroundSync'),
+                defaults = new Set(
+                    tables
+                        .get('chat_emoji')
+                        .filter((row) => row.isDefault === 1)
+                        .map((row) => row.id),
+                )
+            return {
+                chatEmoji: {
+                    unlocked: (emoji.bags ?? []).map((row) => row.id).filter((id) => !defaults.has(id)),
+                    collects: emoji.collects ?? [],
+                    recent: emoji.lately_collects ?? [],
+                },
+                ...(bubble && { chatBubble: { use: bubble.use_bubble, unlocked: bubble.unlock_bubble ?? [] } }),
+                ...(background && {
+                    chatBackground: { use: background.use_background, unlocked: background.unlock_background ?? [] },
+                }),
+            }
+        },
+        (draft) => [
+            chatEmojiSnapshot(tables, draft),
+            chatBubbleSnapshot(tables, draft),
+            chatBackgroundSnapshot(tables, draft),
+        ],
+    )
+    part(
+        '分享奖励',
+        () => {
+            const type = first('CSProtoShareFirstRewardSync')?.share_first_reward_type
+            if (type) return { firstShareReward: { version: 1, type, time: at } }
+        },
+        (draft) => firstShareSnapshot(draft),
+    )
+    part(
+        '首领首通宝箱',
+        () => {
+            const { byId } = bossFirstChestCatalogue(tables),
+                chests = rows('CSProtoWorldBossChestInfoSync', 'chest_infos').filter((row) => byId.has(row.chest_id))
+            return {
+                bossFirstChests: byKey(
+                    chests.map(({ chest_id, state: received = false }) => {
+                        const { mapId, objectId } = byId.get(chest_id)
+                        return {
+                            chest_id,
+                            map_id: mapId,
+                            object_id: objectId,
+                            group_root: String((3n << 56n) | BigInt(objectId)),
+                            defeated_at: at,
+                            received,
+                            ...(received && { claimed_at: at }),
+                        }
+                    }),
+                    'chest_id',
+                ),
+            }
+        },
+        (draft) => bossFirstChestInfo(tables, draft),
+    )
+    part(
+        '活动副本',
+        () => {
+            const levels = rows('CSProtoRepeatEventSync', 'finished_level_data').map((row) => ({
+                ...row,
+                mode_save_data: (row.mode_save_data ?? []).map((mode) => ({
+                    ...mode,
+                    // One bit for each star of the best run.
+                    star_progress: {
+                        version: 1,
+                        best_count: [1, 2, 4].filter((bit) => mode.star_count & bit).length,
+                        best_mask: mode.star_count ?? 0,
+                    },
+                })),
+            }))
+            if (levels.length)
+                return {
+                    repeatEvent: {
+                        levels: Object.fromEntries(levels.map((row) => [`${row.event_id}:${row.level_id}`, row])),
+                        events: {},
+                    },
+                }
+        },
+        (draft) => repeatSnapshot(draft, game.activities, at),
+    )
+    part(
+        '地图难度',
+        () => ({
+            worldDifficulties: Object.fromEntries(
+                rows('SCProtoWorldDifficultyInfo', 'infos').map(({ map_id, difficulty = 1, redpoints_info }) => [
+                    map_id,
+                    { difficulty, redpoints: (redpoints_info ?? []).map((row) => row.difficulty) },
+                ]),
+            ),
+        }),
+        (draft) => worldDifficultySnapshot(tables, draft),
+    )
+    part('阅读记录', () => ({ readingBooks: byKey(rows('CSProtoReadHandbookInfoSync', 'infos'), 'book_id') }))
+    part('教学和引导记录', () => ({
+        teachingRecords: rows('CSProtoTeachInfoSync', 'u32s'),
+        openPages: rows('CSProtoOpenPageSync', 'u32s'),
+    }))
+    part('地图标记', () => {
+        const worldMarks = rows('CSProtoWorldMapMarkListSync', 'marks')
+        return {
+            worldCollectedIds: rows('CSProtoWorldMapMarkListSync', 'collect_ids'),
+            worldDiscoveredObjects: rows('CSProtoWorldMapMarkListSync', 'objs'),
+            ...(worldMarks.length && {
+                worldMarks,
+                worldMarkNextGuid: Math.max(...worldMarks.map((row) => row.guid)) + 1,
+            }),
+        }
+    })
+    // The same mailbox entries a mail from this server starts as.
+    const mails = capture.mails.filter((mail) => !mail.expire_time || mail.expire_time > now)
+    state.mail.push(
+        ...mails.map((mail) => ({
+            guid: mail.mail_id,
+            createtm: mail.create_time,
+            effecttm: mail.expire_time ? mail.expire_time - mail.create_time : 0,
+            ...(mail.visible_time && { visible_time: mail.visible_time }),
+            sender_id: mail.sender_id ?? '',
+            template_id: mail.template_id ?? 0,
+            args: mail.args ?? [],
+            title: mail.title ?? '',
+            content: mail.content ?? '',
+            reward: { rewards: mail.reward?.rewards ?? [] },
+            category: mail.category ?? 0,
+            read: !!mail.read,
+            fetch: !!mail.claimed,
+            collect: !!mail.favorite,
+        })),
+    )
+    if ((capture.summary.total_visible_count ?? 0) > capture.mails.length)
+        skipped.push('已领取的旧邮件（抓包里没有打开过邮箱）')
+    return { state, uid, at, skipped }
+}
+
+// Set by this server, or only valid on the other one.
+const accountFields = new Set([
+    'id',
+    'account',
+    'zone_id',
+    'home_lv',
+    'offlinetm',
+    'onlinetm',
+    'is_busy',
+    'lend_info',
+    'team_id',
+    'map_id',
+    'deleted',
+    'active_door_scene',
+    'is_internal_account',
+    'platform_account_id',
+    'platform_online_id',
+    'platform_type',
+    'hero_gift_info',
+])
+const idlePet = {
+    work_status: 0,
+    work_build: 0,
+    work_start_time: 0,
+    work_pause: false,
+    work_hungry: false,
+    canteen_id: 0,
+    show_build_guid: 0,
+    station_time: 0,
+    tour_state: 0,
+}
+
+function formations(managers, starter, heroes, pets) {
+    const main = managers.find((row) => row.type === 1)
+    if (!main) return starter
+    return starter.map((manager) => {
+        if (manager.type !== 1) return manager
+        const groups = manager.groups.map((empty) => {
+            const saved = main.groups?.find((group) => group.id === empty.id)
+            if (!saved) return empty
+            const heros = empty.heros.map((_, slot) => {
+                const { hero_id, pet_id } = saved.heros?.[slot] ?? {}
+                return {
+                    hero_id: heroes.has(hero_id) ? hero_id : '0',
+                    pet_id: heroes.has(hero_id) && pets.has(pet_id) ? pet_id : '0',
+                }
+            })
+            const members = heros.map((row) => row.hero_id).filter((id) => id !== '0')
+            return {
+                ...empty,
+                ...(saved.group_name && { group_name: saved.group_name }),
+                heros,
+                control: members.includes(saved.control) ? saved.control : (members[0] ?? '0'),
+            }
+        })
+        const current = groups.find((group) => group.id === main.cur_group && group.control !== '0')?.id
+        const cur_group = current ?? groups.find((group) => group.control !== '0')?.id
+        if (cur_group === undefined) return manager
+        return { ...manager, groups, cur_group, last_group: cur_group }
+    })
+}
+function merged(messages, keys) {
+    return Object.fromEntries(
+        Object.entries(keys).map(([field, key]) => [
+            field,
+            Object.values(
+                byKey(
+                    messages.flatMap((data) => data[field] ?? []),
+                    key,
+                ),
+            ),
+        ]),
+    )
+}
+// Puts the player where the capture has them, if that is an open field map.
+function place(tables, state, capture, uid) {
+    for (const { name, data } of [...capture.login, ...capture.later]) {
+        if (name !== 'CSProtoWorldMapSync') continue
+        const move = data.map_info?.players?.find((row) => row.player_id === uid)?.move?.[0]
+        if (!move?.pos || tables.find('world_city', data.map_id)?.type !== 1) continue
+        Object.assign(state.world, {
+            map_id: data.map_id,
+            pos: { x: move.pos.x ?? 0, y: move.pos.y ?? 0, z: move.pos.z ?? 0 },
+            angle: move.angle ?? 0,
+            area_id: move.area_id ?? state.world.area_id,
+        })
+        return
+    }
+}
+
+function buildHome(tables, state, capture, ids, part) {
+    const homes = capture.homes.map((data) => owned(data, ids)),
+        head = homes.find((data) => data.home_level_new_base) ?? {}
+    part('家园', () => {
+        const draft = { ...structuredClone(state), home: undefined },
+            home = ensureHome(tables, draft),
+            level = head.home_level_new_base ?? {}
+        delete home.experienceVersion
+        delete home.experienceTotal
+        Object.assign(home, {
+            level: level.level || 1,
+            exp: level.exp ?? 0,
+            cropOptions: level.option_setting ?? 0,
+            ...(head.home_name && { name: head.home_name }),
+        })
+        const builds = new Map()
+        for (const build of homes.flatMap((data) => data.home_builds ?? []))
+            // Ranches are not built, and an unknown building cannot stand.
+            if (build.locate?.block_id && tables.find('home_building', build.build_id)) builds.set(build.guid, build)
+        if (builds.size) home.builds = [...builds.values()].map(emptyBuild)
+        if (head.builds?.length)
+            home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
+        home.nextBuildGuid = Math.max(0, ...home.builds.map((row) => row.guid)) + 1
+        home.shortcuts = head.shortcut_bars ?? []
+        home.craftCounts = Object.fromEntries((head.formula ?? []).map((row) => [row.product_id, row.craft_count]))
+        // Only the unspent points are known. Those from levels that are missing
+        // were spent; any beyond them were gained elsewhere.
+        const point = head.technology?.point ?? 0,
+            granted = tables
+                .get('home_technology_level')
+                .filter((row) => row.id <= draft.player.basic_info.lv)
+                .reduce((sum, row) => sum + row.technologyCount, 0),
+            wallet = draft.player.attr_infos.attrs.filter((row) => row.attr_id !== 205)
+        if (point > granted) wallet.push({ attr_id: 205, attr_val: String(point - granted) })
+        draft.player.attr_infos.attrs = wallet
+        delete draft.technologyPointVersion
+        home.technology = { levels: {}, spent: Math.max(0, granted - point) }
+        for (const node of (head.technology?.list ?? []).flatMap((row) => row.list ?? []))
+            if (node.subLevel > 0)
+                home.technology.levels[node.subType] = {
+                    level: node.subLevel,
+                    lastTime: node.lastTime ?? 0,
+                    isOpened: !!node.isOpened,
+                }
+        if (head.tree) home.tree = { stage: head.tree.stage || 1, is_new: !!head.tree.is_new }
+        const dorm = head.dorm ?? {}
+        home.dorm = {
+            hero_pajamas: dorm.hero_pajamas ?? [],
+            back_ground_scene: { rewards: dorm.back_ground_scene?.rewards ?? [] },
+            hero_back_ground: dorm.hero_back_ground ?? [],
+        }
+        ensureHome(tables, draft)
+        technologyPayload(tables, draft)
+        dormPayload(tables, draft)
+        // Building a home also writes the wallet and a few markers beside it.
+        return Object.fromEntries(
+            Object.entries(draft).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(state[key])),
+        )
+    })
+}
+// The building, its place and what it has in store, without work in progress.
+function emptyBuild(build) {
+    const { guid, build_id, build_type, build_level = 1, status = 1, locate, collect_build_data: collect } = build
+    return {
+        guid,
+        build_id,
+        build_level,
+        build_type,
+        status,
+        station_pet_guid: '0',
+        locate,
+        ...(build.crop_info && {
+            crop_info: {
+                field_type: build.crop_info.field_type ?? 0,
+                water_num: 0,
+                water_max: build.crop_info.water_max ?? 0,
+                is_fixed: !!build.crop_info.is_fixed,
+            },
+        }),
+        ...(collect?.guid && {
+            collect_build_data: {
+                guid,
+                build_id,
+                start_time: 0,
+                pet_guid: '0',
+                product_infos: [],
+                items: collect.items ?? [],
+                product_choose_id: collect.product_choose_id ?? 0,
+                choose_time: '0',
+            },
+        }),
+    }
+}
+
+// Levels are derived from the best values reached. A chain of tasks shows its
+// current step, so every step before it was reached.
+function handbook(tables, state, infos) {
+    const best = { 13051: 'max_level', 13052: 'max_talent', 13127: 'max_favor' },
+        recorded = new Set(state.recordPets),
+        draft = { ...structuredClone(state), petHandbook: {}, petHandbookCasts: {} },
+        rewarded = new Map()
+    for (const { tasks = [], rewarded_lv = 1, ...row } of infos) {
+        const plan = recorded.has(row.pet_id) && handbookPlan(tables, row.pet_id)
+        if (!plan) continue
+        const reached = {}
+        for (const chain of plan.chains) {
+            const task = tasks.find((value) => chain.some((step) => step.id === value.task_id)),
+                step = chain.findIndex((value) => value.id === task?.task_id)
+            if (step < 0) continue
+            reached[chain[step].kind] = Math.max(
+                task.count ?? 0,
+                task.complete ? chain[step].target : 0,
+                chain[step - 1]?.target ?? 0,
+            )
+        }
+        const entry = (draft.petHandbook[row.pet_id] = { ...row, rewarded_lv: 1 })
+        for (const [kind, field] of Object.entries(best)) entry[field] = reached[kind] ?? 0
+        if (reached[13081]) draft.petHandbookCasts[row.pet_id] = reached[13081]
+        rewarded.set(row.pet_id, rewarded_lv)
+    }
+    delete draft.petHandbookBonuses
+    preparePetHandbook(tables, draft, { force: true })
+    for (const [id, level] of rewarded)
+        if (draft.petHandbook[id]) draft.petHandbook[id].rewarded_lv = Math.min(level, draft.petHandbook[id].lv)
+    const { petHandbook, petHandbookCasts, petHandbookBonuses } = draft
+    return { petHandbook, petHandbookCasts, petHandbookBonuses }
+}
+
+function activities(game, syncs, nday, at) {
+    const catalog = game.activities,
+        result = {}
+    for (const row of syncs.flatMap((data) => data.activitys ?? [])) {
+        const config = catalog.rows.find((value) => value.id === row.id)
+        if (!config) continue
+        const data = row.data ?? {},
+            sign = data.sign ?? data.daily_sign ?? data.version_sign
+        const entry = (result[row.id] = {
+            opened: row.time || at,
+            claims: (row.rewards ?? []).filter((reward) => reward.state === 2).map((reward) => reward.id),
+            sign: { count: 0, time: 0, reward_count: 0 },
+            ...(row.quick_unlock_status && { quick_unlock_status: row.quick_unlock_status }),
+        })
+        if (config.type === 150 && data.activity_follow)
+            entry.follow = { claimed_click_ids: [], claimed_sdk_ids: [], claimed_types: [], ...data.activity_follow }
+        if (config.type === 30)
+            entry.submissions = (data.submit_item_task?.data_list ?? [])
+                .filter((value) => value.state === 2)
+                .map((value) => value.id)
+        if (sign) {
+            const saved = { count: sign.count ?? 0, time: sign.time ?? 0, reward_count: sign.reward_count ?? 0 }
+            if (config.type === 1) entry.sign = { ...saved, hidden: !sign.show }
+            else if (config.type === 3) entry.sign = saved
+            // One receipt stands for everything claimed there.
+            const receipt = saved.reward_count ? [{ from: 1, to: saved.reward_count, time: saved.time, key: null }] : []
+            if (config.type === 4) entry.versionSign = { version: 1, ...saved, claims: receipt }
+        }
+    }
+    const seven = catalog.rows.find((row) => row.type === 70)
+    if (nday && seven) {
+        const targets = nday.target_infos ?? [],
+            done = (state) => targets.filter((row) => row.state >= state).map((row) => row.id),
+            opened = result[seven.id]?.opened ?? at - Math.max(0, (nday.unlock_day ?? 1) - 1) * 86400
+        result[seven.id] = {
+            claims: [],
+            sign: { count: 0, time: 0, reward_count: 0 },
+            ...result[seven.id],
+            opened,
+            nday_claims: done(2),
+            nday_finished: done(1),
+            nday_totals: (nday.total_infos ?? []).filter((row) => row.state === 2).map((row) => row.id),
+            nday_progress: Object.fromEntries(
+                targets.filter((row) => row.progress).map((row) => [row.id, row.progress]),
+            ),
+        }
+    }
+    return result
+}
+function battlePass(tables, data, at) {
+    const info = data?.info,
+        draft = {},
+        prepared = info && prepareBattlePass(tables, draft, at)
+    if (!prepared || prepared.season.row.id !== info.battlepass_id) return
+    battlePassSnapshot(tables, { ...draft, player: { attr_infos: { attrs: [] } } }, at)
+    const claimed = (rows) => (rows ?? []).filter((row) => row.state === 2).map((row) => row.task_id)
+    Object.assign(prepared.ledger, {
+        level: info.level,
+        exp: info.exp ?? 0,
+        curr_week_exp: info.curr_week_exp ?? 0,
+        pay_state: info.pay_state ?? 0,
+        free: info.recved_free_rewards ?? [],
+        paid: info.recved_pay_rewards ?? [],
+    })
+    const { tasks } = prepared.ledger
+    tasks.day.claimed = claimed(info.day_task)
+    tasks.week.claimed = claimed(info.week_task)
+    tasks.forever.claimed = claimed(info.forever_task)
+    return { battlePass: draft.battlePass }
+}
+function dailyActive(tables, state, data, at) {
+    if (!data) return
+    const draft = structuredClone(state)
+    delete draft.dailyActive
+    initialActiveSnapshot(tables, draft, at)
+    for (const group of data.group_infos ?? [])
+        Object.assign(draft.dailyActive[group.task_type === 1 ? 'day' : 'week'], {
+            active: group.active_value ?? 0,
+            rewardIds: group.reward_ids ?? [],
+            claimed: (group.task_infos ?? []).filter((row) => row.task_status === 2).map((row) => row.task_id),
+        })
+    return { dailyActive: draft.dailyActive }
+}
+function abyss(data) {
+    if (!data) return
+    const levels = (rows) =>
+            byKey(
+                (rows ?? []).filter((row) => row.passed || row.star_num),
+                'cur_level',
+            ),
+        claims = (info) => (info?.reward_list ?? []).filter((row) => row.reward_flag).map((row) => row.stage_num),
+        mode = (name) => ({
+            levels: levels(data[name + '_mode_info']),
+            starClaims: claims(data[name + '_star_reward_info']),
+        })
+    return {
+        modes: { 1: mode('newer'), 2: mode('persistent') },
+        ...(data.rotation_id && { rotation: { id: data.rotation_id, ...mode('rotation') } }),
+        maxRotation3starCount: data.max_rotation_3star_count ?? 0,
+        ...(data.last_challenge_mode && { lastChallengeMode: data.last_challenge_mode }),
+    }
+}
+function letters(tables, syncs, uid) {
+    const result = {}
+    for (const row of syncs.flatMap((data) => data.mail_tab ?? []).flatMap((tab) => tab.contents ?? []))
+        result[row.mail_id] = {
+            mail_id: row.mail_id,
+            hero_id: heroGuid(row.hero_id, uid),
+            timestamp: row.timestamp ?? 0,
+            latest_read: !!row.latest_read,
+            reply: row.reply ?? [],
+            reward: row.reward ?? [],
+            args: row.args ?? [],
+        }
+    return { version: 1, letters: result, revision: 0 }
+}
