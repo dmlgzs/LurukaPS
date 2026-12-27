@@ -161,7 +161,15 @@ test('current30101 material entry replaces stale campaign clocks with same-domai
         assert.equal(rows(reconnect, 'CSProtoCurMultiCampaignInfoSync').at(-1).star, 0)
         f.call('MultiCampaignQuit')
         const outside = f.login()
-        assert.equal(clock(outside), undefined, 'leaving the mode does not install a global default campaign clock')
+        // World mode now owns its own 9205. The material clock must retire
+        // entirely, with neither a stale frozen mirror nor an extra fallback.
+        assert.equal(materialCampaignClockSnapshot(f.tables, f.state(), f.game.clock()), null)
+        const mirrors = rows(outside, 'SCProtoPausableClockSync').filter((row) => row.name === 'campaign')
+        assert.equal(mirrors.length, 1)
+        assert.equal(mirrors[0].paused, false)
+        assert.equal(mirrors[0].total_paused_ms, '0')
+        assert.equal(mirrors[0].now_ms, String(f.game.arenaTime(0)))
+        assert.equal(mirrors[0].sync_time_ms, mirrors[0].now_ms)
         assert.equal(
             rows(outside, 'CSProtoMultiCampaignInfoSync')
                 .flatMap((r) => r.camp)

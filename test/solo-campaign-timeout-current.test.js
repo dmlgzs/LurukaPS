@@ -184,16 +184,44 @@ test('repeat timeout beats a final hit at the deadline and persists without a vi
     }
 })
 
+test('9513 and the material star ledger keep receipt milliseconds across a 90 second cutoff', () => {
+    const f = materialServerFixture('material-ms-clear', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        f.advanceMs(754)
+        const start = f.game.arenaTime(0)
+        f.advance()
+        const stages = f.catalog.stages(30101, 'material')
+        const last = stages.findLast((s) => s.type === 50)
+        for (let i = 0; i < stages.length && f.run().stage_index !== last.index; i++) f.advance()
+        // The fixture sends the damage report two milliseconds after advance.
+        f.advanceMs(start + 90001 - f.game.arenaTime(0) - 2)
+        const result = f.reply('CurMultiCampaignInfoSync', f.advance())
+        assert.equal(result.start_time, String(start))
+        assert.equal(result.end_time, String(start + 90001))
+        assert.equal(result.clearance_time, '90001')
+        assert.equal(result.star, 3)
+        assert.equal(f.state().materialDungeonRecords[30101].material_star, 3)
+        f.advanceMs(1406)
+        const restored = f.reply('CurMultiCampaignInfoSync', f.login())
+        assert.equal(restored.clearance_time, '90001')
+        assert.equal(restored.star, 3)
+    } finally {
+        f.close()
+    }
+})
+
 test('solo material timeout excludes pause, rolls back a failed 9513 and stops once on an idle tick', () => {
     const f = materialServerFixture('material-idle-timeout', { layoutVersion: 5 })
     try {
         f.begin(30101)
         const stamina = f.stamina()
-        f.advanceMs(370000)
+        f.advanceMs(370754)
         f.tick()
         assert.equal(f.run().status, 2, 'loading the marker does not start the timer')
         f.advance()
-        const start = f.run().battle_start_time * 1000
+        const start = f.game.arenaTime(0)
+        assert.equal(f.run().battle_start_ms, start)
         const pause = (operate) =>
             f.call('GamePause', { operate, game_time: String(start + (operate ? 1000 : 401500)) })
         f.advanceMs(1000)
@@ -222,6 +250,7 @@ test('solo material timeout excludes pause, rolls back a failed 9513 and stops o
         const failure = f.tick()
         const sync = f.reply('CurMultiCampaignInfoSync', failure)
         assert.equal(sync.status, 5)
+        assert.equal(sync.start_time, String(start))
         assert.equal(sync.clearance_time, '360000')
         assert.equal(BigInt(sync.end_time) - BigInt(sync.start_time), 360000n)
         assert.equal(f.run().status, 4)

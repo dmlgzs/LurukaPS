@@ -1,4 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { campaignElapsedMillis } from './solo-campaign-time.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -300,7 +301,7 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         achieved = previous?.achieved_mask ?? 0,
         count = (previous?.clear_count ?? 0) + 1,
         revision = old.revision + 1,
-        elapsed = run.clearance_time_ms ?? (run.end_time - run.battle_start_time) * 1000
+        elapsed = run.clearance_time_ms ?? campaignElapsedMillis(run)
     ensure(
         !previous || previous.dungeon_id === run.dungeon_id,
         'Crisis result history belongs to another dungeon',

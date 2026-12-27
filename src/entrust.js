@@ -24,7 +24,7 @@ import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 import { recordCrisisVictory } from './crisis-dungeons.js'
-import { campaignEndMillis, campaignElapsedMillis } from './material-campaign-clock.js'
+import { campaignStartMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
 
 const catalogs = new WeakMap()
 const chestFilters = new WeakMap()
@@ -608,7 +608,7 @@ export function entrustMultiSnapshot(run, participants = 1) {
                       : 1,
         // MultiplePlayingData passes these timestamps to a millisecond timer.
         // Supplying Unix seconds made the UI display roughly 20,704 days.
-        start_time: String((run.battle_start_time ?? 0) * 1000),
+        start_time: String(campaignStartMillis(run)),
         end_time: String(campaignEndMillis(run)),
         dungeon_scene_id: run.map_id,
         map_id: run.map_id,
@@ -687,6 +687,11 @@ export function ensureEntrustSceneObjects(
             run.status = 2
             run.star = 0
             delete run.battle_start_time
+            delete run.battle_start_ms
+            delete run.battle_end_ms
+            delete run.campaign_timeout_at_ms
+            delete run.campaign_paused_ms
+            delete run.campaign_pause_at_ms
             delete run.real_start_time
             delete run.end_time
             delete run.rewards

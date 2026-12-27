@@ -80,6 +80,7 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(resumed.paused, false)
         assert.equal(resumed.total_paused_ms, '5000')
         assert.equal(resumed.now_ms, anchor.now_ms)
+        const resumeMs = f.nowMs()
         const alive = f.hp()
         assert(alive.length > 0 && alive.every((r) => r.hp > 0))
         f.hurt(true)
@@ -118,10 +119,14 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert(f.run().battle_complete)
         assert(f.hp().every((r) => r.hp === 0 && r.alive_state === 1))
         assert.equal(f.state().weeklyDungeonRecords[102].success_count, 1)
-        assert.equal(f.state().weeklyDungeonRecords[102].clearance_time, '2000')
+        // Include each 2 ms hit after the 2 s of play before pausing.
+        const afterResume = f.nowMs() - resumeMs
+        assert(afterResume > 0 && afterResume < 1000)
+        const elapsed = 2000 + afterResume
+        assert.equal(f.state().weeklyDungeonRecords[102].clearance_time, String(elapsed))
         const result = f.packet(f.call('MultiCampaignPlayerLoadFinish'), 'CSProtoCurMultiCampaignInfoSync')
-        assert.equal(result.clearance_time, '2000')
-        assert.equal(BigInt(result.end_time) - BigInt(result.start_time), 2000n)
+        assert.equal(result.clearance_time, String(elapsed))
+        assert.equal(BigInt(result.end_time) - BigInt(result.start_time) - BigInt(afterResume), 2000n)
         const box = f.chest(),
             oldReturn = structuredClone(f.run().return_world),
             stamina = f.balance(3),
@@ -201,6 +206,7 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(restored.star, 7)
         assert.equal(restored.reward_claimed_num, 1)
         assert.equal(restored.stage_id, 102)
+        assert.equal(restored.clearance_time, String(elapsed))
         const restarted = f.call('MultiCampaignRestart'),
             fresh = f.packet(restarted, 'CSProtoCurMultiCampaignInfoSync')
         assert.equal(fresh.reward_claimed_num, 0, 'explicit0 clears an opened flag from the previous run')

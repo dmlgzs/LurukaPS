@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { beginCampaignBattle } from './solo-campaign-time.js'
 import { ensure } from './handlers/common.js'
 import { requireWorldInteractionRange } from './world-interaction-range.js'
 import { currentWeeklyStoryPlan, currentMaterialBossStoryPlan } from './current-weekly-story.js'
@@ -198,10 +199,7 @@ export function finishMaterialStory(c, r) {
     )
     s.phase = 'done'
     s.finished_at = c.now
-    if (!s.mid_run) {
-        run.battle_start_time = c.now
-        run.real_start_time = c.now
-    }
+    if (!s.mid_run) beginCampaignBattle(c, run)
     return true
 }
 export function applyMaterialStoryVisibility(run, row, record) {

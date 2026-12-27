@@ -1,4 +1,5 @@
 import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-campaign-clock.js'
+import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
 import { requireCrisisOpening } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
@@ -402,8 +403,7 @@ export function completeEntrustObject(c, objectId, completing) {
             return []
         }
         run.stage_index = stages[position + 1].index
-        run.battle_start_time ??= c.now
-        run.real_start_time ??= c.now
+        beginCampaignBattle(c, run)
         syncEntrustStage(c)
         return []
     }
@@ -473,7 +473,7 @@ export function advanceEntrustCombat(c, deadGroups, ownedDeaths) {
         }
     }
     run.stage_index = stages[position + 1].index
-    if ([30, 33].includes(stages[position + 1].type)) run.end_time = c.now
+    if ([30, 33].includes(stages[position + 1].type)) finishCampaignBattle(c, run)
     const chest = stages[position + 1].type === 30
     const freshMaterialVictory = chest && run.kind === 'material'
     const freshMainVictory = chest && (run.kind ?? 'entrust') === 'entrust'
@@ -1041,7 +1041,7 @@ export function registerEntrust(on, tables) {
             return
         }
         ensure([2, 3, 4].includes(run.status) && c.state.world.map_id === run.map_id, 'No active entrust loading')
-        expireSoloCampaign(tables, c.state, c.receivedAtMs ?? c.now * 1000)
+        expireSoloCampaign(tables, c.state, campaignReceiptMillis(c))
         ensureEntrustSceneObjects(tables, c.state, c.now)
         run.loading_complete_at ??= c.now
         sync(c, run)
@@ -1076,7 +1076,7 @@ export function registerEntrust(on, tables) {
             claimRepeatFirstPass(c)
             return {}
         }
-        if (expireSoloCampaign(tables, c.state, c.receivedAtMs ?? c.now * 1000)) {
+        if (expireSoloCampaign(tables, c.state, campaignReceiptMillis(c))) {
             sync(c, run)
             return {}
         }
@@ -1091,11 +1091,8 @@ export function registerEntrust(on, tables) {
             // Combat unlocks the chest. Its 9133 interaction delivers the
             // reward and star; a 9507 victory report alone cannot claim it.
             ensure(stageContext(c).stages.at(-1).index === run.stage_index, 'Entrust chest is not ready')
-            run.end_time ??= c.now
-        } else {
-            run.status = r.result
-            run.end_time = c.now
-        }
+        } else run.status = r.result
+        finishCampaignBattle(c, run)
         sync(c, run)
         return {}
     })

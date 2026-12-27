@@ -94,6 +94,7 @@ import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './wor
 import { playerDamageSourceMatcher } from '../damage-owner.js'
 import { advanceEntrustCombat, syncEntrust } from './entrust.js'
 import { expireSoloCampaign } from '../material-campaign-clock.js'
+import { finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
 import { soloFormationDefeated } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
 import { soloStatsRecorder, isDungeonBoss } from '../solo-dungeon-stats.js'
@@ -1269,7 +1270,7 @@ export function registerCombat(on) {
             settleStoryCampaignDefeat(c, { fallen: fallenHeroes })
         } else if (fallenHeroes && soloFormationDefeated(c, entrustRun, fallenHeroes)) {
             entrustRun.status = 4
-            entrustRun.end_time = c.now
+            finishCampaignBattle(c, entrustRun)
             syncEntrust({ ...c, pushBefore: c.push }, entrustRun)
             return
         }
@@ -1292,7 +1293,7 @@ export function registerCombat(on) {
         const run = c.state.entrust?.run
         if (run && run.map_id === c.state.world.map_id) {
             if (run.status === 4) return {}
-            if (expireSoloCampaign(c.tables, c.state, c.receivedAtMs ?? c.arena_now_ms ?? c.now * 1000)) {
+            if (expireSoloCampaign(c.tables, c.state, campaignReceiptMillis(c))) {
                 syncEntrust(c, run)
                 return {}
             }
