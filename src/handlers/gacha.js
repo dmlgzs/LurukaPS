@@ -11,6 +11,26 @@ import { GachaDrawEngine } from '../gacha-draw.js'
 import { syncPlayer } from './common.js'
 import { syncBattle } from '../battle.js'
 import { grantGachaAcquisition, selfChoiceProgress } from '../gacha-acquisition.js'
+import defaultPolicy from '../../configs/gacha-local-policy.json' with { type: 'json' }
+
+// A single claim can leave several earned choices available. Publish the
+// sequence only after the transaction and packet encoding have succeeded.
+function choiceReceipt(c, poolId, picks, limit) {
+    if (!c.requestSequence || !c.stageProjection) return null
+    const key = 'gacha.self-choice'
+    const previous = c.readProjection(key)
+    const signature = poolId + ':' + [...picks].sort((a, b) => a - b).join(',')
+    if (previous?.has(c.requestSequence)) {
+        ensure(previous.get(c.requestSequence) === signature, 'Self-choice request identity changed')
+        return true
+    }
+    ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid gacha receipt limit', ErrorCode.GameConfig)
+    const next = new Map(previous)
+    next.set(c.requestSequence, signature)
+    if (next.size > limit) next.delete(next.keys().next().value)
+    c.stageProjection(key, next)
+    return false
+}
 
 export function registerGacha(on, tables, options = {}) {
     tables = gachaTables(tables)
@@ -75,7 +95,9 @@ export function registerGacha(on, tables, options = {}) {
         ensure(picks.length > 0, 'No hero selected for gacha self-choice')
         const chosen = picks.map((id) => allowed.find((item) => item.itemid === id))
         ensure(chosen.every(Boolean), 'Hero is not offered by this gacha self-choice pool')
-        data().snapshot(c.state, config.gachaId)
+        const current = data().snapshot(c.state, config.gachaId)
+        if (choiceReceipt(c, config.gachaId, picks, options.policy?.receipt_limit ?? defaultPolicy.receipt_limit))
+            return { rewards: { rewards: [] }, gachaPool: current.gacha_pool }
         const entry = data().state(c.state, config),
             pool = entry.gacha_pool
         ensure(

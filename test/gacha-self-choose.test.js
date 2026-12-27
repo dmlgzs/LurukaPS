@@ -226,6 +226,34 @@ test('the current candidate list and threshold are enforced and failed conversio
     }
 })
 
+test('9704 retry of a partial choice never consumes the next available selection', () => {
+    const f = fixture('choice-request-retry')
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            s.gacha.pools[9001].gacha_pool.pool_draw_count = 450
+        })
+        const pick = { pool_id: 9001, item_id: 107002, item_id_repeated: [107002] }
+        const request = f.frame('GachaGetNewPlayerHero', pick)
+        const first = f.dispatch(request)
+        assert.equal(first.data.gachaPool.received_self_choose_count, 1)
+        const before = structuredClone(f.state())
+        assert.deepEqual(f.dispatch(request).data.rewards.rewards, [])
+        assert.deepEqual(f.state(), before)
+        const different = f.frame('GachaGetNewPlayerHero', { ...pick, item_id: 109001, item_id_repeated: [109001] })
+        assert.throws(() => f.dispatch({ ...different, seq: request.seq }), { code: ErrorCode.InvalidArgument })
+        assert.deepEqual(f.state(), before)
+        const second = f.call('GachaGetNewPlayerHero', pick)
+        assert.equal(second.data.gachaPool.received_self_choose_count, 2)
+        assert.equal(f.state().heroAcquisitionCounts[107002], 2)
+        const old = f.dispatch(request)
+        assert.deepEqual(old.data.rewards.rewards, [])
+        assert.equal(old.data.gachaPool.received_self_choose_count, 2)
+        assert.equal(f.claim(109001).data.gachaPool.received_self_choose_count, 3)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('self-choice repeats every selfChooseLoop draws by cumulative count and legacy once-claimed saves keep counting as one', () => {
     const f = fixture('self-choice-loop'),
         config = f.tables.get('gacha').find((row) => row.gachaId === 9001),
