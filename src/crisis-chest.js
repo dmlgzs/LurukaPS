@@ -80,7 +80,7 @@ export function claimCrisisChest(c, request) {
         last_time: c.now,
         rewards: structuredClone(rewards),
     })
-    recordChestClaim(run, shares, c.now)
+    recordChestClaim(c, run, shares)
     run.rewards = rewards
     return rewards
 }

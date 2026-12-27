@@ -116,7 +116,7 @@ export function claimWeeklyChest(c, request) {
         if (cost.itemnum > 0) c.mutationSourceRuntime?.paid(c, mutationSource, index, cost)
     }
     run.rewards = grantStaminaChest(c, rewards, costs, personalFavor)
-    recordChestClaim(run, 1, c.now)
+    recordChestClaim(c, run, 1)
     run.stage_index = catalog.stages(run.entrust_id, 'weekly').at(-1).index + 1
     c.mutationSourceRuntime?.complete(c, mutationSource)
     return run.rewards

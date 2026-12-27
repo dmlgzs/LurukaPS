@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { campaignReceiptMillis } from './solo-campaign-time.js'
 import { ensure } from './handlers/common.js'
 
 const chestFilters = new WeakMap()
@@ -46,10 +47,21 @@ export function requireChestMultiplier(tables, chest, times) {
 // receipt is handled by the caller before the expiry check.
 export function chestPausedSeconds(run, now) {
     const open = run.chest_pause_at_ms
-    const total =
-        (run.chest_paused_ms ?? 0) + (open === undefined || now === undefined ? 0 : Math.max(0, now * 1000 - open))
-    ensure(Number.isSafeInteger(total) && total >= 0, 'Invalid chest pause time', ErrorCode.GameConfig)
-    return Math.floor(total / 1000)
+    const total = run.chest_paused_ms ?? 0
+    ensure(
+        Number.isSafeInteger(total) && total >= 0 && (open === undefined || (Number.isSafeInteger(open) && open >= 0)),
+        'Invalid chest pause time',
+        ErrorCode.GameConfig,
+    )
+    // multiDungeonState.checkDungeonGetReward subtracts two server-second
+    // timestamps while paused. Rounding the difference instead would let
+    // a live chest expire if the pause started in its final partial second.
+    // Never persist this provisional display value as a completed interval.
+    const at = run.chest_claimed || run.chest_given_up ? undefined : now
+    const pending = open === undefined || at === undefined ? 0 : Math.max(0, at - Math.floor(open / 1000))
+    const seconds = Math.floor(total / 1000) + pending
+    ensure(Number.isSafeInteger(seconds) && seconds <= 0xffffffff, 'Invalid chest pause seconds', ErrorCode.GameConfig)
+    return seconds
 }
 export function chestDeadline(run, chest, now) {
     const start = run.chest_ready_time ?? run.end_time
@@ -81,10 +93,17 @@ export function unclaimedChestExpired(run, chest, now) {
     )
 }
 
+export function finishChestPause(run, atMs) {
+    if (run.chest_pause_at_ms === undefined) return
+    run.chest_paused_ms = (run.chest_paused_ms ?? 0) + Math.max(0, atMs - run.chest_pause_at_ms)
+    delete run.chest_pause_at_ms
+}
+
 // 9974 times is the paid reward quantity. The type-4 chest counter and
 // 9609 instead report a single opening, even for a three-share payment.
-export function recordChestClaim(run, shares, now) {
+export function recordChestClaim(c, run, shares) {
+    finishChestPause(run, campaignReceiptMillis(c))
     run.chest_claimed = true
     run.claim_times = shares
-    run.chest_claimed_at = now
+    run.chest_claimed_at = c.now
 }

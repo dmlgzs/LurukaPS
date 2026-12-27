@@ -51,6 +51,7 @@ import {
     requireChestMultiplier,
     requireChestTime,
     recordChestClaim,
+    finishChestPause,
     unclaimedChestExpired,
 } from '../stamina-chest-rules.js'
 import {
@@ -179,7 +180,7 @@ function claimEntrustChest(c, times = 1) {
     }
     const rewards = [...merged.values()]
     run.rewards = grantStaminaChest(c, rewards, quotedCosts, personalFavor, experience)
-    recordChestClaim(run, times, c.now)
+    recordChestClaim(c, run, times)
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
     if (run.kind === 'material') notifySoloChestOpening(c, false)
     else {
@@ -1173,6 +1174,7 @@ export function registerEntrust(on, tables) {
                 ErrorCode.GameConfig,
             )
             requireChestTime(run, chest, c.now)
+            finishChestPause(run, campaignReceiptMillis(c))
             run.chest_given_up = { instance_id: run.instance_id, box_id: chest.id, at: c.now }
             run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
         } else

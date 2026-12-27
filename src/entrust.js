@@ -1,5 +1,11 @@
 import { markAchievementSource } from './dirty-rows.js'
-import { unclaimedChestExpired, chestPausedSeconds, chestDeadline, chestsFor } from './stamina-chest-rules.js'
+import {
+    unclaimedChestExpired,
+    chestPausedSeconds,
+    chestDeadline,
+    chestsFor,
+    finishChestPause,
+} from './stamina-chest-rules.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
 import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
@@ -424,8 +430,7 @@ export function updateChestPause(c, paused, atMs) {
         if (atMs >= chestDeadline(run, chest) * 1000) return
         run.chest_pause_at_ms = Math.max(atMs, (run.chest_ready_time ?? run.end_time) * 1000)
     } else if (run.chest_pause_at_ms !== undefined) {
-        run.chest_paused_ms = (run.chest_paused_ms ?? 0) + Math.max(0, atMs - run.chest_pause_at_ms)
-        delete run.chest_pause_at_ms
+        finishChestPause(run, atMs)
         c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
     }
 }
@@ -444,7 +449,7 @@ export function entrustChestSnapshot(tables, state, now) {
             {
                 box_id: chest.id,
                 finish_time: closed ? 0 : (run.chest_ready_time ?? run.end_time),
-                ...(!closed && !state.sharedTeamRun && (run.chest_paused_ms || run.chest_pause_at_ms)
+                ...(!state.sharedTeamRun && (run.chest_paused_ms || run.chest_pause_at_ms)
                     ? { total_pause_time: chestPausedSeconds(run, now) }
                     : {}),
                 map_id: state.sharedTeamRun ? run.map_id : 0,

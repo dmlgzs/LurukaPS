@@ -27,6 +27,36 @@ test('9002 accumulates confirmed pauses only after the solo reward chest opened'
     }
 })
 
+test('9002 and 9974 keep the final partial second alive during a pause and stop counting on claim', () => {
+    const f = materialServerFixture('solo-pause-boundary', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        f.win()
+        const chest = f.chest(),
+            finish = f.run().chest_ready_time
+        const deadline = (finish + chest.time) * 1000
+        f.advanceMs(deadline - 100 - f.game.arenaTime(0))
+        f.call('GamePause', { operate: true, game_time: String(deadline - 100) })
+        f.advanceMs(4100)
+        const reload = () => f.reply('StaminaBoxSync', f.call('MultiCampaignPlayerLoadFinish')).boxes[0]
+        const active = reload()
+        assert.equal(active.finish_time, finish)
+        assert.equal(active.total_pause_time, 5)
+        assert.equal(f.run().chest_paused_ms, undefined)
+        const paid = f.call('StaminaBoxGet', { box_id: chest.id, times: 1 })
+        const closed = f.reply('StaminaBoxSync', paid).boxes[0]
+        assert.equal(closed.finish_time, 0)
+        assert.equal(closed.box_count, 1)
+        assert.equal(f.run().chest_paused_ms, 4100)
+        assert.equal(f.run().chest_pause_at_ms, undefined)
+        assert.equal(closed.total_pause_time, 4)
+        f.advanceMs(5000)
+        assert.deepEqual(reload(), closed)
+    } finally {
+        f.close()
+    }
+})
+
 test('9511 restores the wiped solo team at the dungeon rate and preserves SP across login', () => {
     const f = materialServerFixture('solo-wipe-leave', { layoutVersion: 5 })
     try {

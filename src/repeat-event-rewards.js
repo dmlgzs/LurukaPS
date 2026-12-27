@@ -190,7 +190,7 @@ export function claimRepeatChest(c, times = 1) {
     mode.bonus_reward_daily_count = oldExtra + extras
     mode.bonus_reward_fetch_time = c.now
     update(c, key, record, mode)
-    recordChestClaim(run, times, c.now)
+    recordChestClaim(c, run, times)
     run.rewards = [...rewards, ...awardedExtra]
     run.stage_index = catalog.stages(run.entrust_id).at(-1).index + 1
     c.mutationSourceRuntime?.complete(c, mutationSource)
