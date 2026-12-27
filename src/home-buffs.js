@@ -38,8 +38,16 @@ function catalog(tables) {
             return result
         }
         const add = (map, id, value) => (map.has(id) ? map.get(id).push(value) : map.set(id, [value]))
+        const talents = new Map(),
+            talentBuffIds = new Set()
+        for (const row of tables.get('home_talent')) {
+            const buffs = compile(row)
+            talents.set(row.talentId, buffs)
+            for (const buff of buffs) talentBuffIds.add(buff.id)
+        }
         data = {
-            talents: group(tables.get('home_talent'), (row) => row.talentId),
+            talents,
+            talentBuffIds,
             technology: group(tables.get('home_technology'), (row) => [row.type, row.level]),
             constants: new Map(tables.get('game').map((row) => [row.title, Number(row.value)])),
         }
@@ -58,7 +66,7 @@ export function homeBuffMatches(buff, context) {
     return buff.any ? buff.terms.some(match) : buff.terms.every(match)
 }
 export function hasHomeTalentBuff(tables, id) {
-    return catalog(tables).talents.has(id)
+    return catalog(tables).talentBuffIds.has(id)
 }
 // Every active [value, count...] tuple for one bonus. Percentages stay in
 // basis points so callers choose their own exact arithmetic.
@@ -68,10 +76,17 @@ export function homeBuffValues(tables, state, id, context = {}, pet) {
         result = []
     if (!levels && !pet?.talent_id?.length) return result
     const data = catalog(tables),
-        talents = data.talents.get(id)
-    if (talents && pet?.talent_id?.length)
-        for (const buff of talents)
-            if (pet.talent_id.includes(buff.key) && homeBuffMatches(buff, context)) result.push(buff.values)
+        ids = pet?.talent_id
+    // Apply each talent once in the pet's wire order before technology.
+    // Float32 time reductions can depend on that order at whole seconds.
+    if (ids?.length && data.talentBuffIds.has(id)) {
+        for (let i = 0; i < ids.length; ++i) {
+            if (ids.indexOf(ids[i]) !== i) continue
+            const buffs = data.talents.get(ids[i])
+            if (buffs)
+                for (const buff of buffs) if (buff.id === id && homeBuffMatches(buff, context)) result.push(buff.values)
+        }
+    }
     const technology = data.technology.get(id)
     if (technology && levels)
         for (const buff of technology)
