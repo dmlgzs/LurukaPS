@@ -48,7 +48,8 @@ import { recordWorldDiscovery } from '../world-discovery.js'
 import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
-import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle } from '../battle.js'
+import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle, syncDungeonReturnBattle } from '../battle.js'
+import { snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
 import { acceptsMountStatus, mountSelection, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
@@ -441,6 +442,21 @@ export function rememberMap(c, destination) {
         history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
     if (history.length > 8) history.shift()
 }
+// Type 29 uses the permanent roster. Its combat runtime is disposable, but
+// the next examination must still see the original party's vitals.
+function changeCultPresentationMap(c, position, request) {
+    const party = snapshotDungeonParty(c)
+    if (request) {
+        publishDungeonMapQuit({ ...c, push: c.pushBefore })
+        rememberMap(c, position.map_id)
+    }
+    delete c.state.combat
+    Object.assign(c.state.world, position)
+    const publish = worldSync(c, request, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+    restoreDungeonParty(c, party)
+    syncDungeonReturnBattle(c, publish)
+}
+
 export function registerWorld(on) {
     registerExplorationRewards(on)
     registerAstraxiom(on)
@@ -454,6 +470,10 @@ export function registerWorld(on) {
             'Quit the active dungeon before leaving this presentation scene',
         )
         const previous = takePresentationReturn(c.tables, c.state)
+        if (type === 29) {
+            changeCultPresentationMap({ ...c, push: c.pushBefore }, previous)
+            return {}
+        }
         Object.assign(c.state.world, previous)
         delete c.state.combat
         worldSync({ ...c, push: c.pushBefore })
@@ -487,8 +507,8 @@ export function registerWorld(on) {
         if (presentation) {
             if (presentation.returningTrial) return exitCultTrial(c)
             if (c.state.world.map_id !== presentation.position.map_id) {
-                rememberMap(c, presentation.position.map_id)
-                delete c.state.combat
+                changeCultPresentationMap(c, presentation.position, r)
+                return {}
             }
             Object.assign(c.state.world, presentation.position)
             worldSync(c, r)
@@ -553,10 +573,7 @@ export function registerWorld(on) {
                     return g?.cur_stage === 4 && g.cur_growup_trail_stage === 4
                 })
             if (completed) {
-                Object.assign(c.state.world, takePresentationReturn(c.tables, c.state))
-                delete c.state.combat
-                worldSync({ ...c, push: c.pushBefore })
-                syncBattle({ ...c, push: c.pushBefore })
+                changeCultPresentationMap({ ...c, push: c.pushBefore }, takePresentationReturn(c.tables, c.state))
                 return {}
             }
             const returned = c.activityCatalog.rows

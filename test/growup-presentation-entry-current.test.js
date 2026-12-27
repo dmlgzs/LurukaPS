@@ -3,6 +3,62 @@ import assert from 'node:assert/strict'
 import { qualifiedGrowupFixture } from './growup-shared-fixture.js'
 import { recordCultTrialResult } from '../src/cult-trial.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { combatState } from '../src/combat-state.js'
+
+test('9100 cultivation preserves permanent pet vitals across presentation, trial and 9811 return', (t) => {
+    const f = qualifiedGrowupFixture('presentation-pet-roundtrip')
+    t.after(() => f.store.close())
+    const map = f.state().world.map_id
+    f.call('QuitPhotoGraphScene')
+    const pet = f.owned(500024)
+    const main = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail)
+    f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: main.guid, pet_guid: pet.guid }] })
+    f.store.transact(f.session.id, 0, (s) => {
+        const battle = combatState(s, 1800000000)
+        battle.petSp = { [pet.guid]: 42 }
+        battle.friendlyPets = {
+            [pet.guid]: {
+                version: 1,
+                uuid: pet.guid,
+                hp: 132,
+                max_hp: 1000,
+                alive_state: 0,
+                remaining: 0,
+                duration: 30,
+            },
+        }
+    })
+    f.call('ActivityGrowUpEnterReq', { activity_id: 60002 })
+    const verify = (frames) => {
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+        assert(cut > 0)
+        const vital = frames
+            .slice(0, cut)
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => decode(p).infos)
+            .find((row) => row.uuid === pet.guid)
+        assert.deepEqual([vital?.hp, vital?.sp, vital?.reason], [132, 42, 0])
+    }
+    const entry = f.call('EnterWorldMap', { map_id: map, point_id: 0 })
+    verify(entry)
+    assert.deepEqual(
+        entry
+            .filter((p) => p.id === 9103)
+            .map((p) => f.protocol.decode('cs.WorldMapNotify', p.payload).cmd)
+            .filter((cmd) => [6, 256].includes(cmd)),
+        [6, 256],
+    )
+    f.store.transact(f.session.id, 0, (s) => {
+        s.activities[60002].growup.cur_growup_trail_stage = 1
+    })
+    f.call('SelectCultTrial', { activity_id: 60002, trial_id: 111 })
+    f.call('EnterCultTrial', { activity_id: 60002, trial_id: 111 })
+    f.call('EndDungeonScene', { result: 4 })
+    verify(f.call('EnterWorldMap', { map_id: map, point_id: 0 }))
+    verify(f.call('QuitPhotoGraphScene'))
+    assert.equal(f.state().combat.petSp[pet.guid], 42)
+})
 
 test('actual10410/10437/9100 enters the current no-point cultivation scene and returns from an accepted examination', () => {
     const f = qualifiedGrowupFixture('growup-actual-entry')
