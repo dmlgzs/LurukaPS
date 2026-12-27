@@ -27,7 +27,7 @@ import { recordCultTrialHistory } from './cult-trial-history.js'
 import { cultActivityAttrExtra } from './cult-activity-attributes.js'
 import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
 import { cultExecutionPlan, validateCultExecutionRun } from './cult-execution.js'
-import { cultBattleScore, CULT_SCORE_MODEL, CULT_SCORE_TAG } from './cult-scoring.js'
+import { cultAttributeRank, cultBattleScore, CULT_SCORE_MODEL, CULT_SCORE_TAG } from './cult-scoring.js'
 const routes = new Map(
     JSON.parse(fs.readFileSync(new URL('../configs/cult-trial-routes.json', import.meta.url))).routes.map((x) => [
         x.trial_id,
@@ -64,12 +64,9 @@ export function refreshCultTrialResult(tables, state, layout) {
     const current = currentTables(tables),
         trial = current.get('game_events_cul_trial').find((x) => x.trialId === run.trial_id),
         growup = run.archive ?? state.activities[run.activity_id].growup
-    if (!run.score_rate) {
-        const total = growup.growup_train_attr.reduce((n, x) => n + x.attr_value, 0)
-        let rank = current.get('game_events_cul_rank')[0]
-        for (const row of current.get('game_events_cul_rank')) if (total > row.needTotalAttr) rank = row
-        run.score_rate = rank.coefficient
-    }
+    ensure(trial, 'Cultivation trial configuration unavailable', ErrorCode.ActivityInvalidGrowUpConf)
+    if (!run.score_rate)
+        run.score_rate = cultAttributeRank(current, trial.systemId, growup.growup_train_attr).coefficient
     const completed = execution?.waves.findIndex((wave) => wave.wave_id === (run.completed_waves ?? 0))
     const legacyFinal = run.battle_complete && run.score_model !== CULT_SCORE_MODEL && Number.isSafeInteger(run.score),
         score = legacyFinal

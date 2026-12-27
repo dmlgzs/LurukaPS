@@ -29,6 +29,9 @@ export function growupDayStartPresentation(tables, snapshot) {
 export function growupPresentation(tables, g, systemId) {
     const data = {
         ...g,
+        // Both activities publish FinalScore only when PlayDone is true.
+        // Intermediate star bonuses in the ledger are not a final rating.
+        final_score: g.cur_growup_trail_stage > 3 ? g.final_score : '0',
         // RuntimeData.RefreshData copies this into LastTrialID. Earlier
         // examinations use the opening and difficulty, not an ending choice.
         select_trail_id: g.cur_stage >= 3 && g.cur_growup_trail_stage >= 3 ? g.select_trail_id : 0,
