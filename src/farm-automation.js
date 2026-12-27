@@ -126,6 +126,7 @@ function openFarm(tables, state, treeFrom) {
         if (crop.main_build_guid && crop.main_build_guid !== build.guid) continue
         const kind = crop.seed_id ? tables.find('home_seeds', crop.seed_id)?.harvestType : 0,
             field = { build, type: crop.field_type, kind, stage: 0, ready: 0, changed: false }
+        field.plantAfter = state.home.petPlantAfter?.[build.guid] ?? 0
         if (kind === 0) field.stage = crop.main_build_guid ? -1 : 0
         else if (kind === 2 || kind === 3) planTree(tables, state, field, treeFrom)
         else if (crop.state === 1) Object.assign(field, { stage: 1, ready: crop.state_start_time })
@@ -160,6 +161,7 @@ function closeFarm(state, farm) {
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         if (home.cropSowers) delete home.cropSowers[build.guid]
         build.crop_info = { field_type, water_num: water_max, water_max }
+        if (field.plantAfter && field.started >= field.plantAfter) delete home.petPlantAfter[build.guid]
         if (field.stage < 1) continue
         if (field.sown > 0) (home.cropSowers ??= {})[build.guid] = field.sown
         Object.assign(build.crop_info, {
@@ -210,6 +212,9 @@ function nextAction(tables, state, farm, from, next) {
             if (stage === 0) {
                 const seed = seedFor(tables, state, worker, field.type)
                 if (!seed) continue
+                // Schedule the actual sowing time during catch-up. Other fields
+                // remain eligible even when this one is still cooling down.
+                if (field.plantAfter > ready) ready = field.plantAfter
                 if (seed.config.harvestType !== 1) ready = Math.max(ready, farm.treeFrom)
             }
             const at = Math.max(free, ready)

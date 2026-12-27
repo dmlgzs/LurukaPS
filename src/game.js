@@ -1336,7 +1336,7 @@ export class Game {
         registerWorldCollection(on)
         registerHomeDorm(on, tables)
         registerBuildingPlacement(on, tables)
-        registerFarming(on, tables)
+        registerFarming(on, tables, this.homeAutomationPolicy?.farm)
         registerFarmWorkers(on, tables)
         registerProductionWorkers(on, tables)
         registerCanteen(on, tables)

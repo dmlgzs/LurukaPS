@@ -13,6 +13,7 @@ import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
 import { retimeCollections, settleCollections } from '../src/home-collection.js'
 import { settleHomeAutomation } from '../src/home-automation.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 const config = configuration(),
     tables = new Tables(config.tables),
@@ -208,6 +209,55 @@ test('6118 confirms removal before the empty 6102 snapshot for a worker-sown fie
     assert(!empty.main_build_guid)
     assert(!f.build(100).crop_info.seed_id)
     assert.throws(() => f.call('FieldUnplant', { u32: 100 }), { code: ErrorCode.HomeFieldNoCrop })
+})
+
+test('6118 protects only the uprooted cell against worker requests until the exact deadline', (t) => {
+    const f = fixture({ seeds: 3, fields: 2, pets: { plant: farmers.plant, other: farmers.plant } })
+    t.after(() => f.close())
+    const worker = (pet_guid) => f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid })
+    const plant = (...guids) =>
+        f.call('FieldPlant', { is_pet: true, plant_info: guids.map((build_guid) => ({ build_guid, seed_id: 0 })) })
+    worker(f.guids.plant)
+    f.stock()
+    const left = () => total(f.build(20).auto_info.seeds, WHEAT)
+    plant(100)
+    f.call('FieldUnplant', { u32: 100 })
+    const deadline = f.now() + 60
+    f.store.flushPending()
+    const saved = committedPlayer(f.store, f.state().player.basic_info.id).persisted
+    assert.equal(saved.home.petPlantAfter[100], deadline)
+    f.wait(1)
+    worker(f.guids.other)
+    plant(100, 101)
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(f.build(101).crop_info.seed_id, 1)
+    assert.equal(left(), 1)
+    f.wait(58)
+    plant(100)
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(left(), 1)
+    f.wait(1)
+    plant(100)
+    assert.equal(f.build(100).crop_info.state_start_time, deadline)
+    assert.equal(left(), 0)
+})
+
+test('offline sowing honors 6118 across login and does not backdate planting', (t) => {
+    const f = fixture({ seeds: 2, fields: 1, pets: { plant: farmers.plant } })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    f.stock()
+    f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+    f.call('FieldUnplant', { u32: 100 })
+    const deadline = f.now() + 60
+    f.wait(59)
+    f.relogin()
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 1)
+    f.wait(11)
+    f.relogin()
+    assert.equal(f.build(100).crop_info.state_start_time, deadline)
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
 })
 
 function orchardField(guid, x = 0, z = 0) {

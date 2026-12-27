@@ -20,6 +20,7 @@
             "droughtPenalty": false
         },
         "cooldowns": ["HOME_PET_AUTOSOW_COOLDOWN", "HOME_PET_AUTOWATER_COOLDOWN", "HOME_PET_AUTOHARVEST_COOLDOWN"],
+        "eradicateFallbackSeconds": 60,
         "maxActionsPerPass": 8000,
         "settleSeconds": 60
     },
@@ -39,6 +40,7 @@
         "emptyPolicyApproved": true
     },
     "todo": [
+        "LOCAL：奇波播种遵守 HOME_CROP_ERADICATE_PLANT_COOLDOWN，缺项按客户端默认 60 秒。主田和关联田分别按铲除时刻计时，离线沿用同一截止时间，手动播种不受限。官服后台拦截方式待核实。",
         "LOCAL: remote ranch harvesters move full batches into storage within a verified work interval. Verify official offline pickup cadence. Never reconstruct old production windows.",
         "LOCAL: timed workers try whole dishes at the fatigue line, without overflowing a nonempty balance. Verify the official first eating threshold, travel and eating animations. Empty work still starts only at zero. Craft queues use their separate budget.",
         "LOCAL: 6517 work_start_time advances by whole satietyScore periods for farm and collection duty. Verify nonempty balances, cost savings and full-storage restart with official samples. Never use this display clock for billing or empty-work progress.",

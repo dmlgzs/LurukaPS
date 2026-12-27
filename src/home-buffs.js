@@ -47,8 +47,8 @@ function catalog(tables) {
     }
     return data
 }
-export function homeConstant(tables, title) {
-    const value = catalog(tables).constants.get(title)
+export function homeConstant(tables, title, fallback) {
+    const value = catalog(tables).constants.get(title) ?? fallback
     ensure(Number.isFinite(value), `Missing home constant ${title}`, ErrorCode.GameConfig)
     return value
 }

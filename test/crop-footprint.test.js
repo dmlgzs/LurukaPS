@@ -205,12 +205,15 @@ test('tree removal returns table-configured seed and releases followers; codec f
         )
         assert.equal(frames.find((p) => p.id === 6118).data.rewards[0].itemid, 310970)
         assert.equal(bag(f.state(), 310970), 3)
-        for (const id of [100, 101, 102, 103])
+        for (const id of [100, 101, 102, 103]) {
+            assert.equal(f.state().home.petPlantAfter[id], 1800000060)
             assert.deepEqual(f.state().home.builds.find((b) => b.guid === id).crop_info, {
                 field_type: 3,
                 water_num: 360,
                 water_max: 360,
             })
+        }
+        // The deadline applies only to workers, including on the released followers.
         f.call('FieldPlant', { plant_info: [{ seed_id: 310001, build_guid: 101 }] })
         assert.equal(f.state().home.builds.find((b) => b.guid === 101).crop_info.seed_id, 1)
     } finally {

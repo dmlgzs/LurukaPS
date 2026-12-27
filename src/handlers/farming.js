@@ -21,6 +21,7 @@ import {
 } from '../perennial-crops.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensureHome } from '../home.js'
+import { homeConstant } from '../home-buffs.js'
 import { validatePlacement } from '../home-grid.js'
 import { spend } from '../inventory.js'
 import { grantRewards } from '../rewards.js'
@@ -160,9 +161,10 @@ function sow(tables, c, home, { build, fields, config, pet }) {
     if (config.harvestType === 2) initializePerennialPlant(tables, c.state, build)
     if (config.harvestType === 3) initializeDnaTree(tables, c.state, build, c.randomInt)
 }
-// Plants one field for an assigned pet. Returns false when no farm house holds
-// a seed for this field, which is an idle pet rather than a bad request.
+// A queued worker request can outlive its target. Skip just that field,
+// like an idle worker with no seed, before spending anything or rolling.
 export function sowFieldByPet(tables, c, home, build, itemId = 0, worker = null) {
+    if (c.now < (home.petPlantAfter?.[build.guid] ?? 0)) return false
     const chosen = itemId
         ? { ...(worker ?? farmWorker(tables, c.state, build, 'plant_pet')), itemId }
         : chooseFarmSeed(tables, c.state, build, worker ? [worker] : undefined)
@@ -176,6 +178,7 @@ export function sowFieldByPet(tables, c, home, build, itemId = 0, worker = null)
         saved = chance > 0 && c.randomInt(10000) < chance
     consumeFarmSeed(tables, c.state, chosen.house, chosen.itemId, 1, { saved })
     sow(tables, c, home, { build, fields, config, pet })
+    if (home.petPlantAfter) delete home.petPlantAfter[build.guid]
     return true
 }
 export function waterField(tables, c, home, build, isPet = false, worker = null) {
@@ -214,7 +217,7 @@ export function waterField(tables, c, home, build, isPet = false, worker = null)
     return house
 }
 
-export function registerFarming(on, tables) {
+export function registerFarming(on, tables, farmPolicy) {
     let cultivationGraphs
     on('HomeFieldOptionSet', (c, r) => {
         requireHomeManagement(c)
@@ -283,6 +286,7 @@ export function registerFarming(on, tables) {
             ErrorCode.FieldCloseLimit,
         )
         home.builds = home.builds.filter((item) => item.guid !== build.guid)
+        if (home.petPlantAfter) delete home.petPlantAfter[build.guid]
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
         if (home.cropSowers) delete home.cropSowers[build.guid]
         clearPerennialRoot(c.state, build.guid)
@@ -386,7 +390,23 @@ export function registerFarming(on, tables) {
             })
         const fields = linkedCropFields(home, build)
         const granted = rewards.length ? grantRewards(tables, c.state, rewards, 0, refundAcquisitionContext()) : []
-        for (const target of fields) clearCrop(home, target)
+        // Mirror HomeModule_Crop.RecordEradicateCrop for every linked cell.
+        // This deadline belongs to the field GUID, not its crop or worker.
+        const delay = homeConstant(
+            tables,
+            'HOME_CROP_ERADICATE_PLANT_COOLDOWN',
+            farmPolicy?.eradicateFallbackSeconds ?? 60,
+        )
+        ensure(
+            Number.isSafeInteger(delay) && delay >= 0 && Number.isSafeInteger(c.now + delay),
+            'Invalid crop eradication cooldown',
+            ErrorCode.GameConfig,
+        )
+        for (const target of fields) {
+            clearCrop(home, target)
+            if (delay) (home.petPlantAfter ??= {})[target.guid] = c.now + delay
+            else if (home.petPlantAfter) delete home.petPlantAfter[target.guid]
+        }
         clearPerennialRoot(c.state, build.guid)
         clearDnaTree(c.state, build.guid)
         clearFruitTreeStars(c.state, build.guid)
