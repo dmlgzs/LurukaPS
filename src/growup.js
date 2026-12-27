@@ -59,6 +59,14 @@ export function trainingFailureRate(afterStamina) {
     const factor = Math.fround(Math.pow(Math.min(Math.fround(afterStamina / 20), 1), 2))
     return 10000 - Math.min(10000, Math.trunc(Math.fround(10500 * Math.fround(root * factor))))
 }
+// Replace the snapshot as a unit. 10425 still needs the previous one
+// after the live statuses and attributes have advanced.
+function saveDayStart(g) {
+    g.day_start_snapshot = {
+        train_attrs: structuredClone(g.growup_train_attr),
+        statuses: structuredClone(g.growup_status),
+    }
+}
 export class GrowupSystem {
     #endingCompletionProofs = new WeakMap()
     #eventSteps
@@ -490,18 +498,22 @@ export class GrowupSystem {
             runtime = (entry.growupRuntime ??= {})
         // On an examination day the third action closes the day's panel but
         // the official date/clocks stay put until the examination is accepted.
-        if (g.cur_growup_trail_stage === g.cur_stage) return
+        if (g.cur_growup_trail_stage === g.cur_stage) {
+            if (dayChanged) saveDayStart(g)
+            return
+        }
         if (dayChanged && runtime.eventsDay !== g.cur_growup_stage) {
             for (const event of g.event_datas) event.duration = Math.max(0, event.duration - 1)
             advanceGrowupStatusCounts(this.tables, g, id, 'day')
-            for (const status of g.growup_status)
-                if (status.cur_duration_time < 999) status.cur_duration_time = Math.max(0, status.cur_duration_time - 1)
+            // Whole-run (999) statuses also accumulate elapsed days.
+            for (const status of g.growup_status) if (status.cur_duration_time > 0) status.cur_duration_time--
             g.growup_status = g.growup_status.filter((x) => retainGrowupStatusAfterDay(this.tables, x, id, entry))
             growupCommonTriggers(this, g, id, { kind: 2, variant: 2, result: 1, detail: g.cur_growup_stage }, randomInt)
             runtime.eventsDay = g.cur_growup_stage
         }
         prepareGrowupCycle(this, entry, id, randomInt)
         prepareGrowupEventDay(this, entry, id, randomInt)
+        if (dayChanged) saveDayStart(g)
     }
     start(entry, id, request, accountId, randomInt = secureRandomInt) {
         const old = this.ensure(entry, id)
@@ -580,11 +592,11 @@ export class GrowupSystem {
         initializeGrowupFinance(this, entry, id)
         this.effects(g, id, starting.effect, randomInt)
         sealPermanentInitial(this, entry, id, accountId)
-        g.day_start_snapshot = { train_attrs: structuredClone(g.growup_train_attr), statuses: [] }
         // Current StateMain enters travel from this budget, not merely from
         // event-list presence. The first day's travel opens after settlement.
         g.cur_cost_expedition_count = 0
         this.prepare(entry, id, randomInt)
+        saveDayStart(g)
         return g
     }
     requireRun(entry, id) {
@@ -698,10 +710,6 @@ export class GrowupSystem {
             g.cur_growup_stage++
             g.cur_cost_expedition_count = config.expeditionCount
         }
-        g.day_start_snapshot = {
-            train_attrs: structuredClone(g.growup_train_attr),
-            statuses: structuredClone(g.growup_status),
-        }
         return true
     }
     completeTrialDay(entry, id, randomInt) {
@@ -717,10 +725,6 @@ export class GrowupSystem {
         g.cur_cost_expedition_count = config.expeditionCount
         g.is_touch_head = 0
         this.afterAction(entry, id, true, randomInt)
-        g.day_start_snapshot = {
-            train_attrs: structuredClone(g.growup_train_attr),
-            statuses: structuredClone(g.growup_status),
-        }
     }
     train(entry, id, optionId, randomInt) {
         const g = this.requireRun(entry, id)

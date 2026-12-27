@@ -66,7 +66,7 @@ export function registerGrowup(on, catalog) {
     })
     on('ActivityGrowUpTrainReq', (c, r) => {
         const { entry, row } = context(c, r),
-            before = structuredClone(entry.growup.day_start_snapshot)
+            before = entry.growup.day_start_snapshot
         const result = system.train(entry, row.systemId, r.train_option_id, c.randomInt)
         result.daySnapshot = before
         c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
@@ -80,7 +80,7 @@ export function registerGrowup(on, catalog) {
     on('ActivityGrowUpRestReq', (c, r) => {
         const { entry, row, g } = context(c, r)
         if (g.rest_interact_pending_id) return { activity_id: row.id, rest_id: g.rest_interact_pending_id }
-        const before = structuredClone(g.day_start_snapshot)
+        const before = g.day_start_snapshot
         const result = system.rest(entry, row.systemId, c.randomInt)
         result.daySnapshot = before
         catalog.notifyGrowupTurn(c, row, g, result)
@@ -108,7 +108,7 @@ export function registerGrowup(on, catalog) {
         ensure(moodDelta === 0 || moodDelta === 1, 'Invalid cultivation rest outcome', ErrorCode.InvalidArgument)
         // TODO: raw strokes are not on this wire; outcome authenticity is not
         // recovered merely by validating its current boolean representation.
-        const before = structuredClone(g.day_start_snapshot)
+        const before = g.day_start_snapshot
         system.completeRestReward(entry, row.systemId, r.rest_id, c.randomInt)
         g.growup_mood.mood_level = Math.min(Math.max(...moods), g.growup_mood.mood_level + moodDelta)
         g.rest_interact_pending_id = 0

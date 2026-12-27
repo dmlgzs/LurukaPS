@@ -6,7 +6,7 @@ import { growupEventPresentation } from './growup-event-presentation.js'
 function statusPresentation(tables, statuses = []) {
     return statuses.map((status) => {
         const source = growupStatus(tables, status.status_id)
-        if (!source || source.duration <= 0 || source.duration >= 999) return { ...status }
+        if (!source || source.duration <= 0) return { ...status }
         ensure(
             Number.isSafeInteger(status.cur_duration_time) &&
                 status.cur_duration_time >= 0 &&
