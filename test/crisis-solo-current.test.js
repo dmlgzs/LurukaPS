@@ -165,6 +165,12 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.deepEqual(pending.state, borrowed, 'failed settlement does not mutate borrowed pending receipts')
         const victory = hurt(plan.story.boss_id)
         const firstHistory = decode(victory.find((p) => p.id === 9512)).camp[0]
+        assert.deepEqual(decode(victory.find((p) => p.id === 9004)).u32s, [firstHistory.dungeon_id])
+        assert(
+            decode(victory.find((p) => p.id === 9001)).infos.some(
+                (i) => i.ins_id === firstHistory.dungeon_id && i.auto_afk_unlocked,
+            ),
+        )
         assert.equal(firstHistory.end_time, String(run().battle_end_ms))
         assert(run().battle_complete)
         assert(crisisRevision(state()) > 0)
@@ -254,6 +260,7 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             'failed11880 does not write through a borrowed journey or victory receipt',
         )
         const slower = hurt(plan.story.boss_id)
+        assert(!slower.some((p) => p.id === 9004 || p.id === 9001))
         assert.deepEqual(decode(slower.find((p) => p.id === 9512)).camp[0], firstHistory)
         assert(BigInt(decode(slower.find((p) => p.id === 9513)).clearance_time) > BigInt(firstHistory.clearance_time))
         assert(run().battle_complete)

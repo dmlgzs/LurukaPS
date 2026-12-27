@@ -4885,6 +4885,11 @@ export class Game {
         )
         packets.push(this.packet('CSProtoDailyActiveInfoSync', activeInfo))
         yield
+        const camp = [
+            ...materialCampaignSnapshot(this.tables, state),
+            ...weeklyDungeonSnapshot(this.tables, state),
+            ...withCrisisOpenings(this.tables, state, crisisDungeonSnapshot(this.tables, state).camp, now),
+        ]
         packets.push(
             this.packet('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state)),
             this.packet('SCProtoClothesInfoSync', clothesSnapshot(this.tables, state)),
@@ -4899,18 +4904,12 @@ export class Game {
             this.packet('SCProtoVehicleDataSync', vehicleSnapshot(this.tables, state)),
             this.packet('CSProtoTeachInfoSync', { u32s: state.teachingRecords ?? [] }),
             this.packet('CSProtoEntrustInfoSync', entrustInfoSnapshot(state)),
-            this.packet('CSProtoInstanceInfoSync', entrustInstanceSnapshot(this.tables, state)),
+            this.packet('CSProtoInstanceInfoSync', entrustInstanceSnapshot(this.tables, state, undefined, camp)),
             this.packet('CSProtoRepeatEventSync', repeatSnapshot(state, this.activities, now)),
             this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state, this.activities, now)),
             ...repeatRewards,
             this.packet('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(state)),
-            this.packet('CSProtoMultiCampaignInfoSync', {
-                camp: [
-                    ...materialCampaignSnapshot(this.tables, state),
-                    ...weeklyDungeonSnapshot(this.tables, state),
-                    ...withCrisisOpenings(this.tables, state, crisisDungeonSnapshot(this.tables, state).camp, now),
-                ],
-            }),
+            this.packet('CSProtoMultiCampaignInfoSync', { camp }),
             this.packet('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(state)),
             ...(state.entrust?.run?.map_id === state.world.map_id
                 ? [

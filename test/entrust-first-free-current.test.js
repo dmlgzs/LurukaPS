@@ -19,7 +19,8 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
                 .decode(f.protocol.byId.get(9001).rsp, packets.find((p) => p.id === 9001).payload)
                 .infos.find((r) => r.ins_id === f.catalog.get(4).dungeon.id),
         win = () => {
-            const stars = []
+            const stars = [],
+                unlocks = []
             f.call('MultiCampaignPlayerLoadFinish')
             for (let n = 0; !f.run().battle_complete && n < 12; n++) {
                 const stage = f.catalog.stages(4).find((r) => r.index === f.run().stage_index)
@@ -27,12 +28,16 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
                 if (stage.type === 13) f.interact(stage.row.id)
                 else {
                     assert.equal(stage.type, 50)
-                    for (const p of f.hurt(stage.row.id))
+                    for (const p of f.hurt(stage.row.id)) {
                         if (p.id === 9518)
                             stars.push(...f.protocol.decode(f.protocol.byId.get(9518).rsp, p.payload).data)
+                        if (p.id === 9004)
+                            unlocks.push(...f.protocol.decode(f.protocol.byId.get(9004).rsp, p.payload).u32s)
+                    }
                 }
             }
             assert.equal(f.run().battle_complete, true)
+            assert.deepEqual(unlocks, stars.length ? [f.catalog.get(4).dungeon.id] : [])
             return stars
         }
     try {
@@ -98,6 +103,7 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
         assert(rewards.length > 1)
         assert.equal(rewards.find((r) => r.itemtype === 10 && r.itemid === 11).itemnum, 150)
         assert.equal(instance(free).first_reward, true)
+        assert.equal(instance(free).auto_afk_unlocked, true)
         assert.equal(f.state().entrust.records[4].first_reward_claimed, true)
         const paidOnce = structuredClone(f.state().player)
         assert.deepEqual(
