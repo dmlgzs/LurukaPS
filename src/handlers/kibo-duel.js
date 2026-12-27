@@ -78,9 +78,7 @@ export function syncLoadedNpcArena(c) {
     info.status = 3
     const { duel_id, arena_status, formation_slot, ...wire } = info
     c.pushBefore('CSProtoCurMultiCampaignInfoSync', wire)
-    // OnlineModeChange targets the current SceneProxy. The earlier packet
-    // before the scene cut targets the old proxy; the new proxy starts in
-    // Default mode and rejects batch AOI until mode9 is applied after9596.
+    // Keep the loaded-proxy mode refresh before the first actor batch.
     pushSceneMode({ ...c, push: c.pushBefore })
     syncNpcArenaEntities(c, arenaAttributePayload(c.tables, c.state))
     c.state.combat.npcDuel = { ...c.state.combat.npcDuel, entities_sent: true }
@@ -503,9 +501,7 @@ export function registerKiboDuel(on, tables, protocol) {
         // Official11850 re-enters the same map before replying. Let the
         // new SceneProxy report9596 before publishing the next roster.
         if (restarting) {
-            worldSync(c, {}, 256, false)
-            pushSceneMode(c)
-            // Official NPC rematches explicitly restore client damage reporting.
+            worldSync(c, {}, WORLD_MAP_CMD_ENTER, false)
             c.pushBefore('SCProtoServerDamageModeSync', { is_server_damage: false })
             publishNpcArenaClock(c)
             c.resetSoloArenaLobby?.()
@@ -525,7 +521,10 @@ export function registerKiboDuel(on, tables, protocol) {
             'SCProtoKiboDuelArenaFirstInfoSync',
             arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
         )
-        worldSync(c, {}, 256, false)
+        worldSync(c, {}, WORLD_MAP_CMD_ENTER, false)
+        // WorldSync already publishes the table-selected 11055. Damage
+        // authority is a separate 9142 for the new scene.
+        c.push('SCProtoServerDamageModeSync', { is_server_damage: false })
         const run = c.state.combat.npcDuel,
             phase = c.state.multiCampaign.arena_status
         const arenaInfo = {
@@ -534,7 +533,6 @@ export function registerKiboDuel(on, tables, protocol) {
                 : String(c.now + Number(duel.time || 300)),
             enter_type: 0,
         }
-        pushSceneMode(c)
         publishNpcArenaClock(c)
         c.push('SCProtoKiboDuelArenaInfoSync', { ...arenaInfo, status: c.state.multiCampaign.arena_status })
         return {}
@@ -564,6 +562,7 @@ export function registerKiboDuel(on, tables, protocol) {
         )
         if (campaign.arena_status === 2 && run.restart_of !== undefined) return
         ensure(run.result && tables.find('kibo_duel', run.duel_id)?.isRechallenge, 'NPC arena cannot restart yet')
+        publishDungeonMapQuit({ ...c, push: c.pushBefore })
         cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
         const ids = [npcTrainerGuid(run), ...Object.keys(run.actors)]
@@ -694,9 +693,8 @@ export function registerKiboDuel(on, tables, protocol) {
             const publish = worldSync(c, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
             restoreDungeonParty(c, run.return_party)
             syncDungeonReturnBattle(c, publish)
+            c.push('SCProtoServerDamageModeSync', { is_server_damage: false })
         } else worldSync(c)
-        const returnType = tables.find('world_city', c.state.world.map_id)?.type
-        pushSceneMode(c, { multiplayer: returnType === 4 })
         delete c.state.multiCampaign
         delete c.state.kiboDuelLoadingCompleteAt
         delete c.state.kiboDuelFirstGuid

@@ -10,6 +10,7 @@ test('9511 after NPC rematch restores the original party between leaving the are
     f.prepare()
     const edit = (fn) => f.store.transact(f.session.id, 0, fn)
     edit((s) => {
+        Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10045)))
         createPets(f.tables, s, 500001, 1)
     })
     const pet = f.state().pets.at(-1)
@@ -57,6 +58,20 @@ test('9511 after NPC rematch restores the original party between leaving the are
         [6, arena],
         [256, origin],
     ])
+    for (const [packets, mode] of [
+        [entry, 23],
+        [out, 1],
+    ]) {
+        const notifications = packets.filter(
+            (p) => p.id === 11055 || p.id === 9142 || (p.id === 9103 && decode(p).cmd === 256),
+        )
+        assert.deepEqual(
+            notifications.map((p) => p.id),
+            [9103, 11055, 9142],
+        )
+        assert.equal(decode(notifications[1]).mode, mode)
+        assert.equal(decode(notifications[2]).is_server_damage, false)
+    }
     const quit = out.findIndex((p) => p.id === 9511),
         leave = out.findIndex((p) => p.id === 9103 && decode(p).cmd === 6),
         cut = out.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
@@ -81,13 +96,24 @@ test('11850 reloads the same arena before ACK and waits for9596 and9602 before s
             old = before.combat.npcDuel
         assert.equal(before.multiCampaign.arena_status, 7)
         const packets = f.call('MultiCampaignRestart')
-        const cut = packets.findIndex((p) => p.id === 9103)
+        const cut = packets.findIndex(
+            (p) => p.id === 9103 && f.protocol.decode('cs.WorldMapNotify', p.payload).cmd === 256,
+        )
         assert(cut >= 0 && cut < packets.findIndex((p) => p.id === 11850))
         assert.deepEqual(
             f.decode(packets, 'CSProtoWorldMapSync').map((p) => [p.cmd, p.map_id]),
-            [[256, old.map_id]],
+            [
+                [6, old.map_id],
+                [256, old.map_id],
+            ],
         )
+        assert.deepEqual(
+            f.decode(packets, 'CSProtoSceneModeChange').map((p) => p.mode),
+            [23],
+        )
+        const sceneMode = packets.findIndex((p) => p.id === 11055)
         const mode = packets.findIndex((p) => p.id === 9142)
+        assert(cut < sceneMode && sceneMode < mode)
         assert(mode > cut && mode < packets.findIndex((p) => p.id === 11850))
         assert.deepEqual(f.decode(packets, 'SCProtoServerDamageModeSync'), [{ is_server_damage: false }])
         assert(packets.some((p) => p.id === 11823))
