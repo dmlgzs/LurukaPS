@@ -1,6 +1,74 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { npcArenaFixture } from './npc-arena-501-fixture.js'
+import { combatState } from '../src/combat-state.js'
+import { createPets } from '../src/pets.js'
+
+test('9511 after NPC rematch restores the original party between leaving the arena and entering the world', (t) => {
+    const f = npcArenaFixture('npc-restore-1003', 1003)
+    t.after(() => f.close())
+    f.prepare()
+    const edit = (fn) => f.store.transact(f.session.id, 0, fn)
+    edit((s) => {
+        createPets(f.tables, s, 500001, 1)
+    })
+    const pet = f.state().pets.at(-1)
+    const main = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail)
+    f.call('WearPet', { hero_guid: main.guid, pet_guid: pet.guid })
+    edit((s) => {
+        const b = combatState(s, Math.floor(f.nowMs / 1000))
+        b.petSp = { [pet.guid]: 20 }
+        b.friendlyPets = {
+            [pet.guid]: {
+                version: 1,
+                uuid: pet.guid,
+                hp: 112,
+                max_hp: 1000,
+                alive_state: 0,
+                remaining: 0,
+                duration: 30,
+            },
+        }
+    })
+    const origin = f.state().world.map_id
+    const enter = () => f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    const entry = enter()
+    const arena = f.state().world.map_id
+    f.ready()
+    f.call('KiboDuelSurrender')
+    f.call('MultiCampaignRestart')
+    f.call('MultiCampaignPlayerLoaded')
+    const out = f.call('MultiCampaignQuit')
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const vital = out.findIndex(
+        (p) => p.id === 10009 && decode(p).infos.some((v) => v.uuid === pet.guid && v.hp === 112 && v.sp === 20),
+    )
+    assert(vital >= 0, 'the world pet must be restored before map entry')
+    const maps = (frames) =>
+        f
+            .decode(frames, 'CSProtoWorldMapSync')
+            .filter((v) => [6, 256].includes(v.cmd))
+            .map((v) => [v.cmd, v.map_id])
+    assert.deepEqual(maps(entry), [
+        [6, origin],
+        [256, arena],
+    ])
+    assert.deepEqual(maps(out), [
+        [6, arena],
+        [256, origin],
+    ])
+    const quit = out.findIndex((p) => p.id === 9511),
+        leave = out.findIndex((p) => p.id === 9103 && decode(p).cmd === 6),
+        cut = out.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+    assert(quit >= 0 && quit < leave && leave < vital && vital < cut)
+    assert.equal(f.state().combat.petSp[pet.guid], 20)
+    assert(!f.state().combat.npcDuel)
+    enter()
+    f.coldLogin()
+    assert.equal(f.state().world.map_id, origin)
+    assert.equal(f.state().combat.friendlyPets[pet.guid].hp, 112)
+    assert.equal(f.state().combat.petSp[pet.guid], 20)
+})
 
 test('11850 reloads the same arena before ACK and waits for9596 and9602 before starting FIRST', () => {
     const f = npcArenaFixture('npc-restart-current', 1003)

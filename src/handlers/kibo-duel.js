@@ -27,8 +27,9 @@ import {
     npcDuelEntry,
 } from '../npc-kibo-duel.js'
 import { ensure } from './common.js'
-import { rememberMap, worldSync } from './world.js'
-import { heroModules, syncBattle } from '../battle.js'
+import { rememberMap, worldSync, publishDungeonMapQuit, WORLD_MAP_CMD_ENTER } from './world.js'
+import { heroModules, syncBattle, syncDungeonReturnBattle } from '../battle.js'
+import { snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import {
     arenaTrainer,
     prepareArenaTrainer,
@@ -113,7 +114,7 @@ export function repairPendingDuelEntry(state, now = Math.floor(Date.now() / 1000
         // original Lua page keeps its own level cache and guide FSM; a server
         // runtime snapshot cannot initialize either on a cold in-arena login.
         if (tables) npcDuelEntry(tables, info.duel_id)
-        return leaveSavedNpcArena(state)
+        return leaveSavedNpcArena(state, now, tables)
     }
     if (
         info.status === 2 &&
@@ -121,9 +122,10 @@ export function repairPendingDuelEntry(state, now = Math.floor(Date.now() / 1000
         (!Number.isFinite(Number(now)) || Number(now) - Number(info.start_time) < 60)
     )
         return false
-    return leaveSavedNpcArena(state)
+    return leaveSavedNpcArena(state, now, tables)
 }
-function leaveSavedNpcArena(state) {
+function leaveSavedNpcArena(state, now, tables) {
+    const party = state.combat?.npcDuel?.return_party
     const previous = state.worldHistory?.pop()
     if (!previous) return false
     Object.assign(state.world, previous)
@@ -132,6 +134,7 @@ function leaveSavedNpcArena(state) {
     delete state.multiCampaign
     delete state.combat
     clearArenaTrialTrainer(state)
+    if (tables && party) restoreDungeonParty({ state, tables, now, push: () => {} }, party)
     delete state.kiboDuelLoadingCompleteAt
     delete state.kiboDuelFirstGuid
     delete state.kiboDuelFirstConfirmedAt
@@ -443,9 +446,14 @@ export function registerKiboDuel(on, tables, protocol) {
             !active || (active.dungeon_id === dungeon.id && active.status >= 2 && active.status <= 3),
             'Another dungeon is active',
         )
+        let party
         if (!active) {
+            if (!restarting) {
+                party = snapshotDungeonParty(c)
+                if (c.state.world.map_id !== scene) publishDungeonMapQuit({ ...c, push: c.pushBefore })
+                rememberMap(c, scene)
+            }
             delete c.state.combat
-            if (!restarting) rememberMap(c, scene)
             const w = c.state.world
             w.map_id = scene
             w.point_id = 0
@@ -469,7 +477,11 @@ export function registerKiboDuel(on, tables, protocol) {
         if (!petGuids.includes(c.state.kiboDuelFirstGuid)) c.state.kiboDuelFirstGuid = petGuids[0]
         const selfAttributes = arenaAttributePayload(tables, c.state)
         initializeNpcDuelBattle(tables, c.state, selfAttributes, c.now)
-        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, trainer_guid: hero.guid }
+        c.state.combat.npcDuel = {
+            ...c.state.combat.npcDuel,
+            trainer_guid: hero.guid,
+            ...(party ? { return_party: party } : {}),
+        }
         if (duel.trialRole) {
             c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
             syncBattle({ ...c, push: c.pushBefore })
@@ -563,7 +575,12 @@ export function registerKiboDuel(on, tables, protocol) {
         delete c.state.kiboDuelLoadingCompleteAt
         delete c.state.kiboDuelFirstConfirmedAt
         createNpcArena({ ...c, push: c.pushBefore }, { dungeon_id: dungeon }, true)
-        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, entities_sent: false, restart_of: run.generation }
+        c.state.combat.npcDuel = {
+            ...c.state.combat.npcDuel,
+            entities_sent: false,
+            restart_of: run.generation,
+            ...(run.return_party ? { return_party: run.return_party } : {}),
+        }
     }
     on('MultiCampaignRestart', (c) => {
         if (['material', 'weekly', 'crisis'].includes(c.state.entrust?.run?.kind)) return restartMaterialDungeon(c)
@@ -651,7 +668,8 @@ export function registerKiboDuel(on, tables, protocol) {
         if (c.state.entrust?.run) return exitEntrust(c, { multiQuit: true })
         const info = c.state.multiCampaign
         ensure(info && info.status >= 2, 'No active dungeon')
-        const soloNpc = !!c.state.combat?.npcDuel && c.state.combat.npcDuel.map_id === info.map_id
+        const run = c.state.combat?.npcDuel
+        const soloNpc = !!run && run.map_id === info.map_id
         if (soloNpc) cancelArenaSummonPresentation(c)
         clearArenaStageBuffs(c)
         info.status = 1
@@ -662,6 +680,9 @@ export function registerKiboDuel(on, tables, protocol) {
         if (c.state.combat?.npcDuel?.result) c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 7 })
         const previous = c.state.worldHistory?.pop()
         ensure(previous, 'Dungeon return position unavailable')
+        // 9511 returns first. Then retire the old proxy before priming the
+        // permanent actors, keeping the arena's copy state out of the world.
+        if (soloNpc) publishDungeonMapQuit(c)
         Object.assign(c.state.world, previous)
         retireNpcArenaActors(c.state)
         delete c.state.combat
@@ -669,7 +690,11 @@ export function registerKiboDuel(on, tables, protocol) {
             c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
             c.pushBefore('CSProtoSyncPlayerData', { heros_info: c.state.player.heros_info })
         }
-        worldSync(c)
+        if (soloNpc) {
+            const publish = worldSync(c, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+            restoreDungeonParty(c, run.return_party)
+            syncDungeonReturnBattle(c, publish)
+        } else worldSync(c)
         const returnType = tables.find('world_city', c.state.world.map_id)?.type
         pushSceneMode(c, { multiplayer: returnType === 4 })
         delete c.state.multiCampaign
