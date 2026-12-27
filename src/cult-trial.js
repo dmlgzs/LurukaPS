@@ -3,7 +3,13 @@ import { settleDungeonPetFavor } from './dungeon-pet-favor.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { ErrorCode } from './error-codes.js'
-import { cultPausedMillis, cultElapsedMillis, startCultClock, publishCultClock } from './cult-trial-clock.js'
+import {
+    cultPausedMillis,
+    cultElapsedMillis,
+    startCultClock,
+    publishCultClock,
+    expireCultClock,
+} from './cult-trial-clock.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { worldView } from './world-object-draft.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
@@ -51,7 +57,7 @@ export function cultTrialStarMask(goals, score) {
 }
 export function refreshCultTrialResult(tables, state) {
     let run = state.cultTrial
-    if (!run || run.map_id !== state.world.map_id || !run.current_wave) return false
+    if (!run || run.map_id !== state.world.map_id || !run.current_wave || run.timeout_at_ms) return false
     const execution = executionFor(tables, run)
     run = state.cultTrial = { ...run }
     if (execution) run.execution_fingerprint = execution.fingerprint
@@ -119,6 +125,7 @@ export function cultTrialRoute(tables, catalog, activityId, trialId) {
 }
 export function cultTrialSnapshot(state, { entering = false, includeObjects = true } = {}) {
     const run = state.cultTrial,
+        endMs = run.timeout_at_ms ?? (run.end_time ?? 0) * 1000,
         initial = entering && !run.current_wave && !run.battle_complete
     return {
         start_time: run.start_time,
@@ -127,9 +134,7 @@ export function cultTrialSnapshot(state, { entering = false, includeObjects = tr
                   ((run.clock_battle_start_ms ?? run.real_start_time * 1000) - (run.clock_battle_pause_ms ?? 0)) / 1000,
               )
             : 0,
-        end_time: run.end_time
-            ? Math.trunc((run.end_time * 1000 - cultPausedMillis(run, run.end_time * 1000)) / 1000)
-            : 0,
+        end_time: run.end_time ? Math.trunc((endMs - cultPausedMillis(run, endMs)) / 1000) : 0,
         total_elapse_time: String(
             run.elapsed_seconds ??
                 Math.trunc(cultElapsedMillis(run, (run.end_time ?? run.real_start_time ?? 0) * 1000) / 1000),
@@ -156,7 +161,8 @@ export function cultTrialSnapshot(state, { entering = false, includeObjects = tr
         ],
     }
 }
-export function ensureCultTrialScene(tables, state, now) {
+export function ensureCultTrialScene(tables, state, now, at = now * 1000) {
+    expireCultClock(state, at)
     let run = state.cultTrial
     if (!run || state.world.map_id !== run.map_id) return false
     const waves = cultTrialWaves(tables, run),
@@ -176,7 +182,7 @@ export function ensureCultTrialScene(tables, state, now) {
     }
     // Current CulTrialLevelUnit.SetReconnectLimitTime subtracts this exact
     // server elapsed value. Do not reset it or a completed result on re-entry.
-    if (run.real_start_time) run.elapsed_seconds = Math.trunc(cultElapsedMillis(run, now * 1000) / 1000)
+    if (run.real_start_time) run.elapsed_seconds = Math.trunc(cultElapsedMillis(run, at) / 1000)
     const world = new WorldObjectCatalog(tables),
         rows = world.get('worldmap_' + run.map_id),
         records = (state.worldObjects = { ...state.worldObjects })
@@ -217,7 +223,7 @@ export function ensureCultTrialScene(tables, state, now) {
         const wave = waves.find((x) => x.object_ids.includes(row.id))
         record.complete = !!wave && wave.wave_id <= (run.completed_waves ?? 0)
         record.active =
-            !!wave && wave.wave_id === run.current_wave && !record.complete && (!run.archive_id || !run.battle_complete)
+            !!wave && wave.wave_id === run.current_wave && !record.complete && run.status === 2 && !run.battle_complete
         record.state_data = { ...record.state_data, complete: record.complete }
         const group = tables.find('world_enemy_group', row.expandId),
             packs = String(group?.enemyList ?? '')
@@ -328,8 +334,14 @@ export function isCultTrialPreloadGroup(tables, state, objectId) {
     )
 }
 
+const receiptMs = (c) => c.receivedAtMs ?? c.arena_now_ms ?? c.now * 1000
+export function expireCultTrialRequest(c) {
+    if (!expireCultClock(c.state, receiptMs(c))) return false
+    syncCultTrialWave(c)
+    return true
+}
 export function syncCultTrialWave(c) {
-    ensureCultTrialScene(c.tables, c.state, c.now)
+    ensureCultTrialScene(c.tables, c.state, c.now, receiptMs(c))
     const run = c.state.cultTrial
     if (run.archive_id && run.battle_complete) publishCultTrialResult(c)
     pushCultTrialLiveScore(c)
@@ -430,7 +442,7 @@ export function advanceCultTrialCombat(c, ownedDeaths) {
         run.battle_complete = true
         run.end_time = c.now
     }
-    ensureCultTrialScene(c.tables, c.state, c.now)
+    ensureCultTrialScene(c.tables, c.state, c.now, receiptMs(c))
     publishCultTrialResult(c)
     syncCultTrialWave(c)
     return true
@@ -438,7 +450,7 @@ export function advanceCultTrialCombat(c, ownedDeaths) {
 
 export function recordCultTrialResult(tables, state, now) {
     const run = state.cultTrial
-    if (!run?.battle_complete || run.result_published) return false
+    if (!run?.battle_complete || run.result_published || run.timeout_at_ms) return false
     if (run.archive_id) return recordCultArchiveResult(tables, state, now)
     const trial = currentTables(tables)
         .get('game_events_cul_trial')

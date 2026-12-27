@@ -1,5 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { soloTimeLimitSeconds } from './current-dungeon-failure.js'
+import policy from '../configs/solo-dungeon-timeout-policy.json' with { type: 'json' }
 
 const ms = (c) => c.arena_now_ms ?? c.now * 1000
 const uint = (n) => Number.isSafeInteger(n) && n >= 0
@@ -19,7 +21,7 @@ export function cultElapsedMillis(run, at) {
     if (!run.real_start_time) return 0
     const start = run.clock_battle_start_ms ?? run.real_start_time * 1000,
         base = run.clock_battle_pause_ms ?? 0,
-        end = run.end_time ? run.end_time * 1000 : at
+        end = run.timeout_at_ms ?? (run.end_time ? run.end_time * 1000 : at)
     ensure(
         uint(start) && uint(base) && base <= start && uint(end),
         'Cultivation battle clock is malformed',
@@ -30,12 +32,62 @@ export function cultElapsedMillis(run, at) {
 export function startCultClock(c, run) {
     run.clock_battle_start_ms = ms(c)
     run.clock_battle_pause_ms = cultPausedMillis(run, ms(c))
+    if (run.archive_id) return
+    ensure(
+        policy.cultivation.start === 'normal-9509' && policy.cultivation.timeout === 'failure-display-score-only',
+        'Unknown cultivation timeout policy',
+        ErrorCode.GameConfig,
+    )
+    const seconds = soloTimeLimitSeconds(c.tables, c.tables.find('dungeon', run.dungeon_id))
+    if (seconds) run.clock_limit_ms = seconds * 1000
+}
+
+// Only 9509 arms the limit. A prelude pause already counted at the
+// start is not credited twice. A pause arriving at the deadline is late.
+export function cultTimeoutDue(state, at) {
+    const run = state.cultTrial
+    if (
+        !run?.clock_limit_ms ||
+        run.archive_id ||
+        run.status !== 2 ||
+        run.end_time ||
+        run.battle_complete ||
+        run.map_id !== state.world.map_id
+    )
+        return
+    const elapsedPause = (run.clock_paused_ms ?? 0) - (run.clock_battle_pause_ms ?? 0)
+    const deadline = run.clock_battle_start_ms + run.clock_limit_ms + elapsedPause
+    ensure(
+        uint(run.clock_limit_ms) && uint(run.clock_battle_start_ms) && uint(deadline),
+        'Invalid cultivation deadline',
+        ErrorCode.GameConfig,
+    )
+    if (at >= deadline && (run.clock_paused_at_ms === undefined || run.clock_paused_at_ms >= deadline)) return deadline
+}
+export function expireCultClock(state, at) {
+    const deadline = cultTimeoutDue(state, at)
+    if (!deadline) return false
+    const run = state.cultTrial
+    // battle_complete proves all waves cleared in normal cultivation.
+    // Keep the last accepted score and completed wave count for display.
+    state.cultTrial = {
+        ...run,
+        status: 4,
+        timeout_at_ms: deadline,
+        end_time: Math.floor(deadline / 1000),
+        elapsed_seconds: Math.trunc(run.clock_limit_ms / 1000),
+        star: 0,
+        star_mask: 0,
+        money_reward: 0,
+        attr_changes: [],
+    }
+    return true
 }
 export function cultClockSnapshot(state, now, nowMs = now * 1000) {
     const run = state.cultTrial
     if (!run || run.map_id !== state.world.map_id || ![2, 3, 4].includes(run.status)) return null
     ensure(uint(nowMs), 'Cultivation clock anchor is invalid', ErrorCode.GameConfig)
-    const at = run.end_time ? run.end_time * 1000 : nowMs,
+    const at = run.timeout_at_ms ?? (run.end_time ? run.end_time * 1000 : nowMs),
         total = cultPausedMillis(run, at)
     ensure(uint(total) && total <= at, 'Cultivation pause total is invalid', ErrorCode.GameConfig)
     return {

@@ -13,7 +13,7 @@ import { recordUiClientBehaviour } from '../ui-client-progress.js'
 import { recordOpenPage } from '../open-page-progress.js'
 import { storyCampaignSnapshot, traceStoryCampaignTask } from '../story-campaign.js'
 import { endSceneTransition } from '../scene-transition.js'
-import { loadCultTrialScene } from '../cult-trial.js'
+import { loadCultTrialScene, expireCultTrialRequest } from '../cult-trial.js'
 import { syncLoadedNpcArena } from './kibo-duel.js'
 import { updateNpcArenaPause } from '../npc-kibo-pause.js'
 import { changePlayerTitle, playerTitleList } from '../player-titles.js'
@@ -54,6 +54,10 @@ export function registerClientState(on, store) {
             tickServerBreaks(c, true)
             if (updateAbyssPause(c, r)) return accepted()
             if (updateMaterialCampaignPause(c, r)) return accepted()
+            if (c.state.cultTrial && expireCultTrialRequest({ ...c, push: c.pushBefore })) {
+                c.state.world.pause = { operate: !!r.operate, game_time: gameTime, updated_at: c.now }
+                return accepted()
+            }
             if (updateCultPause(c, r)) return accepted()
             if (c.state.storyCampaign?.wave_deadline_ms) expireStoryWaveRequest(c)
             if (updateWorldCampaignPause(c, r)) return accepted()

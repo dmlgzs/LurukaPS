@@ -97,7 +97,7 @@ import { soloFormationDefeated } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
 import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryWaveDefeat } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
-import { advanceCultTrialCombat } from '../cult-trial.js'
+import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js'
 import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
 import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationManager } from '../trial-actors.js'
 import { ensure } from './common.js'
@@ -1219,6 +1219,8 @@ export function registerCombat(on) {
         }
     }
     on('BattleInfoReduce', (c, r) => {
+        const cult = c.state.cultTrial
+        if (cult && cult.map_id === c.state.world.map_id && (cult.status === 4 || expireCultTrialRequest(c))) return {}
         const story = c.state.storyCampaign
         if (
             story?.wave_deadline_ms &&

@@ -14,6 +14,7 @@ import {
     cultTrialRoute,
     cultTrialSnapshot,
     ensureCultTrialScene,
+    expireCultTrialRequest,
     publishCultTrialResult,
     syncCultTrialWave,
 } from '../cult-trial.js'
@@ -31,7 +32,7 @@ export function enterCultTrialScene(c, r = {}) {
         run && c.state.world.map_id === run.map_id && (!r.scene_id || r.scene_id === run.map_id),
         'Cultivation trial scene is not active',
     )
-    ensureCultTrialScene(c.tables, c.state, c.now)
+    ensureCultTrialScene(c.tables, c.state, c.now, c.receivedAtMs ?? c.arena_now_ms)
     ensureCultFormation(c.tables, c.activityCatalog, c.state, c.id)
     publishCultFormation(c)
     publishCultClock(c)
@@ -66,8 +67,14 @@ export function exitCultTrial(c) {
 }
 export function endCultTrialScene(c, r) {
     ensure(c.state.cultTrial && [1, 3, 4].includes(r.result), 'Invalid cultivation trial result')
+    if (expireCultTrialRequest({ ...c, push: c.pushBefore })) return {}
+    if (c.state.cultTrial.timeout_at_ms || c.state.cultTrial.status === 3) {
+        publishCultClock(c)
+        c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
+        return {}
+    }
     ensure(r.result !== 3 || c.state.cultTrial.battle_complete, 'Cultivation trial enemies are still alive')
-    ensureCultTrialScene(c.tables, c.state, c.now)
+    ensureCultTrialScene(c.tables, c.state, c.now, c.receivedAtMs ?? c.arena_now_ms)
     if (r.result !== 3) c.state.cultTrial.status = r.result
     if (r.result === 4) c.state.cultTrial.end_time ??= c.now
     if (c.state.cultTrial.archive_id && r.result === 4) c.state.cultTrial.battle_complete = true

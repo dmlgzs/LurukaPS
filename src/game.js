@@ -223,8 +223,8 @@ import { registerCultRank } from './handlers/cult-rank.js'
 import { cultRankSnapshot } from './cult-rank-progress.js'
 import { registerGrowup } from './handlers/growup.js'
 import { registerCultTrial } from './handlers/cult-trial.js'
-import { cultTrialSnapshot, ensureCultTrialScene, recordCultTrialResult } from './cult-trial.js'
-import { cultClockSnapshot } from './cult-trial-clock.js'
+import { cultTrialSnapshot, ensureCultTrialScene, recordCultTrialResult, expireCultTrialRequest } from './cult-trial.js'
+import { cultClockSnapshot, cultTimeoutDue } from './cult-trial-clock.js'
 import { worldCampaignClockSnapshot } from './world-campaign-clock.js'
 import { taskStuckDue, observeTaskStuck } from './task-stuck.js'
 import { ensureCultFormation } from './cult-formation.js'
@@ -1757,7 +1757,7 @@ export class Game {
                 })
                 ensureStoryCampaignScene(this.tables, state, now)
                 yield
-                ensureCultTrialScene(this.tables, state, now)
+                ensureCultTrialScene(this.tables, state, now, arenaNowMs)
                 ensureAbyssScene(this.tables, state, now)
                 if (state.abyssRun?.map_id === state.world.map_id) installAbyssFormation(state)
                 recordCultTrialResult(this.tables, state, now)
@@ -3566,6 +3566,7 @@ export class Game {
                                           (draft.combat?.enemyTerminals !== base.combat?.enemyTerminals ||
                                               taskProgressChanged(draft, base))) ||
                                       draft.abyss !== base.abyss ||
+                                      draft.cultTrial?.timeout_at_ms !== base.cultTrial?.timeout_at_ms ||
                                       (draft.npcFastKillProgress?.revision ?? 0) !==
                                           (base.npcFastKillProgress?.revision ?? 0) ||
                                       (draft.rubyConsumeProgress?.noticeRevision ?? 0) !==
@@ -3792,6 +3793,7 @@ export class Game {
         const timerAt = session?.receivedAtMs ?? arenaNowMs
         const soloExpired = ownsTimer && soloTimeoutDue(this.tables, current, timerAt)
         const waveExpired = ownsTimer && storyWaveTimeoutDue(current, timerAt)
+        const cultExpired = ownsTimer && cultTimeoutDue(current, timerAt)
         const timedItemsReady = ownsTimer && staminaItemsDue(this.tables, current, now)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
@@ -3833,6 +3835,7 @@ export class Game {
                 entrustCorpseReady ||
                 !!soloExpired ||
                 !!waveExpired ||
+                !!cultExpired ||
                 timedItemsReady ||
                 emptyWorkReady ||
                 mountNoFoodReady ||
@@ -3876,6 +3879,7 @@ export class Game {
             entrustCorpseReady,
             soloExpired,
             waveExpired,
+            cultExpired,
             timedItemsReady,
             emptyWorkReady,
             mountNoFoodReady,
@@ -3958,6 +3962,7 @@ export class Game {
             entrustCorpseReady,
             soloExpired,
             waveExpired,
+            cultExpired,
             timedItemsReady,
             emptyWorkReady,
             mountNoFoodReady,
@@ -4022,6 +4027,16 @@ export class Game {
                 }
                 if (waveExpired && expireStoryWaves(state, waveExpired))
                     packets.push(this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state)))
+                if (cultExpired)
+                    expireCultTrialRequest({
+                        state,
+                        tables: this.tables,
+                        id,
+                        now,
+                        arena_now_ms: arenaNowMs,
+                        receivedAtMs: cultExpired,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (soloExpired && expireSoloCampaign(this.tables, state, soloExpired))
                     syncEntrust(
                         {
