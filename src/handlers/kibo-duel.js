@@ -46,8 +46,18 @@ const ids = (text) =>
         .split('|')
         .filter(Boolean)
         .map(Number)
+function duelSkillLimit(row) {
+    ensure(
+        Number.isSafeInteger(row.skillNumber) && row.skillNumber >= 0,
+        'Invalid duel skill count',
+        ErrorCode.GameConfig,
+    )
+    return row.skillNumber
+}
 const duelSkills = (row) =>
-    ids(row.skillList).map((skill_id, i) => ({ skill_id, skill_lv: 1, skill_slot: 701 + i, type: 1 }))
+    ids(row.skillList)
+        .slice(0, duelSkillLimit(row))
+        .map((skill_id, i) => ({ skill_id, skill_lv: 1, skill_slot: 701 + i, type: 1 }))
 export const lockedDuelSlot = KIBO_LOCKED_SLOT
 const arenaLockedSlot = 0
 // CBT3 ClientReadyTask.OnStart reports9596 after the arena scene loads.
@@ -148,14 +158,20 @@ function lockedFormation(tables, state, row) {
     )
     const selected = trialIds.map((id) => ({ is_trial: true, id: String(id) }))
     const usedConfigs = new Set(trialIds.map((id) => tables.find('trial_pet', id).trialPet))
-    for (const configId of ids(row.kiboLockList)) {
+    const lockList = ids(row.kiboLockList)
+    const owned = new Map()
+    if (lockList.length) for (const pet of petView(state)) if (!owned.has(pet.config_id)) owned.set(pet.config_id, pet)
+    for (const configId of lockList) {
         if (selected.length >= 8) break
         if (usedConfigs.has(configId)) continue
-        const pet = petView(state).find((p) => Number(p.config_id) === configId)
+        const pet = owned.get(configId)
         if (!pet) continue
         selected.push({ is_trial: false, id: String(pet.guid) })
         usedConfigs.add(configId)
     }
+    // kiboLock enables a fixed prefix. The client compares the one-based
+    // position to index, which includes owned picks but not empty padding.
+    const index = row.kiboLock ? selected.length : 0
     while (selected.length < 8) selected.push({ is_trial: false, id: '0' })
     const heroConfig = Number(
         tables
@@ -175,7 +191,20 @@ function lockedFormation(tables, state, row) {
         hero,
         hero_skills,
         duel_id: row.id,
-        index: Number(row.kiboLock) || 0,
+        index,
+    }
+}
+
+function preparedFormation(state, row, slot, saved, initial) {
+    // 10751 starts a new locked challenge selection. 11701 edits only
+    // the current selection; it must not supply the next challenge's slots.
+    if (row.kiboLock || row.levelType === 2 || saved?.duel_id !== row.id || saved.pet_guids?.length !== 8)
+        return { ...initial, slot }
+    return {
+        ...saved,
+        index: initial.index,
+        pet_guids: normalizeArenaPets(state, saved.pet_guids),
+        hero_skills: saved.hero_skills?.length ? saved.hero_skills.slice(0, row.skillNumber) : initial.hero_skills,
     }
 }
 export function arenaAttributePayload(tables, state) {
@@ -245,21 +274,10 @@ export function registerKiboDuel(on, tables, protocol) {
         }
         const arena = ensureArenaFormationManager(c.state),
             groups = (c.state.kiboDuelGroups ??= {})
-        let group = groups[lockedDuelSlot]
-        if (!group || group.duel_id !== row.id || group.pet_guids?.length !== 8 || row.levelType === 2)
-            group = lockedFormation(tables, c.state, row)
-        else if (!group.hero_skills?.length && row.skillList) group = { ...group, hero_skills: duelSkills(row) }
-        group = { ...group, pet_guids: normalizeArenaPets(c.state, group.pet_guids) }
+        const initial = lockedFormation(tables, c.state, row)
+        const group = preparedFormation(c.state, row, lockedDuelSlot, groups[lockedDuelSlot], initial)
         groups[lockedDuelSlot] = group
-        // CBT3's native KiBoDuelStore uses 98; the arena Lua page uses 0.
-        let arenaGroup =
-            groups[arenaLockedSlot]?.duel_id === row.id && groups[arenaLockedSlot].pet_guids?.length === 8
-                ? groups[arenaLockedSlot]
-                : { ...group, slot: arenaLockedSlot }
-        if (row.levelType === 2) arenaGroup = { ...group, slot: arenaLockedSlot }
-        if (!arenaGroup.hero_skills?.length && row.skillList)
-            arenaGroup = { ...arenaGroup, hero_skills: duelSkills(row) }
-        arenaGroup = { ...arenaGroup, pet_guids: normalizeArenaPets(c.state, arenaGroup.pet_guids) }
+        const arenaGroup = preparedFormation(c.state, row, arenaLockedSlot, groups[arenaLockedSlot], group)
         groups[arenaLockedSlot] = arenaGroup
         const presetCount = Number(
             tables.get('game').find((row) => row.title === 'KIBO_DUEL_FORMATION_NUM_LIMIT')?.value,
@@ -315,14 +333,30 @@ export function registerKiboDuel(on, tables, protocol) {
             'Arena hero not owned',
         )
         const hero_skills = r.group.hero_skills ?? []
-        ensure(hero_skills.length <= 8, 'Invalid arena skills')
+        ensure(
+            hero_skills.length <= duelSkillLimit(row),
+            'Too many active arena skills',
+            ErrorCode.KiboDuelSkillExceedMaxNum,
+        )
+        const prepared =
+            (slot === arenaLockedSlot || slot === lockedDuelSlot) && row.kiboLock && existing?.duel_id === row.id
+        if (prepared) {
+            for (let i = 0; i < existing.index; i++) {
+                const fixed = existing.pet_guids[i]
+                ensure(
+                    fixed && pet_guids[i]?.id === fixed.id && pet_guids[i].is_trial === fixed.is_trial,
+                    'Cannot replace a locked arena member',
+                    ErrorCode.InvalidArgument,
+                )
+            }
+        }
         const group = {
             slot,
             pet_guids: normalizeArenaPets(c.state, pet_guids),
             hero: trialTrainer ? String(trialTrainer.conf_id) : hero,
             hero_skills,
             duel_id: row.id,
-            index: Number(r.group.index ?? existing?.index ?? 0),
+            index: prepared ? existing.index : Number(r.group.index ?? existing?.index ?? 0),
         }
         const arena = ensureArenaFormationManager(c.state)
         saveArenaGroup(arena, protocol, group)
