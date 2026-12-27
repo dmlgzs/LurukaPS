@@ -57,6 +57,9 @@ export function registerProductionWorkers(on, tables) {
         const current = String(build.station_pet_guid ?? '0')
         // Picking the pet that is only working here freely pins it instead.
         if (id !== '0' && id === current && isFreeStation(c.state, build.guid, current)) {
+            // The lock is projected from the building. Include this profile
+            // even if the same request also updates another worker's satiety.
+            pet(c.state, current)
             markPreciseStation(c.state, build.guid)
             c.state.homeRevision = (c.state.homeRevision || 0) + 1
             receipt.commit()

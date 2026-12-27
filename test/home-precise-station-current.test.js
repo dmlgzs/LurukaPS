@@ -64,6 +64,7 @@ test('6532 retries preserve the pinned worker and a prior cancellation cannot cl
     const f = petModelFixture('home-production-retry')
     t.after(() => f.store.close())
     const id = f.owned(500002).guid
+    f.owned(500001)
     const building = f.store.transact(f.session.id, 0, (s) => {
         s.home.level = 30
         const guid = allocateHomeGuid(s.home)
@@ -89,7 +90,16 @@ test('6532 retries preserve the pinned worker and a prior cancellation cannot cl
             }),
         })
     const assigned = () => f.state().home.builds.find((b) => b.guid === building).station_pet_guid
-    send(101)
+    const first = send(101)
+    const profiles = first
+        .filter((p) => p.id === 6517)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(6517).rsp, p.payload).pet_infos.pets)
+    assert.deepEqual(
+        profiles.map((p) => p.guid),
+        [id],
+    )
+    assert.equal(profiles[0].station_lock, true)
+    assert(!first.some((p) => [10006, 10009, 6547].includes(p.id)))
     assert.equal(assigned(), id)
     const before = structuredClone(f.state())
     send(101)
@@ -100,7 +110,17 @@ test('6532 retries preserve the pinned worker and a prior cancellation cannot cl
     assert(!f.state().home.stationPets.includes(id))
     send(102, true)
     assert.equal(assigned(), '0')
-    send(103)
+    // Reassigning a carried pet must still remove its combat bonuses.
+    const manager = f.state().player.group_mgrs.find((m) => m.type === 1)
+    const owner = manager.groups.find((g) => g.id === manager.cur_group).control
+    f.call('WearPet', { hero_guid: owner, pet_guid: id })
+    const displaced = send(103)
+    const actors = displaced
+        .filter((p) => p.id === 10006)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10006).rsp, p.payload).heros)
+    assert(actors.some((actor) => actor.hero_guid === owner))
+    assert(actors.some((actor) => actor.hero_guid === id))
+    assert.equal(f.state().pets.find((p) => p.guid === id).hero_id, '0')
     send(102, true)
     assert.equal(assigned(), id)
     assert(f.state().home.stationPets.includes(id))

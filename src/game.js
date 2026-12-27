@@ -790,6 +790,29 @@ function priorIds(rows = [], field = 'guid') {
     return () => (ids ??= read())
 }
 
+const stationRequests = new Set([
+    'CSProtoPetStationed',
+    'CSProtoChoseAutoWorkPet',
+    'CSProtoRanchSetPetOption',
+    'CSProtoPetStationInHomeHub',
+])
+const workFields = new Set([
+    'work_status',
+    'work_build',
+    'capacity_id',
+    'station_lock',
+    'auto_state',
+    'work_pause',
+    'work_start_time',
+    'satiety_val',
+])
+function onlyWorkChanged(pet, old) {
+    // A stationed mount or former carrier must take the normal battle path.
+    for (const key of Object.keys(old)) if (!workFields.has(key) && !sameData(pet[key], old[key])) return false
+    for (const key of Object.keys(pet)) if (!workFields.has(key) && !Object.hasOwn(old, key)) return false
+    return true
+}
+
 // Permanent rewards append to the roster. A number of producers (notably
 // gacha) already initialized the actors. Only schedule those still missing
 // vitals, once after all grants in this transaction have settled.
@@ -3189,6 +3212,21 @@ export class Game {
                     !hiddenTaskPetGuids(this.tables, state).length &&
                     petIdsBefore().length === roster.length &&
                     petIdsBefore().every((id, i) => roster[i].guid === id)
+                // Use the final sparse draft, including displaced workers and any
+                // automatic replacements. A changed battle source requires full sync.
+                const stationProfiles =
+                    stationRequests.has(e.name) &&
+                    (state.petRevision ?? 0) !== petRevision &&
+                    !petViewBefore &&
+                    !hiddenTaskPetGuids(this.tables, state).length &&
+                    !mountAcquisition &&
+                    !context.battleLevelActors &&
+                    !context.heroGrowth &&
+                    state.world.map_id === context.previousMapId &&
+                    state.world.mount === previousMount &&
+                    heroView(state).length === heroCountBefore &&
+                    !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
+                    editedPetProfiles(state, onlyWorkChanged)
                 // A move or swap does not change combat stats or create pets.
                 // Use the final roster after observers, preserving its order.
                 const profileDelta = isolated
@@ -3197,7 +3235,7 @@ export class Game {
                         : [updatedPet]
                     : progressOnly
                       ? battlePets.pets
-                      : null
+                      : stationProfiles
                 const petSync = profileDelta
                     ? [
                           this.packet(
@@ -3256,7 +3294,7 @@ export class Game {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
-                } else if (petSync.length && !isolated)
+                } else if (petSync.length && !isolated && !stationProfiles)
                     syncBattle({ ...context, push: context.pushBefore }, { unchangedBoxedPets: acquisition?.unchanged })
                 else if (context.heroGrowth) {
                     const update = { ...context, push: context.pushBefore }

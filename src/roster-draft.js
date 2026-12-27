@@ -43,13 +43,13 @@ export function appendPets(state, created) {
 }
 // Only valid while all edits went through editRow. Opening/replacing the
 // list, or changing an identity, requires the complete presentation path.
-export function editedPetProfiles(state) {
+export function editedPetProfiles(state, accept) {
     const draft = current(state)
     if (!draft?.keys.size || draft.rows.length !== draft.base.length) return
     const profiles = []
     for (const i of [...draft.keys].sort((a, b) => a - b)) {
         const pet = draft.rows[i]
-        if (!pet || pet.guid !== draft.base[i]?.guid) return
+        if (!pet || pet.guid !== draft.base[i]?.guid || (accept && !accept(pet, draft.base[i]))) return
         profiles.push(pet)
     }
     return profiles
