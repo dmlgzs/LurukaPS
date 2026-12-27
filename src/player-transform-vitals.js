@@ -3,32 +3,40 @@ import { ensure } from './handlers/common.js'
 import { TaskGraphs } from './tasks.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
 import { pairs } from './battle.js'
+import { immutableObservation } from './immutable-observation.js'
+import { readDraftField } from './dirty-rows.js'
 
 const graphs = new WeakMap(),
     uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 export function playerTransformMode(tables, state, configId, { strict = true } = {}) {
-    let reader = graphs.get(tables)
-    if (!reader) graphs.set(tables, (reader = new TaskGraphs(tables)))
+    let cache = graphs.get(tables)
+    if (!cache) graphs.set(tables, (cache = { reader: new TaskGraphs(tables), observe: immutableObservation() }))
+    const tasks = readDraftField(state, 'tasks'),
+        epochs = readDraftField(state, 'taskEpochs'),
+        map = state.world.map_id
+    // Movement and every hit in a report consult the same controller. Mutable
+    // drafts must still see node edits and new attempts in the same request.
+    return cache.observe(tasks, [tasks, epochs, map, configId, strict], () =>
+        transformMode(cache.reader, tasks, epochs, map, configId, strict),
+    )
+}
+
+function transformMode(reader, tasks, epochs, map, configId, strict) {
     const active = []
-    for (const task of state.tasks ?? []) {
-        const nodes = new Set(task.nodes.map((n) => n.node_id))
+    for (const task of tasks ?? []) {
         reader.get(task.task_id).controllers.forEach((controller, index) => {
             const data = controller.__type_TaskKiboTransferDataController
-            if (
-                !data ||
-                !(
-                    controller.isAllTask ||
-                    nodes.has(controller.nodeId) ||
-                    taskOverrideNodeIds(controller).some((id) => nodes.has(id))
-                )
-            )
-                return
+            if (!data) return
+            if (!controller.isAllTask && !task.nodes.some((n) => n.node_id === controller.nodeId)) {
+                const overrides = taskOverrideNodeIds(controller)
+                if (!task.nodes.some((n) => overrides.includes(n.node_id))) return
+            }
             ensure(
                 uint(data.monsterId) && data.monsterId > 0 && typeof data.useServerHpLogic === 'boolean',
                 'Active task transform controller is malformed',
                 ErrorCode.GameConfig,
             )
-            const epoch = state.taskEpochs?.[task.task_id] ?? 1
+            const epoch = epochs?.[task.task_id] ?? 1
             ensure(uint(epoch) && epoch > 0, 'Task transform attempt is malformed', ErrorCode.GameConfig)
             active.push({
                 task_id: task.task_id,
@@ -50,8 +58,12 @@ export function playerTransformMode(tables, state, configId, { strict = true } =
     // Current world-playable, bowling and blueprint callers pass false. The
     // only current server-HP producer is the active typed task controller.
     return source?.use_server_hp
-        ? { use_server_hp: true, source, key: 'task:' + state.world.map_id + ':' + JSON.stringify(source) }
-        : { use_server_hp: false, source: null, key: 'local:' + state.world.map_id }
+        ? Object.freeze({
+              use_server_hp: true,
+              source: Object.freeze(source),
+              key: 'task:' + map + ':' + JSON.stringify(source),
+          })
+        : Object.freeze({ use_server_hp: false, source: null, key: 'local:' + map })
 }
 
 export function playerTransformMaxHp(tables, configId, level) {

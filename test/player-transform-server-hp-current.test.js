@@ -4,6 +4,7 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { beginSceneTransition } from '../src/scene-transition.js'
+import { playerTransformMode } from '../src/player-transform-vitals.js'
 
 test('current500002 server-HP transform uses its native89HP template, applies indexed damage once and retires old identities', () => {
     const f = petModelFixture('player-transform-server-hp-current'),
@@ -35,6 +36,25 @@ test('current500002 server-HP transform uses its native89HP template, applies in
             controller = graph.controllers[0].__type_TaskKiboTransferDataController
         assert.equal(controller.monsterId, 300071)
         assert.equal(controller.useServerHpLogic, true)
+        const task = Object.freeze({ task_id: graph.config.id, nodes: Object.freeze([Object.freeze({ node_id: 6 })]) })
+        const snapshot = {
+            world: { map_id: 6219 },
+            tasks: Object.freeze([task]),
+            taskEpochs: Object.freeze({ [graph.config.id]: 1 }),
+        }
+        const mode = () => playerTransformMode(f.tables, snapshot, controller.monsterId, { strict: false })
+        const original = mode()
+        assert(original.use_server_hp)
+        assert.equal(mode(), original, 'reuse only immutable inputs')
+        snapshot.taskEpochs = Object.freeze({ [graph.config.id]: 2 })
+        assert.notEqual(mode().key, original.key, 'new attempt has its own form')
+        const attempt = mode()
+        snapshot.world.map_id = 100
+        assert.notEqual(mode().key, attempt.key)
+        snapshot.tasks = structuredClone(snapshot.tasks)
+        assert(mode().use_server_hp)
+        snapshot.tasks[0].nodes[0].node_id = 14
+        assert(!mode().use_server_hp, 'a mutable draft must see controller expiry')
         assert.throws(
             () => f.call('TransformStart', { tran_id: 310095 }),
             (e) => e.code === ErrorCode.InvalidLogic,
