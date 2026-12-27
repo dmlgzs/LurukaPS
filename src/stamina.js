@@ -104,6 +104,30 @@ export function staminaSyncDue(tables, state, now) {
     return !v.saved.full && v.time - v.attrs.get(200030).value >= v.config.interval
 }
 
+// Cache a deadline only for the current immutable player revision. A spend,
+// purchase or manual use can change both the amount and recovery anchor.
+export function staminaTimerDue(tables, state, now, session, token) {
+    const cached = session.staminaWake
+    if (token && cached?.token === token && cached.tables === tables) return now >= cached.at
+    const config = settings(tables)
+    const saved = readDraftField(state, 'staminaRecovery')
+    if (!saved) return true
+    let at = (saved.period + 1) * 86400 - (8 - config.hour) * 3600
+    if (!saved.full) {
+        const anchor = readDraftField(state.player, 'attr_infos').attrs.find((a) => a.attr_id === 200030)
+        if (!anchor) return true
+        at = Math.min(at, Number(anchor.attr_val) + config.interval)
+    }
+    if (token) session.staminaWake = { token, tables, at }
+    return now >= at
+}
+
+export function tickStamina(tables, state, now) {
+    const before = new Map(staminaAttributes(state).map((a) => [a.attr_id, a.attr_val]))
+    prepareStamina(tables, state, now)
+    return staminaAttributes(state).filter((a) => a.attr_val !== before.get(a.attr_id))
+}
+
 export function prepareStamina(tables, state, now) {
     const v = view(tables, state, now)
     let saved = v.saved

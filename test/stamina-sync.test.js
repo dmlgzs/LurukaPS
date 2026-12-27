@@ -8,6 +8,71 @@ import { spendCurrency } from '../src/inventory.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('idle stamina ticks publish recovered points and the original clock without a 9962 query', () => {
+    const f = staminaFixture('stamina-online-clock')
+    const tick = (session = f.session) => f.game.tick(f.session.id, session)
+    const read = (packets) =>
+        packets
+            .filter((p) => p.id === 5008)
+            .flatMap((p) => f.protocol.decode('cs.PlayerData', p.payload).attr_infos?.attrs ?? [])
+            .filter((a) => [3, 200030].includes(a.attr_id))
+    try {
+        f.balance(297)
+        const interval = Number(f.tables.get('game').find((r) => r.title === 'STAMINA_TIME').value)
+        const anchor = f.now()
+        tick()
+        f.advance(interval - 1)
+        const writes = f.sql()
+        assert.deepEqual(read(tick()), [])
+        assert.equal(f.sql(), writes)
+        f.advance(1)
+        assert.deepEqual(read(tick({ ...f.session })), [])
+        assert.equal(f.value(3), 297)
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(5008).rsp) throw Error('idle-stamina-encode')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => tick(), /idle-stamina-encode/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.equal(f.value(3), 297)
+        assert.equal(f.value(200030), anchor)
+        const changed = read(tick())
+        assert.deepEqual(Object.fromEntries(changed.map((r) => [r.attr_id, Number(r.attr_val)])), {
+            3: 298,
+            200030: anchor + interval,
+        })
+        assert.deepEqual(read(tick()), [])
+        f.call('StaminaSync')
+        assert.equal(f.value(3), 298)
+        f.advance(interval * 2 + 23)
+        assert.equal(read(tick()).find((r) => r.attr_id === 3).attr_val, '300')
+        assert.equal(f.value(200030), anchor + 3 * interval)
+        f.advance(interval)
+        assert.deepEqual(read(tick()), [])
+        // The same deadline can coincide with daily maintenance. Keep a
+        // single stamina delta and use the configured purchase reset hour.
+        const hour = Number(f.tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME').value)
+        const offset = (8 - hour) * 3600
+        const boundary = (Math.floor((f.now() + offset) / 86400) + 1) * 86400 - offset
+        f.time(boundary - interval)
+        f.balance(299)
+        f.set(200031, 2)
+        f.call('StaminaSync')
+        f.time(boundary)
+        const rollover = tick()
+        assert.equal(read(rollover).filter((a) => a.attr_id === 3).length, 1)
+        assert.equal(f.value(3), 300)
+        assert.equal(f.value(200031), 0)
+        assert.deepEqual(read(tick()), [])
+    } finally {
+        f.store.close()
+    }
+})
+
 test('login preserves configured above-cap initial stock and publishes native stamina timer and purchase attributes', () => {
     const f = staminaFixture('stamina-initial')
     try {

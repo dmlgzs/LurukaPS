@@ -142,6 +142,8 @@ import {
     prepareStamina,
     finishStamina,
     staminaSyncDue,
+    staminaTimerDue,
+    tickStamina,
     staminaAttributes,
     forkStaminaState,
     staminaCacheSnapshot,
@@ -3908,7 +3910,12 @@ export class Game {
             arenaNowMs = this.arenaTime(now),
             current = this.store.read(id, (state) => state, { cacheKey: session }),
             token = session && this.store.layoutVersion === 5 && this.store.readCacheToken?.(id),
-            plan = this.maintenancePlan(current, session, id, now, arenaNowMs, token)
+            plan = this.maintenancePlan(current, session, id, now, arenaNowMs, token),
+            staminaReady =
+                session?.entered &&
+                session.id === id &&
+                this.abyssTickOwners.get(id) === session &&
+                staminaTimerDue(this.tables, current, now, session, token)
         // The rotation is a client cache transition, independent of a save
         // mutation. Prepare both packets before any due maintenance commits.
         let refresh, watch, shopClock, shopPacket
@@ -3927,6 +3934,18 @@ export class Game {
             refresh.push(this.packet('SCProtoAbyssData', data))
         }
         if (!plan) {
+            if (staminaReady) {
+                const packets = this.store.transact(
+                    id,
+                    0,
+                    (state) => {
+                        const attrs = tickStamina(this.tables, state, now)
+                        return attrs.length ? [this.packet('CSProtoSyncPlayerData', { attr_infos: { attrs } })] : []
+                    },
+                    { defer: true, fork: forkStaminaState },
+                )
+                ;(refresh ??= []).push(...packets)
+            }
             if (watch) session.abyssRotationWatch = watch
             if (shopClock) session.shopRefreshAt = shopClock.next
             if (shopPacket) (refresh ??= []).push(shopPacket)
@@ -3965,8 +3984,10 @@ export class Game {
             breakReady,
             perennialReady,
             dnaReady,
-            durable,
+            durable: planDurable,
         } = plan
+        // A shared maintenance transaction must own the resource attributes.
+        const durable = planDurable || staminaReady
         const result = this.store.transact(
             id,
             0,
@@ -3985,18 +4006,19 @@ export class Game {
                         combatSessionId: session.token,
                         push: (name, data) => packets.push(this.packet(name, data)),
                     })
-                if (timedItemsReady) {
-                    const expired = settleStaminaItems(this.tables, state, now)
-                    if (expired) {
-                        prepareStamina(this.tables, state, now)
-                        packets.push(
-                            this.packet('CSProtoSyncPlayerData', {
-                                attr_infos: state.player.attr_infos,
-                                sbag_infos: { items: expired.expire_items.map((item) => ({ ...item, itemnum: 0 })) },
-                            }),
-                            this.packet('CSProtoItemExpireChangeNtf', expired),
-                        )
-                    }
+                const expired = timedItemsReady && settleStaminaItems(this.tables, state, now)
+                if (expired) {
+                    prepareStamina(this.tables, state, now)
+                    packets.push(
+                        this.packet('CSProtoSyncPlayerData', {
+                            attr_infos: state.player.attr_infos,
+                            sbag_infos: { items: expired.expire_items.map((item) => ({ ...item, itemnum: 0 })) },
+                        }),
+                        this.packet('CSProtoItemExpireChangeNtf', expired),
+                    )
+                } else if (staminaReady) {
+                    const attrs = tickStamina(this.tables, state, now)
+                    if (attrs.length) packets.push(this.packet('CSProtoSyncPlayerData', { attr_infos: { attrs } }))
                 }
                 if (waveExpired && expireStoryWaves(state, waveExpired))
                     packets.push(this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state)))
