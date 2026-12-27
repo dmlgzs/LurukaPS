@@ -4,6 +4,7 @@ import { farmSeedAllocator } from './farm-seed-identities.js'
 import { farmWorkSlots } from './farm-work-context.js'
 import { homeConstant } from './home-buffs.js'
 import { petView } from './roster-draft.js'
+import { actorReader } from './roster-index.js'
 import { refreshPerennialWater } from './perennial-crops.js'
 import { refreshDnaTrees } from './dna-fruit-trees.js'
 import { cropGrowth, planCropHarvest, planExtraSeed, wateringUpgrade } from './crop-rewards.js'
@@ -29,12 +30,12 @@ const cooldowns = new Map([
 const order = [1003, 1001, 1002]
 
 function workers(tables, state) {
-    const pets = new Map((petView(state) ?? []).map((pet) => [pet.guid, pet])),
+    const assigned = actorReader(petView(state)),
         result = []
     for (const house of state.home.builds) {
         if (!house.auto_info || !house.locate || house.status !== 1) continue
         for (const capacity of order) {
-            const pet = pets.get(house.auto_info[farmWorkSlots.get(capacity)])
+            const pet = assigned(house.auto_info[farmWorkSlots.get(capacity)])
             if (pet?.work_status !== 5 || pet.work_build !== house.guid || pet.capacity_id !== capacity) continue
             if (pet.work_pause) continue
             result.push({

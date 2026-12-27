@@ -1,5 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { randomInt } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -132,7 +133,8 @@ export function collectionPlan(tables, state, build) {
     const data = catalog(tables),
         station = collectionStation(tables, build)
     ensure(station, 'Missing home collection station', ErrorCode.CollectBuildNotExist)
-    const pet = petView(state)?.find((p) => p.guid === String(build.station_pet_guid))
+    const guid = String(build.station_pet_guid ?? '0')
+    const pet = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
     const selected = resolveCollectionPlan(compileCollectionPlans(tables), build).selected
     const rows = buffRows(tables, state, station, pet),
         ids = new Set(selected.leaves.map((leaf) => leaf.product.id))

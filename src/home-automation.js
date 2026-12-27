@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { petView } from './roster-draft.js'
+import { actorReader } from './roster-index.js'
 import { homeConstant } from './home-buffs.js'
 import { advanceFarm, farmHasWorkers, nextFarmAction } from './farm-automation.js'
 import { settleCollections, retimeCollections } from './home-collection.js'
@@ -146,10 +147,13 @@ export function homeAutomationDue(state, now, policy) {
     return !!saved?.version && saved.nextAt !== null && now >= saved.nextAt
 }
 function satietySignature(state, guids) {
-    const wanted = new Set(guids)
-    return (petView(state) ?? [])
-        .filter((pet) => wanted.has(pet.guid))
-        .map((pet) => `${pet.guid}:${pet.satiety_val}:${!!pet.work_pause}`)
+    if (!guids.length) return ''
+    const lookup = actorReader(petView(state))
+    return guids
+        .map((guid) => {
+            const pet = lookup(guid)
+            return pet ? `${guid}:${pet.satiety_val}:${!!pet.work_pause}` : ''
+        })
         .join()
 }
 
@@ -308,7 +312,7 @@ function publish(tables, state, next, now, policy, clientDriven) {
         earlier(state.home.dnaTreeSchedule?.next_at || null)
     }
     if (next.farm.behind) at = now + 1
-    else if (!clientDriven && farmHasWorkers(tables, state)) {
+    else if (!clientDriven && (next.farmAt !== undefined || farmHasWorkers(tables, state))) {
         // Actions keep their exact times, but a player who is out adventuring
         // does not need a full home update for every single field.
         const farmAt = next.farmAt === undefined ? nextFarmAction(tables, state, next.farm, next.treeFrom) : next.farmAt

@@ -29,6 +29,22 @@ export function findActor(list, guid) {
     const index = indexes.get(list)
     return index ? index.rows.get(guid)?.value : list.find((actor) => actor.guid === guid)
 }
+// One read pass only: a mutable draft may replace rows between passes.
+// Published rosters already own the index. Don't scan an unindexed roster
+// until an actual assignment needs resolving.
+export function actorReader(list) {
+    const index = indexes.get(list)
+    let local
+    return (guid) => {
+        if (!guid || guid === '0' || !list) return
+        if (index) return index.rows.get(guid)?.value
+        if (!local) {
+            local = new Map()
+            for (const row of list) local.set(row.guid, row)
+        }
+        return local.get(guid)
+    }
+}
 export function actorSlot(list, guid) {
     // Persisted ordinals may have gaps after a release.
     const slot = indexes.get(list)?.rows.get(guid)?.ordinal

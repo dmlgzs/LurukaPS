@@ -4,6 +4,7 @@ import { homeBuffRate, homeConstant } from './home-buffs.js'
 import { farmWorkSlots } from './farm-work-context.js'
 import { collectionStation } from './home-collection.js'
 import { editPet, petView } from './roster-draft.js'
+import { actorReader, findActor } from './roster-index.js'
 import { currentPetSatietyBalance, debitMountPetSatiety, creditMountPetSatiety } from './production-work.js'
 import { applyProductionFeeding, fullMeal, planProductionFeeding } from './production-work-food.js'
 import { TaskGraphs } from './tasks.js'
@@ -47,7 +48,7 @@ function blockedAt(job) {
 }
 export function laborWorkers(tables, state) {
     const home = state.home,
-        pets = new Map((petView(state) ?? []).map((pet) => [pet.guid, pet])),
+        assigned = actorReader(petView(state)),
         result = new Map()
     const offer = (pet, build, context, until = null) => {
         const capacity = rate(tables, pet.capacity_id)
@@ -66,12 +67,12 @@ export function laborWorkers(tables, state) {
         if (!build.locate) continue
         if (build.auto_info && build.status === 1)
             for (const [capacity, slot] of farmWorkSlots) {
-                const pet = pets.get(build.auto_info[slot])
+                const pet = assigned(build.auto_info[slot])
                 if (pet?.work_status === 5 && pet.work_build === build.guid && pet.capacity_id === capacity)
                     offer(pet, build.guid, { 2033: 16 })
             }
         if (build.build_type === 24) {
-            const pet = pets.get(String(build.station_pet_guid ?? '0')),
+            const pet = assigned(String(build.station_pet_guid ?? '0')),
                 job = home.collectionProduction?.[build.guid]
             if (!pet || ![1, 2].includes(pet.work_status) || pet.work_build !== build.guid) continue
             if (!pet.work_pause && job?.pet !== pet.guid) continue
@@ -84,7 +85,7 @@ export function laborWorkers(tables, state) {
         }
     }
     for (const ranch of Object.values(home.ranches ?? {})) {
-        const pet = pets.get(String(ranch.harvest_pet ?? '0'))
+        const pet = assigned(String(ranch.harvest_pet ?? '0'))
         if (pet?.work_status === 6 && pet.work_build === ranch.block_id) offer(pet, `r${ranch.block_id}`, { 2033: 53 })
     }
     return result
@@ -110,7 +111,7 @@ function feed(tables, state, pet, balance, meals, at) {
     state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
 }
-const current = (state, guid) => petView(state).find((pet) => pet.guid === guid)
+const current = (state, guid) => findActor(petView(state), guid)
 const seconds = (value, perSecond) => (cmp(perSecond, 0) === 0 ? null : div(value, perSecond))
 function empty(record, worker, balance) {
     const left = seconds(balance, worker.rate)
