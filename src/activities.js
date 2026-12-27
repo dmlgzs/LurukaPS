@@ -15,6 +15,7 @@ import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
 import { GrowupSystem } from './growup.js'
+import { growupRewardDisplay } from './growup-score.js'
 import { publishGrowupCredit } from './growup-finance.js'
 import { publishGrowupShop } from './growup-shop.js'
 import { growupPresentation } from './growup-status-presentation.js'
@@ -361,7 +362,7 @@ export class ActivityCatalog {
                     x.para,
                     facts,
                 ),
-                val = result.wireValue ?? 0
+                val = row.type === 60 ? growupRewardDisplay(entry, result) : (result.wireValue ?? 0)
             return {
                 id: x.id,
                 val,

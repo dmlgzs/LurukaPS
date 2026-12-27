@@ -2,9 +2,53 @@ import { ErrorCode } from './error-codes.js'
 import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
 import { assistantLevel } from './growup-cycle.js'
+import { parseFinishCondition } from './finish-condition-parser.js'
 const policy = JSON.parse(fs.readFileSync(new URL('../configs/growup-score-policy.json', import.meta.url)))
 export const growupScoreVersion = policy.version
 const rankCaches = new WeakMap()
+const rewardTargets = new WeakMap()
+
+// 10400 reports the last result until each score target is reached. The
+// ending book and claim checks still use the best score, independently.
+export function recordGrowupRewardScores(tables, entry, systemId, score) {
+    let targets = rewardTargets.get(tables)
+    if (!targets) {
+        targets = new Map()
+        for (const row of tables.get('game_events_reward')) {
+            const ast = parseFinishCondition(row.finishCondition)
+            if (ast?.type !== 'leaf' || ast.tokens[0] !== 80006 || ast.tokens.length !== 3) continue
+            const [, system, threshold] = ast.tokens
+            if (threshold !== row.para || threshold <= 0) continue
+            if (!targets.has(system)) targets.set(system, new Set())
+            targets.get(system).add(threshold)
+        }
+        rewardTargets.set(tables, targets)
+    }
+    if (!targets.has(systemId)) return
+    const values = {}
+    // Existing saves cannot establish the first qualifying result. Keep the
+    // previously displayed best for completed goals when recording a new run.
+    const best = Math.max(0, ...entry.growup.end_data.complete_end.map((ending) => Number(ending.top_rating ?? 0)))
+    for (const target of targets.get(systemId)) {
+        const previous = entry.growupRewardScores?.[target]
+        values[target] = best >= target ? (previous >= target && previous <= best ? previous : best) : score
+    }
+    entry.growupRewardScores = values
+}
+
+export function growupRewardDisplay(entry, result) {
+    const value = result.wireValue ?? 0
+    const ast = result.program.ast
+    if (ast?.type !== 'leaf' || result.complete === null) return value
+    const [kind, , target] = ast.tokens
+    if (kind === 80006) {
+        const score = entry.growupRewardScores?.[target]
+        if (Number.isSafeInteger(score) && score >= 0 && score <= value && score >= target === result.complete)
+            return score
+    }
+    if ([80003, 80013, 80014, 80015].includes(kind)) return Math.min(value, result.program.target)
+    return value
+}
 function attributeScore(tables, id, attrs, version) {
     if (version === 1) {
         ensure(

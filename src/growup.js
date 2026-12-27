@@ -33,7 +33,7 @@ import {
     normalizeGrowupEventSchedule,
     prepareGrowupEventDay,
 } from './growup-cycle.js'
-import { cultivationScore, growupScoreVersion } from './growup-score.js'
+import { cultivationScore, growupScoreVersion, recordGrowupRewardScores } from './growup-score.js'
 import { permanentState } from './growup-permanent.js'
 import { permanentRunGuid, sealPermanentInitial, applyPermanentJoin } from './growup-initial-perks.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
@@ -629,7 +629,10 @@ export class GrowupSystem {
         const score = cultivationScore(this, id, { attrs: g.growup_train_attr, chrs: g.assist_chars, trails: g.trails })
         g.final_score = String(score.total)
         const owner = this.permanentEntries.get(g)
-        if (owner) (owner.growupRuntime ??= {}).finalScoreVersion = score.version
+        if (owner) {
+            ;(owner.growupRuntime ??= {}).finalScoreVersion = score.version
+            recordGrowupRewardScores(this.tables, owner, id, score.total)
+        }
         const credit = growupFinanceState(this, g, id),
             snapshot = {
                 id: ending.endingId,
@@ -659,6 +662,9 @@ export class GrowupSystem {
         g.cur_stage = 4
         g.cur_growup_trail_stage = 4 // RuntimeData.PlayDone checks this field.
         g.action_count = 0
+        // Seal the final trial's attribute unlocks before any archive or
+        // presentation read can observe a partially refreshed result.
+        refreshGrowupSkills(this, g, id)
         this.#endingCompletionProofs.set(snapshot, {
             systemId: id,
             runGuid: String(g.guid),
