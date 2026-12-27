@@ -5,6 +5,8 @@ import { reconcileMedicineContext } from '../medicine-state.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { registerHeroEquipment } from './hero-equipment.js'
 import { isPreviousTrialActor } from './trial-groups.js'
+import { temporaryHeroes } from '../trial-actors.js'
+import { findActor } from '../roster-index.js'
 import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlotEditable } from '../mounts.js'
@@ -14,7 +16,7 @@ import { moveHeroSoul } from '../hero-wear.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
-import { requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
+import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPet } from '../formation-pet-transfer.js'
 import { petBoxCount } from '../pet-box-locks.js'
 import { validatePetNameBytes } from '../player-text.js'
@@ -27,17 +29,20 @@ function ownedPet(state, guid) {
 
 // FormationManager.GetFormationHeroHp reads current HP when present, and
 // only falls back to the attribute maximum for a hero without a vitals row.
-function livingControl(c, ids, preferred, code) {
-    const heroes = heroView(c.state)
+function formationHeroHp(c, h) {
+    ensure(h && currentHeroAvailable(c.tables, h), 'Formation hero unavailable', ErrorCode.HeroNotExist)
     const vitals = readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'battle_infos')
     ensure(Array.isArray(vitals), 'Missing formation battle data', ErrorCode.GameConfig)
+    const info = vitals.find((row) => row.hero_id === h.guid)
+    const hp = info ? info.hp : heroBattleLimits(heroModules(c.tables, c.state, h, true)).hp
+    ensure(Number.isSafeInteger(hp) && hp >= 0, 'Invalid formation HP', ErrorCode.GameConfig)
+    return hp
+}
+function livingControl(c, ids, preferred, code) {
+    const heroes = heroView(c.state)
     let control
     for (const id of ids) {
-        const h = heroes.find((row) => row.guid === id)
-        ensure(h && currentHeroAvailable(c.tables, h), 'Formation hero unavailable', ErrorCode.HeroNotExist)
-        const info = vitals.find((row) => row.hero_id === id)
-        const hp = info ? info.hp : heroBattleLimits(heroModules(c.tables, c.state, h, true)).hp
-        ensure(Number.isSafeInteger(hp) && hp >= 0, 'Invalid formation HP', ErrorCode.GameConfig)
+        const hp = formationHeroHp(c, findActor(heroes, id))
         if (hp > 0 && (!control || id === preferred)) control = id
     }
     ensure(control, 'Formation has no living hero', code)
@@ -82,8 +87,20 @@ function assignPets(c, infos, activeGroup) {
         c.state,
         (p) => byPet.has(p.guid) || byHero.has(p.hero_id),
         (p) => {
-            reassignedPets.add(p.guid)
             p.hero_id = byPet.get(p.guid)?.owner ?? '0'
+            // A missing model must block equipping, but republishing it in
+            // 6517/10006 would also roll back removal from a legacy formation.
+            if (p.hero_id === '0') {
+                const { reason } = petModelEligibility(c.tables, p.config_id)
+                if (reason === 'missing-unit' || reason === 'missing-primary-model') {
+                    console.warn(
+                        '[pet-model]',
+                        JSON.stringify({ event: 'unavailable-pet-detach-planned', config: p.config_id, reason }),
+                    )
+                    return
+                }
+            }
+            reassignedPets.add(p.guid)
         },
     )
     c.heroGrowth = { owners, attributesChanged: true, reassignedPets }
@@ -198,15 +215,19 @@ export function registerCollection(on) {
     })
     on('SwitchWorldGroupControl', (c, r) => {
         const g = group(c.state, r.type)
-        if (!g.heros.some((h) => h.hero_id === r.control) && isPreviousTrialActor(c.state, r.control)) {
+        ensure(r.control && r.control !== '0', 'Empty formation control', ErrorCode.HeroNotInGroup)
+        const inGroup = g.heros.some((h) => h.hero_id === r.control)
+        if (!inGroup && isPreviousTrialActor(c.state, r.control)) {
             manager(c.state, r.type).src = 0
             c.push('CSProtoSyncPlayerData', { group_mgrs: c.state.player.group_mgrs })
             return {}
         }
-        ensure(
-            g.heros.some((h) => h.hero_id === r.control),
-            'Control not in group',
-        )
+        ensure(inGroup, 'Control not in group', ErrorCode.HeroNotInGroup)
+        const target =
+            findActor(heroView(c.state), r.control) ??
+            temporaryHeroes(c.state).find((h) => h.guid === r.control) ??
+            (r.type === 8 ? c.state.cultTrialPreparation?.heroes.find((h) => h.guid === r.control) : undefined)
+        ensure(formationHeroHp(c, target) > 0, 'Formation control is down', ErrorCode.GroupHeroDead)
         checkNormalPets(c, g, r.type)
         settleCombatEnergy(c)
         g.control = r.control

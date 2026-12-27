@@ -4,6 +4,45 @@ import { permanentFixture } from './growup-permanent-fixture.js'
 import { effectiveGrowupSkills } from '../src/growup-skills.js'
 import { cultArchiveLoadout } from '../src/cult-archive-trial.js'
 import { createCultRoster, ensureCultFormation } from '../src/cult-formation.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('5983 rejects a dead trial control and publishes a living replacement before acknowledgement', () => {
+    const f = permanentFixture('cult-switch-living')
+    try {
+        f.unlock()
+        f.start()
+        f.call('EnterWorldMap', { map_id: 101001, point_id: 10100101 })
+        f.atTrial(1, 248)
+        f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
+        const group = (s) => s.player.group_mgrs.find((m) => m.type === 8).groups[0]
+        const before = group(f.state())
+        const [dead, live] = before.heros.filter((slot) => slot.hero_id !== before.control).map((slot) => slot.hero_id)
+        f.store.transact(f.session.id, 0, (s) => {
+            Object.assign(
+                s.player.heros_info.battle_infos.find((row) => row.hero_id === dead),
+                { hp: 0, alive_state: 1 },
+            )
+        })
+        const select = (control) => f.call('SwitchWorldGroupControl', { type: 8, control, switch_type: 57 })
+        const saved = structuredClone(f.state())
+        assert.throws(() => select(dead), { code: ErrorCode.GroupHeroDead })
+        assert.deepEqual(f.state(), saved)
+        const packets = select(live)
+        const ack = packets.findIndex((p) => p.id === 5983)
+        const update = packets
+            .slice(0, ack)
+            .filter((p) => p.id === 5008)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(5008).rsp, p.payload).group_mgrs)
+            .find((m) => m.type === 8)
+        assert(ack > 0)
+        assert.equal(update.src, 1)
+        assert.equal(update.groups[0].control, live)
+        assert.equal(group(f.state()).control, live)
+        assert.deepEqual(group(f.state()).heros, before.heros)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('5988 publishes the linked cultivation companion as trialPet on preview, entry and reconnect', () => {
     const name = 'cult-hero-trial-binding'
