@@ -705,6 +705,19 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         'Another entrust is active',
         ErrorCode.InDungeon,
     )
+    // 9508 and 10503 carry the same target on retry. Once admitted, do
+    // not rebuild the fresh encounter while it is waiting at its marker.
+    const directRetry = restart && !deferPublish && !c.state.sharedTeamRun && (kind === 'entrust' || kind === 'repeat')
+    if (
+        directRetry &&
+        active?.restart_of !== undefined &&
+        active.status === 2 &&
+        !active.battle_start_time &&
+        active.map_id === c.state.world.map_id &&
+        active.map_id === config.scene.id &&
+        active.dungeon_id === config.dungeon.id
+    )
+        return {}
     // Award only the previous level's earned first pass. Opening its stamina
     // chest is a separate choice and must not be implied by transferring.
     if (nextRepeat) claimRepeatFirstPass(c)
@@ -718,6 +731,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         const run = {
             ...(kind !== 'entrust' ? { kind } : {}),
             ...(repeatPlan ? { repeat_event: repeatPlan } : {}),
+            ...(directRetry && active ? { restart_of: active.instance_id ?? null } : {}),
             ...(enableEnd ? { enable_end_time: enableEnd } : {}),
             entrust_id: id,
             dungeon_id: config.dungeon.id,

@@ -107,6 +107,11 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
         assert.deepEqual(f.state().player, paidOnce)
         assert.equal(instance(f.login()).first_reward, true)
         f.call('ReEnterEntrust', { entrust_id: 4 })
+        const fresh = f.state().entrust.run.instance_id
+        const attempt = f.call('ReEnterEntrust', { entrust_id: 4 })
+        assert.equal(f.run().instance_id, fresh)
+        assert(attempt.some((p) => p.id === 9508))
+        assert(!attempt.some((p) => p.id === 9103 || p.id === 9518 || p.id === 10800))
         assert.deepEqual(win(), [], 'a paid repeat cannot recreate first-star grants')
         assert.equal(f.state().player.basic_info.diamond, diamond + 50)
         edit((s) => {

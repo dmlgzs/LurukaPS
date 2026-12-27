@@ -44,7 +44,8 @@ export function registerRepeatEvent(on) {
         )
         claimRepeatFirstPass(c)
         const result = startEntrust(c, plan.dungeonId, true, 'repeat', { repeatPlan: plan })
-        c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
+        if (c.state.entrust.run.instance_id !== run.instance_id)
+            c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
         return result
     })
 }
