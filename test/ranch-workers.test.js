@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { ranchFixture } from './ranch-fixture.js'
 import { ranchPetDrops, ranchSeconds, ranchWorkerLimit } from '../src/ranch.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { createPets } from '../src/pets.js'
 
 const currentDrops = (f) =>
     String(f.tables.find('pet_home_talent', 500001).farmProducts)
@@ -10,6 +11,23 @@ const currentDrops = (f) =>
         .map((id) => f.tables.find('home_drop', Number(id)))
 const firstPeriod = (f) => Math.min(...currentDrops(f).map((row) => row.dropTime))
 
+test('6162 distinguishes missing home data from a missing harvest ability without disturbing an occupied slot', () => {
+    const f = ranchFixture('ranch-profile-eligibility', { layoutVersion: 5 })
+    try {
+        let wolf
+        f.store.transact(f.session.id, 0, (s) => {
+            wolf = createPets(f.tables, s, 500062, 1)[0].guid
+        })
+        assert(!f.tables.find('pet_home_talent', 500062))
+        f.assign()
+        const before = structuredClone(f.state())
+        assert.throws(() => f.assign(wolf), { code: ErrorCode.PetHomeConfNotExist })
+        assert.throws(() => f.assign(f.pets[1], 0, 2), { code: ErrorCode.PetLaborNotMatch })
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.close()
+    }
+})
 test('6162 assigns current role/slot and removes battle and mount bindings before home/pet sync', () => {
     const f = ranchFixture('ranch-assign')
     try {

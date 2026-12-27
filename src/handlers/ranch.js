@@ -1,4 +1,5 @@
-import { editPet } from '../roster-draft.js'
+import { editPet, petView } from '../roster-draft.js'
+import { findActor } from '../roster-index.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { ensure } from './common.js'
@@ -166,7 +167,7 @@ export function registerRanch(on, tables) {
             ErrorCode.HomeRanchLvPosLimit,
         )
         let id = String(request.pet_guid ?? '0'),
-            chosen = id === '0' ? null : c.state.pets.find((pet) => pet.guid === id)
+            chosen = id === '0' ? null : findActor(petView(c.state), id)
         ensure(id === '0' || chosen, 'Ranch pet is not owned', ErrorCode.PetNotExist)
         const capacity = data.constants.get(
             producer ? 'HOME_PET_RANCH_PRODUCE_ATTRIBUTE' : 'HOME_PET_RANCH_HARVEST_ATTRIBUTE',
@@ -192,7 +193,7 @@ export function registerRanch(on, tables) {
             ensure(
                 tables.find('pet_home_talent', chosen.config_id),
                 'Missing ranch pet talent configuration',
-                ErrorCode.GameConfig,
+                ErrorCode.PetHomeConfNotExist,
             )
             if (producer)
                 ensure(
@@ -208,7 +209,7 @@ export function registerRanch(on, tables) {
                             info.labor_grade > 0,
                     ),
                     'Pet lacks ranch harvesting ability',
-                    ErrorCode.BuildPetAutoWorkInvalid,
+                    ErrorCode.PetLaborNotMatch,
                 )
             if (!producer) {
                 const admission = homeHubStationAdmission(
@@ -243,6 +244,7 @@ export function registerRanch(on, tables) {
             if (producer || outHub) removeHomeHubStationPet(c.state, existing)
         }
         if (chosen) {
+            chosen = editPet(c.state, id)
             clearFarmPetSlots(c.state, chosen.guid)
             detachDisplayedPet(c, chosen.guid)
             clearProductionPetSlots(c.state, chosen.guid, c.now)

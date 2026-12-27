@@ -28,7 +28,7 @@ export function ranchCatalog(tables) {
         talents: new Map(tables.get('pet_home_talent').map((row) => [row.id, row])),
         drops: new Map(tables.get('home_drop').map((row) => [row.id, row])),
         constants: new Map(tables.get('game').map((row) => [row.title, Number(row.value)])),
-        technology: tables.get('home_technology'),
+        technology: tables.get('home_technology').filter((row) => lists(row.buffId).includes(3001)),
     }
     ensure(data.levels.has(1), 'Missing initial ranch level', ErrorCode.HomeRanchLvNotExist)
     catalogs.set(tables, data)
@@ -109,7 +109,7 @@ export function ranchWorkerLimit(tables, state, field = 'pasture_woker_max') {
 export function ranchPetDrops(tables, pet) {
     const data = ranchCatalog(tables),
         talent = data.talents.get(pet.config_id)
-    ensure(talent, 'Missing ranch pet configuration', ErrorCode.GameConfig)
+    ensure(talent, 'Missing ranch pet configuration', ErrorCode.PetHomeConfNotExist)
     return lists(talent.farmProducts).map((id) => {
         const row = data.drops.get(id)
         ensure(row, 'Missing ranch production drop', ErrorCode.GameConfig)
