@@ -68,6 +68,10 @@ test('simple-sign current rewards count only new accepted entry days inside thei
         })
         const first = f.enter()
         assert.deepEqual(states(first), [1, 0, 0], 'one real entry, not99 legacy days, unlocks the first reward')
+        assert.deepEqual(
+            row(first).rewards.map((r) => r.val),
+            [1, 1, 1],
+        )
         assert.equal(f.state().loginDayProgress.totalDays, 100)
         assert.deepEqual(states(f.enter('EnterGame', { reconnect: true })), [1, 0, 0])
         f.call('Ping')
@@ -87,9 +91,15 @@ test('simple-sign current rewards count only new accepted entry days inside thei
         const paid = claim([rewardIds[0]])
         assert.deepEqual(
             ack(paid, 'ActivityReward').rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
-            [{ itemtype: 34, itemid: 40001, itemnum: 1 }],
+            [{ itemtype: 39, itemid: 1070011, itemnum: 1 }],
         )
-        assert(f.state().unlockedClothes.includes(40001))
+        const skin = f.tables.get('hero_clothing').find((r) => r.clothingid === 1070011)
+        assert(skin)
+        assert(Object.values(f.state().unlockedHeroSkins).some((ids) => ids.includes(skin.clothingid)))
+        assert.deepEqual(
+            decode(paid.find((p) => p.id === sync.id)).activitys.map((r) => r.id),
+            [activityId],
+        )
         assert.deepEqual(ack(claim([rewardIds[0]]), 'ActivityReward').rewards, [])
 
         f.time(start + 20)
@@ -111,7 +121,21 @@ test('simple-sign current rewards count only new accepted entry days inside thei
         assert.deepEqual(f.state(), beforeEntry)
         assert.deepEqual(sql(), diskEntry)
         f.protocol.encode = encode
-        assert.deepEqual(states(f.enter()), [2, 1, 0])
+        const dayTwo = f.enter()
+        assert.deepEqual(states(dayTwo), [2, 1, 0])
+        assert.deepEqual(
+            row(dayTwo).rewards.map((r) => r.val),
+            [1, 2, 2],
+        )
+        const other = decode(dayTwo.find((p) => p.id === sync.id)).activitys.find((r) => r.id === 350003)
+        assert.deepEqual(
+            other.rewards.map((r) => [r.val, r.state]),
+            [
+                [1, 1],
+                [2, 1],
+                [2, 0],
+            ],
+        )
         const second = claim([rewardIds[1]])
         assert.deepEqual(
             ack(second, 'ActivityReward').rewards.map(({ itemtype, itemid }) => ({ itemtype, itemid })),
@@ -147,12 +171,14 @@ test('simple-sign current rewards count only new accepted entry days inside thei
         assert.deepEqual(states(f.enter()), [2, 2, 1])
         const third = claim([rewardIds[2]])
         assert.deepEqual(
-            ack(third, 'ActivityReward').rewards.map(({ itemtype, itemid }) => ({ itemtype, itemid })),
-            [{ itemtype: 39, itemid: 1070011 }],
+            ack(third, 'ActivityReward').rewards.map(({ itemtype, itemid, itemnum }) => ({
+                itemtype,
+                itemid,
+                itemnum,
+            })),
+            [{ itemtype: 34, itemid: 40001, itemnum: 1 }],
         )
-        const skin = f.tables.get('hero_clothing').find((r) => r.clothingid === 1070011)
-        assert(skin)
-        assert(Object.values(f.state().unlockedHeroSkins).some((ids) => ids.includes(skin.clothingid)))
+        assert(f.state().unlockedClothes.includes(40001))
         const saved = structuredClone(f.state().activityLoginDays),
             claims = [...f.state().activities[activityId].claims]
         f.store.close()
@@ -167,6 +193,10 @@ test('simple-sign current rewards count only new accepted entry days inside thei
             payload: f.protocol.encode(entry.req, { open_id: name }),
         })
         assert.deepEqual(states(packets), [2, 2, 2])
+        assert.deepEqual(
+            row(packets).rewards.map((r) => r.val),
+            [1, 2, 3],
+        )
         assert.deepEqual(cold.load(session.id).state.activityLoginDays, saved)
         assert.deepEqual(cold.load(session.id).state.activities[activityId].claims, claims)
         for (const packet of [...first, ...paid, ...second, ...third, ...packets]) decode(packet)

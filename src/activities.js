@@ -179,7 +179,7 @@ export class ActivityCatalog {
         const shapes = { 16083: 3, 13123: 3, 81002: 3, 61014: 3, 80004: 3, 80006: 3, 13044: 3, 12046: 3, 13025: 4 }
         if (tokens.length !== shapes[kind]) return null
         if (!tokens.slice(1).every((n) => Number.isSafeInteger(n) && n >= 0)) return null
-        const target = [16083, 13123, 61014, 80004].includes(kind) ? 1 : tokens.at(-1)
+        const target = [13123, 61014, 80004].includes(kind) ? 1 : tokens.at(-1)
         return target > 0 ? { sourceKey: 'event-leaf', target } : null
     }
     finishConditionResult(text, state, activityId, rankFacts, now, strict = false, target, facts) {
@@ -199,8 +199,11 @@ export class ActivityCatalog {
             readScoped: (_, leaf) => this.readFinishLeaf(leaf.tokens, state, activityId, rankFacts, now, strict),
         })
         const tokens = program.ast?.type === 'leaf' ? program.ast.tokens : null
-        const wireValue =
-            tokens?.[0] === 80008 && value.complete !== null ? (value.complete ? tokens[2] : 0) : value.rawValue
+        let wireValue = value.rawValue
+        if (tokens?.[0] === 80008 && value.complete !== null) wireValue = value.complete ? tokens[2] : 0
+        // The 350 rows use para=1 for completion. 10400 carries actual
+        // window login days, capped at the individual reward's threshold.
+        if (tokens?.[0] === 16083 && value.complete !== null) wireValue = Math.min(tokens[2], value.rawValue)
         return { ...value, wireValue, program }
     }
     condition(text, state, activityId, rankFacts, now, strict = false, target) {

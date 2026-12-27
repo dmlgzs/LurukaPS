@@ -102,6 +102,22 @@ function entryValid(entry, source) {
     )
 }
 
+const sourceLists = new WeakMap()
+function loginSources(catalog) {
+    let sources = sourceLists.get(catalog)
+    if (!sources) {
+        const activities = new Set(catalog.rows.filter((row) => row.type === 350).map((row) => row.id))
+        sources = []
+        for (const reward of catalog.rewards) {
+            if (!activities.has(reward.groupId)) continue
+            for (const tokens of finishConditionLeaves(reward.finishCondition))
+                if (tokens[0] === 16083) sources.push({ activityId: reward.groupId, tokens })
+        }
+        sourceLists.set(catalog, sources)
+    }
+    return sources
+}
+
 // Only the successful5001 transaction calls this; snapshots,5009 and online
 // midnight ticks cannot create facts. Count the time window even before its UI
 // unlock:16083 names a time ID, while the activity's unlock gates claiming.
@@ -120,23 +136,17 @@ export function recordActivityLoginDays(catalog, state, now) {
     }
     const windows = { ...saved.data.windows }
     let changed = false
-    const sources = catalog.rewards.flatMap((reward) =>
-        finishConditionLeaves(reward.finishCondition)
-            .filter((t) => t[0] === 16083)
-            .map((tokens) => ({ reward, tokens })),
-    )
-    for (const { reward, tokens } of sources) {
-        if (!catalog.rows.some((row) => row.id === reward.groupId && row.type === 350)) continue
-        const current = model(catalog, reward.groupId, tokens, now)
+    for (const { activityId, tokens } of loginSources(catalog)) {
+        const current = model(catalog, activityId, tokens, now)
         if (current.error) {
-            warn(catalog, state, current.error, reward.groupId)
+            warn(catalog, state, current.error, activityId)
             continue
         }
         if (!current.active) continue
         const sourceKey = key(current.source),
             old = windows[sourceKey]
         if (old !== undefined && !entryValid(old, current.source)) {
-            warn(catalog, state, 'Malformed scoped limited-login facts', reward.groupId)
+            warn(catalog, state, 'Malformed scoped limited-login facts', activityId)
             continue
         }
         if (old && (now < old.lastTime || currentDay <= old.lastDay)) continue
@@ -174,5 +184,5 @@ export function activityLoginDayValue(catalog, state, tokens, activityId, now, s
         warn(catalog, state, 'Malformed scoped limited-login facts', activityId)
         return null
     }
-    return entry.count >= tokens[2] ? 1 : 0
+    return entry.count
 }

@@ -198,7 +198,8 @@ export function registerActivities(on, tables, options = {}) {
             }
             entry.claims.push(row.id)
         }
-        publish(c)
+        if (event.type === 350) catalog.notifyOne(c, event)
+        else publish(c)
         return { rewards, src: rewardSource(tables, 'activityReward') }
     }
     catalog.claimRewards = claimRewards
