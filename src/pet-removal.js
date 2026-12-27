@@ -2,6 +2,7 @@ import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { detachDisplayedPets } from './home-pet-show-state.js'
 import { cancelRemovedMutationPet } from './pet-mutation-state.js'
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
+import { lockedNpcDuels } from './kibo-duel-progress.js'
 
 // 10740 and the type-6 manager in 5008 feed separate client caches.
 // Only edit future formations. The active match has a separate snapshot
@@ -35,7 +36,11 @@ function detachDuelPets(c, ids) {
     }
     if (changed) c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [changed] })
     if (changes.length)
-        c.pushBefore('CSProtoKiboDuelGroupInfoSync', { use_slot: state.kiboDuelSlot ?? 1, groups: changes })
+        c.pushBefore('CSProtoKiboDuelGroupInfoSync', {
+            use_slot: state.kiboDuelSlot ?? 1,
+            groups: changes,
+            locked_kibo_duel: lockedNpcDuels(c.tables, state),
+        })
 }
 
 // Selection, spending and refunds remain specific to release, training or delivery.

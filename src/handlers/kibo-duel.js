@@ -5,7 +5,7 @@ import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
 import { arenaFirstCardInfo } from '../npc-kibo-card.js'
 import { registerNpcArenaResults } from '../npc-kibo-result.js'
-import { duelProgressSnapshot, duelRecordSnapshot } from '../kibo-duel-progress.js'
+import { duelProgressSnapshot, duelRecordSnapshot, requireNpcDuelUnlocked } from '../kibo-duel-progress.js'
 import { KIBO_LOCKED_SLOT, duelPresetSnapshotGroups, registerDuelPresetEditing } from '../kibo-duel-presets.js'
 import { clearArenaStageBuffs } from '../npc-kibo-stage-buffs.js'
 import {
@@ -405,6 +405,7 @@ export function registerKiboDuel(on, tables, protocol) {
             ErrorCode.KiboDuelConfArtMapNone,
         )
         npcDuelEntry(tables, duel.id)
+        if (!restarting && !c.state.multiCampaign) requireNpcDuelUnlocked(tables, c.state, duel)
         // Current teaching opens petDuelOutside/pagePetDuelMain, builds slot98
         // locally, then sends11702/11703 and9510 without the10751 query. Only a
         // fresh configured trial lesson needs the same authoritative profiles

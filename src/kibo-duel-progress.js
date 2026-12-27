@@ -5,6 +5,61 @@ import { ensure } from './handlers/common.js'
 import { maximumLevel, advanceLevel, applyPetExperience } from './handlers/progression.js'
 import { creditDuelAreaExperience, reconcileDuelAreaLevels } from './kibo-duel-area-levels.js'
 
+// KiBoDuelStore.GetPreLevel follows the order inside levelGroup. A higher
+// difficulty need not have an adjacent ID or share the group ID.
+const prerequisites = new WeakMap()
+function duelPrerequisites(tables) {
+    let previous = prerequisites.get(tables)
+    if (previous) return previous
+    previous = new Map()
+    for (const group of tables.get('kibo_duel_npc_level_group')) {
+        const levels = String(group.levelGroup).split('|').map(Number)
+        if (levels.length < 2) continue
+        ensure(
+            new Set(levels).size === levels.length &&
+                levels.every((id) => Number.isSafeInteger(id) && id > 0 && tables.find('kibo_duel', id)),
+            'Invalid duel level sequence',
+            ErrorCode.GameConfig,
+        )
+        for (let i = 1; i < levels.length; i++) {
+            ensure(!previous.has(levels[i]), 'Ambiguous duel prerequisite', ErrorCode.GameConfig)
+            previous.set(levels[i], levels[i - 1])
+        }
+    }
+    prerequisites.set(tables, previous)
+    return previous
+}
+
+function cleared(records, id) {
+    const row = records?.[id]
+    return row?.id === id && Number(row.success_time) > 0
+}
+
+// The client replaces its lock set on 10740, including partial refreshes.
+// It tests the local area level separately from these prerequisite locks.
+export function lockedNpcDuels(tables, state) {
+    const records = readDraftField(state, 'kiboDuelRecords')
+    const locked = []
+    for (const [id, previous] of duelPrerequisites(tables)) if (!cleared(records, previous)) locked.push(id)
+    return locked
+}
+
+export function requireNpcDuelUnlocked(tables, state, duel) {
+    if (duel.areaLevel > 0)
+        ensure(
+            duelAreaLevel(tables, state, duel.areaType) >= duel.areaLevel,
+            'Duel area level is too low',
+            ErrorCode.KiboDuelAreaLvl,
+        )
+    const previous = duelPrerequisites(tables).get(duel.id)
+    if (previous)
+        ensure(
+            cleared(readDraftField(state, 'kiboDuelRecords'), previous),
+            'Previous duel is not cleared',
+            ErrorCode.KiboPreDuelNotSuccess,
+        )
+}
+
 // The authority is the stored level produced by grantDuelAreaExperience and
 // sent in10740; leftover XP and victory/participation counts are not levels.
 export function duelAreaLevel(tables, state, areaId) {
@@ -104,7 +159,7 @@ export function duelProgressSnapshot(tables, state) {
                 const skill = tables.find('kibo_duel_skill', Number(id))
                 if (skill?.skillId) unlocked.add(skill.skillId)
             }
-    return { area_infos, unlock_skills: [...unlocked] }
+    return { area_infos, unlock_skills: [...unlocked], locked_kibo_duel: lockedNpcDuels(tables, state) }
 }
 
 export function reconcileDuelAreaProgress(c) {

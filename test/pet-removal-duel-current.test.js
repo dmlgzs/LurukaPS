@@ -43,9 +43,9 @@ test('6512 clears removed instances from 11701 presets and both client caches wi
         const check = (packets, playerSync) => {
             const read = (id) =>
                 packets.filter((p) => p.id === id).map((p) => f.protocol.decode(f.protocol.byId.get(id).rsp, p.payload))
-            const row = read(10740)
-                .flatMap((p) => p.groups)
-                .find((g) => g.slot === 1)
+            const updates = read(10740)
+            assert(updates.at(-1).locked_kibo_duel.includes(1080))
+            const row = updates.flatMap((p) => p.groups).find((g) => g.slot === 1)
             assert.deepEqual(row?.pet_guids, expected)
             const arena = read(playerSync)
                 .flatMap((p) => (playerSync === 5001 ? p.data.group_mgrs : p.group_mgrs))
