@@ -200,7 +200,7 @@ import { secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { npcArenaStatistics } from './npc-kibo-statistics.js'
 import { npcArenaOutcome } from './npc-kibo-result.js'
-import { selectedArenaGroup } from './npc-kibo-duel.js'
+import { arenaRosterAttributes, selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaTrainer } from './npc-kibo-trainer.js'
 import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
 import { reconcileDuelAreaLevels } from './kibo-duel-area-levels.js'
@@ -1995,18 +1995,17 @@ export class Game {
                     const formation = selectedArenaGroup(activeState),
                         guids = formation?.pet_guids?.filter((p) => p.id !== '0').map((p) => p.guid)
                     if (guids?.length && guids.every(Boolean)) {
+                        const selfAttributes = arenaAttributePayload(this.tables, activeState)
                         packets.push(
                             this.packet('SCProtoKiboDuelSingleInfoSync', {
                                 player_id: session.id,
                                 player_camp: 1,
                                 dungeon_id: campaign.dungeon_id,
-                                attr: arenaAttributePayload(this.tables, activeState),
+                                attr: arenaRosterAttributes(selfAttributes),
                                 name,
                             }),
                         )
-                        packets.push(
-                            this.packet('CSProtoKiboDuelAttrInfoSync', arenaAttributePayload(this.tables, activeState)),
-                        )
+                        packets.push(this.packet('CSProtoKiboDuelAttrInfoSync', selfAttributes))
                         packets.push(this.packet('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: guids }))
                         if (activeState.kiboDuelFirstGuid)
                             packets.push(

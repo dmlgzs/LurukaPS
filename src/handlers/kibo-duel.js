@@ -18,7 +18,13 @@ import {
     retireNpcArenaActors,
 } from '../npc-kibo-battle.js'
 import { arenaPetAttributes } from '../kibo-arena-attributes.js'
-import { selectedArenaGroup, validateNpcDuelFormation, npcDuelEntry } from '../npc-kibo-duel.js'
+import {
+    arenaRosterAttributes,
+    arenaTrialSource,
+    selectedArenaGroup,
+    validateNpcDuelFormation,
+    npcDuelEntry,
+} from '../npc-kibo-duel.js'
 import { ensure } from './common.js'
 import { rememberMap, worldSync } from './world.js'
 import { heroModules, syncBattle } from '../battle.js'
@@ -82,9 +88,9 @@ function arenaPetGuid(state, entry) {
     if (id === '0') return '0'
     return entry.is_trial ? ((9n << 56n) | (BigInt(id) << 32n) | BigInt(state.player.basic_info.id)).toString() : id
 }
-function normalizeArenaPets(state, entries) {
-    return entries.map((entry) => ({
-        guid: arenaPetGuid(state, entry),
+function normalizeArenaPets(entries) {
+    return entries.map((entry, index) => ({
+        guid: entry.is_trial && entry.id !== '0' ? arenaTrialSource(index + 1) : String(entry.id ?? '0'),
         is_trial: !!entry.is_trial,
         id: String(entry.id ?? '0'),
     }))
@@ -187,7 +193,7 @@ function lockedFormation(tables, state, row) {
     const hero_skills = duelSkills(row)
     return {
         slot: lockedDuelSlot,
-        pet_guids: normalizeArenaPets(state, selected),
+        pet_guids: normalizeArenaPets(selected),
         hero,
         hero_skills,
         duel_id: row.id,
@@ -195,7 +201,7 @@ function lockedFormation(tables, state, row) {
     }
 }
 
-function preparedFormation(state, row, slot, saved, initial) {
+function preparedFormation(row, slot, saved, initial) {
     // 10751 starts a new locked challenge selection. 11701 edits only
     // the current selection; it must not supply the next challenge's slots.
     if (row.kiboLock || row.levelType === 2 || saved?.duel_id !== row.id || saved.pet_guids?.length !== 8)
@@ -203,7 +209,7 @@ function preparedFormation(state, row, slot, saved, initial) {
     return {
         ...saved,
         index: initial.index,
-        pet_guids: normalizeArenaPets(state, saved.pet_guids),
+        pet_guids: normalizeArenaPets(saved.pet_guids),
         hero_skills: saved.hero_skills?.length ? saved.hero_skills.slice(0, row.skillNumber) : initial.hero_skills,
     }
 }
@@ -233,6 +239,7 @@ export function arenaAttributePayload(tables, state) {
             pet_conf_id: profile.config_id,
             pet_lv: profile.lv,
             pet_color: profile.color ?? 0,
+            colorful: profile.colorful ?? 0,
             special: profile.special ?? 0,
         })
     }
@@ -275,9 +282,9 @@ export function registerKiboDuel(on, tables, protocol) {
         const arena = ensureArenaFormationManager(c.state),
             groups = (c.state.kiboDuelGroups ??= {})
         const initial = lockedFormation(tables, c.state, row)
-        const group = preparedFormation(c.state, row, lockedDuelSlot, groups[lockedDuelSlot], initial)
+        const group = preparedFormation(row, lockedDuelSlot, groups[lockedDuelSlot], initial)
         groups[lockedDuelSlot] = group
-        const arenaGroup = preparedFormation(c.state, row, arenaLockedSlot, groups[arenaLockedSlot], group)
+        const arenaGroup = preparedFormation(row, arenaLockedSlot, groups[arenaLockedSlot], group)
         groups[arenaLockedSlot] = arenaGroup
         const presetCount = Number(
             tables.get('game').find((row) => row.title === 'KIBO_DUEL_FORMATION_NUM_LIMIT')?.value,
@@ -352,7 +359,7 @@ export function registerKiboDuel(on, tables, protocol) {
         }
         const group = {
             slot,
-            pet_guids: normalizeArenaPets(c.state, pet_guids),
+            pet_guids: normalizeArenaPets(pet_guids),
             hero: trialTrainer ? String(trialTrainer.conf_id) : hero,
             hero_skills,
             duel_id: row.id,
@@ -458,7 +465,8 @@ export function registerKiboDuel(on, tables, protocol) {
         const { duel_id, arena_status, formation_slot, ...info } = c.state.multiCampaign
         const hero = prepareArenaTrainer(tables, c.state, duel, formation)
         if (!petGuids.includes(c.state.kiboDuelFirstGuid)) c.state.kiboDuelFirstGuid = petGuids[0]
-        initializeNpcDuelBattle(tables, c.state, arenaAttributePayload(tables, c.state), c.now)
+        const selfAttributes = arenaAttributePayload(tables, c.state)
+        initializeNpcDuelBattle(tables, c.state, selfAttributes, c.now)
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, trainer_guid: hero.guid }
         if (duel.trialRole) {
             c.pushBefore('CSProtoTrialDatas', trialPayload(c.state))
@@ -492,11 +500,11 @@ export function registerKiboDuel(on, tables, protocol) {
             player_id: c.id,
             player_camp: 1,
             dungeon_id: dungeon.id,
-            attr: arenaAttributePayload(tables, c.state),
+            attr: arenaRosterAttributes(selfAttributes),
             name,
         })
         if (restarting) return {}
-        c.pushBefore('CSProtoKiboDuelAttrInfoSync', arenaAttributePayload(tables, c.state))
+        c.pushBefore('CSProtoKiboDuelAttrInfoSync', selfAttributes)
         c.resetSoloArenaLobby?.()
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
         c.pushBefore(

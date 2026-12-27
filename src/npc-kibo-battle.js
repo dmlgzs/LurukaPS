@@ -13,7 +13,7 @@ import { arenaContext, arenaMillis, arenaActionMillis, arenaSimulationMillis } f
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
-import { npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
+import { arenaRosterAttributes, arenaTrialSource, npcDuelEntry, selectedArenaGroup } from './npc-kibo-duel.js'
 import { arenaPetAttributes, arenaSkillLevels } from './kibo-arena-attributes.js'
 import { arenaNpcUnitId } from './npc-kibo-trainer.js'
 import {
@@ -152,10 +152,10 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
     }
     selfAttributes.infos.forEach((info, index) => add(info, index + 1, 1, positions.self))
     enemyPets.forEach((petId, index) => {
-        const source = guid(index + 9),
+        const source = arenaTrialSource(index + 9),
             attributes = arenaPetAttributes(tables, petId, duel.recommendLevel)
         const info = {
-            pet_guid: { guid: source, id: source, is_trial: false },
+            pet_guid: { guid: source, id: source, is_trial: true },
             pet_conf_id: petId,
             pet_lv: duel.recommendLevel,
             attrs: attributes.attrs,
@@ -235,7 +235,7 @@ export function npcArenaPlayers(state, selfAttributes, tables) {
                 player_id: state.player.basic_info.id,
                 player_camp: 1,
                 dungeon_id: state.multiCampaign.dungeon_id,
-                attr: selfAttributes,
+                attr: arenaRosterAttributes(selfAttributes),
                 name: Buffer.from(state.player.basic_info.name, 'base64').toString('utf8'),
             },
             {

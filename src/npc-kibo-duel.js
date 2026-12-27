@@ -10,6 +10,22 @@ const list = (value) =>
         .filter(Boolean)
         .map(Number)
 
+// Arena cards identify temporary members by side and one-based slot. Scene
+// actors have separate generation-scoped UUIDs, even for the opposing team.
+export const arenaTrialSource = (slot) => ((20n << 56n) | BigInt(slot)).toString()
+
+// 10007 uses the trial template ID. 11801 and 11700 use the card GUID in
+// both fields and supply the species and level on the attribute row itself.
+export function arenaRosterAttributes(attributes) {
+    if (!attributes.infos.some((entry) => entry.pet_guid.is_trial)) return attributes
+    return {
+        ...attributes,
+        infos: attributes.infos.map((entry) =>
+            entry.pet_guid.is_trial ? { ...entry, pet_guid: { ...entry.pet_guid, id: entry.pet_guid.guid } } : entry,
+        ),
+    }
+}
+
 // The CBT3 preparation page validates trial membership and levelType through
 // petDuelState.checkPetCanUse: 0 = owned, 1 = mixed, 2 = trial-only.
 export function validateNpcDuelFormation(tables, state, duel, formation) {
