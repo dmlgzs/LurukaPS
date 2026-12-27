@@ -120,19 +120,26 @@ function heroSkills(
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
+    const permanent = !hero.trail && !hero.trial && !hero.is_trial && hero.type !== 2
     const skills = new Map()
+    const published = new Set()
     const system = String(config.skillSystem || '')
         .split('|')
         .map(Number)
     const add = (id, slot = 0) => {
         if (!id) return
+        // 10006 module 0 lists executable skills. A level row alone may
+        // describe a movement placeholder, and type 2 is not a cast skill.
+        const definition = tables.find('skill', id)
+        if (permanent && definition?.skillType !== 1) return
+        published.add(id)
         // Keep the actual skin and cast slot. Non-upgradable combo, aerial
         // and backup skills use their parent's level in 10006.
         const canonical = canonicalHeroSkillId(battleInfo, id)
         const source = gradeSources.get(canonical) ?? canonical
         let index = system.indexOf(source)
         if (index < 0) {
-            const parent = tables.find('skill', source)?.parentSkill
+            const parent = (source === id ? definition : tables.find('skill', source))?.parentSkill
             if (parent) index = system.indexOf(gradeSources.get(parent) ?? parent)
         }
         skills.set(`${slot}:${id}`, {
@@ -143,7 +150,8 @@ function heroSkills(
         })
     }
     add(selected.attackSkill, 1)
-    for (const field of ['skillList', 'aerialSkillList']) for (const [slot, id] of pairs(selected[field])) add(id, slot)
+    for (const field of ['skillList', 'aerialSkillList'])
+        for (const [slot, id] of parsePairs(selected[field], false)) add(id, slot)
     for (const field of ['passiveSkillList', 'backupSkillList'])
         for (const id of String(selected[field] || '')
             .split('|')
@@ -157,12 +165,12 @@ function heroSkills(
         .filter(Boolean)
         .map(Number))
         add(id)
-    for (const skill of [...skills.values()]) {
-        if (battleInfo && Math.floor(skill.skill_id / 100) === battleInfo.id) {
-            const canonical = canonicalHeroSkillId(battleInfo, skill.skill_id)
-            if (![...skills.values()].some((entry) => entry.skill_id === canonical)) add(canonical)
+    if (battleInfo)
+        for (const id of published) {
+            if (Math.floor(id / 100) !== battleInfo.id) continue
+            const canonical = canonicalHeroSkillId(battleInfo, id)
+            if (!published.has(canonical)) add(canonical)
         }
-    }
     return [...skills.values()]
 }
 export function heroPublishedSkills(tables, state, hero, grade = heroGradeEffects(hero)) {
