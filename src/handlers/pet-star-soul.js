@@ -22,6 +22,7 @@ export function registerPetStarSoul(on) {
         pet.inherent_skills = plan.skills
         recordPetStarSoulProgress(c.tables, c.state, pet)
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
+        c.petGrowth = { guid: pet.guid, attributesChanged: true }
         return {}
     })
 }

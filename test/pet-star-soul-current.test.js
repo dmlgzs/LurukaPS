@@ -5,6 +5,9 @@ import { petSoulRow, petSoulAttributes, planPetSoulUpgrade } from '../src/pet-st
 import { petData } from '../src/pets.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { combatState } from '../src/combat-state.js'
+import { preparePetHandbook } from '../src/pet-handbook.js'
+import { heroBattleLimits, petModules } from '../src/battle.js'
 
 const packed = (group, node) => ((BigInt(group) << 32n) | BigInt(node)).toString()
 const amount = (state, type, id) =>
@@ -62,6 +65,53 @@ function fixture(name) {
         up: () => f.call('KiboStarLinkSoulUpdate', { u64: guid }),
     }
 }
+test('11912 updates only the trained pet and preserves its recorded energy and health', (t) => {
+    const f = fixture('target-only')
+    t.after(() => f.store.close())
+    f.edit((s) => {
+        grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 7 }])
+        // Resolve acquisition bonuses before measuring the separate upgrade.
+        preparePetHandbook(f.tables, s)
+        const battle = combatState(s, 1800000000)
+        const pet = s.pets.find((p) => p.guid === f.guid)
+        const max_hp = heroBattleLimits(petModules(f.tables, s, pet, [])).hp
+        battle.friendlyPets = {
+            [pet.guid]: { version: 1, uuid: pet.guid, hp: 111, max_hp, alive_state: 0, remaining: 0, duration: 30 },
+        }
+        battle.petSp = { [pet.guid]: 39 }
+    })
+    const before = f.state().combat.friendlyPets[f.guid]
+    const packets = f.up()
+    assert.equal(publishedPet(f, packets).soul_link_level, packed(1, 2))
+    const rows = (id) =>
+        packets.filter((p) => p.id === id).map((p) => f.protocol.decode(f.protocol.byId.get(id).rsp, p.payload))
+    const profiles = rows(6517).flatMap((r) => r.pet_infos.pets)
+    const actors = rows(10006).flatMap((r) => r.heros)
+    const vitals = rows(10009).flatMap((r) => r.infos)
+    t.diagnostic(
+        '11912 profile and attribute bytes ' +
+            packets
+                .filter((p) => p.id === 6517 || p.id === 10006)
+                .map((p) => p.payload.length)
+                .join(', '),
+    )
+    assert.deepEqual(
+        profiles.map((p) => p.guid),
+        [f.guid],
+    )
+    assert.equal(rows(6547).length, 0)
+    assert.deepEqual(
+        actors.map((a) => a.hero_guid),
+        [f.guid],
+    )
+    assert.equal(heroBattleLimits(actors[0]).hp, before.max_hp + 800)
+    assert.equal(f.state().combat.friendlyPets[f.guid].max_hp, before.max_hp + 800)
+    assert.deepEqual(
+        vitals.map((p) => [p.uuid, p.hp, p.sp]),
+        [[f.guid, 111, 39]],
+    )
+})
+
 function publishedPet(f, packets) {
     const index = packets.findIndex((packet) => packet.id === 6517),
         ack = packets.findIndex((packet) => packet.id === 11912)
