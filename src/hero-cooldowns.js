@@ -344,8 +344,7 @@ export function publishHeroCooldowns(c) {
 
 // Keep deadlines from the outgoing map only for the returning actors. A
 // live charge window can have time left even when the next cast is ready.
-export function dungeonReturnCooldowns(c, ids) {
-    const saved = ledger(c)
+export function dungeonReturnCooldowns(c, ids, saved = ledger(c)) {
     if (!saved) return
     const now = c.arena_now_ms ?? c.now * 1000
     const active = saved.paused_at_ms === undefined ? saved : resumeCooldowns(saved, now)

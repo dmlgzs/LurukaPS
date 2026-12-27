@@ -7,7 +7,8 @@ import { acceptCultRankRun, nextCultRankInstance } from '../cult-rank-progress.j
 import { commitPermanentEnding } from '../growup-permanent.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
-import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
+import { worldSync, WORLD_MAP_CMD_ENTER, publishDungeonMapQuit } from './world.js'
+import { snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { syncBattle, syncDungeonEntryBattle, syncDungeonReturnBattle } from '../battle.js'
 import { getCultTrialGroup } from '../cult-trial-query.js'
 import {
@@ -45,6 +46,8 @@ export function exitCultTrial(c) {
     const run = c.state.cultTrial
     ensure(run, 'No active cultivation trial')
     c.pushBefore('CSProtoCampaignInfoSync', { ...cultTrialSnapshot(c.state), status: 1 })
+    const returning = { ...c, push: c.pushBefore }
+    publishDungeonMapQuit(returning)
     const g = c.state.activities?.[run.activity_id]?.growup
     const completed = !run.archive_id && g?.cur_stage === 4 && g.cur_growup_trail_stage === 4
     const destination =
@@ -55,8 +58,8 @@ export function exitCultTrial(c) {
     const restored = clearCultFormation(c.state)
     delete c.state.cultTrial
     delete c.state.combat
-    const returning = { ...c, push: c.pushBefore },
-        publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+    const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
+    restoreDungeonParty(returning, run.return_party)
     syncDungeonReturnBattle(returning, () => {
         publishWorld()
         pushSceneMode(returning)
@@ -140,7 +143,10 @@ export function registerCultTrial(on, tables, catalog) {
         if (!archive && !old && c.state.world.map_id === catalog.growup.config(row.systemId).sceneID)
             getCultTrialGroup(c, { u32: row.id }, { forEntry: true })
         const w = c.state.world
+        const party = old ? old.return_party : snapshotDungeonParty(c)
+        if (!old && w.map_id !== route.scene_id) publishDungeonMapQuit({ ...c, push: c.pushBefore })
         c.state.cultTrial = {
+            ...(party ? { return_party: party } : {}),
             activity_id: r.activity_id,
             trial_id: r.trial_id,
             dungeon_id: dungeon.id,

@@ -23,45 +23,55 @@ function permanentParty(state) {
 // second primes the restored world formation. Do not bring the encounter
 // itself (enemies, projectiles, cast ownership) into the destination map.
 export function leaveSoloDungeonParty(c) {
+    const saved = snapshotDungeonParty(c, true)
+    if (saved) return (returning) => restoreDungeonParty(returning, saved)
+}
+
+// Cultivation replaces the whole roster until the trial ends. Keep only the
+// permanent actors' combat data, never the outgoing encounter or trial copies.
+export function snapshotDungeonParty(c, notify = false) {
     const state = c.state
     if (state.combat?.map_id !== state.world.map_id || state.sharedTeamRun) return
     const ids = permanentParty(state)
     const cooldowns = dungeonReturnCooldowns(c, ids)
-    const infos = [],
+    const infos = notify ? [] : null,
         pets = []
     for (const guid of ids) {
         const hero = state.player.heros_info.battle_infos.find((row) => row.hero_id === guid)
         if (hero) {
-            infos.push({ uuid: guid, hp: hero.hp, sp: hero.sp, alive_state: hero.alive_state, reason: 4 })
+            infos?.push({ uuid: guid, hp: hero.hp, sp: hero.sp, alive_state: hero.alive_state, reason: 4 })
             continue
         }
         const life = friendlyPetLife(state, guid)
         const sp = friendlyPetSp(state, guid)
-        infos.push({ uuid: guid, sp, ...(life ? { hp: life.hp, alive_state: life.alive_state } : {}), reason: 0 })
+        infos?.push({ uuid: guid, sp, ...(life ? { hp: life.hp, alive_state: life.alive_state } : {}), reason: 0 })
         if (life || state.combat.petSp?.[guid] !== undefined || state.combat.entities?.[guid]?.sp !== undefined)
             pets.push({ guid, life, sp })
     }
-    if (cooldowns) publishHeroCooldowns(c)
-    if (infos.length) c.push('CSProtoObjBattleInfoSync', { infos })
+    if (notify && cooldowns) publishHeroCooldowns(c)
+    if (infos?.length) c.push('CSProtoObjBattleInfoSync', { infos })
     if (!cooldowns && !pets.length) return
-    return (returning) => {
-        const restored = permanentParty(returning.state)
-        const actors = Object.fromEntries(Object.entries(cooldowns?.actors ?? {}).filter(([id]) => restored.has(id)))
-        const active = pets.filter((p) => restored.has(p.guid))
-        if (!Object.keys(actors).length && !active.length) return
-        const battle = combatState(returning.state, returning.now)
-        for (const { guid, life, sp } of active) {
-            ;(battle.petSp ??= {})[guid] = sp
-            if (!life) continue
-            const row =
-                life.alive_state === 1
-                    ? { ...life, clock: { ...life.clock, at: returning.now, ready: false, running: false } }
-                    : life
-            ;(battle.friendlyPets ??= {})[guid] = row
-        }
-        if (Object.keys(actors).length) {
-            battle.heroCooldowns = { version: 1, actors }
-            publishHeroCooldowns(returning)
-        }
+    return { pets, cooldowns }
+}
+
+export function restoreDungeonParty(returning, saved) {
+    if (!saved || returning.state.sharedTeamRun) return
+    const restored = permanentParty(returning.state)
+    const cooldowns = saved.cooldowns && dungeonReturnCooldowns(returning, restored, saved.cooldowns)
+    const active = saved.pets.filter((p) => restored.has(p.guid))
+    if (!cooldowns && !active.length) return
+    const battle = combatState(returning.state, returning.now)
+    for (const { guid, life, sp } of active) {
+        ;(battle.petSp ??= {})[guid] = sp
+        if (!life) continue
+        const row =
+            life.alive_state === 1
+                ? { ...life, clock: { ...life.clock, at: returning.now, ready: false, running: false } }
+                : life
+        ;(battle.friendlyPets ??= {})[guid] = row
+    }
+    if (cooldowns) {
+        battle.heroCooldowns = cooldowns
+        publishHeroCooldowns(returning)
     }
 }

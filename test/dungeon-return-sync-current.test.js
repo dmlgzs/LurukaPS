@@ -5,6 +5,7 @@ import { fixture as cultivationFixture } from './cult-archive-fixture.js'
 import { heroData } from '../src/player.js'
 import { refreshBattleState, heroSkillSlotBindings } from '../src/battle.js'
 import { grantRewards } from '../src/rewards.js'
+import { combatState } from '../src/combat-state.js'
 
 function checkReturn(f, frames, expected, retired = []) {
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload),
@@ -329,4 +330,76 @@ test('9503 cultivation return restores permanent level and energy without copied
     } finally {
         f.store.close()
     }
+})
+
+test('9503 archived examination returns the original pet after a restart and releases the outgoing scene first', (t) => {
+    const f = cultivationFixture('cult-archive-return-pet')
+    t.after(() => f.store.close())
+    f.start()
+    f.complete()
+    f.call('ArchiveGrowupData', { activity_id: 60001, starting_id: 101, archive_id: 1 })
+    f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
+    f.store.transact(f.session.id, 0, (s) => {
+        s.tasks = []
+        Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 20005)))
+        grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500024, itemnum: 1 }])
+    })
+    const pet = f.state().pets[0],
+        hero = expectedHero(f).hero
+    f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos: [{ hero_guid: hero.guid, pet_guid: pet.guid }] })
+    f.store.transact(f.session.id, 0, (s) => {
+        const battle = combatState(s, 1800000000)
+        battle.petSp = { [pet.guid]: 37 }
+        battle.friendlyPets = {
+            [pet.guid]: {
+                version: 1,
+                uuid: pet.guid,
+                hp: 123,
+                max_hp: 1000,
+                alive_state: 0,
+                remaining: 0,
+                duration: 30,
+            },
+        }
+    })
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const maps = (packets) =>
+        packets
+            .filter((p) => p.id === 9103)
+            .map((p) => decode(p))
+            .map(({ cmd, map_id }) => [cmd, map_id])
+    const origin = f.state().world.map_id
+    const entry = f.call('EnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
+    const scene = f.state().cultTrial.map_id
+    assert(!f.state().combat.friendlyPets?.[pet.guid])
+    const retry = f.call('ReEnterCultTrial')
+    const expected = expectedHero(f),
+        copies = f.state().cultTrial.pets.map((p) => p.guid)
+    const frames = f.call('CampaignQuit')
+    const vitals = frames
+        .filter((p) => p.id === 10009)
+        .flatMap((p) => decode(p).infos)
+        .find((r) => r.uuid === pet.guid)
+    assert.deepEqual([vitals?.hp, vitals?.sp], [123, 37])
+    assert.deepEqual(
+        maps(entry).filter(([cmd]) => [6, 256].includes(cmd)),
+        [
+            [6, origin],
+            [256, scene],
+        ],
+    )
+    assert(!maps(retry).some(([cmd]) => cmd === 6))
+    assert.deepEqual(
+        maps(frames).filter(([cmd]) => [6, 256].includes(cmd)),
+        [
+            [6, scene],
+            [256, origin],
+        ],
+    )
+    const exit = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 6)
+    assert(frames.findIndex((p) => p.id === 9505 && decode(p).status === 1) >= 0)
+    assert(exit > frames.findIndex((p) => p.id === 9505) && exit < frames.findIndex((p) => p.id === 10009))
+    checkReturn(f, frames, expected, copies)
+    assert.equal(f.state().combat.friendlyPets[pet.guid].hp, 123)
+    assert(!copies.some((guid) => f.state().combat.petSp[guid] !== undefined))
 })
