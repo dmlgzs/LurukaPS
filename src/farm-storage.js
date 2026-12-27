@@ -9,7 +9,7 @@ import { playerIsInBattle } from './player-battle-state.js'
 import { spend } from './inventory.js'
 import { grantRewards } from './rewards.js'
 import { recordWorkerFarmClaim } from './farm-harvest-progress.js'
-import { allocateFarmSeedGuid, findFarmSeedIndex } from './farm-seed-identities.js'
+import { farmSeedAllocator, findFarmSeedIndex } from './farm-seed-identities.js'
 
 const seedSlots = 12 // pageHomeCropBox.refreshBoxes: boxNum = 12.
 export function farmHouse(tables, state, guid) {
@@ -87,7 +87,7 @@ export function consumeFarmSeed(tables, state, house, id, count, { saved = false
 export const cropOption = { receiveSeeds: 2, highStarFirst: 4 }
 const isSeed = (tables, item) => item.itemtype === 3 && tables.find('common_item', item.itemid)?.type === 310
 
-export function storeFarmHarvest(tables, state, house, rewards) {
+export function storeFarmHarvest(tables, state, house, rewards, allocate) {
     let stored = rewards
     if ((state.home.cropOptions ?? 0) & cropOption.receiveSeeds) {
         const seeds = house.auto_info.seeds
@@ -96,7 +96,8 @@ export function storeFarmHarvest(tables, state, house, rewards) {
             let target = seeds.find((entry) => entry.itemid === item.itemid)
             if (!target) {
                 if (seeds.length >= seedSlots) return true
-                target = { itemtype: 3, itemid: item.itemid, itemnum: 0, guid: allocateFarmSeedGuid(state) }
+                allocate ??= farmSeedAllocator(state)
+                target = { itemtype: 3, itemid: item.itemid, itemnum: 0, guid: allocate() }
                 seeds.push(target)
             }
             if (target.itemnum + item.itemnum > 0xffffffff) return true
@@ -176,10 +177,11 @@ export function registerFarmStorage(on, tables) {
                 ErrorCode.FunctionClosed,
             )
         spend(c.state, costs, 0, c.now)
+        const allocate = farmSeedAllocator(c.state)
         for (const [id, count] of costs) {
             let target = seeds.find((item) => item.itemid === id)
             if (!target) {
-                target = { itemtype: 3, itemid: id, itemnum: 0, guid: allocateFarmSeedGuid(c.state) }
+                target = { itemtype: 3, itemid: id, itemnum: 0, guid: allocate() }
                 seeds.push(target)
             }
             ensure(target.itemnum + count <= 0xffffffff, 'Farm seed count overflow', ErrorCode.InvalidArgument)

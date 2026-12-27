@@ -1,5 +1,6 @@
 import { cropRipe, harvestField, sowFieldByPet, waterField } from './handlers/farming.js'
 import { chooseFarmSeed, storeFarmHarvest } from './farm-storage.js'
+import { farmSeedAllocator } from './farm-seed-identities.js'
 import { farmWorkSlots } from './farm-work-context.js'
 import { homeConstant } from './home-buffs.js'
 import { petView } from './roster-draft.js'
@@ -243,7 +244,12 @@ function act(tables, state, farm, { at, worker, field }, rng) {
         const chance = (worker.saving ??= seedSavingChance(tables, worker.pet))
         if (!(chance > 0 && rng(10000) < chance)) {
             item.itemnum--
-            if (!item.itemnum) worker.seeds.clear()
+            if (!item.itemnum) {
+                // A later harvest in this same pass can already use the slot.
+                const seeds = worker.store.auto_info.seeds
+                seeds.splice(seeds.indexOf(item), 1)
+                worker.seeds.clear()
+            }
         }
         worker.sowing ??= sowingGrowthReduction(tables, state, worker.pet)
         worker.store.changed = true
@@ -262,7 +268,8 @@ function act(tables, state, farm, { at, worker, field }, rng) {
         if (field.kind !== 1 || !field.plan || field.plan.seed_id !== field.seed) return false
         const chance = (worker.finding ??= seedHarvestChance(tables, worker.pet)),
             extra = field.plan.branch === 'normal' ? planExtraSeed(tables, field.seed, chance, rng) : []
-        storeFarmHarvest(tables, state, worker.store, [...field.plan.rewards, ...extra])
+        farm.allocateSeed ??= farmSeedAllocator(state)
+        storeFarmHarvest(tables, state, worker.store, [...field.plan.rewards, ...extra], farm.allocateSeed)
         worker.store.changed = true
         // The box may now hold a seed it had run out of, or a better one.
         for (const other of farm.workers) if (other.store === worker.store) other.seeds.clear()
