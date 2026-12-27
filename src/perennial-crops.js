@@ -300,6 +300,24 @@ export function waterPerennialCrop(tables, state, build, now, rng) {
     }
     crop.water_num = crop.water_max
 }
+// Moves the whole round back in time, so every interval inside it still agrees.
+export function ripenPerennialCrop(state, build, now) {
+    const plan = currentPlan(state, build),
+        crop = build.crop_info,
+        early = plan.ready - now
+    if (early <= 0) return false
+    plan.started -= early
+    plan.ready = now
+    crop.state_start_time -= early
+    crop.state_finish_time -= early
+    if (crop.fruit_grow_finish_water_time) crop.fruit_grow_finish_water_time -= early
+    const record = marker(state, build)
+    if (record.water_reset_at) {
+        ledger(state)[build.guid] = { ...record, water_reset_at: 0 }
+        updateWaterSchedule(state)
+    }
+    return true
+}
 export function clearPerennialRoot(state, guid) {
     if (!state.home.perennialCrops || !Object.hasOwn(state.home.perennialCrops, guid)) return
     delete state.home.perennialCrops[guid]

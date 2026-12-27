@@ -31,6 +31,7 @@ export const adminCommands = [
     ['catchalways', '必定捕捉（当前连接有效）', ['on|off']],
     ['heal', '治疗已拥有角色', []],
     ['duelsp', '对决充能（仅本场有效）', ['对决奇波']],
+    ['finishwait', '立即完成家园等待', ['可选 all|hatch|production|farm']],
     ['tp', '传送到指定地点', ['出生点id'], ['teleport']],
     ['acceptall', '接取可接非主线任务', ['可选 dev'], [], true],
     ['cleardevtasks', '清除开发测试任务', [], [], true],

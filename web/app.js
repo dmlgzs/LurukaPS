@@ -1573,6 +1573,7 @@ const commandGroups = [
     ['发放资源', ['item', 'give', 'gold', 'diamond', 'monthcard']],
     ['一键补齐', ['giveall', 'giveallgifts', 'giveallheroes', 'giveallpets', 'unlockallsaddles']],
     ['角色与战斗', ['level', 'statboost', 'catchalways', 'heal', 'duelsp']],
+    ['家园', ['finishwait']],
     ['任务与地图', ['tp', 'acceptall', 'cleardevtasks', 'taskgoal', 'unlockmaps', 'unlockpoints']],
 ]
 function commandUsage(definition) {
@@ -1743,6 +1744,12 @@ function selectCommand(name, focus = false) {
                     ['', '仅正式任务'],
                     ['dev', '包含开发测试任务'],
                 ],
+                'all|hatch|production|farm': [
+                    ['all', '孵化、生产和种植'],
+                    ['hatch', '仅孵化'],
+                    ['production', '仅生产'],
+                    ['farm', '仅种植'],
+                ],
             }[title]
             const label = el('label'),
                 input = el(choices ? 'select' : 'input')
@@ -1750,7 +1757,7 @@ function selectCommand(name, focus = false) {
                 el(
                     'span',
                     '',
-                    ({ id: 'ID', 'on|off': '状态', dev: '范围' }[title] ?? title) +
+                    ({ id: 'ID', 'on|off': '状态', dev: '范围', 'all|hatch|production|farm': '范围' }[title] ?? title) +
                         (optional && !choices ? '（可选）' : ''),
                 ),
                 input,

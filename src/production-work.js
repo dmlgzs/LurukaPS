@@ -684,6 +684,23 @@ export function advanceQuietProduction(state, now) {
     }
     work.settledAt = serial(now)
 }
+// Ends a job now without charging its worker for the time it skipped. The next
+// reconciliation frees a paused worker and moves on to the rest of the queue.
+export function completeProductionWork(ledger, job, now) {
+    const entry = ledger?.jobs?.[job.workEpoch]
+    ensure(entry, 'Production work entry is missing', ErrorCode.GameConfig)
+    Object.assign(entry, {
+        progress: serial(job.count),
+        lastAt: serial(now),
+        completedAt: serial(now),
+        paused: false,
+        pauseReason: null,
+        admittedUnit: null,
+    })
+    delete entry.pauseAt
+    // A waiting egg still has its planned start, which would keep it queued.
+    job.start = Math.min(job.start, now)
+}
 function stamp(value) {
     const result = number(F(ceil(value)))
     ensure(uint(result), 'Production work wire timestamp overflows', ErrorCode.GameConfig)

@@ -155,6 +155,7 @@ Type these in world chat. `<>` is required, `[]` is optional.
 | `/catchalways [on\|off]` | Pet captures always succeed until you disconnect |
 | `/heal` | Restore HP and SP and revive heroes |
 | `/duelsp <pet>` | Charge a pet's SP in the current duel |
+| `/finishwait [all\|hatch\|production\|farm]` | Finish hatching, production and crop growth now; unwatered crops are skipped |
 | `/tp <id>` | Teleport to a `world_borthpos` ID |
 | `/acceptall [dev]` | Accept available side tasks; `dev` includes test tasks |
 | `/cleardevtasks` | Remove active test tasks |

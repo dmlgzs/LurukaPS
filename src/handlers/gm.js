@@ -18,6 +18,7 @@ import { setGmBattleBoost, setGmCatchGuaranteed } from '../gm-session-battle.js'
 import { gmHelpMessages, gmHelpText } from '../gm-help.js'
 import { serverChatNotice } from '../server-chat.js'
 import { fillArenaHandSp } from '../npc-kibo-sp.js'
+import { finishHomeWaits, homeWaitKinds, homeWaitsMessage } from '../home-finish-waits.js'
 import { rememberMap, worldSync } from './world.js'
 import { deliveryKey } from '../task-delivery.js'
 import { applyGMPetAppearance, parseGMPetSpecial } from '../gm-pet-appearance.js'
@@ -34,7 +35,7 @@ import {
     taskSnapshot,
 } from '../tasks.js'
 const help =
-    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> [pet-special] | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | catchalways [on|off] | heal | duelsp <pet-config-id-or-guid> | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
+    'help | acceptall [dev] | cleardevtasks | giveall | giveallgifts | giveallheroes (allheroes) | giveallpets (allpets) | unlockallsaddles (allsaddles) | item <id> <count> | give <type> <id> <count> [pet-special] | gold <count> | diamond <count> | level <level> | monthcard <count> | statboost [on|off] | catchalways [on|off] | heal | duelsp <pet-config-id-or-guid> | finishwait [all|hatch|production|farm] | tp <birth-point-id> | taskgoal | unlockmaps | unlockpoints (allpoints)'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 function string(value) {
     const bytes = Buffer.from(value ?? '', 'base64')
@@ -248,6 +249,13 @@ export function createGMRunner({ enabled = true } = {}) {
             count(1)
             const filled = fillArenaHandSp(c, args[0])
             result = `Arena hand pet ${filled.config} (${filled.uuid}) energy filled to ${filled.sp}`
+        } else if (name === 'finishwait') {
+            const kind = args[0]?.toLowerCase() ?? 'all'
+            ensure(
+                args.length <= 1 && ['all', ...homeWaitKinds].includes(kind),
+                'Usage: finishwait [all|hatch|production|farm]',
+            )
+            result = homeWaitsMessage(finishHomeWaits(c, kind === 'all' ? undefined : [kind]))
         } else if (name === 'heal') {
             count(0)
             for (const hero of c.state.player.heros_info.heros) {
