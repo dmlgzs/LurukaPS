@@ -1,6 +1,6 @@
 import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-campaign-clock.js'
 import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
-import { requireCrisisOpening } from '../crisis-surprise.js'
+import { requireCrisisOpening, crisisHistoryRow } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
@@ -590,7 +590,9 @@ export function syncEntrust(c, run, entering = false, unlocked = false) {
         const record = multiRecord(c.state, run)
         const history = c.state.sharedTeamRun
             ? { ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }
-            : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
+            : run.kind === 'crisis'
+              ? crisisHistoryRow(c.state, run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
+              : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
         if (history) c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [history] })
         if (unlocked) c.pushBefore('CSProtoInstanceInfoSync', { infos: [autoBattleInstance(run.dungeon_id)] })
         c.pushBefore(

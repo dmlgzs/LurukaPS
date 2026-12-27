@@ -202,6 +202,8 @@ test('9512 import matches stage, dungeon and scene without converting historical
         history(102, 35751, 6904, 106816),
         history(10203, 31270, 99999, 77456),
         { ...history(10102, 3030, 630, 999, 649), status: 0 },
+        { dungeonId: 3022, status: 0, star: 1, score: 649, enableEndTime: 0 },
+        { dungeonId: 3203, status: 0, star: 1, score: 649, enableEndTime: 1796767983 },
     ]
     const lines = f.capture().map((line) => {
         const { msg } = JSON.parse(line)
@@ -233,6 +235,15 @@ test('9512 import matches stage, dungeon and scene without converting historical
     }
     assert.equal(camp.find((row) => row.dungeon_id === 31270).clearance_time, '0')
     assert(!camp.some((row) => row.dungeon_id === 3030 && row.status === 4))
+    for (const saved of rows.slice(-2)) {
+        const archived = camp.find((row) => row.dungeon_id === saved.dungeonId)
+        assert.deepEqual(
+            [archived.status, archived.star, archived.score, archived.enable_end_time],
+            [0, 1, 649, saved.enableEndTime],
+        )
+    }
+    assert.deepEqual(Object.keys(state.crisisDungeons.records), ['10201'])
+    assert.deepEqual(state.crisisSurprise.open, {})
     assert.equal(state.materialDungeonRecords[10201].success_count, 3)
     assert.equal(state.materialDungeonRecords[10201].bestSoloTime, undefined)
     assert.equal(state.crisisDungeons.records[10201].score, 0)

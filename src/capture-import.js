@@ -21,6 +21,7 @@ import { astraxiomSnapshot } from './astraxiom.js'
 import { chatEmojiSnapshot } from './chat-emoji.js'
 import { chatBubbleSnapshot, chatBackgroundSnapshot } from './chat-cosmetics.js'
 import { crisisDungeonSnapshot } from './crisis-dungeons.js'
+import { captureCrisisOpenings } from './crisis-surprise.js'
 import { materialClearCatalogue, materialClearFacts } from './material-clear-progress.js'
 import { weeklyDungeonSnapshot } from './weekly-dungeons.js'
 import { capturedHistoryFields } from './solo-dungeon-history.js'
@@ -381,11 +382,14 @@ export function captureState({ tables, game, capture, openId, now }) {
         (draft) => abyssWireData(abyssDataSnapshot(tables, draft, at)),
     )
     const instances = byKey(rows('CSProtoInstanceInfoSync', 'infos'), 'ins_id'),
+        campaignRows = rows('CSProtoMultiCampaignInfoSync', 'camp'),
         wins = byKey(
-            rows('CSProtoMultiCampaignInfoSync', 'camp').filter((row) => row.status === 4),
+            campaignRows.filter((row) => row.status === 4),
             'dungeon_id',
         ),
         camps = Object.values(wins)
+    const surprise = captureCrisisOpenings(tables, Object.values(byKey(campaignRows, 'dungeon_id')), at, now)
+    if (surprise) state.crisisSurprise = surprise
     // Different dungeon families reuse stage IDs. Bind display data to
     // the current box scene as well as the matching dungeon and stage.
     const historyFor = (dungeonId, stageId) => {

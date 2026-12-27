@@ -75,10 +75,37 @@ export function surpriseCatalogue(tables) {
         if (!byKind.has(rule.kind)) byKind.set(rule.kind, [])
         byKind.get(rule.kind).push(rule)
     }
-    const model = { byKind, candidates }
+    const durations = new Map()
+    for (const rules of byKind.values())
+        for (const rule of rules)
+            for (const id of rule.ids) durations.set(id, Math.max(durations.get(id) ?? 0, rule.duration))
+    const model = { byKind, candidates, durations }
     models.set(tables, model)
     return model
 }
+// 9512 can retain a star mask and score after the timed instance is
+// gone. Neither value proves a completed local run or a paid chest.
+export function captureCrisisOpenings(tables, rows, at, now) {
+    const { candidates, durations } = surpriseCatalogue(tables)
+    const open = {},
+        history = {}
+    for (const row of rows) {
+        const id = row.dungeon_id,
+            end = row.enable_end_time ?? 0,
+            star = row.star ?? 0,
+            score = row.score ?? 0
+        if (!candidates.has(id) || !uint(end) || !uint(star) || star > 7 || !uint(score)) continue
+        if (row.stage_id && row.stage_id !== candidates.get(id)) continue
+        if (![0, 4].includes(row.status ?? 0)) continue
+        const duration = durations.get(id)
+        // A copy may resume a live window but may never restart its duration.
+        if (duration && end > at && end > now && end <= Math.min(at, now) + duration) open[id] = end
+        if (!row.status && (star || score || (end && end <= now)))
+            history[id] = { star, score, end: end <= now ? end : 0 }
+    }
+    if (Object.keys(open).length || Object.keys(history).length) return { version: 1, counts: {}, open, history }
+}
+
 function eligible(state, rules) {
     for (const [kind, id, arg] of rules) {
         if (kind === 61007) {
@@ -129,7 +156,7 @@ export function recordCrisisTrigger(c, kind, amount = 1, { login = false } = {})
         const open = { ...prior.open },
             counts = { ...prior.counts, [rule.id]: remaining }
         for (const id of fresh) open[id] = now + rule.duration
-        c.state.crisisSurprise = { version: 1, counts, open }
+        c.state.crisisSurprise = { ...prior, counts, open }
         requestStateWrite(c.state, 'crisisSurprise')
         if (!fresh.length) continue
         // 9555 queues the notice. Only 9512 installs the client's countdown.
@@ -141,22 +168,46 @@ export function recordCrisisTrigger(c, kind, amount = 1, { login = false } = {})
             })
     }
 }
+// Project the same history for login, new openings and in-scene refreshes.
+// A late settlement from an old run must not shorten a newer window.
+export function crisisHistoryRow(state, id, entry, scene, record, runEnd = 0) {
+    const saved = readDraftField(state, 'crisisSurprise')?.history?.[id]
+    const end = Math.max(deadline(state, id), runEnd ?? 0)
+    const result = soloDungeonHistory(id, entry, scene, record, end)
+    if (!saved) return result
+    if (result?.status === 4) return { ...result, score: Math.max(result.score, saved.score) }
+    return {
+        dungeon_id: id,
+        status: 0,
+        star: saved.star,
+        score: saved.score,
+        clearance_time: '0',
+        enable_end_time: end || saved.end,
+    }
+}
 function surpriseRow(tables, state, id, end) {
     const entry = surpriseCatalogue(tables).candidates.get(id)
     const record = state.crisisDungeons?.records?.[entry]
     const boxes = record ? chestsFor(tables, 4, id) : []
-    return soloDungeonHistory(id, entry, boxes.length === 1 ? boxes[0].worldmapcityid : undefined, record, end)
+    return crisisHistoryRow(state, id, entry, boxes.length === 1 ? boxes[0].worldmapcityid : undefined, record, end)
 }
 export function withCrisisOpenings(tables, state, camp, now) {
-    const open = readDraftField(state, 'crisisSurprise')?.open
-    if (!open || !policy.enabled) return camp
+    const saved = readDraftField(state, 'crisisSurprise')
+    if (!saved || !policy.enabled) return camp
     const seen = new Map(camp.map((row) => [row.dungeon_id, row]))
-    for (const [raw, end] of Object.entries(open)) {
+    const ids = new Set([...Object.keys(saved.open ?? {}), ...Object.keys(saved.history ?? {})])
+    const { candidates } = surpriseCatalogue(tables)
+    for (const raw of ids) {
         const id = Number(raw)
-        if (!positive(end) || end <= now || !surpriseCatalogue(tables).candidates.has(id)) continue
+        if (!candidates.has(id)) continue
+        const end = deadline(state, id),
+            history = saved.history?.[id]
+        if (end <= now && !history) continue
         const existing = seen.get(id)
-        if (existing) existing.enable_end_time = end
-        else camp.push(surpriseRow(tables, state, id, end))
+        if (existing) {
+            if (end > now) existing.enable_end_time = end
+            if (history) existing.score = Math.max(existing.score, history.score)
+        } else camp.push(surpriseRow(tables, state, id, end))
     }
     return camp
 }
