@@ -128,9 +128,12 @@ export function petSyncPresentation(tables, state, payload, protocol, { profiles
     const pets = bag.pets.map((pet) => {
         const present = () => {
             const row = withDuelComprehension(tables, presentPetFavor(pet))
+            // 1 is the server's permanent roster marker. PetbaseInfo uses
+            // PT_NORMAL=0, independently of the combat GUID's actor type.
             // Full profiles have a fresh duel projection. Partial updates
             // must not manufacture a tier or overwrite an existing one.
-            if (!Array.isArray(pet.comprehension)) return row
+            if (!Array.isArray(pet.comprehension)) return row.type === 1 ? { ...row, type: 0 } : row
+            if (row.type === 1) row.type = 0
             row.talent_grade = captureTalentTier(tables, pet)
             if (Array.isArray(pet.gene_infos)) row.gene_state = presentGeneSlots(tables, pet)
             // Hunger is independent of assignment and of the pause flag.

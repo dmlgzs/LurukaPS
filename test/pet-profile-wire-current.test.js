@@ -4,6 +4,37 @@ import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { petSyncPresentation } from '../src/pet-model-presentation.js'
+import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+
+test('6517 sends PT_NORMAL on acquisition and login without changing stored ownership or trial types', () => {
+    const f = petModelFixture('pet-type-current')
+    try {
+        const entry = f.protocol.byName.get('CSProtoPetInfoSync')
+        const profiles = (packets) =>
+            packets
+                .filter((p) => p.id === entry.id)
+                .flatMap((p) => f.protocol.decode(entry.rsp, p.payload).pet_infos.pets)
+        const acquired = profiles(f.call('GMCommand', modelCommand('give', [5, 500024, 1])))
+        const saved = f.state().pets.find((p) => p.config_id === 500024)
+        assert.equal(saved.type, 1)
+        assert.equal(BigInt(saved.guid) >> 56n, 2n)
+        assert.equal(acquired.find((p) => p.guid === saved.guid).type, 0)
+        const login = profiles(f.call('EnterGame', { open_id: f.name }, {}))
+        assert.equal(login.find((p) => p.guid === saved.guid).type, 0)
+        const partial = Object.freeze({ config_id: saved.config_id, guid: saved.guid, type: 1 })
+        const trial = { config_id: saved.config_id, guid: ((9n << 56n) | 1n).toString(), type: 2 }
+        const data = petSyncPresentation(f.tables, f.state(), { pet_infos: { pets: [partial, trial] } })
+        const wire = f.protocol.decode(entry.rsp, f.protocol.encode(entry.rsp, data))
+        assert.deepEqual(
+            wire.pet_infos.pets.map((p) => p.type),
+            [0, 2],
+        )
+        assert.equal(partial.type, 1)
+        assert.equal(f.state().pets.find((p) => p.guid === saved.guid).type, 1)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('6517 derives the current talent independently of row order and preserves trained labor on the wire', () => {
     const cfg = configuration(),
