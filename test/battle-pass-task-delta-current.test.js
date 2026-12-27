@@ -3,6 +3,34 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { recordActiveProgress } from '../src/daily-active.js'
 
+test('online weekly reset refreshes the full pass deadline once even without a player request', () => {
+    let now = Math.floor(Date.parse('2026-12-20T19:59:59Z') / 1000)
+    const f = achievementFixture('pass-online-week', ':memory:', { now: () => now })
+    const read = (packets, id) =>
+        packets.filter((p) => p.id === id).map((p) => f.protocol.decode(f.protocol.byId.get(id).rsp, p.payload))
+    const tick = () => f.game.tick(f.session.id, f.session)
+    try {
+        const last = read(f.entryPackets, 18000)[0]
+        assert.equal(Number(last.week_end_time), now + 1)
+        f.call('BattlePassGetTaskReward', { task_id: 1001101 })
+        assert(!tick().some((p) => p.id === 18000))
+        now++
+        const packets = tick()
+        const updated = read(packets, 18000)
+        assert.equal(updated.length, 1)
+        assert.equal(Number(updated[0].week_end_time), now + 7 * 86400)
+        assert.equal(updated[0].battlepass_end_time, last.battlepass_end_time)
+        assert.equal(updated[0].info.curr_week_exp, 0)
+        assert.equal(updated[0].info.exp, 300)
+        assert.equal(updated[0].info.day_task.find((t) => t.task_id === 1001101).state, 1)
+        assert(updated[0].info.week_task.every((t) => t.end_time === updated[0].week_end_time))
+        assert(!packets.some((p) => p.id === 18006))
+        assert(!tick().some((p) => p.id === 18000 || p.id === 18006))
+    } finally {
+        f.store.close()
+    }
+})
+
 test('current 18003 returns one XP award and only changed daily, weekly and permanent tasks', () => {
     const f = achievementFixture('pass-task-batch-current')
     try {

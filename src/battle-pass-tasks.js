@@ -17,6 +17,7 @@ import {
     activeBattlePass,
     battlePassModel,
     battlePassRow,
+    fullBattlePassSnapshot,
     prepareBattlePass,
     readBattlePass,
     requireBattlePass,
@@ -384,6 +385,15 @@ function taskSignature(prepared, data) {
 }
 function pushTaskSnapshot(c, prepared, data, signature) {
     prepared.ledger.taskSignature = signature
+    // Only 18000 updates the countdowns in BattlePassStore. The counters may
+    // already have rolled over by the time an explicit claim reaches here.
+    if (
+        prepared.ledger.publishedWeekEnd !== data.weekEnd ||
+        prepared.ledger.publishedSeasonEnd !== prepared.season.effectiveEnd
+    ) {
+        c.pushBefore('SCProtoBattlePassSync', fullBattlePassSnapshot(prepared, data))
+        return
+    }
     c.pushBefore('SCProtoBattlePassBatchTaskSync', {
         one_task: [...data.day_task, ...data.week_task, ...data.forever_task],
         info: battlePassLevelInfo(prepared.season, prepared.ledger),
@@ -427,6 +437,7 @@ export function notifyBattlePassTasks(c) {
         week = Math.floor((day + 4 - model.weekday) / 7)
     const source = [
         p.key,
+        p.season.effectiveEnd,
         day,
         week,
         p.ledger.taskRevision ?? 0,

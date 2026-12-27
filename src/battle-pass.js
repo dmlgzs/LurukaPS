@@ -119,6 +119,13 @@ export function battlePassInfo(prepared) {
 export function battlePassSnapshot(tables, state, now) {
     const prepared = prepareBattlePass(tables, state, now)
     const tasks = battlePassTaskSnapshot(tables, state, now, prepared)
+    return fullBattlePassSnapshot(prepared, tasks)
+}
+export function fullBattlePassSnapshot(prepared, tasks) {
+    if (prepared) {
+        prepared.ledger.publishedWeekEnd = tasks.weekEnd
+        prepared.ledger.publishedSeasonEnd = prepared.season.effectiveEnd
+    }
     return {
         info: {
             ...battlePassInfo(prepared),

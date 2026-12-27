@@ -4147,12 +4147,14 @@ export class Game {
                     if (reset.length && !dormDue)
                         packets.push(this.packet('CSProtoSyncPlayerData', { heros_info: { heros: reset } }))
                     observeActiveSession(this.tables, state, now)
-                    notifyActive({
+                    const calendarContext = {
                         tables: this.tables,
                         state,
                         now,
                         pushBefore: (name, data) => packets.push(this.packet(name, data)),
-                    })
+                    }
+                    notifyActive(calendarContext)
+                    notifyBattlePassTasks(calendarContext)
                 }
                 if (arenaDue)
                     tickNpcArena({
