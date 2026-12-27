@@ -218,19 +218,15 @@ export function activeSnapshot(tables, state, now) {
         }),
     }
 }
-export function initialActiveSnapshot(tables, state, now) {
+export function initialActiveSnapshot(tables, state, now, onComplete) {
     observeActiveSession(tables, state, now)
     const value = activeSnapshot(tables, state, now)
-    state.dailyActive = { ...state.dailyActive, signature: JSON.stringify(value), resetTypes: [] }
+    const completed = commitActivitySnapshot(state, value, JSON.stringify(value))
+    if (completed.length) onComplete?.({ task_infos: completed })
     return value
 }
-export function notifyActive(c) {
-    const data = activeSnapshot(c.tables, c.state, c.now),
-        signature = JSON.stringify(data)
-    const saved = readDraftField(c.state, 'dailyActive'),
-        resets = saved.resetTypes ?? []
-    if (saved.signature === signature && !resets.length) return
-    let ledger = { ...c.state.dailyActive, signature, resetTypes: [] }
+function commitActivitySnapshot(state, data, signature) {
+    const ledger = { ...state.dailyActive, signature, resetTypes: [] }
     const completed = []
     for (const g of data.group_infos) {
         const name = g.task_type === 1 ? 'day' : 'week',
@@ -238,18 +234,27 @@ export function notifyActive(c) {
         const current = g.task_infos.filter((t) => t.task_status === 1 && !old.notices.includes(t.task_id))
         if (current.length) {
             completed.push(...current)
-            ledger = { ...ledger, [name]: { ...old, notices: [...old.notices, ...current.map((t) => t.task_id)] } }
+            ledger[name] = { ...old, notices: [...old.notices, ...current.map((t) => t.task_id)] }
         }
     }
-    c.state.dailyActive = ledger
+    state.dailyActive = ledger
+    return completed
+}
+export function notifyActive(c) {
+    const data = activeSnapshot(c.tables, c.state, c.now),
+        signature = JSON.stringify(data)
+    const saved = readDraftField(c.state, 'dailyActive'),
+        resets = saved.resetTypes ?? []
+    if (saved.signature === signature && !resets.length) return
+    const completed = commitActivitySnapshot(c.state, data, signature)
     // The current Lua clears old chest flags only on active_value == 0.
     // A direct first claim after rollover can already be 20; clear then apply.
     if (resets.length)
         c.pushBefore('CSProtoDailyActiveInfoSync', {
             group_infos: resets.map((task_type) => ({ task_type, active_value: 0, reward_ids: [], task_infos: [] })),
         })
-    c.pushBefore('CSProtoDailyActiveInfoSync', data)
     if (completed.length) c.pushBefore('CSProtoActiveTaskComplete', { task_infos: completed })
+    c.pushBefore('CSProtoDailyActiveInfoSync', data)
     return true
 }
 // Read two scalar authoritative ledgers; never clone/scan the whole bag per request.

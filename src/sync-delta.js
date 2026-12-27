@@ -41,6 +41,7 @@ const names = new Set([
     'SCProtoBattlePassSync',
     'SCProtoBattlePassBatchTaskSync',
     'SCProtoBattlePassLevelExpPaySync',
+    'CSProtoDailyActiveInfoSync',
 ])
 const snapshots = new WeakMap(),
     prepared = new WeakMap()
@@ -345,7 +346,27 @@ class Delta {
         if (full) return input
         return changed.length || nonempty(header) ? { ...input, one_task: changed } : {}
     }
+    dailyActive(input) {
+        const group_infos = []
+        for (const group of input.group_infos ?? []) {
+            const { task_type, active_value, reward_ids, task_infos } = group
+            const path = 'activity.' + task_type
+            // This empty reset clears claimed chests in Lua, even when
+            // immediate claims make the following totals match yesterday's.
+            if (active_value === 0 && !task_infos?.length && !reward_ids?.length) {
+                this.cache.delete(path)
+                this.cache.delete(path + '.tasks')
+                group_infos.push(group)
+                continue
+            }
+            const header = this.fields(path, { value: { active_value, reward_ids } })
+            const rows = this.rows(path + '.tasks', task_infos, 'task_id')
+            if (rows.length || nonempty(header)) group_infos.push({ ...group, task_infos: rows })
+        }
+        return { group_infos }
+    }
     apply(name, input) {
+        if (name === 'CSProtoDailyActiveInfoSync') return this.dailyActive(input)
         if (name === 'SCProtoBattlePassSync') return this.battlePass(input, true)
         if (name === 'SCProtoBattlePassBatchTaskSync') return this.battlePass(input, false)
         if (name === 'SCProtoBattlePassLevelExpPaySync') {

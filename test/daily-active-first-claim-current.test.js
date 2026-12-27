@@ -32,6 +32,12 @@ test('current daily login task pays the first value tier once, publishes it befo
         // The real initial EnterGame produced this fact. No all-task event
         // injection is used to reach the first daily chest.
         assert.equal(state().dailyActive.day.counts[12001], 1)
+        const initial = decode(f.entryPackets.find((p) => p.id === 6601))
+        const completion = f.entryPackets.find((p) => p.id === 6602)
+        assert(completion)
+        assert(f.entryPackets.indexOf(completion) < f.entryPackets.findIndex((p) => p.id === 6601))
+        assert.deepEqual(decode(completion).task_infos, [{ task_id: task.id, task_value: 1, task_status: 1 }])
+        assert.equal(initial.group_infos.flatMap((g) => g.task_infos).length, 20)
         f.store.transact(f.session.id, 0, (s) => {
             // Independent already-unlocked UI checkpoint, not a chapter replay.
             qualifyCurrentCombatWorld(f.tables, s)
@@ -40,7 +46,12 @@ test('current daily login task pays the first value tier once, publishes it befo
         })
         assert(!state().player.basic_info.lock_system.includes(11))
         assert.throws(() => f.call('GetActiveValueReward', { u32: 1 }), { code: ErrorCode.ActiveValueNotEnough })
-        f.call('GetActiveReward', { u32s: [task.id] })
+        const claimed = f.call('GetActiveReward', { u32s: [task.id] })
+        const groups = decode(claimed.find((p) => p.id === 6601)).group_infos
+        assert.equal(groups.length, 1)
+        assert.deepEqual(groups[0].task_infos, [{ task_id: task.id, task_value: 1, task_status: 2 }])
+        assert.equal(groups[0].active_value, 20)
+        assert(!claimed.some((p) => p.id === 6602))
         assert.equal(state().dailyActive.day.active, task.reward)
         assert.deepEqual(state().dailyActive.day.claimed, [task.id])
         const before = state(),
@@ -76,6 +87,11 @@ test('current daily login task pays the first value tier once, publishes it befo
         assert.equal(material(state()), material(committed))
         f.store.close()
         f = achievementFixture(name, file)
+        assert(!f.entryPackets.some((p) => p.id === 6602))
+        assert.equal(
+            decode(f.entryPackets.find((p) => p.id === 6601)).group_infos.flatMap((g) => g.task_infos).length,
+            20,
+        )
         assert.equal(state().dailyActive.day.counts[12001], 1)
         assert.deepEqual(state().dailyActive.day.claimed, [task.id])
         assert.deepEqual(state().dailyActive.day.rewardIds, [tier.id])

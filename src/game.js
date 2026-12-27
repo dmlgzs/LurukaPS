@@ -4688,8 +4688,11 @@ export class Game {
             ...(charge ? [this.packet('CSProtoChargeSync', charge)] : []),
             this.packet('SCProtoJourneySync', journeySnapshot(this.tables, state, now, undefined, { entry: true })),
             this.packet('SCProtoBattlePassSync', battlePassSnapshot(this.tables, state, now)),
-            this.packet('CSProtoDailyActiveInfoSync', initialActiveSnapshot(this.tables, state, now)),
         )
+        const activeInfo = initialActiveSnapshot(this.tables, state, now, (data) =>
+            packets.push(this.packet('CSProtoActiveTaskComplete', data)),
+        )
+        packets.push(this.packet('CSProtoDailyActiveInfoSync', activeInfo))
         yield
         packets.push(
             this.packet('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state)),
