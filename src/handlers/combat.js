@@ -818,7 +818,7 @@ export function registerCombat(on) {
                           c.sharedBattle.duplicate(h, sourceIndex)
                         : battle.npcDuel
                           ? arenaHurtIsDuplicate(c, h)
-                          : (h.hp_change !== undefined || hitSp || h.shield_chg?.length) &&
+                          : (h.hp_change !== undefined || h.delta_sp < 0 || hitSp || h.shield_chg?.length) &&
                             !introBarrier &&
                             (targetHero ||
                                 targetFriendlyPet ||

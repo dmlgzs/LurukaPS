@@ -2,6 +2,7 @@ import { ensure } from './handlers/common.js'
 import { copyData } from './plain-data.js'
 import { ErrorCode } from './error-codes.js'
 import { requestStateWrite } from './request-writes.js'
+export const maxBattleReportRows = 1024
 const MAX_U64 = (1n << 64n) - 1n
 const MAX_U64_TEXT = MAX_U64.toString()
 export function u64(value) {
@@ -29,7 +30,7 @@ export function i64(value) {
 export function expandBattleReport(request, consumeDecoded = false) {
     const dictionary = request.uint64_dic ?? [],
         rows = request.battle_info ?? []
-    ensure(dictionary.length <= 4096 && rows.length <= 1024, 'Battle report exceeds limits')
+    ensure(dictionary.length <= 4096 && rows.length <= maxBattleReportRows, 'Battle report exceeds limits')
     // The wire reader only produces canonical uint64 text. Shared and
     // caller-built reports are still checked value by value.
     const text = consumeDecoded ? (value) => value ?? '0' : u64

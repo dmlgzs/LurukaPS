@@ -94,6 +94,33 @@ test('solo 9590 distinguishes boss HP loss from elite damage and restores both t
         f.call('BattleInfoReduce', report(boss, 7, 2), nextSession)
         assert.equal(f.state().combat.entities[boss.uuid].hp, hp - 7)
         assert.equal(f.state().entrust.run.boss_damage_total, '14')
+        // A synthetic burst exceeds the ordinary 32-row diagnostic window.
+        // A second login must not reapply even the first row of the last report.
+        now++
+        const burst = report(boss, 1, 3)
+        burst.battle_info = Array.from({ length: 33 }, (_, i) => report(boss, 1, i + 3).battle_info[0])
+        damage(f.call('BattleInfoReduce', burst, nextSession))
+        const after = f.state().combat.entities[boss.uuid].hp
+        assert.equal(after, hp - 7 - 33)
+        assert.equal(f.state().entrust.run.boss_damage_total, '47')
+        store.setOnline(nextSession.id, false)
+        store.flushPending()
+        const fresh = {}
+        f.call('EnterGame', { open_id: f.name }, fresh)
+        store.setOnline(fresh.id, true, fresh.token)
+        const acks = f.call('BattleInfoReduce', burst, fresh).filter((p) => p.id === 10706)
+        assert.equal(f.state().combat.entities[boss.uuid].hp, after)
+        assert.equal(f.state().entrust.run.boss_damage_total, '47')
+        const hits = acks.flatMap((p) => protocol.decode(protocol.byId.get(10706).rsp, p.payload).battle_info)
+        assert.deepEqual(
+            hits.map((h) => h.hurt_info.dmg_inc_id),
+            burst.battle_info.map((h) => h.hurt_info.dmg_inc_id),
+        )
+        assert(hits.every((h) => h.hurt_info.cur_hp === boss.hp_phases[0] - 47))
+        now++
+        f.call('BattleInfoReduce', report(boss, 1, 3), fresh)
+        assert.equal(f.state().combat.entities[boss.uuid].hp, after - 1)
+        assert(f.state().combat.resumeHits.length <= 32)
     } finally {
         store.close()
     }

@@ -86,6 +86,18 @@ test('ordinary hurt SP notifications do not feed report hundredths back into the
         const explicit = notify(report(15, enemy, hero, { hp_change: 0, tar_sp: 9400, delta_sp: -300 }), 15)
         assert.equal(explicit.tar_sp, 94, 'a supplied snapshot does not hide an explicit negative delta')
         assert.equal(explicit.delta_sp, undefined, 'the accepted delta is not subtracted a second time by the receiver')
+        // hp_change is optional in the current wire type. A numbered SP
+        // debit still represents one event and needs the same 10706 response.
+        const debit = () => notify(report(16, enemy, hero, { hp_change: undefined, delta_sp: -300 }), 16)
+        const hpBefore = savedHero().hp
+        const firstDebit = debit()
+        assert.equal(firstDebit.hp_change, undefined)
+        assert.equal(firstDebit.tar_sp, 91)
+        const retried = debit()
+        assert.equal(savedHero().hp, hpBefore)
+        assert.equal(savedHero().sp, 91)
+        assert.equal(retried.tar_sp, 91)
+        assert.equal(retried.delta_sp, undefined)
     } finally {
         f.store.close()
     }

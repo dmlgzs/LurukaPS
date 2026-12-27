@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { maxBattleReportRows } from './combat-state.js'
 
 const validIndex = (value) => Number.isInteger(value) && value > 0 && value <= 2147483647
 const sessionScopes = new WeakMap()
@@ -56,17 +57,19 @@ export function validateDamageReceipt(prior) {
 // Current DamageService.AddDamageData allocates one counter for the entire
 // client process. Keep all accepted ranges; the bounded recent payloads only
 // diagnose conflicts and must never become the duplicate-retention window.
-// Call after actor/activation admission, and only for an HP event being applied.
+// Call only after actor and activation admission for an applicable event.
 export function damageReceipt(previous, hurt) {
     return recordDamage(previous, hurt, false)
 }
 
-function recordDamage(previous, hurt, owned, battle, baseTime) {
+function recordDamage(previous, hurt, owned, draft, baseTime) {
     const index = hurt.dmg_inc_id ?? 0
     if (index === 0) return { duplicate: false, receipt: previous }
     ensure(validIndex(index), 'Invalid combat damage index')
     const prior = previous ?? { ranges: [], recent: {}, order: [] }
-    validateDamageReceipt(prior)
+    // A request owns its copy after the first successful insert. Its own
+    // subsequent inserts preserve the validated, sorted range invariant.
+    if (previous && !owned) validateDamageReceipt(prior)
     const fingerprint = JSON.stringify([
         hurt.from_id,
         hurt.tar_id,
@@ -82,11 +85,14 @@ function recordDamage(previous, hurt, owned, battle, baseTime) {
     // Only the same timestamped hit in this combat can cross that boundary.
     // Do not insert a late duplicate into the new client's index namespace.
     let stamp
-    if (battle && baseTime && baseTime !== '0') {
+    if (draft && baseTime && baseTime !== '0') {
         const digest = createHash('sha256').update(baseTime + ':' + index + ':' + fingerprint)
         if (hurt.shield_chg?.length) digest.update(JSON.stringify(hurt.shield_chg))
         stamp = digest.digest('base64')
-        if (battle.resumeHits?.includes(stamp)) return { duplicate: true, receipt: prior }
+        // Compare with the checkpoint as it stood before this report. A new
+        // row near the front must not evict a later retry in the same packet.
+        if (draft.lookup ? draft.lookup.has(stamp) : draft.previous?.includes(stamp))
+            return { duplicate: true, receipt: prior }
     }
     let lo = 0,
         hi = prior.ranges.length
@@ -115,11 +121,14 @@ function recordDamage(previous, hurt, owned, battle, baseTime) {
     order.push(index)
     if (order.length > 512) delete recent[order.shift()]
     if (stamp) {
-        // One bounded combat checkpoint, detached at most once per report.
-        // Committed with HP; no independent write or long-lived player cache.
-        if (!owned || !battle.resumeHits) battle.resumeHits = battle.resumeHits?.slice() ?? []
-        battle.resumeHits.push(stamp)
-        if (battle.resumeHits.length > resumeLimit) battle.resumeHits.shift()
+        // Keep 32 recent hits or one complete burst, whichever is larger.
+        // Only a large report grows the window. The next small one shrinks it.
+        const { battle } = draft
+        if (!draft.added) battle.resumeHits = draft.previous?.slice(1 - resumeLimit) ?? []
+        const hits = battle.resumeHits
+        if (hits.length >= resumeLimit && draft.added < resumeLimit) hits.shift()
+        hits.push(stamp)
+        draft.added++
     }
     return { duplicate: false, receipt: owned ? prior : { ranges, recent, order } }
 }
@@ -134,15 +143,37 @@ export function combatHurtIsDuplicate(c, hurt, baseTime) {
     const battle = c.state.combat,
         scope = combatSessionScope(c),
         saved = battle.hurt_receipts,
-        prior = saved?.scope === scope ? saved.receipt : undefined,
-        draft = drafts.get(c),
-        owned = draft?.battle === battle && draft.saved === saved && draft.receipt === prior,
-        result = recordDamage(prior, hurt, owned, battle, baseTime)
+        prior = saved?.scope === scope ? saved.receipt : undefined
+    let draft = drafts.get(c)
+    if (
+        !draft ||
+        draft.battle !== battle ||
+        draft.saved !== saved ||
+        draft.receipt !== prior ||
+        draft.baseTime !== baseTime ||
+        draft.added >= maxBattleReportRows
+    ) {
+        const previous = battle.resumeHits
+        draft = {
+            battle,
+            saved,
+            receipt: prior,
+            baseTime,
+            previous,
+            lookup: previous?.length > resumeLimit ? new Set(previous) : null,
+            owned: false,
+            added: 0,
+        }
+        drafts.set(c, draft)
+    }
+    const result = recordDamage(prior, hurt, draft.owned, draft, baseTime)
     if (result.duplicate) return true
     // Only a successful first insertion detaches the request's working copy.
     if (result.receipt !== prior) {
         battle.hurt_receipts = { scope, receipt: result.receipt }
-        drafts.set(c, { battle, saved: battle.hurt_receipts, receipt: result.receipt })
+        draft.saved = battle.hurt_receipts
+        draft.receipt = result.receipt
+        draft.owned = true
     }
     return false
 }
