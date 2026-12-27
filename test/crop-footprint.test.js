@@ -86,10 +86,28 @@ test('DNA tree reserves a table-sized footprint for one seed and sends all field
             () => f.call('FieldClose', { field_id: 101 }),
             (e) => e.code === ErrorCode.FieldCloseLimit,
         )
+        // Current DNA trees support watering. Only a suspended root should
+        // take the old FunctionClosed path.
+        const wet = f.call('FieldWater', { build_guid: 100 })
+        const fields = wet.find((p) => p.id === 6102).data.home_builds
+        const waterRoot = fields.find((b) => b.guid === 100).crop_info
+        assert.equal(waterRoot.main_build_guid, 100)
+        assert.deepEqual(waterRoot.follower_build_guids, [101, 102, 103])
+        // Watering updates the root alone. The planting snapshot owns the followers.
+        const planted = packets.find((p) => p.id === 6102).data.home_builds
+        for (const id of waterRoot.follower_build_guids)
+            assert.equal(planted.find((b) => b.guid === id).crop_info.main_build_guid, 100)
+        assert(f.state().home.dnaTrees.roots[100].ready > 1800000000)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.home.dnaTrees.roots[100].suspended = true
+        })
         assert.throws(
             () => f.call('FieldWater', { build_guid: 100 }),
             (e) => e.code === ErrorCode.FunctionClosed,
         )
+        f.store.transact(f.session.id, 0, (s) => {
+            delete s.home.dnaTrees.roots[100].suspended
+        })
         assert.throws(
             () => f.call('FieldReplant', { main_build: { guid: 100, locate: root.locate } }),
             (e) => e.code === ErrorCode.InvalidArgument,

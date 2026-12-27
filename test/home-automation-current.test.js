@@ -194,12 +194,18 @@ test('6118 confirms removal before the empty 6102 snapshot for a worker-sown fie
         [6102, 6115],
     )
     assert.equal(f.build(100).crop_info.seed_id, 1)
+    const crop = lastHome(plant).home_builds.find((b) => b.guid === 100).crop_info
+    assert.equal(crop.main_build_guid, 100)
+    assert.deepEqual(crop.follower_build_guids, [])
+    assert.equal(f.build(100).crop_info.main_build_guid, undefined)
     const frames = f.call('FieldUnplant', { u32: 100 })
     assert.deepEqual(
         frames.filter((p) => [6118, 6102].includes(p.id)).map((p) => p.id),
         [6118, 6102],
     )
-    assert(!lastHome(frames).home_builds.find((b) => b.guid === 100).crop_info.seed_id)
+    const empty = lastHome(frames).home_builds.find((b) => b.guid === 100).crop_info
+    assert(!empty.seed_id)
+    assert(!empty.main_build_guid)
     assert(!f.build(100).crop_info.seed_id)
     assert.throws(() => f.call('FieldUnplant', { u32: 100 }), { code: ErrorCode.HomeFieldNoCrop })
 })
@@ -255,6 +261,8 @@ test('a finished growth stage is published as the pre-harvest stage while the cr
         const shown = wire(f.tick())
         assert.equal(shown.state, 3)
         assert.equal(shown.state_finish_time, crop.state_finish_time + crop.pre_cost_time)
+        assert.equal(shown.main_build_guid, 100)
+        assert.equal(f.build(100).crop_info.main_build_guid, undefined)
         // Only the presentation changes; harvesting keeps its own clock.
         assert.equal(f.build(100).crop_info.state, 2)
         f.wait(crop.pre_cost_time)
@@ -289,6 +297,8 @@ test('first fruit growth publishes state 3 and keeps it on subsequent watering d
         const reset = wire(f.tick())
         assert.equal(reset.state, 3)
         assert.equal(reset.fruit_grow_water_num, 0)
+        assert.equal(reset.main_build_guid, 100)
+        assert.equal(f.build(100).crop_info.main_build_guid, undefined)
         assert.equal(reset.state_finish_time, original.ready)
         assert.deepEqual(f.state().home.cropOutcomes[100], original)
     } finally {

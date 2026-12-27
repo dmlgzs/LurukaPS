@@ -4192,7 +4192,7 @@ export class Game {
                     if (changed.length)
                         packets.push(
                             this.packet('CSProtoHomeSync', {
-                                home_builds: changed.map((build) => cropStagePresentation(state, build)),
+                                home_builds: changed.map((build) => cropStagePresentation(this.tables, state, build)),
                             }),
                         )
                 }
@@ -4201,7 +4201,7 @@ export class Game {
                     if (changed.length)
                         packets.push(
                             this.packet('CSProtoHomeSync', {
-                                home_builds: changed.map((build) => cropStagePresentation(state, build)),
+                                home_builds: changed.map((build) => cropStagePresentation(this.tables, state, build)),
                             }),
                         )
                 }
@@ -4539,7 +4539,12 @@ export class Game {
                 // A real maintenance producer can also grant home EXP. Reuse
                 // the level edge; do not add a per-frame root/build scan.
                 const starBuilds = durable ? refreshPendingFruitTreeStars(this.tables, state) : null
-                if (starBuilds) packets.push(this.packet('CSProtoHomeSync', { home_builds: starBuilds }))
+                if (starBuilds)
+                    packets.push(
+                        this.packet('CSProtoHomeSync', {
+                            home_builds: starBuilds.map((build) => cropStagePresentation(this.tables, state, build)),
+                        }),
+                    )
                 if (achievementReady)
                     notifyAchievements({
                         state,

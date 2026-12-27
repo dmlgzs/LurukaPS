@@ -258,19 +258,31 @@ function advanceCropStages(state, next, now, earlier) {
     next.grown = grown
     if (changed) state.homeRevision = (state.homeRevision ?? 0) + 1
 }
-export function cropStagePresentation(state, build) {
-    const crop = build.crop_info,
-        grown = state.home.automation?.grown
-    if (crop?.state !== 2 || grown?.[build.guid] !== crop.state_start_time) return build
-    return {
-        ...build,
-        crop_info: {
-            ...crop,
-            state: 3,
-            state_start_time: crop.state_finish_time,
-            state_finish_time: crop.state_finish_time + crop.pre_cost_time,
-        },
+export function cropStagePresentation(tables, state, build) {
+    const crop = build.crop_info
+    if (!crop?.seed_id) return build
+    // RefreshNxNFieldView hides a planted cell whose main GUID differs.
+    // A single field is its own root on 6102, including on tree updates.
+    const single =
+        !crop.main_build_guid &&
+        !crop.follower_build_guids?.length &&
+        tables.find('home_seeds', crop.seed_id)?.homeItemSize === '2|2'
+    const grown =
+        crop.state === 2 &&
+        state.home.automation?.grown?.[build.guid] === crop.state_start_time &&
+        crop.state_start_time !== undefined
+    if (!single && !grown) return build
+    const view = { ...crop }
+    if (single) {
+        view.main_build_guid = build.guid
+        view.follower_build_guids = []
     }
+    if (grown) {
+        view.state = 3
+        view.state_start_time = crop.state_finish_time
+        view.state_finish_time = crop.state_finish_time + crop.pre_cost_time
+    }
+    return { ...build, crop_info: view }
 }
 // LOCAL: advance the wire timestamp once, even after many offline periods.
 // Billing may settle fractional seconds of a period or be capped by farm catch-up.

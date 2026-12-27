@@ -105,7 +105,9 @@ export function homePayload(tables, state) {
     const technology = technologyPayload(tables, state),
         tree = homeTreePayload(tables, state),
         homeBuilds = [
-            ...h.builds.map((build) => cropStagePresentation(state, homeCollectionPresentation(tables, state, build))),
+            ...h.builds.map((build) =>
+                cropStagePresentation(tables, state, homeCollectionPresentation(tables, state, build)),
+            ),
             ...ranchPayloads(tables, state),
             ...worldCollectionPayloads(state),
         ]
