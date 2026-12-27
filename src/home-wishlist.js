@@ -143,7 +143,9 @@ export function validateWishlistSelections(tables, product, selects = [], resolv
             .filter(Boolean)
             .map(Number)
         const resolved = selections(groups, selects, resolve, (group) => defaultProductionMaterialId(tables, group))
-        productionMaterialRows(tables, product, resolved)
+        // Wishlist selection errors share one code so bootstrap can archive
+        // obsolete choices. Malformed definitions still fail as configuration errors.
+        productionMaterialRows(tables, product, resolved, ErrorCode.ProductSelectMaterialFail)
         return resolved
     }
     const cache = catalog(tables).foodSlots

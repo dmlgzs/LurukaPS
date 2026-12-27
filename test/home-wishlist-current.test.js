@@ -399,6 +399,41 @@ test('old duplicate products/missing current config are archived as complete gro
     }
 })
 
+test('5001 archives legacy wrong-count and wrong-group material choices without losing valid wishes or changing inventory', () => {
+    const original = [
+        { uid: 1, product_id: 1600023, count: 1, trace: true, selects: [15] },
+        { uid: 2, product_id: 160002, count: 1, trace: false, selects: [15] },
+        native(),
+    ]
+    const f = fixture('wish-old-slot-errors', (s) => {
+        s.home.wishlist = structuredClone(original)
+        s.home.nextWishUid = 3
+    })
+    try {
+        const consumer = new Consumer(f.protocol)
+        for (const wish of original) consumer.wishes.set(wish.uid, wish)
+        consumer.consume(f.login())
+        const archive = f.state().homeWishlistIdentity.archive
+        assert.deepEqual(archive.rows, original)
+        assert.deepEqual(
+            archive.reasons.map((r) => r.reason),
+            ['invalid-current-selections', 'invalid-current-selections'],
+        )
+        assert.deepEqual(archive.oldUids, [1, 2])
+        assert.deepEqual([...consumer.wishes.keys()], [productId])
+        const inventory = structuredClone(f.state().player.sbag_infos)
+        for (const wish of original.slice(0, 2))
+            assert.throws(() => f.call('AddHomeMaterialWishList', { ...wish, uid: wish.product_id }), {
+                code: ErrorCode.ProductSelectMaterialFail,
+            })
+        assert.deepEqual(f.state().player.sbag_infos, inventory)
+        consumer.consume(f.reconnect())
+        assert.deepEqual(f.state().homeWishlistIdentity.archive, archive)
+        assert.deepEqual(f.state().home.wishlist, [native()])
+    } finally {
+        f.store.close()
+    }
+})
 test('current valid wish stays byte-identical without archive; invalid legacy material choices quarantine without picking replacements', () => {
     const current = baseline('wish-already-current', (s) => {
         s.home.wishlist = [native()]

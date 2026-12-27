@@ -28,7 +28,7 @@ export function defaultProductionMaterialId(tables, group) {
     ensure(id, 'Production material group has no default', ErrorCode.GameConfig)
     return id
 }
-export function productionMaterialRows(tables, recipe, selected = []) {
+export function productionMaterialRows(tables, recipe, selected = [], selectionError) {
     const groups = String(recipe.materialSelect || '')
         .split('|')
         .filter(Boolean)
@@ -41,7 +41,7 @@ export function productionMaterialRows(tables, recipe, selected = []) {
     ensure(
         Array.isArray(selected) && selected.length === groups.length,
         'Production material choice count does not match recipe',
-        ErrorCode.ProductConfReqSizeNotMatch,
+        selectionError ?? ErrorCode.ProductConfReqSizeNotMatch,
     )
     const costs = parseRewards(recipe.material)
     const index = groups.length ? options(tables).index : null
@@ -56,7 +56,7 @@ export function productionMaterialRows(tables, recipe, selected = []) {
         ensure(
             row.materialGroupId === groups[position],
             'Production material choice is outside its configured group',
-            ErrorCode.ProductConfReqGroupNotMatch,
+            selectionError ?? ErrorCode.ProductConfReqGroupNotMatch,
         )
         const material = parseRewards(row.material)
         ensure(material.length === 1, 'Invalid production material option', ErrorCode.GameConfig)
