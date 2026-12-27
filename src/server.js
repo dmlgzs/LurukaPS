@@ -16,6 +16,7 @@ import { sourceRevision } from './build-info.js'
 import { AccountBans } from './account-bans.js'
 import { ManagedGiftCodes } from './managed-gift-codes.js'
 import { OpeningSettings } from './opening-settings.js'
+import { Maintenance, MAINTENANCE_STATE } from './maintenance.js'
 import { DelayedCrc } from './wire-crc.js'
 import { randomBytes } from 'node:crypto'
 import { ReplayWindow } from './replay.js'
@@ -140,6 +141,7 @@ export async function startServer(config, logger = console) {
     game.bans = new AccountBans(store.db)
     game.giftCodes.managed = new ManagedGiftCodes(store.db)
     game.openings = new OpeningSettings(store.db, tables)
+    game.maintenance = new Maintenance(store.db)
     if (config.warmUp) {
         await warmUp({ protocol, store, createGame, logger })
         collectStartupGarbage()
@@ -825,7 +827,9 @@ export async function startServer(config, logger = console) {
                             addr: config.publicHost,
                             port: gamePort,
                             bakGate: JSON.stringify([{ addr: config.publicHost, port: gamePort }]),
-                            state: discovery.serverState ?? 0,
+                            state: game.maintenance.active(game.clock())
+                                ? MAINTENANCE_STATE
+                                : (discovery.serverState ?? 0),
                             ...(discovery.serverHotTag === undefined ? {} : { hotTag: discovery.serverHotTag }),
                             version: '',
                             tag: config.serverTag,
@@ -932,6 +936,17 @@ export async function startServer(config, logger = console) {
         store.close()
         throw err
     }
+    // Also reaches a connection that is still entering the game.
+    function expelPlayer(id, packet) {
+        const socket = owners.get(id),
+            connection = socket && sessions.get(socket)
+        if (!connection || socket.destroyed || connection.session.expelled) return
+        try {
+            sendUpdates(socket, connection.session, connection.replay, [packet])
+        } finally {
+            expel(socket, connection.session)
+        }
+    }
     const sendUpdates = (socket, session, replay, packets, { invalidateReplay = true } = {}) => {
         game.trackArenaTick(session, 0, packets)
         if (packets.length && session.npcArenaTick && !session.npcArenaWakeMs) sessions.get(socket)?.wakeCombat()
@@ -979,16 +994,14 @@ export async function startServer(config, logger = console) {
                         : null
                 },
                 openingsChanged: () => void refreshOpenings(),
-                // Also reaches a connection that is still entering the game.
-                expel: (id, packet) => {
-                    const socket = owners.get(id),
-                        connection = socket && sessions.get(socket)
-                    if (!connection || socket.destroyed || connection.session.expelled) return
-                    try {
-                        sendUpdates(socket, connection.session, connection.replay, [packet])
-                    } finally {
-                        expel(socket, connection.session)
-                    }
+                expel: expelPlayer,
+                expelAll: (packet) => {
+                    for (const id of [...owners.keys()])
+                        try {
+                            expelPlayer(id, packet)
+                        } catch (error) {
+                            logger.warn(`Notice for ${id} omitted: ${error.message}`)
+                        }
                 },
                 deliver: (live, packets) => {
                     if (live.socket.destroyed || owners.get(live.session.id) !== live.socket) return false

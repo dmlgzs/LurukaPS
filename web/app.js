@@ -1340,9 +1340,11 @@ async function refresh() {
     state.refreshBusy = true
     try {
         const summary = await api('overview')
-        $('#service-status').textContent = summary.gmEnabled ? '服务运行中' : 'GM 已关闭'
+        const { maintenance } = summary
+        renderMaintenance(maintenance)
+        $('#service-status').textContent = maintenance ? '维护中' : summary.gmEnabled ? '服务运行中' : 'GM 已关闭'
         $('#service-status').title = `更新于 ${new Date().toLocaleTimeString('zh-CN')}`
-        $('#service-status').classList.toggle('warning', !summary.gmEnabled)
+        $('#service-status').classList.toggle('warning', !summary.gmEnabled || !!maintenance)
         const cards = [
             ['目标版本', summary.version || '未知', 'status-version'],
             ['在线玩家', summary.online, 'status-online'],
@@ -2240,6 +2242,56 @@ function renderBan(player) {
     $('#unban').hidden = !ban
     $('#kick').hidden = !player.online
 }
+function renderMaintenanceLength() {
+    const { duration, until } = $('#maintenance-form').elements,
+        custom = duration.value === 'custom'
+    $('#maintenance-until').hidden = !custom
+    until.required = custom
+    until.disabled = !custom
+    if (custom && !until.value) setLocalTime(until, Math.floor(Date.now() / 1000) + 3600)
+}
+function renderMaintenance(maintenance) {
+    $('#maintenance-card').classList.toggle('active', !!maintenance)
+    $('#maintenance-status').textContent = maintenance
+        ? `维护中，玩家无法登录。${maintenance.until ? `自动结束时间：${dateText(maintenance.until)}` : '需要手动结束。'}`
+        : '开始后所有玩家会立即下线，并暂停登录，直到维护结束。'
+    $('#maintenance-start').textContent = maintenance ? '修改结束时间' : '开始维护'
+    $('#maintenance-start').className = maintenance ? 'secondary' : 'danger'
+    $('#maintenance-end').hidden = !maintenance
+}
+async function previewMaintenance(enabled) {
+    const { duration, until } = $('#maintenance-form').elements
+    // The number of players online is shown as it is now.
+    const summary = await api('overview')
+    renderMaintenance(summary.maintenance)
+    if (!enabled && !summary.maintenance) throw new Error('维护已经结束。')
+    const end = { manual: () => ({}), custom: () => ({ until: readLocalTime(until) }) }[duration.value]?.() ?? {
+        minutes: Number(duration.value),
+    }
+    if (enabled && end.until !== undefined && !(end.until > Date.now() / 1000))
+        throw new Error('结束时间必须晚于现在。')
+    const starting = enabled && !summary.maintenance
+    state.draft = {
+        path: 'maintenance',
+        maintenance: enabled ? { enabled, ...end } : { enabled },
+        requestId: requestId(),
+    }
+    previewRows([
+        ['操作', enabled ? (starting ? '开始维护' : '修改维护结束时间') : '结束维护'],
+        ...(enabled ? [['自动结束', end.until ? dateText(end.until) : duration.selectedOptions[0].textContent]] : []),
+        ...(starting
+            ? [['提醒', `${summary.online} 位在线玩家会立即下线，进行中的战斗和副本会中断；其他进度会保存`, 'warning']]
+            : []),
+        [
+            '生效方式',
+            enabled
+                ? '玩家登录时会看到“服务器正在维护中”；重启服务端后维护仍然有效，GM 面板不受影响'
+                : '立即生效，玩家可以重新登录',
+        ],
+    ])
+    openSimplePreview(starting)
+    if (starting) $('#risk-label').textContent = '确认让所有玩家下线并暂停登录'
+}
 function previewKick() {
     const { id, name } = state.player
     state.draft = { path: 'kick', playerId: id, requestId: requestId() }
@@ -2577,6 +2629,7 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest,
             giftSaved = state.draft.path === 'gift-code',
+            maintained = state.draft.path === 'maintenance',
             openingSaved = state.draft.path === 'opening' && `${state.draft.kind}:${state.draft.id}`,
             giftEdited = !!state.draft.giftCode
         const result = await api(
@@ -2588,7 +2641,7 @@ async function execute(event) {
             state.draft,
         )
         await closePreviewDialog()
-        if (mail === 'mail-all' || giftSaved || openingSaved)
+        if (mail === 'mail-all' || giftSaved || openingSaved || maintained)
             notice(`${result.repeated ? '已查询到原请求结果\n' : ''}${result.message}`, result.failed > 0)
         else
             notice(
@@ -2652,6 +2705,9 @@ const recordLabels = {
     ban: '封禁账号',
     unban: '解除封禁',
     kick: '踢下线',
+    'maintenance-start': '开始维护',
+    'maintenance-edit': '修改维护结束时间',
+    'maintenance-end': '结束维护',
     mail: '发送自定义邮件',
     'mail-all': '发送全员邮件',
     'gift-code-add': '新增兑换码',
@@ -3053,6 +3109,13 @@ $('#ban-form').addEventListener('submit', (event) => {
     previewBan({ banned: true, ...end, reason: reason.value.trim() }).catch(showError)
 })
 $('#kick').addEventListener('click', previewKick)
+$('#maintenance-form').elements.duration.addEventListener('change', renderMaintenanceLength)
+$('#maintenance-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    previewMaintenance(true).catch(showError)
+})
+$('#maintenance-end').addEventListener('click', () => previewMaintenance(false).catch(showError))
+renderMaintenanceLength()
 $('#unban').addEventListener('click', () => previewBan({ banned: false }).catch(showError))
 $('#command-query').addEventListener('input', renderCommandList)
 $('#command-form').addEventListener('submit', (event) => {

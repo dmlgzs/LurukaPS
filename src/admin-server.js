@@ -317,6 +317,11 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(200, await write(() => gm.saveOpening(body)))
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/maintenance') {
+                const body = await jsonBody(req)
+                json(200, await write(() => gm.setMaintenance(body)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/kick') {
                 const body = await jsonBody(req)
                 json(200, await write(() => gm.kick(body)))

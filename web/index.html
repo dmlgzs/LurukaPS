@@ -188,6 +188,31 @@
                                 <div id="overview-players" class="player-list"></div>
                             </article>
                         </div>
+                        <article id="maintenance-card" class="card maintenance-card">
+                            <div class="maintenance-copy">
+                                <h2>维护模式</h2>
+                                <p id="maintenance-status" class="muted"></p>
+                            </div>
+                            <form id="maintenance-form">
+                                <label
+                                    ><span>自动结束</span
+                                    ><select name="duration">
+                                        <option value="30">30 分钟后</option>
+                                        <option value="60" selected>1 小时后</option>
+                                        <option value="120">2 小时后</option>
+                                        <option value="240">4 小时后</option>
+                                        <option value="480">8 小时后</option>
+                                        <option value="custom">指定时间</option>
+                                        <option value="manual">不自动结束</option>
+                                    </select></label
+                                >
+                                <label id="maintenance-until" hidden
+                                    ><span>结束时间</span><input name="until" type="datetime-local" step="1"
+                                /></label>
+                                <button id="maintenance-start" class="danger">开始维护</button>
+                                <button id="maintenance-end" class="primary" type="button" hidden>结束维护</button>
+                            </form>
+                        </article>
                     </section>
                     <section id="panel-players" class="panel" hidden>
                         <div class="split split-players">

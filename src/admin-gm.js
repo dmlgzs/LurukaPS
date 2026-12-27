@@ -9,6 +9,7 @@ import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
 import { adminDuelHand, adminTeleportRows } from './admin-points.js'
 import { banNotice, kickNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
+import { maintenanceNotice } from './maintenance.js'
 import { openingKinds, openingList, parseOpening } from './admin-openings.js'
 import { giftCodeLevelLimit, giftCodeView, parseGiftCode } from './admin-gift-codes.js'
 
@@ -45,6 +46,7 @@ export const adminCommands = [
 }))
 
 const MAX_BAN_HOURS = 87600
+const MAX_MAINTENANCE_MINUTES = 43200
 // Shown to the player by the client's own prompt.
 const KICK_REASON = '管理员已将您移出游戏，您可以重新登录'
 // Last second a JavaScript Date can represent.
@@ -73,7 +75,7 @@ export function parseAdminCommand(command, args) {
 
 export class AdminGM {
     constructor({ logger = console, ...dependencies }) {
-        // game, store, protocol, runtime, connection, deliver, expel, openingsChanged and gmEnabled.
+        // game, store, protocol, runtime, connection, deliver, expel, expelAll, openingsChanged and gmEnabled.
         Object.assign(this, dependencies, { logger })
         const { store, gmEnabled } = dependencies
         this.runner = createGMRunner({ enabled: gmEnabled })
@@ -136,6 +138,7 @@ export class AdminGM {
             players: ids.length,
             online: ids.filter(({ account_id }) => this.online(account_id)).length,
             gmEnabled: this.gmEnabled,
+            maintenance: this.game.maintenance?.active(this.game.clock()) ?? null,
         }
     }
     resourceMetadata() {
@@ -665,6 +668,67 @@ export class AdminGM {
             } catch (error) {
                 this.logger.warn('Ban notice omitted: ' + error.message)
             }
+        return body
+    }
+    // Maintenance ends after `minutes`, at `until`, or with neither only by hand.
+    setMaintenance({ requestId, maintenance: input }) {
+        if (
+            typeof requestId !== 'string' ||
+            !/^[a-zA-Z0-9-]{16,80}$/.test(requestId) ||
+            typeof input?.enabled !== 'boolean'
+        )
+            throw new AdminError(400, '维护状态或请求 ID 无效')
+        const { enabled, minutes, until } = input
+        if (minutes !== undefined && until !== undefined) throw new AdminError(400, '维护时长和结束时间只能填写一个')
+        if (
+            minutes !== undefined &&
+            (!Number.isSafeInteger(minutes) || minutes < 1 || minutes > MAX_MAINTENANCE_MINUTES)
+        )
+            throw new AdminError(400, `维护时长须为 1 至 ${MAX_MAINTENANCE_MINUTES} 分钟的整数`)
+        if (until !== undefined && (!Number.isSafeInteger(until) || until > MAX_DATE))
+            throw new AdminError(400, '结束时间无效')
+        const fingerprint = JSON.stringify(['maintenance', enabled, minutes ?? null, until ?? null])
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+        const { maintenance } = this.game,
+            now = this.game.clock(),
+            current = maintenance.active(now)
+        if (!enabled && !current) throw new AdminError(409, '当前没有在维护')
+        if (until <= now) throw new AdminError(400, '结束时间必须晚于现在')
+        const row = enabled
+            ? { until: until ?? (minutes ? now + minutes * 60 : 0), startedAt: current?.startedAt ?? now }
+            : null
+        const end = row?.until ? `自动结束时间：${new Date(row.until * 1000).toLocaleString('zh-CN')}` : '需要手动结束'
+        const body = {
+            requestId,
+            playerId: 0,
+            mode: 'server',
+            persisted: true,
+            sync: 'done',
+            message: !enabled
+                ? '维护已结束，玩家可以重新登录'
+                : current
+                  ? `维护结束方式已修改，${end}`
+                  : `维护已开始，${this.overview().online} 位在线玩家已下线，${end}`,
+        }
+        maintenance.save(row, () =>
+            this.insert.run(
+                requestId,
+                fingerprint,
+                0,
+                'server',
+                enabled ? (current ? 'maintenance-edit' : 'maintenance-start') : 'maintenance-end',
+                JSON.stringify(row ? [String(row.until)] : []),
+                Date.now(),
+                200,
+                JSON.stringify(body),
+            ),
+        )
+        if (enabled) this.expelAll(maintenanceNotice(this.game))
         return body
     }
     kick({ playerId, requestId }) {

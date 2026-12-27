@@ -1378,6 +1378,37 @@ main:focus {
     margin-top: 0.4rem;
 }
 
+/* Maintenance */
+.maintenance-card {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 1.6rem;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 1.4rem;
+}
+.maintenance-card.active {
+    border-color: #e9b9c5;
+    background: #fff7f9;
+}
+.maintenance-copy {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+.maintenance-copy h2 {
+    margin-bottom: 0.3rem;
+}
+#maintenance-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+    align-items: flex-end;
+}
+#maintenance-form label:not([hidden]) {
+    display: grid;
+    gap: 0.35rem;
+}
+
 /* Openings */
 .opening-fields {
     display: grid;

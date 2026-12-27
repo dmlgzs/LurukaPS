@@ -259,6 +259,7 @@ import {
 } from './daily-active.js'
 import { announcementSnapshot } from './announcements.js'
 import { banNotice } from './account-bans.js'
+import { maintenanceNotice } from './maintenance.js'
 import { prepareSyncPackets, optimizeSyncPackets, finishPreparedSync } from './sync-delta.js'
 import { SyncPlan } from './sync-plan.js'
 import { registerRepeatEvent } from './handlers/repeat-event.js'
@@ -1655,6 +1656,13 @@ export class Game {
             }
             ensure(!session.entered, 'Already entered game')
             ensure(!session.openId || session.openId === r.open_id, 'Account switch requires reconnect')
+            // KCP clients retry a refused Login1001 on their other lines, so
+            // maintenance and bans are only answered where the client can show them.
+            const refusable = e.name !== 'CSProtoLogin'
+            if (refusable && this.maintenance?.active(now))
+                throw Object.assign(new GameError('Server is under maintenance', ErrorCode.KickByGM), {
+                    notice: maintenanceNotice(this),
+                })
             const a = this.store.login(
                 r.open_id,
                 (id, openId) => {
@@ -1664,9 +1672,7 @@ export class Game {
                 },
                 { identityOnly: true },
             )
-            // KCP clients retry a refused Login1001 on their other lines, so a
-            // ban is only answered where the client can show it.
-            const ban = e.name === 'CSProtoLogin' ? null : this.bans?.active(a.id, now)
+            const ban = refusable ? this.bans?.active(a.id, now) : null
             if (ban)
                 throw Object.assign(new GameError('Account is banned', ErrorCode.Ban), {
                     notice: banNotice(this, a.id, ban),
