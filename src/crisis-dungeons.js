@@ -1,5 +1,6 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { chestsFor } from './stamina-chest-rules.js'
+import { dropRowsFor } from './world-objects.js'
 import { soloDungeonHistory, soloTimeFields } from './solo-dungeon-history.js'
 import { campaignElapsedMillis } from './solo-campaign-time.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
@@ -231,12 +232,16 @@ function validateClaim(row, run, boxId) {
 // granting: the combat result fork only needs a private player attribute branch.
 export function crisisChallengeRewards(tables, config, mask, shares = 1) {
     ensure(uint(mask) && mask <= 7 && positive(shares), 'Invalid crisis challenge reward mask', ErrorCode.GameConfig)
-    const output = []
+    if (!mask) return []
+    const output = [],
+        source = tables.get('drop')
     for (let index = 0; index < 3; index++) {
         if (!((mask >>> index) & 1)) continue
-        const rows = tables.get('drop').filter((row) => row.dropId === config.challenges[index])
+        const dropId = config.challenges[index]
+        const rows = dropRowsFor(source, dropId)
         ensure(
             rows.length === 1 &&
+                rows[0].dropId === dropId &&
                 rows[0].dropGroupId === 1 &&
                 rows[0].type === 10 &&
                 rows[0].itemId === 413 &&

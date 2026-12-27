@@ -11,8 +11,10 @@ export function dropRowsFor(rows, id) {
     if (!index || index.length !== rows.length) {
         index = { length: rows.length, groups: new Map() }
         for (const row of rows) {
-            if (!index.groups.has(row.dropId)) index.groups.set(row.dropId, [])
-            index.groups.get(row.dropId).push(row)
+            const key = row.dropId
+            const group = index.groups.get(key)
+            if (group) group.push(row)
+            else index.groups.set(key, [row])
         }
         dropIndexes.set(rows, index)
     }
