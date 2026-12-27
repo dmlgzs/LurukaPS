@@ -448,6 +448,9 @@ export function rememberMap(c, destination) {
     if (w.map_id === destination) return
     c.rebornDoors?.depart(c, destination)
     invalidateMedicineContext(c.state, 'world-departure', c.now)
+    // photoManager.photoSwitchScene saves the entrance only on the first
+    // backdrop. Cycling through backgrounds must not evict that position.
+    if (isPhotoScene(c, destination) && isPhotoScene(c, w.map_id)) return
     const history = (c.state.worldHistory ??= [])
     // Dorm visits own their home return_position; they are not exploration
     // return destinations, even when a generic home/GM transfer leaves them.
@@ -456,16 +459,23 @@ export function rememberMap(c, destination) {
     if (history.length > 8) history.shift()
 }
 
-// The home adapter creates its own display formation. Keep the real party's
-// vitals and live cooldowns, but never reuse the outgoing encounter.
-export function changeHomeScene(c, position, request) {
-    const before = { ...c, push: c.pushBefore }
-    const party = snapshotDungeonParty(before)
+function isPhotoScene(c, map) {
+    return c.tables.find('world_city', map)?.type === 20
+}
+
+// Home uses a default formation and photo skips the normal formation refresh.
+// Keep party vitals and live cooldowns, never the outgoing encounter.
+function changeDisplayScene(c, position, request) {
+    const party = snapshotDungeonParty(c)
     delete c.state.combat
     Object.assign(c.state.world, position)
-    worldSync(before, request)
-    restoreDungeonParty(before, party)
-    syncBattle(before)
+    worldSync(c, request)
+    restoreDungeonParty(c, party)
+    syncBattle(c)
+}
+
+export function changeHomeScene(c, position, request) {
+    changeDisplayScene({ ...c, push: c.pushBefore }, position, request)
 }
 
 // Type 29 uses the permanent roster. Its combat runtime is disposable, but
@@ -500,10 +510,7 @@ export function registerWorld(on) {
             changeCultPresentationMap({ ...c, push: c.pushBefore }, previous)
             return {}
         }
-        Object.assign(c.state.world, previous)
-        delete c.state.combat
-        worldSync({ ...c, push: c.pushBefore })
-        syncBattle({ ...c, push: c.pushBefore })
+        changeDisplayScene({ ...c, push: c.pushBefore }, previous)
         // The cultivation run stays resumable. Actual trial exit (type27)
         // requires its own instance settlement, not this presentation return.
         return {}
@@ -557,6 +564,10 @@ export function registerWorld(on) {
             ensure(p && (!r.map_id || p.cityId === r.map_id), 'Invalid map/point')
             const mapChanged = w.map_id !== p.cityId
             rememberMap(c, p.cityId)
+            if (mapChanged && !taskPoint && isPhotoScene(c, p.cityId)) {
+                changeDisplayScene(c, c.tables.position(p), r)
+                return {}
+            }
             Object.assign(w, c.tables.position(p))
             if (mapChanged) delete c.state.combat
             if (taskPoint && preserveCampaignTaskTransfer(c.tables, c.state, r, taskPoint)) {
@@ -735,7 +746,11 @@ export function registerWorld(on) {
         return {}
     })
     on('WorldMapReturnLast', (c) => {
-        const previous = c.state.worldHistory?.pop()
+        const photo = isPhotoScene(c, c.state.world.map_id)
+        const history = c.state.worldHistory
+        let previous = history?.pop()
+        // Older visits recorded every backdrop, including other photo rooms.
+        while (photo && previous && isPhotoScene(c, previous.map_id)) previous = history.pop()
         const fallback = previous ? null : c.tables.find('world_borthpos', 10045)
         ensure(previous || fallback, 'No return destination')
         const target = previous ?? c.tables.position(fallback)
@@ -743,9 +758,12 @@ export function registerWorld(on) {
             c.tables.get('world_borthpos').some((p) => p.cityId === target.map_id),
             'Return map unavailable',
         )
-        Object.assign(c.state.world, target)
-        worldSync(c)
-        syncBattle(c)
+        if (photo) changeDisplayScene(c, target)
+        else {
+            Object.assign(c.state.world, target)
+            worldSync(c)
+            syncBattle(c)
+        }
         return {}
     })
     on(
