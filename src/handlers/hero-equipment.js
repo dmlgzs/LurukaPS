@@ -502,6 +502,10 @@ export function registerHeroEquipment(on) {
         )
         const cap = Math.min(limit.cap, levels.at(-1).lv)
         ensure(target.lv < cap, 'Soul essence level cap reached', ErrorCode.SoulEssenceNoConfig)
+        const prior = current.exp_all + target.exp
+        const maximum = levels[cap - 1].exp_all
+        ensure(Number.isSafeInteger(prior), 'Invalid soul experience balance', ErrorCode.GameConfig)
+        ensure(prior < maximum, 'Soul essence experience cap reached', ErrorCode.SoulEssenceMaxExp)
         const setting = (name) => {
             const value = c.tables.get('game').find((row) => row.title === name)?.value
             ensure(
@@ -573,17 +577,19 @@ export function registerHeroEquipment(on) {
             used.add(guid)
         }
         ensure(Number.isSafeInteger(added) && added > 0 && Number.isSafeInteger(gold), 'Invalid soul experience total')
+        // getLevelUpSelectItemExp caps only the credited XP. The confirmed
+        // material selection and its full gold price still apply.
+        const total = prior + Math.min(added, maximum - prior)
+        let next = current
+        while (next.lv < cap && levels[next.lv].exp_all <= total) next = levels[next.lv]
         spend(c.state, bag, gold, c.now)
         if (used.size) {
             retainSoulessenceAcquisitions(c.state)
             c.state.player.soulessence_infos.soulessences = all.filter((x) => !used.has(x.guid))
         }
         const previousLevel = target.lv
-        const total = current.exp_all + target.exp + added
-        const next = levels.filter((x) => x.lv <= cap && x.exp_all <= total).at(-1)
         if (next.lv > target.lv) recordActiveProgress(c.tables, c.state, 15001, 1, c.now)
         target.lv = next.lv
-        // Retain excess XP at the rank cap instead of silently discarding paid materials.
         target.exp = total - next.exp_all
         ensure(Number.isSafeInteger(target.exp) && target.exp <= 0xffffffff, 'Soul experience overflow')
         recordLevelUpSuccess(c.state, 'soul', target, previousLevel, next.lv)

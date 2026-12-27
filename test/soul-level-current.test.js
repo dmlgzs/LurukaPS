@@ -168,6 +168,37 @@ test('6047 accepts 101 blue instance GUIDs in one displayed slot and rejects an 
         f.close()
     }
 })
+test('6047 applies only the remaining band XP and does not carry excess over the next player unlock', () => {
+    const f = fixture()
+    try {
+        const guid = prepare(f, 19)
+        f.edit((s) => {
+            const target = s.player.soulessence_infos.soulessences.find((r) => r.guid === guid)
+            target.lv = 29
+            target.exp = curve.find((r) => r.lv === 29).exp - 1
+        })
+        const use = () => f.call('ComposeSoulEssence', { guid, cost_items: [{ id: material, num: 1 }] })
+        const before = f.state().player.basic_info.gold
+        const first = use()
+        const updated = first
+            .filter((p) => p.id === 5008)
+            .flatMap((p) => protocol.decode('cs.PlayerData', p.payload).soulessence_infos?.soulessences ?? [])
+            .find((item) => item.guid === guid)
+        assert.deepEqual([updated.lv, updated.exp], [30, 0])
+        assert.equal(f.state().player.basic_info.gold, before - goldCost / quantity)
+        assert.equal(soul(f, guid).exp, 0)
+        assert.throws(use, { code: ErrorCode.SoulEssenceNoConfig })
+        f.edit((s) => {
+            s.player.basic_info.lv = 20
+        })
+        use()
+        assert.equal(soul(f, guid).exp, experience)
+        assert.equal(soul(f, guid).lv, 30)
+    } finally {
+        f.close()
+    }
+})
+
 test('actual6047 client material vector advances beyond old30 cap and charges exact material/XP gold only', () => {
     const f = fixture()
     try {
