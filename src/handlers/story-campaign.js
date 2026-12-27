@@ -563,6 +563,9 @@ export function restartStoryCampaign(c, start) {
         'Single campaign instance counter is damaged or exhausted',
         ErrorCode.GameConfig,
     )
+    // PrepareWorld can remove a later room's forced trial group and expose
+    // the suspended permanent roster. Heal only the party that actually failed.
+    restoreDungeonRestartHeroes(c)
     const prior = structuredClone(old),
         exterior = structuredClone(storyCampaignReturnWorld(c.tables, c.state, old)),
         previousMapId = c.state.world.map_id,
@@ -604,9 +607,6 @@ export function restartStoryCampaign(c, start) {
         to_instance_id: fresh.instance_id,
         prior,
     }
-    // Uses the explicit local current-table retry HP policy. PrepareWorld has
-    // already reconciled any expired trial formation before publishing actors.
-    restoreDungeonRestartHeroes(context)
     publish()
     return {}
 }

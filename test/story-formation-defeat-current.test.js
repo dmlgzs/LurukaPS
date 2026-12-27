@@ -55,6 +55,41 @@ test('9501 can retry a loaded teaching wipe without a client 9507 or a false cle
     assert.equal(f.state().storyCampaign.instance_id, fresh.instance_id)
 })
 
+test('9501 from a later forced room must not heal a suspended permanent hero', (t) => {
+    const f = currentTeachingFsmFixture(202)
+    t.after(() => f.store.close())
+    const permanent = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail).guid
+    const vital = () => f.state().player.heros_info.battle_infos.find((v) => v.hero_id === permanent)
+    f.edit((s) => {
+        // Start at the first room's completed checkpoint, with an injured
+        // permanent hero outside the forced course roster.
+        s.storyCampaign.completed_scenes = [611]
+        const v = s.player.heros_info.battle_infos.find((v) => v.hero_id === permanent)
+        Object.assign(v, { hp: 11, sp: 13, alive_state: 0 })
+    })
+    f.call('EnterDungeonScene', { scene_id: 612 })
+    f.call('TrialGroupChange', { open: true, trial_id: 612 })
+    f.call('MultiCampaignPlayerLoaded')
+    const actor = f.trialActor(108002)
+    f.advanceMs(1000)
+    damage(f, actor.guid, 50)
+    assert.equal(f.state().storyCampaign.status, 4)
+    assert.equal(vital().hp, 11)
+    f.call('CampaignRestart')
+    assert.equal(f.state().world.map_id, 611)
+    assert.deepEqual([vital().hp, vital().sp], [11, 13])
+    f.call('TrialGroupChange', { open: true, trial_id: 611 })
+    f.call('MultiCampaignPlayerLoaded')
+    const fresh = f.state()
+    assert(
+        currentMapFormation(fresh).heroes.every((h) =>
+            fresh.player.heros_info.battle_infos.some((v) => v.hero_id === h.guid && v.alive_state === 0 && v.hp > 0),
+        ),
+    )
+    f.call('CampaignQuit')
+    assert.deepEqual([vital().hp, vital().sp], [11, 13])
+})
+
 test('loaded task dungeon wipe survives login, ignores late results and retries the current parent once', (t) => {
     const f = petModelFixture('task-wipe-retry')
     t.after(() => f.store.close())
