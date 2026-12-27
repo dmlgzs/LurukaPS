@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldView } from './world-object-draft.js'
 import { enemyDefinition } from './enemy-state.js'
+import { worldEnemyBand } from './enemy-level-lookups.js'
 import { combatEnemyRoot, combatEntityView } from './combat-enemy-lifecycle.js'
 import { captureSpawnScope, currentCaptureResult, sameCaptureSpawnScope } from './pet-capture-scope.js'
 import { grantWorldEnemyLoot } from './reborn-door-rewards.js'
@@ -84,15 +85,12 @@ function worldRewards(c, value, progress) {
     const { actor, catalog, activation } = value
     const receipt = grantWorldEnemyLoot(c, actor.uuid, actor, activation.generation)
     const type = c.tables.find('enemy', actor.config_id)?.enemyType
-    const rows = c.tables
-        .get('world_difficulty_drop')
-        .filter((row) => row.monsterType === type && row.lowLevel <= actor.level && actor.level <= row.topLevel)
-    ensure(rows.length <= 1, 'Overlapping world enemy reward bands', ErrorCode.GameConfig)
+    const band = worldEnemyBand(c.tables, type, actor.level)
     const bonus = []
     const amount = petFavorConstant(c.tables, 'BATTLE_DROP_PET_FAVORABILITY')
     if (amount) bonus.push({ itemtype: 10, itemid: 5, itemnum: amount })
-    if (rows.length) {
-        const drops = catalog.drops(rows[0].drop, c.randomInt)
+    if (band) {
+        const drops = catalog.drops(band.drop, c.randomInt)
         const wallet = []
         for (const item of drops) {
             ensure(
@@ -104,7 +102,7 @@ function worldRewards(c, value, progress) {
             bonus.push(item)
         }
         if (wallet.length) grantRewards(c.tables, c.state, wallet)
-        receipt.difficultyDrop = rows[0].drop
+        receipt.difficultyDrop = band.drop
     }
     for (const item of bonus) {
         const key = item.itemtype === 10 && personal.get(item.itemid)
