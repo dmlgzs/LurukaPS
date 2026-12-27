@@ -5,6 +5,38 @@ import { recordActiveProgress } from '../src/daily-active.js'
 import { battlePassTaskSnapshot, claimBattlePassTask, notifyBattlePassTasks } from '../src/battle-pass-tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('5200 and 18000 agree on the survey window and online rollover removes its task', () => {
+    let now = Date.parse('2026-12-16T19:59:58Z') / 1000
+    const f = achievementFixture('pass-survey-switch', ':memory:', { now: () => now })
+    const read = (packets, id) =>
+        packets.filter((p) => p.id === id).map((p) => f.protocol.decode(f.protocol.byId.get(id).rsp, p.payload))
+    try {
+        const times = read(f.entryPackets, 5200)[0].data_list
+        const survey = times.find((r) => r.time_id === 100014)
+        assert.deepEqual(survey, { time_id: 100014, start_time: '1796241600', end_time: '1797451199' })
+        const initial = read(f.entryPackets, 18000)[0].info.forever_task
+        assert.equal(initial.find((r) => r.task_id === 1001310).end_time, survey.end_time)
+        assert.equal(initial.find((r) => r.task_id === 1001301).end_time, '0')
+        assert(!initial.some((r) => r.task_id === 1001308))
+        now += 2
+        const packets = f.game.tick(f.session.id, f.session)
+        const full = read(packets, 18000)
+        assert.equal(full.length, 1)
+        const current = full[0].info.forever_task
+        assert(!current.some((r) => r.task_id === 1001310))
+        assert.equal(current.find((r) => r.task_id === 1001308).end_time, '1799092799')
+        assert(current.some((r) => r.task_id === 1001309))
+        assert.deepEqual(current, battlePassTaskSnapshot(f.tables, structuredClone(f.state()), now).forever_task)
+        assert(!f.game.tick(f.session.id, f.session).some((p) => p.id === 18000 || p.id === 18006))
+        assert.throws(
+            () => f.call('BattlePassGetTaskReward', { task_id: 1001310 }),
+            (e) => e.code === ErrorCode.BattlePassTaskNotFound,
+        )
+    } finally {
+        f.store.close()
+    }
+})
+
 test('18002 and 18006 count distinct current endings in the matching event book', () => {
     const now = Date.parse('2026-12-20T00:00:00Z') / 1000
     const f = achievementFixture('pass-task-endings', ':memory:', { now })

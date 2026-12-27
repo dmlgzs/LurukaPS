@@ -288,11 +288,12 @@ function value(tables, state, row, taskPeriod, now) {
 export function battlePassTaskSnapshot(tables, state, now, prepared = prepareBattlePass(tables, state, now)) {
     if (!prepared) return { day_task: [], week_task: [], forever_task: [], weekEnd: 0 }
     const p = periods(tables, state, prepared, now),
-        out = { day_task: [], week_task: [], forever_task: [], weekEnd: p.weekEnd }
+        out = { day_task: [], week_task: [], forever_task: [], weekEnd: p.weekEnd, timedTasks: '' }
     for (const row of seasonTasks(p.model, prepared.season)) {
         if (row.showRules && !showReady(tables, row, state, now)) continue
         const shown = row.showTime ? DateTime(row.showTime) : 0
         if (shown > now) continue
+        if (row.showRules?.some(([kind]) => kind === 16075)) out.timedTasks += row.id + ','
         const t = period(p.tasks, row.type),
             end = row.endTime
                 ? DateTime(row.endTime)
@@ -307,7 +308,8 @@ export function battlePassTaskSnapshot(tables, state, now, prepared = prepareBat
             task_id: row.id,
             curr_count: count,
             state: status,
-            end_time: String(end),
+            // Tasks without an individual deadline use the season header.
+            end_time: row.type === 3 && !row.endTime ? '0' : String(end),
         })
     }
     return out
@@ -383,9 +385,10 @@ function taskSignature(prepared, data) {
 }
 function pushTaskSnapshot(c, prepared, data, signature) {
     prepared.ledger.taskSignature = signature
-    // Only 18000 updates the countdowns in BattlePassStore. The counters may
-    // already have rolled over by the time an explicit claim reaches here.
+    // Only 18000 rebuilds the visible task list and both countdowns.
+    // Omitting a hidden task in an 18006 batch leaves its old entry intact.
     if (
+        prepared.ledger.publishedTimedTasks !== data.timedTasks ||
         prepared.ledger.publishedWeekEnd !== data.weekEnd ||
         prepared.ledger.publishedSeasonEnd !== prepared.season.effectiveEnd
     ) {

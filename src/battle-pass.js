@@ -123,6 +123,7 @@ export function battlePassSnapshot(tables, state, now) {
 }
 export function fullBattlePassSnapshot(prepared, tasks) {
     if (prepared) {
+        prepared.ledger.publishedTimedTasks = tasks.timedTasks
         prepared.ledger.publishedWeekEnd = tasks.weekEnd
         prepared.ledger.publishedSeasonEnd = prepared.season.effectiveEnd
     }

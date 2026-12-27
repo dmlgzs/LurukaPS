@@ -4,6 +4,13 @@
     "humanApproved": true,
     "strategy": "existing-offline-missing-time-policy",
     "approvedMissingTimeIds": [100013],
+    "observedTaskWindows": [
+        {
+            "timeId": 100014,
+            "taskId": 1001310,
+            "source": "20261208000725 5200 line 78 and 18000 line 35 match battle_pass_task.showTime and endTime"
+        }
+    ],
     "source": "User approved retaining time ID100013 and using activity-policy.missingTimeEndTime",
     "todo": "Official calendar for missing time IDs is unavailable; unknown unapproved IDs remain closed"
 }

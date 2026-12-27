@@ -79,6 +79,17 @@ export function conditionTimeWindow(tables, id, now) {
         const rows = new Map()
         for (const row of [...shopTimeDefinitions(tables), ...mallCommonTimeDefinitions(tables)])
             mergeCommonTime(rows, row)
+        // Only use a verified task calendar when the original gate still
+        // references it. The parent activity may use a different time ID.
+        for (const { timeId, taskId } of policy.observedTaskWindows ?? []) {
+            if (rows.has(timeId)) continue
+            const task = tables.find('battle_pass_task', taskId)
+            if (task?.showCondition !== `16075#${timeId}` || !task.showTime || !task.endTime) continue
+            const start = configTime(task.showTime),
+                end = configTime(task.endTime)
+            ensure(start < end, 'Invalid battle pass task interval', ErrorCode.BattlePassConfInvalid)
+            mergeCommonTime(rows, { time_id: timeId, start_time: start, end_time: end })
+        }
         otherIntervals.set(tables, rows)
     }
     if (otherIntervals.get(tables).has(id)) return otherIntervals.get(tables).get(id)
