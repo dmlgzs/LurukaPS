@@ -25,6 +25,35 @@ function finishAt(f, elapsedMs) {
     }
 }
 
+test('10740 keeps the fastest 1003 victory while 11806 reports the current elapsed time', () => {
+    const f = npcArenaFixture('duel-best-time-current', 1003)
+    try {
+        enter(f)
+        const first = finishAt(f, 98000)
+        assert.equal(first.record.success_time, '98')
+        assert(first.result.is_first)
+        // Consecutive official wins in 20261212003155, 012249 and 013433.
+        for (const [seconds, best] of [
+            [111, 98],
+            [90, 90],
+        ]) {
+            f.advance(Math.ceil(f.state().combat.npcDuel.exit_at * 1000) - f.nowMs)
+            f.tick()
+            f.call('MultiCampaignRestart')
+            f.ready()
+            const attempt = finishAt(f, seconds * 1000)
+            assert.equal(attempt.result.clearance_time, String(seconds))
+            assert.equal(attempt.result.is_first, false)
+            assert.equal(attempt.record.success_time, String(best))
+            const packets = f.decode(attempt.packets, 'CSProtoKiboDuelGroupInfoSync')
+            assert.equal(packets.flatMap((p) => p.records).find((r) => r.id === 1003).success_time, String(best))
+            assert.deepEqual(f.state().combat.npcDuel.reward_receipt.rewards, [])
+        }
+    } finally {
+        f.close()
+    }
+})
+
 test('new10740 success_time uses proven elapsed seconds and preserves an existing legacy completion receipt', () => {
     const f = npcArenaFixture('duel-success-time-current', 1003)
     try {
@@ -50,7 +79,14 @@ test('new10740 success_time uses proven elapsed seconds and preserves an existin
         assert.equal(repeated.result.clearance_time, '12')
         assert.equal(repeated.result.is_first, false)
         assert.deepEqual(repeated.record, legacy, 'do not invent a historical duration or reopen old claims')
+        const sync = (frames) =>
+            f
+                .decode(frames, 'CSProtoKiboDuelGroupInfoSync')
+                .flatMap((p) => p.records)
+                .find((r) => r.id === f.duel.id)
+        assert.equal(sync(repeated.packets).success_time, '12')
         assert.deepEqual(f.state().combat.npcDuel.reward_receipt.rewards, parseRewards(f.duel.commonReward))
+        assert.equal(sync(f.coldLogin()).success_time, '12')
     } finally {
         f.close()
     }

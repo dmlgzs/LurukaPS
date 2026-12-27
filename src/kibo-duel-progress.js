@@ -58,6 +58,37 @@ export function grantDuelPetExperience(tables, state, guids, amount) {
     return infos
 }
 
+// 11806 reports this attempt. 10740 keeps the fastest winning time, with
+// zero reserved by GetIsSuccess for an uncleared duel.
+export function recordDuelWin(state, duel, elapsed, mask) {
+    const records = (state.kiboDuelRecords ??= {})
+    const old = records[duel.id]
+    const seconds = Math.max(1, Math.floor(elapsed))
+    const previous = Number(old?.success_time ?? 0)
+    let success_time = old?.success_time
+    if (previous > duel.time) {
+        // Older saves recorded a Unix timestamp. Keep that completion proof
+        // intact and start measuring only actual subsequent wins.
+        const times = (state.kiboDuelLegacyBestSeconds ??= {})
+        if (!times[duel.id] || seconds < times[duel.id]) times[duel.id] = seconds
+    } else if (!previous || seconds < previous) success_time = String(seconds)
+    const star = (old?.star ?? 0) | mask
+    if (success_time !== old?.success_time || star !== old?.star) records[duel.id] = { id: duel.id, star, success_time }
+}
+
+export function duelRecordSnapshot(state, id) {
+    const records = readDraftField(state, 'kiboDuelRecords') ?? {}
+    const rows = id === undefined ? Object.values(records) : [records[id]]
+    const times = readDraftField(state, 'kiboDuelLegacyBestSeconds')
+    if (!times) return rows
+    return rows.map((row) => {
+        const best = times[row.id]
+        return Number.isSafeInteger(best) && best > 0 && best < Number(row.success_time)
+            ? { ...row, success_time: String(best) }
+            : row
+    })
+}
+
 export function duelProgressSnapshot(tables, state) {
     const area_infos = tables
         .get('kibo_duel_area_type')

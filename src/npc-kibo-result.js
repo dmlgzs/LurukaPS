@@ -23,7 +23,7 @@ import { grantRewards, parseRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { refreshTaskProgress, taskSnapshot } from './tasks.js'
 import { unlockTriggeredTasks } from './task-triggers.js'
-import { duelProgressSnapshot } from './kibo-duel-progress.js'
+import { duelProgressSnapshot, duelRecordSnapshot, recordDuelWin } from './kibo-duel-progress.js'
 import { rewardSource } from './reward-source.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { notifyJourney } from './journey.js'
@@ -46,10 +46,10 @@ export function npcArenaOutcome(state, now) {
     return null
 }
 
-function notifyProgress(c) {
+function notifyProgress(c, wonId) {
     c.pushBefore('CSProtoKiboDuelGroupInfoSync', {
         use_slot: c.state.kiboDuelSlot ?? 1,
-        records: Object.values(c.state.kiboDuelRecords ?? {}),
+        records: wonId === undefined ? [] : duelRecordSnapshot(c.state, wonId),
         ...duelProgressSnapshot(c.tables, c.state),
     })
     const changed = refreshTaskProgress(c.tables, c.state)
@@ -98,15 +98,18 @@ export function settleNpcArena(c, outcome) {
     ensure(outcome && [1, 2, 3].includes(outcome.result), 'NPC arena result is not proven')
     publishArenaStatistics(c, true)
     const duel = c.tables.find('kibo_duel', run.duel_id)
+    // Combat outcome and pause calculations need milliseconds. Calendar
+    // conditions, task timestamps and account notifications use whole seconds.
+    const account = Number.isInteger(c.now) ? c : { ...c, now: Math.floor(c.now) }
     const conditionChanged = recordNpcDuelConditionSettlement(c, duel, outcome)
-    if (conditionChanged) recordCrisisTrigger(c, 12050)
-    if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(c)
-    if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(c, 'npc-end-alive')
-    if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(c, 'npc-single-kibo-kill')
+    if (conditionChanged) recordCrisisTrigger(account, 12050)
+    if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(account)
+    if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(account, 'npc-end-alive')
+    if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(account, 'npc-single-kibo-kill')
     if (conditionChanged && !run.active_task_join_recorded) {
-        recordActiveProgress(c.tables, c.state, 15071, 1, c.now)
+        recordActiveProgress(c.tables, c.state, 15071, 1, account.now)
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, active_task_join_recorded: true }
-        notifyActive(c)
+        notifyActive(account)
     }
     const timing = arenaOutcomeTime(c, outcome)
     const activeNow = timing.known ? timing.atMs / 1000 : arenaSimulationMillis(c) / 1000
@@ -131,7 +134,7 @@ export function settleNpcArena(c, outcome) {
             )
             if (remaining >= seconds) mask |= 1 << index
         })
-        if (recordNoviceDuelVictory(c, duel, mask)) notifyConditionAchievements(c, 'duel-victories')
+        if (recordNoviceDuelVictory(c, duel, mask)) notifyConditionAchievements(account, 'duel-victories')
         recordNoviceNpcEventWin(c, duel, outcome)
         recordNoviceNpcSpeciesWin(c, duel, outcome)
         const previousMask = c.state.kiboDuelChallengeClaims?.[duel.id] ?? old?.star ?? 0
@@ -155,16 +158,10 @@ export function settleNpcArena(c, outcome) {
                 .filter((actor) => actor.camp === 1)
                 .map((actor) => actor.source_guid),
         )
-        ;(c.state.kiboDuelRecords ??= {})[duel.id] = {
-            id: duel.id,
-            star: (old?.star ?? 0) | mask,
-            // Current10740 stores whole elapsed seconds; zero means uncleared.
-            // Preserve positive legacy receipts, whose past duration is unknown.
-            success_time: Number(old?.success_time) > 0 ? old.success_time : String(Math.max(1, Math.floor(elapsed))),
-        }
+        recordDuelWin(c.state, duel, elapsed, mask)
         ;(c.state.kiboDuelChallengeClaims ??= {})[duel.id] = previousMask | mask
-        notifyProgress(c)
-    } else if (conditionChanged) notifyProgress(c)
+        notifyProgress(account, duel.id)
+    } else if (conditionChanged) notifyProgress(account)
     const result = {
         ...outcome,
         star: mask,
@@ -238,7 +235,6 @@ export function registerNpcArenaResults(on, tables) {
         return {}
     })
     on('KiboDuelGetAreaReward', (c, r) => {
-        c = arenaContext(c)
         const area = c.state.kiboDuelAreas?.[r.area]
         const row = tables
             .get('kibo_duel_area_level')

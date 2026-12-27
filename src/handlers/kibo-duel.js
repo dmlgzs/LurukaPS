@@ -5,7 +5,7 @@ import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
 import { arenaFirstCardInfo } from '../npc-kibo-card.js'
 import { registerNpcArenaResults } from '../npc-kibo-result.js'
-import { duelProgressSnapshot } from '../kibo-duel-progress.js'
+import { duelProgressSnapshot, duelRecordSnapshot } from '../kibo-duel-progress.js'
 import { KIBO_LOCKED_SLOT, duelPresetSnapshotGroups, registerDuelPresetEditing } from '../kibo-duel-presets.js'
 import { clearArenaStageBuffs } from '../npc-kibo-stage-buffs.js'
 import {
@@ -152,7 +152,7 @@ export function kiboDuelSnapshot(state, tables) {
     return {
         use_slot: state.kiboDuelSlot ?? 1,
         groups: tables ? duelPresetSnapshotGroups(tables, state) : Object.values(state.kiboDuelGroups ?? {}),
-        records: Object.values(state.kiboDuelRecords ?? {}),
+        records: duelRecordSnapshot(state),
         ...(tables ? duelProgressSnapshot(tables, state) : { area_infos: Object.values(state.kiboDuelAreas ?? {}) }),
     }
 }
