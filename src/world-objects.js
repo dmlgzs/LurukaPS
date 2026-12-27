@@ -54,6 +54,31 @@ export class WorldObjectCatalog {
         }
         return this.indexes.get(name).get(id)
     }
+    // WorldMapMgr.CreateWorldMapUnit dispatches by spawner type before
+    // interpreting expandId. Enemy groups and resources reuse these IDs.
+    playableObjects(map, id) {
+        this.playableMaps ??= new Map()
+        let index = this.playableMaps.get(map)
+        if (!index) {
+            const name = this.staticMapName(map)
+            if (!name) return []
+            index = { byId: new Map(), missing: new Set() }
+            for (const row of this.get(name)) {
+                const key = row.expandId
+                if (row.cityId !== map || !key) continue
+                const spawner = this.find('world_spawner', row.spawnerId)
+                if (!spawner) index.missing.add(key)
+                else if (spawner.objectType === 101) {
+                    if (!index.byId.has(key)) index.byId.set(key, [])
+                    index.byId.get(key).push(row)
+                }
+            }
+            this.playableMaps.set(map, index)
+        }
+        const matches = index.byId.get(id)
+        ensure(matches || !index.missing.has(id), 'Playable world spawner is unavailable', ErrorCode.SpawnerConfIsNull)
+        return matches ?? []
+    }
     object(map, id) {
         ensure(Number.isInteger(map) && map > 0 && Number.isInteger(id) && id > 0, 'Invalid world object')
         const row = this.find('worldmap_' + map, id)

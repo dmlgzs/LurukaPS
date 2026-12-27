@@ -58,6 +58,12 @@ test('current solo9410 transfers task and world playable positions without resta
                 assert.deepEqual(after[key], before[key], key)
             assert.deepEqual({ ...after.world, pos: null }, { ...before.world, pos: null })
         }
+    // A manual scene/task checkpoint can wake unrelated automatic tasks.
+    // 9408 is read-only now. Settle those observers before measuring 9410.
+    const prepareScene = (id) => {
+        call('PlayableUploadSaveData', { key_id: 1, save_data: [] })
+        call('PlayableGetSaveData', { play_ids: [id] })
+    }
     try {
         call('EnterGame', { open_id: 'solo-current-playable-reset' })
         store.transact(session.id, 0, (draft) => {
@@ -75,7 +81,7 @@ test('current solo9410 transfers task and world playable positions without resta
                 },
             ]
         })
-        call('PlayableGetSaveData', { play_ids: [62035] })
+        prepareScene(62035)
         // The current graph may send transport before PlayableStart, and object0
         // may be omitted on the protobuf wire. It is not an invalid object ID.
         const expected = { x: 58248, y: 21167, z: -28433 },
@@ -89,7 +95,7 @@ test('current solo9410 transfers task and world playable positions without resta
             draft.tasks = []
             draft.world.pos = { x: 60000, y: 20000, z: -20000 }
         })
-        call('PlayableGetSaveData', { play_ids: [62035] })
+        prepareScene(62035)
         const before = state(),
             packet = game.packet
         try {
@@ -128,7 +134,7 @@ test('current solo9410 transfers task and world playable positions without resta
             draft.world.map_id = 6226
             draft.world.pos = { x: 40000, y: 24000, z: 10000 }
         })
-        call('PlayableGetSaveData', { play_ids: [62071] })
+        prepareScene(62071)
         const placed = tables.get('worldmap_6226').find((row) => row.expandId === 62071),
             worldBefore = state()
         assert.notEqual(placed.position, tables.find('playable', 62071).position)

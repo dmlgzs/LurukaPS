@@ -1,6 +1,5 @@
 import { petView } from '../roster-draft.js'
 import { restartPlayableEnemies } from '../playable-enemy-attempts.js'
-import { readTable } from '../table-source.js'
 import { revokePlayableHeroPreparation } from '../playable-hero-preparation.js'
 import { currentAutoRunPlayableSources } from '../auto-run-playable-source.js'
 import { settleStoryCampaignScene } from './story-campaign.js'
@@ -21,13 +20,13 @@ import { ensure, syncPlayer } from './common.js'
 import { spend, spendCurrency } from '../inventory.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
-import { WorldObjectCatalog } from '../world-objects.js'
+import { WorldObjectCatalog, dropRowsFor } from '../world-objects.js'
 import { TaskGraphs, nodeConditions } from '../tasks.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { registerPlayableResetPosition } from '../playable-reset-position.js'
 import { requirePlayableEntryMount } from '../playable-mount.js'
 import { readDraftField } from '../dirty-rows.js'
-const configs = new Map(readTable('playable').map((r) => [r.id, r]))
+
 // Only confirmed empty rewards are listed here. Unknown missing drops still
 // fail; if the original table later supplies a group, its real rewards win.
 const emptyScoreRewards = new Set(
@@ -91,9 +90,10 @@ export function registerPlayableLifecycle(on, tables) {
     const world = new WorldObjectCatalog(tables),
         graphs = new TaskGraphs(tables)
     const rememberResetOrigin = registerPlayableResetPosition(on, tables, { world, graphs })
+    const configs = tables.indexById('playable')
     const config = (id) => {
         const row = configs.get(id)
-        ensure(row, 'Unknown playable')
+        ensure(row, 'Unknown playable', ErrorCode.PlayableNoConf)
         return row
     }
     // A zero stepMax means this playable has no fixed table maximum. The
@@ -206,13 +206,14 @@ export function registerPlayableLifecycle(on, tables) {
         )
             return {}
         ensure(
-            world.get('worldmap_' + c.state.world.map_id).some((o) => o.expandId === row.id) ||
+            world.playableObjects(c.state.world.map_id, row.id).length > 0 ||
                 activeTaskPlayable(c.state, row.id) ||
                 (row.parentID > 0 &&
                     runs[row.parentID]?.map_id === c.state.world.map_id &&
                     runs[row.parentID]?.status !== 3) ||
                 currentAutoRunPlayableSources(tables, world, c.state, row.id).length > 0,
             'Playable is not in current map',
+            ErrorCode.InvalidArgument,
         )
         const campaign = prepareCampaignPlayableStart(c.state, row.id)
         rememberResetOrigin(c.state, row.id)
@@ -313,7 +314,7 @@ export function registerPlayableLifecycle(on, tables) {
                 markStage(c.state, row, run.map_id, step)
             } else if (drop && !(BigInt(c.state.playableStageClaims?.[row.id]?.flag ?? 0) & (1n << BigInt(step)))) {
                 ensure(
-                    world.get('drop').some((entry) => entry.dropId === drop),
+                    dropRowsFor(world.get('drop'), drop).length > 0,
                     `Unknown world drop ${drop} for playable ${row.id} stage ${step}`,
                     ErrorCode.GameConfig,
                 )
@@ -438,7 +439,7 @@ export function registerPlayableLifecycle(on, tables) {
         for (let index = 0; index < dropIds.length; index++)
             if (fresh & (1n << BigInt(index + 1))) {
                 const id = Number(dropIds[index])
-                if (!emptyScoreRewards.has(row.id + ':' + id) || world.get('drop').some((entry) => entry.dropId === id))
+                if (!emptyScoreRewards.has(row.id + ':' + id) || dropRowsFor(world.get('drop'), id).length)
                     awarded.push(id)
             }
         const rewards = awarded.length

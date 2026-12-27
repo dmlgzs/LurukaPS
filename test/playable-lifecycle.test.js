@@ -59,6 +59,38 @@ test('actual playable11028 starts, saves stages, resumes on login and cancels wi
         store.close()
     }
 })
+test('9403 distinguishes enemy group IDs from playable objects and keeps an active challenge intact', () => {
+    const store = new Store(':memory:'),
+        game = new Game(p, store, t, { clock: () => 1800000000 }),
+        session = {}
+    let seq = 1
+    const call = (name, request) => {
+        const entry = p.byName.get('CSProto' + name)
+        return game.dispatch(session, { id: entry.id, seq: seq++, payload: p.encode(entry.req, request) })
+    }
+    try {
+        call('EnterGame', { open_id: 'playable-typed-source' })
+        store.transact(session.id, 0, (s) => {
+            s.world.map_id = 100
+            s.tasks = []
+        })
+        const start = (u32) => call('PlayableStart', { u32 })
+        const objects = t.get('worldmap_100').filter((row) => row.expandId === 523)
+        assert(objects.length > 0 && objects.every((row) => t.find('world_spawner', row.spawnerId).objectType === 50))
+        assert(t.find('playable', 523))
+        assert.equal(t.find('playable', 10077).type, 2)
+        const packets = start(10077)
+        assert(packets.some((packet) => packet.id === 9400))
+        const before = store.load(session.id)
+        assert.equal(before.state.playableRuns[10077].status, 1)
+        assert.throws(() => start(523), { code: ErrorCode.InvalidArgument, message: /not in current map/ })
+        assert.throws(() => start(0xffffffff), { code: ErrorCode.PlayableNoConf })
+        assert.deepEqual(store.load(session.id), before)
+    } finally {
+        store.close()
+    }
+})
+
 test('task-created playable60001 starts only for its active quest node in scene100', () => {
     const store = new Store(':memory:'),
         game = new Game(p, store, t, { clock: () => 1800000000 }),
