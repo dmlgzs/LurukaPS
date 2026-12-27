@@ -10,6 +10,22 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
 const references = new WeakMap()
 const otherIntervals = new WeakMap()
+const eventsByTime = new WeakMap()
+
+// Cache only the table references. Offline extensions still depend on now.
+function timedEvents(tables, id) {
+    let index = eventsByTime.get(tables)
+    if (!index) {
+        index = new Map()
+        for (const event of tables.get('game_events')) {
+            if (!event.timelimit) continue
+            if (!index.has(event.timelimit)) index.set(event.timelimit, [])
+            index.get(event.timelimit).push(event)
+        }
+        eventsByTime.set(tables, index)
+    }
+    return index.get(id)
+}
 
 export function conditionTimeRule(tables, tokens) {
     return (
@@ -45,14 +61,17 @@ function referencedIds(tables) {
 
 export function conditionTimeWindow(tables, id, now) {
     ensure(positive(id) && uint(now), 'Time condition identity or clock is malformed', ErrorCode.GameConfig)
-    const intervals = new Map()
     // Match the exact activity interval published by CommonTimeConf, including
     // the existing approved offline extension. Never alias one time ID to another.
-    for (const event of tables.get('game_events').filter((row) => row.timelimit === id)) {
-        const window = activityWindow(tables, event, now)
-        mergeCommonTime(intervals, { time_id: id, start_time: window.start_time, end_time: window.end_time })
+    const events = timedEvents(tables, id)
+    if (events) {
+        const intervals = new Map()
+        for (const event of events) {
+            const window = activityWindow(tables, event, now)
+            mergeCommonTime(intervals, { time_id: id, start_time: window.start_time, end_time: window.end_time })
+        }
+        return intervals.get(id)
     }
-    if (intervals.has(id)) return intervals.get(id)
     const row = staticTimeRow(tables, id)
     if (row)
         return { time_id: id, start_time: String(configTime(row.startTime)), end_time: String(configTime(row.endTime)) }

@@ -160,9 +160,13 @@ export function battlePassTaskModel(tables) {
             endingRules = [],
             abyssLevelIds = [],
             surveyIds = new Set(),
+            timeIds = new Set(),
             systemIds = new Set()
         for (const row of rows) {
-            for (const [kind, id] of row.showRules ?? []) if (kind === 12042) systemIds.add(id)
+            for (const [kind, id] of row.showRules ?? []) {
+                if (kind === 12042) systemIds.add(id)
+                if (kind === 16075) timeIds.add(id)
+            }
             if (row.event) {
                 if (!byEventKind.has(row.kind)) byEventKind.set(row.kind, [])
                 byEventKind.get(row.kind).push(row)
@@ -183,6 +187,7 @@ export function battlePassTaskModel(tables) {
             endingRules,
             abyssLevelIds,
             surveyIds: [...surveyIds],
+            timeIds: [...timeIds],
             systemIds: [...systemIds],
             visibilityTimes: rows
                 .flatMap((r) => [r.showTime, r.endTime])
@@ -409,14 +414,13 @@ export function notifyChangedBattlePassTasks(c) {
 export function battlePassPeriod(tables, now) {
     const season = activeBattlePass(tables, now)
     if (!season) return ''
-    const model = battlePassTaskModel(tables),
-        rules = model.rows.flatMap((row) => row.showRules ?? []).filter(([kind]) => kind === 16075)
+    const model = battlePassTaskModel(tables)
     return [
         season.row.id,
         season.start,
         Math.floor((now + (8 - model.hour) * 3600) / 86400),
         model.visibilityTimes.filter((time) => time <= now).length,
-        ...rules.map(([, id]) => Number(conditionTimeValue(tables, id, now))),
+        ...model.timeIds.map((id) => Number(conditionTimeValue(tables, id, now))),
         model.abyssLevelIds.length ? activeAbyssRotation(abyssTables(tables), now)?.id : 0,
         ...model.surveyIds.map((id) => kiboSurveyPeriod(tables, id, now)),
     ].join(':')
@@ -441,9 +445,7 @@ export function notifyBattlePassTasks(c) {
         readDraftField(c.state, 'dailyActive')?.week?.active ?? 0,
         model.visibilityTimes.filter((time) => time <= c.now).length,
         ...model.systemIds.map((id) => Number(systemReady(c.tables, c.state, id))),
-        ...model.rows
-            .filter((row) => row.showRules?.some(([kind]) => kind === 16075))
-            .map((row) => Number(showReady(c.tables, row, c.state, c.now))),
+        ...model.timeIds.map((id) => Number(conditionTimeValue(c.tables, id, c.now))),
         ...model.taskIds.map((id) =>
             Number((readDraftField(c.state, 'taskRecords') ?? []).some((r) => r.task_id === id && r.count > 0)),
         ),
