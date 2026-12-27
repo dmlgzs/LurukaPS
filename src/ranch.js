@@ -1,4 +1,4 @@
-import { petView, editPet } from './roster-draft.js'
+import { petView, editPet, petByGuid } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { isQueryDraft } from './query-draft.js'
 import {
@@ -133,7 +133,23 @@ export function ranchPetDrops(tables, pet) {
         return row
     })
 }
-export function ranchSeconds(tables, state, pet, row) {
+// HomeStoreModule_HomeBuff.ResolveLaborTypeOfBuild assigns care to the
+// ranch's harvestPetGuid. Producers supply recipes, not their own care grade.
+// IsWorkPause checks the canteen and workPause. A zero wire value
+// can still represent a positive fractional balance.
+export const harvestPaused = (pet) => pet.work_pause || pet.canteen_id > 0
+function ranchCareWorker(tables, state, ranch) {
+    if (!ranch?.harvest_pet || ranch.harvest_pet === '0') return
+    const worker = petByGuid(state, ranch.harvest_pet)
+    if (
+        worker?.work_status === 6 &&
+        worker.work_build === ranch.block_id &&
+        worker.capacity_id === ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_ATTRIBUTE') &&
+        !harvestPaused(worker)
+    )
+        return worker
+}
+function ranchPeriod(tables, state, worker) {
     const data = ranchCatalog(tables)
     let reduction = 0
     for (const tech of data.technology) {
@@ -152,9 +168,9 @@ export function ranchSeconds(tables, state, pet, row) {
                 reduction += value / 10000
             }
     }
-    const labor = pet.labor_infos
-        ?.filter((info) => info.labor_id === data.constants.get('HOME_PET_RANCH_HARVEST_LABORTYPE'))
-        .at(-1)
+    const labor = worker?.labor_infos?.findLast(
+        (info) => info.labor_id === data.constants.get('HOME_PET_RANCH_HARVEST_LABORTYPE'),
+    )
     let speed = 0
     if (labor) {
         const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
@@ -164,21 +180,27 @@ export function ranchSeconds(tables, state, pet, row) {
             ErrorCode.GameConfig,
         )
         speed = Math.max(0, efficiency.PastureTimeReduct) / 10000
-        if (pet.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
+        if (worker.satiety_val < data.constants.get('PET_HOME_TIRED_SATIETY'))
             speed *= data.constants.get('HOME_LABOR_PASTURE_DECREASE') / 10000
     }
-    const seconds = Math.floor(row.dropTime * (1 - reduction) * (1 - speed))
-    ensure(Number.isSafeInteger(seconds) && seconds > 0, 'Invalid ranch production period', ErrorCode.GameConfig)
-    return seconds
+    return (row) => {
+        const seconds = Math.floor(row.dropTime * (1 - reduction) * (1 - speed))
+        ensure(Number.isSafeInteger(seconds) && seconds > 0, 'Invalid ranch production period', ErrorCode.GameConfig)
+        return seconds
+    }
+}
+export function ranchSeconds(tables, state, worker, row) {
+    return ranchPeriod(tables, state, worker)(row)
 }
 export function newRanchProductionSlot(tables, state, pet, slot, now) {
     const rows = ranchPetDrops(tables, pet)
+    const secondsFor = ranchPeriod(tables, state, ranchCareWorker(tables, state, state.home.ranches?.[pet.work_build]))
     return markCurrentRanchSlot(
         {
             slot,
             pet_guid: pet.guid,
             drop_times: rows.map((row) => {
-                const seconds = ranchSeconds(tables, state, pet, row)
+                const seconds = secondsFor(row)
                 ensure(now + seconds <= 0xffffffff, 'Ranch production clock overflow', ErrorCode.InvalidLogic)
                 return { drop_id: row.id, time: now + seconds, seconds }
             }),
@@ -357,40 +379,31 @@ export function ranchDue(tables, state, now) {
 export function retimeRanches(tables, state, now) {
     let updated = false
     for (const original of Object.values(state.home?.ranches ?? {})) {
+        if (Array.isArray(original.product_pets) && !original.product_pets.length) continue
         const ranch = writableRanch(state, original.block_id)
-        const changes = []
-        for (let slotIndex = 0; slotIndex < ranch.product_pets.length; slotIndex++) {
-            const slot = ranch.product_pets[slotIndex],
-                pet = findActor(petView(state), slot.pet_guid)
+        const secondsFor = ranchPeriod(tables, state, ranchCareWorker(tables, state, ranch))
+        for (const slot of ranch.product_pets) {
+            const pet = petByGuid(state, slot.pet_guid)
             ensure(pet, 'Missing assigned ranch pet', ErrorCode.GameConfig)
             const drops = ranchPetDrops(tables, pet)
-            if (prepareRanchSlotClocks(tables, pet, slot, drops, now, (row) => ranchSeconds(tables, state, pet, row))) {
+            if (prepareRanchSlotClocks(tables, pet, slot, drops, now, secondsFor)) {
                 retainRanchClockMigration(ranch, slot)
                 updated = true
             }
-            for (let index = 0; index < slot.drop_times.length; index++) {
-                const clock = slot.drop_times[index],
-                    row = drops.find((item) => item.id === clock.drop_id)
+            for (const clock of slot.drop_times) {
+                const row = drops.find((item) => item.id === clock.drop_id)
                 ensure(
                     row && Number.isSafeInteger(clock.seconds) && clock.seconds > 0 && Number.isSafeInteger(clock.time),
                     'Invalid saved ranch clock',
                     ErrorCode.GameConfig,
                 )
-                const seconds = ranchSeconds(tables, state, pet, row)
+                const seconds = secondsFor(row)
                 if (clock.seconds === seconds || clock.time <= now) continue
                 const time = now + Math.max(1, Math.ceil(((clock.time - now) / clock.seconds) * seconds))
                 ensure(Number.isSafeInteger(time) && time <= 0xffffffff, 'Ranch clock overflow', ErrorCode.InvalidLogic)
-                changes.push({ slotIndex, index, time, seconds })
+                Object.assign(clock, { time, seconds })
+                updated = true
             }
-        }
-        if (changes.length) {
-            const draft = writableRanch(state, ranch.block_id)
-            for (const row of changes)
-                Object.assign(draft.product_pets[row.slotIndex].drop_times[row.index], {
-                    time: row.time,
-                    seconds: row.seconds,
-                })
-            updated = true
         }
     }
     if (updated) changed(state)
@@ -496,6 +509,8 @@ export function settleRanches(tables, state, now, randomInt, harvestFullFloor) {
         const limit = floorLimit(tables, ranch),
             canQueue = ranch.drops.length < limit || !!(harvestFullFloor && ranch.harvest_pet !== '0'),
             pending = []
+        let period
+        const secondsFor = (row) => (period ??= ranchPeriod(tables, state, ranchCareWorker(tables, state, ranch)))(row)
         for (const slot of ranch.product_pets) {
             const pet = findActor(petView(state), slot.pet_guid)
             ensure(
@@ -505,7 +520,7 @@ export function settleRanches(tables, state, now, randomInt, harvestFullFloor) {
             )
             ensure(Array.isArray(slot.drop_times), 'Malformed ranch production clocks', ErrorCode.GameConfig)
             const drops = ranchPetDrops(tables, pet)
-            if (prepareRanchSlotClocks(tables, pet, slot, drops, now, (row) => ranchSeconds(tables, state, pet, row))) {
+            if (prepareRanchSlotClocks(tables, pet, slot, drops, now, secondsFor)) {
                 retainRanchClockMigration(ranch, slot)
                 updated = true
             }

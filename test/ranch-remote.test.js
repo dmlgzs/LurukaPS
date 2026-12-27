@@ -27,9 +27,10 @@ test('remote 6163 collects every assisted cycle beyond one floorful and does not
             Object.assign(pet, { labor_infos: [{ labor_id: 9, labor_grade: 1 }], satiety_val: 100 })
         })
         for (let i = 0; i < 10; i++) f.assign(f.pets[i], i + 1)
-        f.assign(worker, 0, 2)
         const period = f.productionPeriod()
         assert.equal(period, 720)
+        f.assign(worker, 0, 2)
+        assert.equal(f.productionPeriod(), 712)
         // 10 workers × two guaranteed products × 60 cycles, while the
         // harvester still has 25 satiety. These items only take two storage slots.
         f.elapse(period * 60)
@@ -74,9 +75,10 @@ test('remote ranch stores a due drop before the next satiety event and settles 6
             pet.satiety_val = 100
         })
         f.assign()
+        assert.equal(f.productionPeriod(), 720)
         f.assign(f.pets[1], 0, 2)
         const period = f.productionPeriod()
-        assert.equal(period, 720)
+        assert.equal(period, 712)
         const advanceToDue = () => {
             const due = f.now() + period
             while (f.state().home.automation.nextAt && f.state().home.automation.nextAt < due) {
@@ -189,6 +191,8 @@ test('6517 distinguishes the ranch producer slot from the 6552 harvester withdra
             pet.satiety_val = 100
         })
         assert.equal(profile(f.assign(), producer).work_start_time, 0)
+        const unassisted = structuredClone(f.state().home.ranches[201].product_pets)
+        assert.equal(f.productionPeriod(), 720)
         assert.equal(profile(f.assign(harvester, 0, 2), harvester).work_start_time, f.now())
         const clock = structuredClone(f.state().home.ranches[201].product_pets[0])
         f.store.transact(f.session.id, 0, (s) => {
@@ -225,7 +229,7 @@ test('6517 distinguishes the ranch producer slot from the 6552 harvester withdra
         assert.equal(profile(result, harvester).work_start_time, 0)
         assert.equal(profile(result, harvester).work_status, 0)
         assert.equal(ranch().harvest_pet, '0')
-        assert.deepEqual(ranch().product_pets, [clock])
+        assert.deepEqual(ranch().product_pets, unassisted)
     } finally {
         f.close()
     }
