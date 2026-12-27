@@ -9,6 +9,8 @@ import { queueGrantedHeroes } from '../hero-change-sources.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { submitActivityItems } from '../activity-submit-items.js'
 import { rewardSource } from '../reward-source.js'
+import { firstSoulessenceAcquisition } from '../soulessence-acquisition.js'
+import { cultivationRewardCards } from '../reward-display.js'
 import { rollActivityRewardDrop } from '../activity-drop-currency.js'
 import { activityConditionUnlocked } from '../activity-access.js'
 import { claimAttendance } from '../activity-version-sign.js'
@@ -157,6 +159,17 @@ export function registerActivities(on, tables, options = {}) {
             }
         }
         const rewards = []
+        const firstSouls = event.type === 60 ? new Map() : null
+        const grantBatch = (items) => {
+            if (firstSouls) {
+                // Read the existing acquisition sidecar before the grant records ownership.
+                for (const { itemtype, itemid } of items) {
+                    if (itemtype === 9 && !firstSouls.has(itemid))
+                        firstSouls.set(itemid, firstSoulessenceAcquisition(c.state, itemid))
+                }
+            }
+            rewards.push(...grant(c, items))
+        }
         for (const row of rows) {
             if (entry.claims.includes(row.id)) continue
             // dropId is the server reward pool; rewardShow is only a display preview.
@@ -170,9 +183,10 @@ export function registerActivities(on, tables, options = {}) {
                         drops,
                         c.randomInt,
                     )
-                    rewards.push(...grant(c, rolled.ordinary), ...rolled.activity)
+                    grantBatch(rolled.ordinary)
+                    rewards.push(...rolled.activity)
                 }
-            } else rewards.push(...grant(c, parseRewards(row.reward)))
+            } else grantBatch(parseRewards(row.reward))
             if (finishConditionHasKind(row.finishCondition, 80008)) {
                 const value = rankFacts.get(r.activity_id)
                 ensure(value, 'Cultivation rank claim has no current participation', ErrorCode.ActivityDataNone)
@@ -198,9 +212,12 @@ export function registerActivities(on, tables, options = {}) {
             }
             entry.claims.push(row.id)
         }
-        if (event.type === 350 || event.type === 110) catalog.notifyOne(c, event)
+        if ([350, 110, 60].includes(event.type)) catalog.notifyOne(c, event)
         else publish(c)
-        return { rewards, src: rewardSource(tables, 'activityReward') }
+        return {
+            rewards: firstSouls ? cultivationRewardCards(tables, rewards, firstSouls) : rewards,
+            src: rewardSource(tables, 'activityReward'),
+        }
     }
     catalog.claimRewards = claimRewards
     on('ActivityReward', (c, r) => {
