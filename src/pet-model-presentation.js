@@ -11,6 +11,7 @@ import { withDuelComprehension } from './pet-duel-comprehension.js'
 import { captureTalentTier } from './capture-talent-progress.js'
 import { presentLaborInfo } from './pet-labor.js'
 import { presentGeneSlots } from './pet-gene-slots.js'
+import { petProfileSkills } from './pet-world-skills.js'
 import { presentPetFavor } from './pet-favor.js'
 import { sharedRow } from './shared-rows.js'
 
@@ -130,7 +131,7 @@ export function petSyncPresentation(tables, state, payload, protocol, { profiles
         const present = () => {
             const talents = presentHomeTalentIds(tables, pet.talent_id)
             const profile = talents === pet.talent_id ? pet : { ...pet, talent_id: talents }
-            const row = withDuelComprehension(tables, presentPetFavor(profile))
+            const row = withDuelComprehension(tables, presentPetFavor(petProfileSkills(tables, profile)))
             // 1 is the server's permanent roster marker. PetbaseInfo uses
             // PT_NORMAL=0, independently of the combat GUID's actor type.
             // Full profiles have a fresh duel projection. Partial updates

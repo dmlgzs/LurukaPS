@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { configuration } from '../src/config.js'
+import { Tables, seedPlayer } from '../src/player.js'
+import { petData } from '../src/pets.js'
+import { petModules, petSkillSlotBindings } from '../src/battle.js'
+import { playerDataWire } from '../src/player-data-wire.js'
+import { petSyncPresentation } from '../src/pet-model-presentation.js'
+import { hydrateTrialPet } from '../src/trial-pet-hydration.js'
+import { Protocol } from '../src/protocol.js'
+
+const cfg = configuration(),
+    tables = new Tables(cfg.tables),
+    protocol = new Protocol(cfg.base)
+const trial = (id) => hydrateTrialPet(tables, id, ((9n << 56n) | (BigInt(id) << 32n) | 1n).toString())
+function wire(id, value) {
+    const schema = protocol.byId.get(id).rsp
+    return protocol.decode(schema, protocol.encode(schema, playerDataWire(schema, value, { tables, protocol })))
+}
+function modules(state, pet) {
+    return new Map(
+        wire(10006, { heros: [petModules(tables, state, pet, [])] }).heros[0].modules.map((m) => [
+            m.module_type,
+            m.sub_modules[0],
+        ]),
+    )
+}
+function slots(skills) {
+    const map = new Map(skills.map((s) => [s.skill_slot, s.skill_id]))
+    assert.equal(map.size, skills.length)
+    return map
+}
+test('6517 and 10006 separate owned profile, blink, mount and duel skills', () => {
+    const state = seedPlayer(tables, 1, 'owned-skill-view')
+    const pet = petData(tables, 500072, '144115188075855873', 0, 1001, () => 0)
+    state.pets = [pet]
+    const saved = structuredClone(pet)
+    const profile = wire(6517, petSyncPresentation(tables, state, { pet_infos: { pets: [pet] } })).pet_infos.pets[0]
+    const ui = slots(profile.inherent_skills)
+    assert.equal(ui.get(206), 50007201)
+    assert(!ui.has(351) && !ui.has(205) && !ui.has(751))
+    const all = slots(modules(state, pet).get(4).skills.skills)
+    assert.deepEqual(all, new Map([...ui, [205, 50007203], [751, 50007205]]))
+    assert(!petSkillSlotBindings(tables, state, pet).has(50007205))
+    assert(!petSkillSlotBindings(tables, state, pet).has(51020022))
+    assert.deepEqual(pet, saved)
+})
+test('5988 pet-only update and 10006 trial 310 include exact movement and gene skill lists', () => {
+    const state = seedPlayer(tables, 1, 'trial-skill-view')
+    const pet = trial(310),
+        saved = structuredClone(pet)
+    const profile = wire(5988, { trial_pets: [pet] }).trial_pets[0]
+    const ui = slots(profile.inherent_skills)
+    assert.equal(ui.get(206), 50030601)
+    assert(!ui.has(205) && !ui.has(751))
+    const battle = modules(state, pet)
+    assert.deepEqual(slots(battle.get(4).skills.skills), new Map([...ui, [751, 50030607], [205, 50030603]]))
+    assert.deepEqual(
+        battle
+            .get(5)
+            .skills.skills.map((s) => s.skill_id)
+            .sort(),
+        [532040, 532043, 532049, 532052, 536029],
+    )
+    assert.equal(battle.get(5).attrs.attrs.find((a) => a.attr_id === 21).attr_val, '1200')
+    assert.deepEqual(pet, saved)
+})

@@ -2,6 +2,7 @@ import { isQueryDraft, readDraftField } from './query-draft.js'
 import { projectCurrentBag } from './current-bag-presentation.js'
 import { cultivationTrialLevels, heroSystemSkillLevels } from './hero-equipment.js'
 import { ornamentPresentation } from './ornament-presentation.js'
+import { petProfileSkills } from './pet-world-skills.js'
 
 function heroSkillPresentation(tables, value) {
     const info = value?.heros_info,
@@ -62,12 +63,13 @@ function messageName(schema) {
 export function playerDataWire(schema, value, context) {
     switch (messageName(schema)) {
         case 'CSTrialDatas': {
-            if (!context?.tables || !value?.trial_heros?.length) return value
-            const trial_heros = value.trial_heros.map((hero) => {
+            if (!context?.tables || !value) return value
+            const trial_heros = value.trial_heros?.map((hero) => {
                 const levels = cultivationTrialLevels(context.tables, hero)
                 return levels ? { ...hero, system_skill_levels: levels } : hero
             })
-            return { ...value, trial_heros }
+            const trial_pets = value.trial_pets?.map((pet) => petProfileSkills(context.tables, pet))
+            return { ...value, trial_heros, trial_pets }
         }
         case 'SCUpdateOrnament':
         case 'SCGetAllEquipOrnament':

@@ -16,6 +16,7 @@ import { temporaryHeroes, temporaryPets, readFormationManager } from './trial-ac
 import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
 import { soulSkillsAtGrade } from './skills.js'
+import { petWorldSkills } from './pet-world-skills.js'
 import { heroGradeEffects } from './hero-grade.js'
 import { soulEssenceValue, soulRankRows } from './soul-values.js'
 import { petHandbookAttributes, preparePetHandbook } from './pet-handbook.js'
@@ -197,12 +198,12 @@ export function heroSkillSlotBindings(tables, state, hero) {
 }
 // Numeric attribute IDs in the module 5 profile are not cast bindings.
 // Abyss actors retain their frozen modules.
-export function petSkillSlotBindings(tables, state, pet) {
+export function petSkillSlotBindings(tables, state, pet, riding = false) {
     const skills = pet.abyss
             ? (state.abyssRun?.petAttrs?.[pet.guid]?.modules ?? []).flatMap((module) =>
                   module.sub_modules.flatMap((sub) => sub.skills?.skills ?? []),
               )
-            : [...(pet.inherent_skills ?? []), ...worldGeneSkills(tables, pet, geneStartupSkills(tables, pet))],
+            : [...petWorldSkills(tables, pet, riding), ...worldGeneSkills(tables, pet, geneStartupSkills(tables, pet))],
         bindings = new Map()
     for (const skill of skills) {
         if (!(skill.skill_id > 0)) continue
@@ -899,7 +900,7 @@ export function petModules(tables, state, pet, heroes, slot) {
         tables,
         pet,
         geneStartupSkills(tables, pet, {
-            includeNumeric: pet.type !== 2 && !pet.trial && !pet.trail && !pet.is_trial,
+            includeNumeric: pet.type === 2 ? !!pet.customized_id : !pet.trial && !pet.trail && !pet.is_trial,
         }),
         geneAttrs,
     )
@@ -914,7 +915,7 @@ export function petModules(tables, state, pet, heroes, slot) {
                     {
                         sub_module_id: 0,
                         attrs: { attrs: wireAttributes(attrs) },
-                        skills: { skills: pet.inherent_skills || [] },
+                        skills: { skills: petWorldSkills(tables, pet) },
                     },
                 ],
             },

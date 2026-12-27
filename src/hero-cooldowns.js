@@ -1,6 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
 import { matchesHeroSkillEvidence } from './hero-skill-evidence.js'
-import { heroSkillSlotBindings, pairs, petSkillSlotBindings } from './battle.js'
+import { heroSkillSlotBindings, petSkillSlotBindings } from './battle.js'
 import { readFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { findActor } from './roster-index.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
@@ -107,26 +107,12 @@ function ownedPetMount(c, pet) {
 }
 
 function mountBindings(c, pet) {
-    const bindings = petBindings(c, pet)
-    if (!bindings) return
-    const config = c.tables.find('pet', pet.config_id)
-    // initialPetSkills also seeds duel-only passives. Do not expose those
-    // slots as riding skills or publish their cooldowns to the world actor.
-    for (const [slot, id] of pairs(config?.kiboBPropertyskillList)) {
-        const slots = bindings.get(id)
-        if (slots?.delete(slot) && !slots.size) bindings.delete(id)
-    }
-    for (const [slot, id] of pairs(config?.mountSkill)) {
-        if (!uint(slot) || !slot || !uint(id) || !id) continue
-        if (!bindings.has(id)) bindings.set(id, new Set())
-        bindings.get(id).add(slot)
-    }
-    return bindings
+    return petBindings(c, pet, true)
 }
 
-function petBindings(c, pet) {
+function petBindings(c, pet, riding = false) {
     try {
-        return petSkillSlotBindings(c.tables, c.state, pet)
+        return petSkillSlotBindings(c.tables, c.state, pet, riding)
     } catch {
         diagnose('current-pet-cooldown-bindings-unavailable')
         return null
