@@ -96,7 +96,7 @@ import { advanceEntrustCombat, syncEntrust } from './entrust.js'
 import { expireSoloCampaign } from '../material-campaign-clock.js'
 import { soloFormationDefeated } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
-import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryWaveDefeat } from './story-campaign.js'
+import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryCampaignDefeat } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js'
 import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
@@ -628,7 +628,7 @@ export function registerCombat(on) {
                     recordHeroDefeat(c, { heroId: id, definition: sourceDefinition, hurt, previousHp, hp: saved.hp })
                 if (previousHp > 0 && saved.hp === 0) {
                     if (entrustRun && entrustRun.hero_deaths !== undefined) entrustRun.hero_deaths++
-                    if (!c.sharedBattle && applyHp && hurt && (entrustRun || c.state.storyCampaign?.wave_start_ms))
+                    if (!c.sharedBattle && applyHp && hurt && (entrustRun || c.state.storyCampaign))
                         (fallenHeroes ??= new Set()).add(id)
                 }
                 changed.set(id, { uuid: id, hp: saved.hp, sp: saved.sp, alive_state: saved.alive_state, reason: 0 })
@@ -1251,7 +1251,7 @@ export function registerCombat(on) {
         // Damage confirmations must reach the client before the failure UI.
         // Keep the existing victory path for a terminal wave already settled.
         if (fallenHeroes && c.state.storyCampaign) {
-            settleStoryWaveDefeat(c, fallenHeroes)
+            settleStoryCampaignDefeat(c, fallenHeroes)
         } else if (fallenHeroes && soloFormationDefeated(c, entrustRun, fallenHeroes)) {
             entrustRun.status = 4
             entrustRun.end_time = c.now
@@ -1268,9 +1268,8 @@ export function registerCombat(on) {
         if (cult && cult.map_id === c.state.world.map_id && (cult.status === 4 || expireCultTrialRequest(c))) return {}
         const story = c.state.storyCampaign
         if (
-            story?.wave_deadline_ms &&
-            story.map_id === c.state.world.map_id &&
-            (story.status === 4 || expireStoryWaveRequest(c))
+            story?.map_id === c.state.world.map_id &&
+            (story.status === 4 || (story.wave_deadline_ms && expireStoryWaveRequest(c)))
         )
             return {}
         if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)

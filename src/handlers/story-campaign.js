@@ -109,10 +109,13 @@ export function expireStoryWaveRequest(c) {
     return true
 }
 
-export function settleStoryWaveDefeat(c, fallen) {
+export function settleStoryCampaignDefeat(c, fallen) {
     const run = c.state.storyCampaign
-    if (!run?.wave_start_ms || !soloFormationDefeated(c, run, fallen)) return false
+    if (!soloFormationDefeated(c, run, fallen)) return false
+    // A final clear may still be waiting for the client's 9507 or 9503.
+    if (run.task_ids?.length ? storySceneDefeated(c.tables, c.state) : completedCampaignRoute(run)) return false
     run.status = 4
+    delete run.pending_end_scene
     finishStoryClock(c, run)
     c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     return true
@@ -426,8 +429,7 @@ function completedCampaignRoute(run) {
 export function endStoryCampaignScene(c, r) {
     const run = c.state.storyCampaign
     if (expireStoryWaveRequest(c)) return {}
-    if (run?.wave_start_ms && run.status === 4 && run.map_id === c.state.world.map_id && r.result === 3) return {}
-    if (run?.status === 4 && r.result === 4 && c.state.world.map_id === run.map_id) return {}
+    if (run?.status === 4 && (r.result === 3 || r.result === 4) && c.state.world.map_id === run.map_id) return {}
     ensure(
         (run?.status === 2 || (run?.status === 3 && r.result === 3)) && c.state.world.map_id === run.map_id,
         'No active story dungeon',

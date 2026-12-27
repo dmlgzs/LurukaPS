@@ -39,7 +39,11 @@ export function soloFormationDefeated(c, run, fallen) {
     if (
         !run ||
         run.status !== 2 ||
-        !(run.battle_start_time || run.wave_start_ms) ||
+        !(
+            run.battle_start_time ||
+            run.wave_start_ms ||
+            (state.storyCampaign === run && !run.victory_stage_count && run.loading_complete_at)
+        ) ||
         run.end_time ||
         run.battle_complete ||
         run.map_id !== state.world.map_id ||
