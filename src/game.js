@@ -1094,6 +1094,9 @@ export class Game {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
         const previousHome = readDraftBranch(state, 'home'),
             base = revisionBase ?? { home: state.homeRevision ?? 0, pet: state.petRevision ?? 0 },
+            // Unmetered jobs can precede metered ones after an upgrade. Resolve
+            // their end times before projecting the following queue slots.
+            retimed = retimeProduction(this.tables, state, now, this.productionWorkPolicy),
             result = (phase === 'reconcile' ? reconcileProductionWork : settleProductionWork)(
                 this.tables,
                 state,
@@ -1103,7 +1106,6 @@ export class Game {
             ),
             // Before a free worker can be released from a finished queue.
             sealed = sealProductionBonuses(this.tables, state, now, this.rng),
-            retimed = retimeProduction(this.tables, state, now),
             projected = refreshProduction(state, now),
             taskWitnessChanged =
                 result.homeChanged &&

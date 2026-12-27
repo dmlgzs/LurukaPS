@@ -3,7 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { petView, editPet, hasPetDraft } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
-import { productionSeconds } from './production-time.js'
+import { productionSeconds, usesWorkLedger } from './production-time.js'
 import { hatchSeconds } from './hatching-time.js'
 import { planProductionFeeding, applyProductionFeeding, fullMeal } from './production-work-food.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
@@ -100,10 +100,6 @@ export function validateProductionWorkPolicy(policy) {
 function time(now) {
     ensure(uint(now), 'Invalid production work clock', ErrorCode.GameConfig)
     return F(now)
-}
-function managed(job, policy) {
-    if (job.kind === 'hatch') return job.hatchConfigId !== undefined && policy.hatch?.cost === 'pet_egg.satietyScore'
-    return policy.scope.includes(kind(job))
 }
 function recipeOf(tables, job) {
     if (job.kind === 'hatch') {
@@ -202,7 +198,7 @@ function adopt(tables, state, now, policy) {
         const jobs = state.home.productionJobs?.[build.guid] ?? []
         ensure(Array.isArray(jobs), 'Invalid production work queue', ErrorCode.GameConfig)
         for (const job of jobs) {
-            if (!managed(job, policy) && job.workEpoch === undefined) continue
+            if (!usesWorkLedger(job, policy)) continue
             ensure(
                 positive(job.guid) &&
                     positive(job.productId) &&
@@ -819,7 +815,7 @@ function run(tables, state, now, policy, reconcile, meals) {
         !state.home ||
         (!state.home.productionWork &&
             !Object.values(state.home.productionJobs ?? {}).some((jobs) =>
-                jobs.some((job) => managed(job, policy) || job.workEpoch !== undefined),
+                jobs.some((job) => usesWorkLedger(job, policy)),
             ))
     )
         return { changed: false, homeChanged: false, petChanged: false, nextAt: null }
@@ -901,7 +897,7 @@ export function productionWorkDue(tables, state, now, policy) {
     const jobs = Object.values(state.home.productionJobs ?? {})
         .flat()
         // A narrower future scope does not discard an already sealed epoch.
-        .filter((job) => managed(job, policy) || job.workEpoch !== undefined)
+        .filter((job) => usesWorkLedger(job, policy))
     if (!jobs.length) return !!ledger && Object.keys(ledger.jobs ?? {}).length > 0
     if (!ledger || jobs.some((job) => job.workEpoch === undefined || !ledger.jobs?.[job.workEpoch])) return true
     return ledger.nextAt !== null && now >= ledger.nextAt

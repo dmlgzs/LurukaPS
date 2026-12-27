@@ -128,14 +128,23 @@ export function productionSeconds(tables, state, build, recipe, worker, tired) {
     return seconds
 }
 
-export function retimeProduction(tables, state, now) {
+// Existing work epochs stay managed even if a later policy narrows its scope.
+// Previously queued eggs have no hatchConfigId and retain their original clock.
+export function usesWorkLedger(job, policy) {
+    if (job.workEpoch !== undefined) return true
+    if (!policy) return false
+    if (job.kind === 'hatch') return job.hatchConfigId !== undefined && policy.hatch?.cost === 'pet_egg.satietyScore'
+    return policy.scope.includes(job.kind ?? 'ordinary')
+}
+
+export function retimeProduction(tables, state, now, policy) {
     tables = productionTables(tables)
     let changed = false
     for (const build of state.home?.builds ?? []) {
         let jobs = readDraftField(state.home, 'productionJobs')?.[build.guid]
-        if (jobs == null || jobs.length === 0) continue
+        if (!jobs?.length || jobs.every((job) => usesWorkLedger(job, policy))) continue
         const updates = jobs.map((job) => {
-            if (job.workEpoch !== undefined) return job.seconds
+            if (usesWorkLedger(job, policy)) return job.seconds
             if (now >= job.start + job.count * job.seconds) return job.seconds
             if (job.kind === 'hatch') {
                 const egg = readDraftField(state, 'petEggs')?.find((e) => e.guid === job.eggGuid)
@@ -158,7 +167,7 @@ export function retimeProduction(tables, state, now) {
         for (let i = 0; i < jobs.length; i++) {
             const job = jobs[i],
                 seconds = updates[i]
-            if (job.workEpoch !== undefined) {
+            if (usesWorkLedger(job, policy)) {
                 end = Math.max(end, job.workProjection?.total_finish_time ?? now)
                 continue
             }

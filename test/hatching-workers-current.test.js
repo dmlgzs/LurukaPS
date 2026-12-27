@@ -307,6 +307,50 @@ test('6532 refreshes waiting eggs as well as the active slot and 6112 keeps thei
         f.close()
     }
 })
+test('6532 publishes one continuous hatch schedule across a retained unpaid egg and a new assisted job', async () => {
+    const f = setupHatchWorker('hatch-worker-cutover', 500064)
+    try {
+        f.store.transact(f.session.id, 0, (state) => {
+            const pet = state.pets.find((p) => p.guid === f.worker)
+            Object.assign(pet, { satiety_val: 100, labor_infos: [{ labor_id: 9, labor_grade: 45 }], talent_id: [] })
+        })
+        f.start()
+        const build = f.build().guid
+        // A genuine pre-accounting job has no hatch configuration stamp.
+        f.store.transact(f.session.id, 0, (s) => {
+            delete s.home.productionJobs[build][0].hatchConfigId
+        })
+        f.advance(9000, false)
+        const { configuration } = await import('../src/config.js')
+        f.game.productionWorkPolicy = configuration().productionWorkPolicy
+        f.start(f.eggIds[1])
+        const before = f.amount(1000001)
+        const response = f.station()
+        const published = response
+            .filter((p) => p.id === 6102)
+            .flatMap((p) => p.data.home_builds)
+            .find((b) => b.guid === build)
+        const [old, waiting] = published.product
+        const seconds = nativeHatchDuration(f).seconds
+        assert.equal(old.finish_time, f.now() + Math.ceil(seconds / 2))
+        assert.equal(waiting.start_time, old.finish_time)
+        assert.equal(waiting.total_finish_time, old.finish_time + seconds)
+        assert.equal(f.jobs()[0].workEpoch, undefined)
+        f.advance(old.finish_time - f.now())
+        assert.equal(f.state().pets.find((p) => p.guid === f.worker).satiety_val, 100)
+        assert.deepEqual(
+            f.build().hatch.hatch_infos.map((o) => o.state),
+            [3, 2],
+        )
+        f.advance(seconds, false)
+        f.call('ProductFinish', { guid: build, is_all: true })
+        assert.equal(f.jobs().length, 0)
+        assert.equal(f.state().pets.find((p) => p.guid === f.worker).satiety_val, 50)
+        assert.equal(f.amount(1000001), before)
+    } finally {
+        f.close()
+    }
+})
 test('current helper replacement preserves elapsed work and queue; cancellation retains selected species', () => {
     const f = setupHatchWorker('hatch-worker-current-retime')
     try {
