@@ -178,10 +178,20 @@ test('unchanged incubation skips production reviews but wakes for the next egg a
     }
     const send = (operate) => f.call('GamePause', { operate, game_time: String(f.now()) })
     try {
+        // Two jobs must stay above the fatigue boundary for this timing test.
+        f.store.transact(f.session.id, 0, (state) => {
+            state.pets.find((p) => p.guid === f.worker).satiety_val = 100
+        })
         f.station()
         f.start()
         f.start(f.eggIds[1])
         const seconds = f.jobs()[0].seconds
+        // The first fraction spent changes the displayed integer. Measure
+        // the next genuinely unchanged second after that required update.
+        const worker = () => f.state().pets.find((p) => p.guid === f.worker)
+        const initial = worker().satiety_val
+        assert(f.advance(1).some((packet) => packet.id === 6517))
+        assert.equal(worker().satiety_val, initial - 1)
         send(true)
         send(false)
         assert(passes > 0)
@@ -189,12 +199,17 @@ test('unchanged incubation skips production reviews but wakes for the next egg a
         f.advance(1)
         send(true)
         assert.equal(passes, 0)
+        const checkpoint = structuredClone(f.state().home.productionWork)
+        const progress = checkpoint.jobs[f.jobs()[0].workEpoch].progress
+        assert.equal(BigInt(progress.n) * BigInt(seconds), 2n * BigInt(progress.d))
         householdChecks.verify = true
         send(false)
         assert(passes > 0)
+        assert.deepEqual(f.state().home.productionWork, checkpoint)
         householdChecks.verify = false
-        const packets = f.advance(seconds - 1)
+        const packets = f.advance(seconds - 2)
         assert(packets.some((p) => p.id === 6518))
+        assert.equal(worker().satiety_val, initial - 50)
         assert.deepEqual(
             f.build().hatch.hatch_infos.map((slot) => slot.state),
             [3, 2],

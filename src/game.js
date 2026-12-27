@@ -345,7 +345,7 @@ import { registerSceneShowcase } from './handlers/scene-showcase.js'
 import { registerWorldObjects } from './handlers/world-objects.js'
 import { registerWorldObjectAoi } from './handlers/world-object-aoi.js'
 import { resetWorldObjectAoiSession } from './world-object-aoi.js'
-import { workCompare, workSerialize } from './production-work-fractions.js'
+
 import { sceneObservation, recordEntryWork } from './scene-observation.js'
 import {
     householdCalm,
@@ -390,7 +390,12 @@ import { registerProduction } from './handlers/production.js'
 import { registerSimpleProduction } from './handlers/simple-production.js'
 import { refreshProduction, productionDue } from './production.js'
 import { retimeProduction } from './production-time.js'
-import { settleProductionWork, reconcileProductionWork, productionWorkDue } from './production-work.js'
+import {
+    settleProductionWork,
+    reconcileProductionWork,
+    productionWorkDue,
+    advanceQuietProduction,
+} from './production-work.js'
 import { refreshHomeWorkState } from './home-work-state.js'
 import {
     homeAutomationDue,
@@ -2823,10 +2828,8 @@ export class Game {
                         }
                         prepareHomeTrading(context, { historyNotice: e.name !== 'CSProtoCSHistoryReport' })
                     }
-                    if (calm && !householdChecks.verify && productionIdle(state)) {
-                        const work = readDraftField(readDraftBranch(state, 'home'), 'productionWork')
-                        if (work && workCompare(work.settledAt, now) < 0)
-                            state.home.productionWork.settledAt = workSerialize(now)
+                    if (calm && !householdChecks.verify && productionIdle(state, now)) {
+                        advanceQuietProduction(state, now)
                     } else if (this.productionWorkPolicy)
                         this.reviewProduction(
                             state,
@@ -2839,7 +2842,7 @@ export class Game {
                         retimeProduction(this.tables, state, now)
                         refreshProduction(state, now)
                     }
-                    if (calm && householdChecks.verify && productionIdle(state))
+                    if (calm && householdChecks.verify && productionIdle(state, now))
                         ensure(
                             sameHousehold(homeBefore, householdInputs(state)),
                             'Skipped home settlement had an effect',
@@ -2926,7 +2929,7 @@ export class Game {
                     const driven = homeClientDriven(this.tables, state, session),
                         homeAfter = homeBefore && householdInputs(state),
                         untouched = calm?.driven === driven && sameHousehold(homeBefore, homeAfter),
-                        skip = untouched && productionIdle(state)
+                        skip = untouched && productionIdle(state, now)
                     if (!skip || householdChecks.verify) {
                         reconcileHomeAutomation(this.tables, state, now, automation, {
                             clientDriven: driven,

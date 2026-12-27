@@ -1,4 +1,4 @@
-import { markAchievementSource } from './dirty-rows.js'
+import { markAchievementSource, readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { petView, editPet, hasPetDraft } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
@@ -658,6 +658,27 @@ function advance(ledger, rows, duration, to) {
         }
         if (cmp(next, job.count) === 0 && !entry.completedAt) entry.completedAt = serial(to)
     }
+}
+// productionIdle has checked the queue and the deadline. Do not move just
+// settledAt: the worker's share before a later unstation must remain billable.
+export function advanceQuietProduction(state, now) {
+    const home = readDraftBranch(state, 'home'),
+        current = readDraftField(home, 'productionWork')
+    if (!current || cmp(current.settledAt, now) >= 0) return
+    const work = state.home.productionWork
+    if (work.nextAt !== null) {
+        // Only the running slot in each queue accrues work. Neither the
+        // roster nor the building list needs to be opened for a write.
+        const rows = []
+        for (const queue of Object.values(readDraftField(home, 'productionJobs'))) {
+            const job = queue.find((j) => j.reportedPhase === 2)
+            if (!job) continue
+            const entry = work.jobs[job.workEpoch]
+            rows.push({ entry, job, record: entry.worker === '0' ? undefined : work.pets[entry.worker] })
+        }
+        advance(work, rows, sub(now, work.settledAt), F(now))
+    }
+    work.settledAt = serial(now)
 }
 function stamp(value) {
     const result = number(F(ceil(value)))

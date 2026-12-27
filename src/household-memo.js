@@ -1,5 +1,6 @@
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { nextHomeAt } from './home-deadlines.js'
+import { workCompare } from './production-work-fractions.js'
 import { equalData } from './plain-data.js'
 
 // Every ordinary request settles and re-times the whole household, although it
@@ -45,24 +46,41 @@ export function sameHousehold(a, b) {
         if (value !== b.get(key) && !(b.has(key) && equalData(value, b.get(key)))) return false
     return true
 }
-// Only called for an unchanged household before nextHomeAt. A hatch job has
-// no continuous production ledger: its next change is the start or finish
-// already scheduled by queueDeadline. Paid production always settles in full.
-export function productionIdle(state) {
+// Only called after validating unchanged inputs and the next home deadline.
+// A managed egg can advance its exact private clock without re-projecting
+// the household until a wire change, a meal, fatigue or the next slot.
+export function productionIdle(state, now) {
     const home = readDraftBranch(state, 'home'),
         work = readDraftField(home, 'productionWork')
-    if (work && (work.nextAt !== null || Object.keys(work.jobs ?? {}).length)) return false
-    for (const jobs of Object.values(readDraftField(home, 'productionJobs') ?? {}))
-        for (const job of jobs)
+    const epochs = Object.keys(work?.jobs ?? {}).length
+    if (work?.nextAt != null && (!epochs || !(now < work.nextAt))) return false
+    if (epochs && (!Number.isSafeInteger(now) || !work.nextAt || workCompare(work.settledAt, now) > 0)) return false
+    let managed = 0
+    for (const jobs of Object.values(readDraftField(home, 'productionJobs') ?? {})) {
+        for (const job of jobs) {
             if (
                 job.kind !== 'hatch' ||
-                job.workEpoch !== undefined ||
                 job.count !== 1 ||
                 ![1, 2, 3].includes(job.reportedPhase) ||
                 job.reportedDone !== (job.reportedPhase === 3 ? 1 : 0)
             )
                 return false
-    return true
+            if (job.workEpoch === undefined) {
+                if (epochs) return false
+                continue
+            }
+            const entry = work?.jobs?.[job.workEpoch]
+            if (
+                entry?.kind !== 'hatch' ||
+                entry.productGuid !== job.guid ||
+                entry.paused ||
+                job.workCompleted !== job.reportedDone
+            )
+                return false
+            managed++
+        }
+    }
+    return managed === epochs
 }
 export function householdCalm(game, session, inputs, now) {
     const memo = memos.get(session)
