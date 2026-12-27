@@ -752,7 +752,8 @@ function inheritanceCatalog(tables) {
     // as a standalone attribute after its primary group was processed.
     const byMember = new Map()
     for (const members of groups.values()) for (const id of members) if (id !== undefined) byMember.set(id, members)
-    const catalog = { info, groups: byMember }
+    const movementCosts = rows.filter((row) => row.attrID?.startsWith('MOUNT_MOVECOST_')).map((row) => row.attrVal)
+    const catalog = { info, groups: byMember, movementCosts }
     inheritanceCatalogs.set(rows, catalog)
     return catalog
 }
@@ -850,7 +851,13 @@ export function petModules(tables, state, pet, heroes, slot) {
         attrs.delete(36)
     }
     const hobby = pairs(requireRow(tables, 'pet_hobby', pet.feature || 1).baseAttribute)
-    const { info, groups } = inheritanceCatalog(tables)
+    const { info, groups, movementCosts } = inheritanceCatalog(tables)
+    // Module 4 carries the template's fractional movement costs in ten-thousandths.
+    // This is independent of server debits for accepted 9120 actions.
+    for (const id of movementCosts) {
+        const cost = attrs.get(id)
+        if (cost) attrs.set(id, Math.round(cost * 10000))
+    }
     for (const row of tables.get('pet_learningenum')) {
         const id = row.attributeEnum,
             n = attrs.get(id) || 0
