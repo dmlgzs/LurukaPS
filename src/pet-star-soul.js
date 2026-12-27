@@ -1,4 +1,5 @@
 import { skillLevelIndex } from './skill-level-index.js'
+import policy from '../configs/pet-star-soul-progress-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { petAbilityDecay } from './pet-ability-decay.js'
@@ -86,7 +87,9 @@ function constant(tables, name) {
     ensure(r, 'Pet skill slot constant unavailable', ErrorCode.GameConfig)
     return String(r.value).split('|').map(Number)
 }
-function upgradedSkills(tables, pet, config, next) {
+// LOCAL: the unlocked node is a floor for trainable skills, including
+// replacement skills learned on evolution. No login-time rewriting.
+export function petSoulSkills(tables, skills, config, node) {
     const signature = constant(tables, 'PET_SIGNATURESKILLLIST')[0],
         range = constant(tables, 'PET_SKILLLIST'),
         burst = constant(tables, 'PET_BREAKSKILLLIST')[0]
@@ -101,16 +104,19 @@ function upgradedSkills(tables, pet, config, next) {
             .filter(Boolean)
             .map((s) => Number(s.split('#')[0])),
     )
-    const target = Math.max(1, next.skillSumParam)
-    ensure(Array.isArray(pet.inherent_skills), 'Saved pet skills unavailable', ErrorCode.GameConfig)
-    const available = skillLevelIndex(tables).get(target)
-    return pet.inherent_skills.map((skill) => {
+    ensure(policy.skillLevels === 'node-floor-preserve-higher', 'Invalid star-soul skill policy', ErrorCode.GameConfig)
+    const target = Math.max(1, node.skillSumParam)
+    ensure(Array.isArray(skills), 'Saved pet skills unavailable', ErrorCode.GameConfig)
+    const levels = skillLevelIndex(tables)
+    const available = levels.get(target)
+    return skills.map((skill) => {
         const chosen =
             skill.skill_slot === signature ||
             skill.skill_slot === burst ||
-            (skill.skill_slot >= range[0] && skill.skill_slot <= range[1] && !fixed.has(skill.skill_slot))
-        if (!chosen) return { ...skill }
+            (skill.skill_slot >= range[0] && skill.skill_slot <= range[1])
+        if (!chosen || fixed.has(skill.skill_slot)) return { ...skill }
         ensure(available?.has(skill.skill_id), 'Star-soul skill level unavailable', ErrorCode.PetSoulLinkConfig)
+        if (skill.skill_lv > target && levels.get(skill.skill_lv)?.has(skill.skill_id)) return { ...skill }
         return { ...skill, skill_lv: target }
     })
 }
@@ -165,7 +171,7 @@ export function planPetSoulUpgrade(tables, state, pet) {
     // Validate the attributes before consuming anything; current-row cumulative
     // totals are UI display values and battle.js converts the wire units.
     petSoulAttributes(tables, { ...pet, soul_link_level: value })
-    return { value, costs, skills: upgradedSkills(tables, pet, config, next) }
+    return { value, costs, skills: petSoulSkills(tables, pet.inherent_skills, config, next) }
 }
 
 // Shared with the separately delivered DelPet refund protocol. Read the

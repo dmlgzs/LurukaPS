@@ -82,6 +82,55 @@ test('all 116 current routes plan valid successor abilities and use real gates; 
     assert.equal(paid, 11)
     assert.equal(terminal, 100)
 })
+test('6510 and 11912 apply the current star-soul skill floor without lowering trained skills', (t) => {
+    const f = fixture('evolve-trained-water', 500002, 60)
+    t.after(() => f.store.close())
+    f.store.transact(f.session.id, 0, (s) => {
+        s.player.basic_info.lv = 60
+        syncLinkPower(tables, s)
+        s.tasks = []
+        const p = s.pets.find((p) => p.guid === f.guid)
+        p.soul_link_level = String((3n << 32n) | 1n)
+        p.inherent_skills.find((s) => s.skill_id === 502151).skill_lv = 3
+        p.inherent_skills.find((s) => s.skill_slot === 206).skill_lv = 4
+        p.inherent_skills.find((s) => s.skill_slot === 601).skill_lv = 2
+        setCurrency(s, 'gold', 24000)
+    })
+    const verify = (frames, id) => {
+        const index = frames.findIndex((p) => p.id === id)
+        assert(index > 0)
+        const data = (kind) =>
+            frames
+                .slice(0, index)
+                .filter((p) => p.id === kind)
+                .map((p) => f.protocol.decode(f.protocol.byId.get(kind).rsp, p.payload))
+        const profile = data(6517)
+            .flatMap((x) => x.pet_infos.pets)
+            .find((p) => p.guid === f.guid)
+        const attrs = data(10006)
+            .flatMap((x) => x.heros)
+            .find((p) => p.hero_guid === f.guid)
+        assert.equal(profile.config_id, 500003)
+        for (const skills of [
+            f.pet().inherent_skills,
+            profile.inherent_skills,
+            attrs.modules.find((m) => m.module_type === 4).sub_modules[0].skills.skills,
+        ]) {
+            const bySlot = (slot) => skills.find((s) => s.skill_slot === slot)
+            assert.equal(bySlot(1).skill_id, 502162)
+            assert.equal(bySlot(1).skill_lv, 2)
+            assert.equal(bySlot(2).skill_id, 502151)
+            assert.equal(bySlot(2).skill_lv, 3)
+            assert.equal(bySlot(206).skill_lv, 4)
+            assert.equal(bySlot(601).skill_lv, 2)
+            assert.equal(bySlot(501).skill_lv, 1)
+        }
+    }
+    verify(f.call('RankUpPet', { u64: f.guid }), 6510)
+    verify(f.call('KiboStarLinkSoulUpdate', { u64: f.guid }), 11912)
+    assert.equal(f.pet().soul_link_level, String((3n << 32n) | 2n))
+})
+
 test('6510 keeps the uint64 identity, aptitudes, DNA and formation while publishing changed skills before the timeline ACK', () => {
     const f = fixture('evolve-formation', 500002, 19)
     try {

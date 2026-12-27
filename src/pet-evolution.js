@@ -8,6 +8,7 @@ import { initialPetLabor, initialPetTalents, petGrade } from './pets.js'
 import { initialMountSpeed } from './mounts.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
+import { petSoulRow, petSoulSkills } from './pet-star-soul.js'
 
 const rules = new Map(rows.map((row) => [row.petId, row]))
 export const petEvolutionRule = (id) => rules.get(Number(id))
@@ -130,6 +131,10 @@ export function planPetEvolution(tables, state, pet, random) {
         inherent_skills: evolvedSkills(tables, pet, next),
         labor_infos: evolvedLabor(tables, pet, next.id),
         talent_id: initialPetTalents(tables, next.id, pet.talent_id, random),
+    }
+    if (pet.soul_link_level && pet.soul_link_level !== '0') {
+        const { row: node } = petSoulRow(tables, { config_id: next.id, soul_link_level: pet.soul_link_level })
+        update.inherent_skills = petSoulSkills(tables, update.inherent_skills, next, node)
     }
     const oldDefault = Buffer.from(old.name, 'utf8').toString('base64')
     if (!pet.pet_name || pet.pet_name === oldDefault)

@@ -6,6 +6,7 @@ import { petData } from '../src/pets.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { combatState } from '../src/combat-state.js'
+import { syncLinkPower } from '../src/currency.js'
 import { preparePetHandbook } from '../src/pet-handbook.js'
 import { heroBattleLimits, petModules } from '../src/battle.js'
 
@@ -252,6 +253,8 @@ test('current material shortage and6517 encoding failures roll back currencies, 
     try {
         f.edit((state) => {
             const pet = state.pets.find((pet) => pet.guid === f.guid)
+            state.player.basic_info.lv = 50
+            syncLinkPower(f.tables, state)
             pet.lv = 50
             pet.soul_link_level = packed(2, 2)
             state.player.sbag_infos.items = []
