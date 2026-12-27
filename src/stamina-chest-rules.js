@@ -28,7 +28,14 @@ export function requireChestMultiplier(tables, chest, times) {
 
 // StaminaChestData.GetIsAlive uses a strict upper boundary. A closed
 // receipt is handled by the caller before the expiry check.
-export function chestDeadline(run, chest) {
+export function chestPausedSeconds(run, now) {
+    const open = run.chest_pause_at_ms
+    const total =
+        (run.chest_paused_ms ?? 0) + (open === undefined || now === undefined ? 0 : Math.max(0, now * 1000 - open))
+    ensure(Number.isSafeInteger(total) && total >= 0, 'Invalid chest pause time', ErrorCode.GameConfig)
+    return Math.floor(total / 1000)
+}
+export function chestDeadline(run, chest, now) {
     const start = run.chest_ready_time ?? run.end_time
     ensure(
         Number.isSafeInteger(start) &&
@@ -39,11 +46,11 @@ export function chestDeadline(run, chest) {
         'Malformed stamina chest deadline',
         ErrorCode.GameConfig,
     )
-    return start + chest.time
+    return start + chest.time + chestPausedSeconds(run, now)
 }
 export function requireChestTime(run, chest, now) {
     ensure(Number.isSafeInteger(now) && now >= 0, 'Invalid stamina chest clock', ErrorCode.GameConfig)
-    ensure(now < chestDeadline(run, chest), 'Stamina chest expired', ErrorCode.StaminaBoxExpired)
+    ensure(now < chestDeadline(run, chest, now), 'Stamina chest expired', ErrorCode.StaminaBoxExpired)
 }
 
 // The server can reconstruct a completed encounter on reconnect. It must
@@ -54,7 +61,7 @@ export function unclaimedChestExpired(run, chest, now) {
         !!run.battle_complete &&
         !run.chest_claimed &&
         !run.chest_given_up &&
-        now >= chestDeadline(run, chest)
+        now >= chestDeadline(run, chest, now)
     )
 }
 

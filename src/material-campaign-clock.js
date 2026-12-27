@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { readDraftField } from './dirty-rows.js'
 import { sceneModePayload } from './scene-mode.js'
 import { soloTimeLimitSeconds } from './current-dungeon-failure.js'
+import { updateChestPause } from './entrust.js'
 
 // Single-scene commissions and repeat events (scene_mode 28) also
 // consume the campaign mirror via BasePlayTimer.get_nowClockMS.
@@ -160,6 +161,7 @@ export function updateMaterialCampaignPause(c, request) {
     }
     const nowMs = c.arena_now_ms ?? c.now * 1000,
         { run } = c.state.entrust
+    if (run.battle_complete) updateChestPause(c, !!request.operate, nowMs)
     if (request.operate) run.campaign_pause_at_ms ??= nowMs
     else {
         const pausedAt =

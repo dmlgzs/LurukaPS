@@ -1,5 +1,5 @@
 import { markAchievementSource } from './dirty-rows.js'
-import { unclaimedChestExpired } from './stamina-chest-rules.js'
+import { unclaimedChestExpired, chestPausedSeconds, chestDeadline } from './stamina-chest-rules.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
@@ -420,6 +420,22 @@ export function entrustChestGivenUp(tables, run) {
     return true
 }
 
+// LOCAL 3A: the current client adds totalPauseTime to a seconds timestamp.
+// Keep partial seconds across multiple pauses. Never reopen an expired box.
+export function updateChestPause(c, paused, atMs) {
+    const run = c.state.entrust?.run
+    if (!run?.battle_complete || c.state.sharedTeamRun || run.chest_claimed || run.chest_given_up) return
+    if (paused) {
+        if (run.chest_pause_at_ms !== undefined) return
+        const chest = getEntrustCatalog(c.tables).chest(run.entrust_id, run.kind)
+        if (atMs >= chestDeadline(run, chest) * 1000) return
+        run.chest_pause_at_ms = Math.max(atMs, (run.chest_ready_time ?? run.end_time) * 1000)
+    } else if (run.chest_pause_at_ms !== undefined) {
+        run.chest_paused_ms = (run.chest_paused_ms ?? 0) + Math.max(0, atMs - run.chest_pause_at_ms)
+        delete run.chest_pause_at_ms
+        c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
+    }
+}
 export function entrustChestSnapshot(tables, state, now) {
     const run = state.entrust?.run
     if (!run?.battle_complete) return { boxes: [] }
@@ -435,6 +451,9 @@ export function entrustChestSnapshot(tables, state, now) {
             {
                 box_id: chest.id,
                 finish_time: closed ? 0 : (run.chest_ready_time ?? run.end_time),
+                ...(!closed && !state.sharedTeamRun && (run.chest_paused_ms || run.chest_pause_at_ms)
+                    ? { total_pause_time: chestPausedSeconds(run, now) }
+                    : {}),
                 map_id: state.sharedTeamRun ? run.map_id : 0,
                 box_count: run.chest_claimed ? (multiple && !state.sharedTeamRun ? 1 : (run.claim_times ?? 1)) : 0,
                 ...(claimedAt === undefined ? {} : { box_count_time: claimedAt, up_time: claimedAt }),

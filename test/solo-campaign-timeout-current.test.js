@@ -6,6 +6,27 @@ import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-nor
 import { currentMapFormation } from '../src/current-map-member.js'
 import { heroModules, heroBattleLimits } from '../src/battle.js'
 
+test('9002 accumulates confirmed pauses only after the solo reward chest opened', () => {
+    const f = materialServerFixture('solo-box-clock', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        f.win()
+        const finish = f.run().chest_ready_time
+        for (const [i, ms] of [3181, 900].entries()) {
+            f.call('GamePause', { operate: true, game_time: String(i * 2 + 1) })
+            f.advanceMs(ms)
+            const resume = f.call('GamePause', { operate: false, game_time: String(i * 2 + 2) })
+            const box = f.reply('StaminaBoxSync', resume).boxes[0]
+            assert.equal(box.total_pause_time, 3 + i)
+            assert.equal(box.finish_time, finish)
+        }
+        assert.equal(f.run().chest_paused_ms, 4081)
+        assert.equal(f.run().campaign_paused_ms ?? 0, 0)
+    } finally {
+        f.close()
+    }
+})
+
 test('9511 restores the wiped solo team at the dungeon rate and preserves SP across login', () => {
     const f = materialServerFixture('solo-wipe-leave', { layoutVersion: 5 })
     try {
