@@ -23,7 +23,7 @@ import { grantRewards, parseRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { refreshTaskProgress, taskSnapshot } from './tasks.js'
 import { unlockTriggeredTasks } from './task-triggers.js'
-import { duelProgressSnapshot, duelRecordSnapshot, recordDuelWin } from './kibo-duel-progress.js'
+import { duelAreaLevel, duelProgressSnapshot, duelRecordSnapshot, recordDuelWin } from './kibo-duel-progress.js'
 import { rewardSource } from './reward-source.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { notifyJourney } from './journey.js'
@@ -70,7 +70,8 @@ function notifyProgress(c, wonId) {
     } else notifyJourney(c, 'KiboDuel')
 }
 
-function grant(c, rewards, guids) {
+function grant(c, rewards, guids, { publishAssets = true } = {}) {
+    if (!rewards.length) return { rewards: [], pet_exp: [] }
     const context = { petGuids: guids, petExpChanges: [] }
     const granted = grantRewards(c.tables, c.state, rewards, 0, context)
     const changes = new Map()
@@ -78,9 +79,13 @@ function grant(c, rewards, guids) {
         const first = changes.get(info.pet_guid)
         changes.set(info.pet_guid, first ? { ...info, old_lv: first.old_lv, old_exp: first.old_exp } : info)
     }
-    syncPlayer({ ...c, push: c.pushBefore })
-    if (context.petExpChanges.length || granted.some((row) => [5, 30].includes(row.itemtype)))
-        syncPets({ ...c, push: c.pushBefore })
+    // Arena ticks publish their own changes. A 10752 request already has
+    // Game's ordinary player and pet deltas, ordered before the callback.
+    if (publishAssets) {
+        syncPlayer({ ...c, push: c.pushBefore })
+        if (context.petExpChanges.length || granted.some((row) => [5, 30].includes(row.itemtype)))
+            syncPets({ ...c, push: c.pushBefore })
+    }
     if (changes.size) c.pushBefore('CSProtoLvUpPetSync', { infos: [...changes.values()] })
     return { rewards: granted, pet_exp: [...changes.values()] }
 }
@@ -235,18 +240,24 @@ export function registerNpcArenaResults(on, tables) {
         return {}
     })
     on('KiboDuelGetAreaReward', (c, r) => {
-        const area = c.state.kiboDuelAreas?.[r.area]
+        const current = duelAreaLevel(tables, c.state, r.area)
+        ensure(Number.isInteger(r.lvl) && r.lvl > 0, 'Invalid duel reward level', ErrorCode.InvalidArgument)
+        ensure(current >= r.lvl, 'Duel area reward is locked', ErrorCode.KiboDuelAreaLvl)
         const row = tables
             .get('kibo_duel_area_level')
             .find((level) => level.areaType === r.area && level.level === r.lvl)
-        ensure(row && area && area.lvl >= r.lvl, 'Duel area reward is locked')
+        ensure(row, 'Missing duel reward level', ErrorCode.GameConfig)
         const src = rewardSource(tables, 'kiboDuelArea')
+        const area = c.state.kiboDuelAreas?.[r.area]
+        if (!area && r.lvl === 1 && !row.reward) return { rewards: [], src }
+        ensure(Array.isArray(area?.got_lvl_reward), 'Invalid saved duel area claims', ErrorCode.GameConfig)
         if (area.got_lvl_reward.includes(r.lvl)) return { rewards: [], src }
         const group = selectedArenaGroup(c.state)
         const result = grant(
             c,
             parseRewards(row.reward),
             (group?.pet_guids ?? []).filter((pet) => !pet.is_trial).map((pet) => pet.id),
+            { publishAssets: false },
         )
         area.got_lvl_reward.push(r.lvl)
         notifyProgress(c)
