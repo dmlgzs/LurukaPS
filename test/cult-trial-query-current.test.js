@@ -31,7 +31,7 @@ function fixture(file = ':memory:', account = 'cult-trial-query-current', existi
         },
     })
     // Select the authored order in this template-equality fixture.
-    game.activities.trialRandomInt = () => 0
+    game.activities.trialRandomInt = (min, max) => (max === undefined ? 0 : min)
     const frame = (name, data = {}) => {
         const e = protocol.byName.get('CSProto' + name)
         assert(e)

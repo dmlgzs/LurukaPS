@@ -2,6 +2,8 @@
     "version": 1,
     "talentRunePolicy": "all_available_at_trial_rank",
     "cultivationPetActiveOrder": "local-equal-on-preview-and-entry",
+    "cultivationPetTraits": "local-mount-weights-uniform-hobby-on-generation",
+    "traitsTodo": "LOCAL 4A. Verify official hobby weights. Keep the same generated values through reconnects and grade-only refreshes.",
     "cultivationGradeEffects": {
         "16001020": 101010,
         "16002005": 104001

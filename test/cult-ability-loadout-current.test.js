@@ -92,7 +92,11 @@ test('5989 and 9610 choose active pet slots once per generation and agree with 1
         f.atTrial(1, 248)
         const owned = structuredClone(f.state().pets)
         const rolls = [1, 0, 1, 0, 1, 0]
-        f.game.activities.trialRandomInt = (limit) => {
+        let generated = 0
+        f.game.activities.trialRandomInt = (limit, max) => {
+            if (max !== undefined) return limit
+            if (limit === f.tables.get('pet_hobby').length) return generated++ < 3 ? 0 : 1
+            if (limit !== 2) return generated <= 3 ? 0 : limit - 1
             assert.equal(limit, 2)
             assert(rolls.length)
             return rolls.shift()
@@ -123,7 +127,16 @@ test('5989 and 9610 choose active pet slots once per generation and agree with 1
         }
         const preview = { 307: [502011, 504033], 308: [504051, 504073], 309: [507041, 504032] }
         check(f.call('GetTrialGroup', { u32: 60001 }), preview)
+        const traits = (pets) => pets.map((p) => [p.speed, p.feature])
+        const first = traits(f.state().cultTrialPreparation.pets)
+        assert(
+            first.every(
+                ([speed, hobby]) =>
+                    speed === f.tables.get('mount_speed')[0].min && hobby === f.tables.get('pet_hobby')[0].id,
+            ),
+        )
         check(f.call('GetTrialGroup', { u32: 60001 }), preview)
+        assert.deepEqual(traits(f.state().cultTrialPreparation.pets), first)
         assert.equal(rolls.length, 3)
         check(f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 }), {
             307: [504033, 502011],
@@ -131,6 +144,13 @@ test('5989 and 9610 choose active pet slots once per generation and agree with 1
             309: [504032, 507041],
         })
         const restored = structuredClone(f.state())
+        assert.equal(generated, 6)
+        assert(
+            traits(restored.cultTrial.pets).every(
+                ([speed, hobby]) =>
+                    speed === f.tables.get('mount_speed').at(-1).min && hobby === f.tables.get('pet_hobby')[1].id,
+            ),
+        )
         const saved = structuredClone(restored.cultTrial.pets)
         assert.equal(ensureCultFormation(f.tables, f.game.activities, restored, f.session.id), false)
         assert.deepEqual(restored.cultTrial.pets, saved)

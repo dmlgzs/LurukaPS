@@ -3,6 +3,7 @@ import { invalidateMedicineContext } from './medicine-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { hydrateTrialPet } from './trial-pet-hydration.js'
+import { initialMountSpeed } from './mounts.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { syncBattle } from './battle.js'
 import { trialPayload } from './handlers/trial-groups.js'
@@ -170,8 +171,22 @@ export function createCultRoster(tables, catalog, state, accountId, run) {
 // Only call on a freshly constructed roster or the private copy adopted
 // for a new fight. Both 5988 and 10006 consume these same persisted slots.
 export function chooseCultPetSlots(catalog, pets, previous) {
-    if (trialPolicy.cultivationPetActiveOrder !== 'local-equal-on-preview-and-entry') return
+    const tables = catalog.tables
     for (const pet of pets) {
+        const old = previous?.find((p) => p.guid === pet.guid && p.config_id === pet.config_id)
+        if (trialPolicy.cultivationPetTraits === 'local-mount-weights-uniform-hobby-on-generation') {
+            const template = tables.find('pet_customized', pet.customized_id)
+            const mount = tables.find('mount', pet.config_id)
+            const hobbies = tables.get('pet_hobby')
+            ensure(template && hobbies.length, 'Trial companion traits unavailable', ErrorCode.GameConfig)
+            pet.feature = old?.feature ?? hobbies[catalog.trialRandomInt(hobbies.length)].id
+            pet.speed =
+                template.mountSpeed ||
+                (mount?.isFixedspeed === 1
+                    ? 10000
+                    : (old?.speed ?? (mount ? initialMountSpeed(tables, mount, catalog.trialRandomInt) : 0)))
+        }
+        if (trialPolicy.cultivationPetActiveOrder !== 'local-equal-on-preview-and-entry') continue
         // Preserve template row order even when the adopted preview already
         // has swapped slot labels. Draw the new assignment independently.
         const active = pet.inherent_skills.filter((skill) => skill.skill_slot === 1 || skill.skill_slot === 2)
@@ -179,9 +194,7 @@ export function chooseCultPetSlots(catalog, pets, previous) {
         const [first, second] = active
         if (first.skill_slot === second.skill_slot || first.skill_id === second.skill_id) continue
         // A grade-only refresh of the same preview must not reroll a pet.
-        const prior = previous
-            ?.find((p) => p.guid === pet.guid)
-            ?.inherent_skills.find((skill) => skill.skill_slot === 1)
+        const prior = old?.inherent_skills.find((skill) => skill.skill_slot === 1)
         const swap = prior ? prior.skill_id === second.skill_id : catalog.trialRandomInt(2) === 1
         first.skill_slot = swap ? 2 : 1
         second.skill_slot = swap ? 1 : 2
