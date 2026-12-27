@@ -3,8 +3,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
 import { readDraftField } from './dirty-rows.js'
-import { ornamentValueTables } from './ornament-values.js'
-import { ornamentEntryEffects } from './ornament-entry-effects.js'
+import { HERO_ACCESSORY_SLOT_COUNT } from './hero-accessory-slots.js'
+import { ornamentEntryEffects, ornamentSkillLevelOne } from './ornament-entry-effects.js'
 
 export function runeSkillPairs(text) {
     return new Map(
@@ -129,23 +129,66 @@ function ornamentIndex(owned) {
     }
     return index
 }
-export function ornamentAttributes(tables, state, hero) {
-    const external = tables
-    tables = ornamentValueTables(tables)
-    const attrs = new Map()
-    const worn = wornOrnaments(external, state, hero)
+// 10006 module 2 has five equipment slots plus separate set and entry rows.
+// A set's value-only skill is a source of attributes, never a second cast.
+function activeSetSkills(tables, worn) {
+    const counts = new Map()
+    for (const item of worn) {
+        const id = tables.find('accessory', item.id)?.setId
+        if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    const skills = new Set()
+    for (const [id, count] of counts) {
+        const row = tables.find('accessory_set', id)
+        ensure(row, 'Ornament set unavailable', ErrorCode.OrnamentConfFail)
+        for (const [required, skill] of pairs(row.skill)) if (count >= required) skills.add(skill)
+    }
+    return skills
+}
+const passive = (skill_id) => ({ skill_id, skill_lv: 1, skill_slot: 0, type: 0 })
+function setEffects(tables, worn) {
+    const attrs = new Map(),
+        skills = []
+    for (const skill of activeSetSkills(tables, worn)) {
+        const kind = tables.find('skill', skill)?.skillType
+        ensure(kind === 1 || kind === 2, 'Ornament set skill unavailable', ErrorCode.OrnamentConfFail)
+        if (kind === 1) {
+            skills.push(passive(skill))
+            continue
+        }
+        const sub = ornamentSkillLevelOne(tables, skill)?.subSkillId
+        const text = sub && tables.find('skillsub_attrup', sub)?.attributeList
+        ensure(text, 'Ornament set attributes unavailable', ErrorCode.OrnamentConfFail)
+        for (const [id, value] of pairs(text)) attrs.set(id, (attrs.get(id) ?? 0) + value)
+    }
+    return { attrs, skills }
+}
+
+export function ornamentParts(tables, state, hero) {
+    const worn = wornOrnaments(tables, state, hero)
+    if (!worn.length) return null
+    const parts = new Map()
     for (const item of worn) {
         const cfg = tables.find('accessory', item.id)
         ensure(cfg, 'Ornament configuration unavailable', ErrorCode.OrnamentConfFail)
-        const mains = mainsFor(tables, cfg.mainAttr, item.lv)
-        ensure(mains.length, 'Ornament main attributes unavailable', ErrorCode.OrnamentConfFail)
+        const slot = cfg.type - 1
+        ensure(
+            Number.isInteger(slot) && slot >= 0 && slot < HERO_ACCESSORY_SLOT_COUNT,
+            'Invalid ornament slot',
+            ErrorCode.GameConfig,
+        )
+        let part = parts.get(slot)
+        if (!part) parts.set(slot, (part = { attrs: new Map(), skills: [] }))
+        const attrs = part.attrs
         const quality = item.quality ? tables.find('accessory_quality', item.quality)?.value : 0
         ensure(quality !== undefined, 'Ornament quality unavailable', ErrorCode.OrnamentConfFail)
-        for (const row of mains) {
-            const id = Number(String(row.battleInfo).split('|')[0])
-            ensure(Number.isInteger(id) && id > 0, 'Ornament battle attribute unavailable', ErrorCode.GameConfig)
-            const value = Math.trunc(row.value * (1 + quality / 10000))
-            attrs.set(id, (attrs.get(id) ?? 0) + value)
+        const mains = mainsFor(tables, cfg.mainAttr, item.lv)
+        ensure(mains.length, 'Ornament main attributes unavailable', ErrorCode.OrnamentConfFail)
+        for (const row of mains) addBase(attrs, row, quality)
+        if (cfg.elementAttr) {
+            const [element] = mainsFor(tables, cfg.elementAttr, item.lv)
+            ensure(element, 'Ornament element attributes unavailable', ErrorCode.OrnamentConfFail)
+            addBase(attrs, element, quality)
         }
         for (const row of item.infos ?? []) {
             // OrnamentSecondAttr.key is the attribute ID, val its actual roll.
@@ -153,23 +196,27 @@ export function ornamentAttributes(tables, state, hero) {
             attrs.set(row.key, (attrs.get(row.key) ?? 0) + row.val)
         }
     }
-    for (const [id, value] of ornamentEntryEffects(external, worn).attrs) attrs.set(id, (attrs.get(id) ?? 0) + value)
+    parts.set(6, setEffects(tables, worn))
+    parts.set(7, ornamentEntryEffects(tables, worn))
+    return parts
+}
+function addBase(attrs, row, quality) {
+    const id = Number(String(row.battleInfo).split('|')[0])
+    ensure(Number.isInteger(id) && id > 0, 'Ornament battle attribute unavailable', ErrorCode.GameConfig)
+    const value = Math.trunc(row.value * (1 + quality / 10000))
+    attrs.set(id, (attrs.get(id) ?? 0) + value)
+}
+export function ornamentAttributes(tables, state, hero) {
+    const attrs = new Map()
+    for (const part of ornamentParts(tables, state, hero)?.values() ?? [])
+        for (const [id, value] of part.attrs) attrs.set(id, (attrs.get(id) ?? 0) + value)
     return attrs
 }
 
+// Combat admission also recognizes the configured source of a value bonus.
 export function ornamentSkills(tables, state, hero) {
-    const counts = new Map(),
-        skills = new Set()
     const worn = wornOrnaments(tables, state, hero)
-    for (const item of worn) {
-        const setId = tables.find('accessory', item.id)?.setId
-        if (setId) counts.set(setId, (counts.get(setId) ?? 0) + 1)
-    }
+    const skills = activeSetSkills(tables, worn)
     for (const skill of ornamentEntryEffects(tables, worn).skills) skills.add(skill.skill_id)
-    for (const [id, count] of counts) {
-        const row = tables.find('accessory_set', id)
-        ensure(row, 'Ornament set unavailable', ErrorCode.OrnamentConfFail)
-        for (const [required, skill] of pairs(row.skill)) if (count >= required) skills.add(skill)
-    }
-    return [...skills].map((skill_id) => ({ skill_id, skill_lv: 1, skill_slot: 0, type: 0 }))
+    return [...skills].map(passive)
 }

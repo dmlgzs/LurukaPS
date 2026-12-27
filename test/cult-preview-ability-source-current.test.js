@@ -18,13 +18,11 @@ test('10705 accepts issued player ability and configured child on preview actors
         const initializationSkills = [19998200, 19998210, 19998208]
         for (const [index, actor] of before.cultTrialPreparation.heroes.entries()) {
             const skill = initializationSkills[index],
-                published = heroModules(f.tables, before, actor)
-                    .modules.flatMap((m) => m.sub_modules)
-                    .flatMap((m) => m.skills?.skills ?? [])
-            assert(
-                published.some((s) => s.skill_id === skill),
-                'the current trial equipment must actually publish its value skill',
-            )
+                published = heroModules(f.tables, before, actor).modules.find((m) => m.module_type === 2).sub_modules
+            const set = published.find((s) => s.sub_module_id === 6)
+            const [id, value] = f.tables.find('skillsub_attrup', skill).attributeList.split('#').map(Number)
+            assert(set.attrs.attrs.some((a) => a.attr_id === id && Number(a.attr_val) === value))
+            assert(!published.some((sub) => sub.skills.skills.some((s) => s.skill_id === skill)))
             assert.equal(f.tables.find('skill', skill).skillType, 2)
             f.call('SkillStart', {
                 unit_id: actor.guid,

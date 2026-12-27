@@ -47,8 +47,42 @@ const projection = (source, state, hero) => {
     return protocol.decode(entry.rsp, protocol.encode(entry.rsp, { heros: [heroModules(source, state, hero)] }))
         .heros[0]
 }
-const equipment = (info) =>
-    info.modules.find((module) => module.module_type === 2).sub_modules.find((sub) => sub.sub_module_id === 0)
+const parts = (info) => info.modules.find((module) => module.module_type === 2).sub_modules
+function equipment(info) {
+    const attrs = new Map()
+    for (const sub of parts(info))
+        for (const { attr_id, attr_val } of sub.attrs.attrs)
+            attrs.set(attr_id, (attrs.get(attr_id) ?? 0) + Number(attr_val))
+    return {
+        attrs: { attrs: [...attrs].map(([attr_id, attr_val]) => ({ attr_id, attr_val })) },
+        skills: { skills: parts(info).flatMap((sub) => sub.skills.skills) },
+    }
+}
+
+test('10006 trial 30009 reproduces the captured slots, two elemental bonuses and two active sets', () => {
+    const hero = heroFor(tables.find('hero_interim', 30009))
+    const state = seedPlayer(tables, 1, 'trial-ornament-slots')
+    const info = projection(tables, state, hero)
+    const slots = parts(info)
+        .map((s) => [
+            s.sub_module_id,
+            Object.fromEntries(s.attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)])),
+            s.skills.skills.map((x) => x.skill_id),
+        ])
+        .sort((a, b) => a[0] - b[0])
+    assert.deepEqual(slots, [
+        [0, { 52: 1440, 1001: 1200 }, []],
+        [1, { 2005: 1256 }, []],
+        [2, { 2003: 59 }, []],
+        [3, { 58: 1440, 1001: 1200 }, []],
+        [4, { 58: 1440, 105: 1200 }, []],
+        [6, { 2229: 240 }, []],
+        [7, { 2001: 40, 1003: 1700, 2003: 30, 1005: 450, 231: 175, 2005: 400, 2229: 30, 1001: 450 }, [19991014]],
+    ])
+    const attrs = ornamentAttributes(tables, state, hero)
+    assert.equal(attrs.get(58), 2880)
+    assert.equal(attrs.get(2229), 270)
+})
 
 test('current four linked loadouts parse id/level/grade/quality exactly; missing64701 hero remains a separate current reference gap', () => {
     for (const id of [624601, 624602, 6000033, 64701]) {
@@ -116,9 +150,14 @@ test('three actual tuple sets reach real attribute/skill wire modules and surviv
             assert.equal(attrs.get(2005), want.hp)
             assert.equal(attrs.get(2003), want.def)
             assert.equal(attrs.get(2001), want.atk)
+            const set = parts(info).find((sub) => sub.sub_module_id === 6)
+            assert.deepEqual(
+                set.attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)]),
+                [[1001, 1000]],
+            )
             assert.deepEqual(
                 sub.skills.skills.map((row) => row.skill_id).sort((a, b) => a - b),
-                [19998208, 19998209],
+                [19998209],
             )
             assert.deepEqual(new Map(ornamentAttributes(tables, before, hero)), attrs)
             assert.deepEqual(
@@ -189,7 +228,12 @@ test('returning to an unequipped owned actor explicitly clears module2 attribute
         active = equipment(projection(tables, state, hero))
     assert(active.attrs.attrs.length > 0 && active.skills.skills.length > 0)
     const owned = { ...hero, guid: '12345', trail: false, oguid: [] }
-    const cleared = equipment(projection(tables, state, owned))
+    const empty = projection(tables, state, owned)
+    assert.deepEqual(
+        parts(empty).map((s) => s.sub_module_id),
+        [0, 1, 2, 3, 4, 6, 7],
+    )
+    const cleared = equipment(empty)
     assert.deepEqual(cleared.attrs.attrs, [])
     assert.deepEqual(cleared.skills.skills, [])
     assert.deepEqual(state, before)

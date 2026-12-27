@@ -18,15 +18,18 @@ function catalog(tables) {
             entries.set(key, row)
             max.set(row.skillEntryId, Math.max(max.get(row.skillEntryId) ?? 0, row.skillLv))
         }
-        const levelOne = new Set(
+        const levelOne = new Map(
             tables
                 .get('skill_level')
                 .filter((row) => row.level === 1)
-                .map((row) => row.skillId),
+                .map((row) => [row.skillId, row]),
         )
         catalogs.set(tables, { groups, entries, max, levelOne })
     }
     return catalogs.get(tables)
+}
+export function ornamentSkillLevelOne(tables, id) {
+    return catalog(tables).levelOne.get(id)
 }
 export function ornamentGradeEntries(tables, item) {
     const grade = item.grade === undefined ? 0 : item.grade // Optional Ornament.grade defaults to zero on wire.

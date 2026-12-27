@@ -1,5 +1,6 @@
 import { checkedCultPreparation } from './cult-formation.js'
 import { heroModules, petModules } from './battle.js'
+import { ornamentSkills } from './hero-equipment.js'
 import { u64 } from './combat-state.js'
 import { isRetiredTrialActor } from './trial-actors.js'
 import { ensure } from './handlers/common.js'
@@ -68,6 +69,11 @@ function passiveSkills(c, roster) {
                 ),
             ]),
         )
+    // Older preview entities may still finish initializing their exact set
+    // value skills after 10006 switched to sending their flat bonuses.
+    for (const hero of roster.heroes)
+        for (const { skill_id } of ornamentSkills(c.tables, c.state, hero))
+            if (automatic.has(skill_id)) skills.get(hero.guid).add(skill_id)
     catalogs.set(roster.heroes, { tables: c.tables, skills })
     return skills
 }
@@ -107,7 +113,7 @@ export function cultPreviewSkill(c, request, stopping = false) {
         'Cultivation preview only accepts verified passive initialization',
         ErrorCode.InvalidArgument,
     )
-    // Only published passive/value logic qualifies, including accessory sets
+    // Only configured passive/value logic qualifies, including accessory sets
     // and inherent pet passives regardless of their mapped slot.
     // One-way11100/11102 require no invented ACK. Do not record casts, spend
     // SP, count achievements or activate a battle for the preview scene.

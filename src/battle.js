@@ -11,13 +11,7 @@ import { geneStartupSkills } from './pet-dna-skills.js'
 import { worldGeneSkills } from './pet-cooldown-fruit.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
-import {
-    runeBonuses,
-    heroSystemSkillLevels,
-    ornamentAttributes,
-    ornamentSkills,
-    equippedOrnaments,
-} from './hero-equipment.js'
+import { runeBonuses, heroSystemSkillLevels, ornamentParts, equippedOrnaments } from './hero-equipment.js'
 import { temporaryHeroes, temporaryPets, readFormationManager } from './trial-actors.js'
 import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
@@ -255,6 +249,24 @@ function petFavorModule(tables, pet) {
     petFavorModules.set(row, { source: row.levelEffectHero, module })
     return module
 }
+const equipmentSlots = [0, 1, 2, 3, 4, 6, 7]
+const emptyEquipment = sealed(
+    equipmentSlots.map((sub_module_id) => ({ sub_module_id, attrs: { attrs: [] }, skills: { skills: [] } })),
+)
+function equipmentModules(tables, state, hero, readOnly) {
+    const parts = ornamentParts(tables, state, hero)
+    if (!parts && readOnly) return emptyEquipment
+    // Explicit empty rows replace old slot/bonus state when equipment is removed.
+    return equipmentSlots.map((sub_module_id, i) => {
+        const part = parts?.get(sub_module_id)
+        if (!part && readOnly) return emptyEquipment[i]
+        return {
+            sub_module_id,
+            attrs: { attrs: part ? wireAttributes(part.attrs) : [] },
+            skills: { skills: part?.skills ?? [] },
+        }
+    })
+}
 export function heroModules(tables, state, hero, readOnlyBase = false, pet = carriedPet(state, hero)) {
     if (hero.abyss) {
         const data = state.abyssRun?.heroAttrs?.[hero.guid]
@@ -305,17 +317,7 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
             { sub_module_id: 0, attrs: { attrs: wireAttributes(soulAttributes) }, skills: { skills: soulSkills } },
         ],
     })
-    const ornamentAttrs = ornamentAttributes(tables, state, hero)
-    modules.push({
-        module_type: 2,
-        sub_modules: [
-            {
-                sub_module_id: 0,
-                attrs: { attrs: wireAttributes(ornamentAttrs) },
-                skills: { skills: ornamentSkills(tables, state, hero) },
-            },
-        ],
-    })
+    modules.push({ module_type: 2, sub_modules: equipmentModules(tables, state, hero, readOnlyBase) })
     modules.push({
         // CBT3 HeroAttrModuleType.HamtHeroGrade = 10 (dump.cs).
         module_type: 10,
