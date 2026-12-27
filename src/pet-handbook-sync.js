@@ -23,6 +23,24 @@ export function handbookAttributeChanges(tables, state, previous) {
         return changed.get(pet.config_id)
     }
 }
+// Favor changes the pet's inheritance and the carrier's module 11.
+// Handbook counters alone have no combat effect. When an actual bonus
+// changes, include its other recipients and read their carriers for inheritance.
+export function petGrowthBattleScope(c, target, previous) {
+    const { favorChanged, attributesChanged } = c.petGrowth
+    const changed = handbookAttributeChanges(c.tables, c.state, previous)
+    if (!changed && !favorChanged && !attributesChanged) return null
+    const growthPets = changed ? petView(c.state).filter((p) => p.guid === target.guid || changed(p)) : [target]
+    const actorIds = new Set(),
+        refreshActorIds = new Set()
+    for (const pet of growthPets) {
+        actorIds.add(pet.guid)
+        if (!pet.hero_id || pet.hero_id === '0') continue
+        refreshActorIds.add(pet.hero_id)
+        if (favorChanged && pet.guid === target.guid) actorIds.add(pet.hero_id)
+    }
+    return { growthPets, actorIds, refreshActorIds }
+}
 export function syncHandbookAttributes(c, previous) {
     const changed = handbookAttributeChanges(c.tables, c.state, previous)
     if (!changed) return

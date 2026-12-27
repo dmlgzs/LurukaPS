@@ -519,7 +519,7 @@ export function syncBattle(
         publishDungeonScene = null,
         refreshActorIds = null,
         geneReplacement = null,
-        singlePet = null,
+        growthPets = null,
         unchangedBoxedPets = null,
     } = {},
 ) {
@@ -535,8 +535,8 @@ export function syncBattle(
     // The publisher only reads base rows. Reuse the existing immutable
     // template product; actor-specific modules and rune additions remain private.
     const heros = refreshBattleState(c.tables, c.state, true, refreshActorIds)
-    const roster = singlePet ? [singlePet] : [...petView(c.state), ...temporaryPets(c.state)],
-        shared = publishDungeonScene || singlePet ? undefined : sharedPetSource(c, heros),
+    const roster = growthPets ?? [...petView(c.state), ...temporaryPets(c.state)],
+        shared = publishDungeonScene || growthPets ? undefined : sharedPetSource(c, heros),
         pets = []
     for (const [slot, pet] of roster.entries()) {
         if (!selected(pet.guid) || !c.tables.find('template_value', pet.config_id)) continue
@@ -575,11 +575,13 @@ export function syncBattle(
     // A numerical gene replacement alone isn't a vitals refresh. In
     // particular don't overwrite a summoned pet's SP with the default 0.
     if (geneReplacement?.isolated && !petLifeChanged) return
-    if (singlePet) {
-        // The 6509 sample includes an unbound pet. Only publish a life
-        // record we actually have, without synthesizing HP or a zero SP.
-        const info = friendlyPetBattleInfo(c.state, singlePet.guid, singlePet.guid === upgraded ? 0 : petSyncReason)
-        if (info) c.push('CSProtoObjBattleInfoSync', { infos: [info] })
+    if (growthPets) {
+        // Only publish recorded vitals, including for unbound pets. A
+        // handbook bonus must not zero the SP of an unrelated actor.
+        const infos = growthPets
+            .map((p) => friendlyPetBattleInfo(c.state, p.guid, p.guid === upgraded ? 0 : petSyncReason))
+            .filter(Boolean)
+        if (infos.length) c.push('CSProtoObjBattleInfoSync', { infos })
         return
     }
     const active = readFormationManager(c.state),

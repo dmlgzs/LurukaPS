@@ -243,7 +243,7 @@ import { initializeFreshStoryClearProofState, bootstrapStoryClearProofs } from '
 import { reconcileTaskPackageScope } from './task-package-scope.js'
 import { repairPetCatalog } from './pet-catalog.js'
 import { preparePetHandbook, takePetHandbookSync, petHandbookSnapshot } from './pet-handbook.js'
-import { handbookAttributeChanges, syncHandbookAttributes } from './pet-handbook-sync.js'
+import { handbookAttributeChanges, syncHandbookAttributes, petGrowthBattleScope } from './pet-handbook-sync.js'
 import { registerPetHandbook } from './handlers/pet-handbook.js'
 import { registerCharKibo } from './handlers/char-kibo.js'
 import { claimBossFirstChest, bossFirstChestInfo, recoverBossFirstClears } from './boss-first-chests.js'
@@ -3175,18 +3175,16 @@ export class Game {
                 const updatedPet = growth && findActor(roster, growth.guid)
                 const boxMove = context.petBoxMove
                 const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
-                // A level counter can change 11020 without changing any other
-                // actor. Actual bonus changes, grants and carrier changes need
-                // the usual full sync.
+                // A handbook level may affect multiple actors, but only the
+                // trained pet's 6517 profile changes. Scope 10006 separately.
                 const isolated =
                     !!(updatedPet || boxMove) &&
-                    !growth?.favorChanged &&
                     state.petRevision === petRevision + 1 &&
                     (state.homeRevision || 0) === homeRevision &&
                     !context.battleLevelActors &&
                     !mountAcquisition &&
-                    (!growth?.replaceGene || !handbookPayload) &&
-                    !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
+                    (updatedPet ||
+                        !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses'))) &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
                     petIdsBefore().length === roster.length &&
@@ -3241,13 +3239,12 @@ export class Game {
                     petSync.push(this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }))
                 includeNewHeroActors(context, heroCountBefore)
                 if (updatedPet && petSync.length) {
-                    if (!isolated || growth.attributesChanged)
+                    const scope = isolated ? petGrowthBattleScope(context, updatedPet, handbookBonusesBefore) : null
+                    if (!isolated || scope)
                         syncBattle(
                             { ...context, push: context.pushBefore },
                             {
-                                singlePet: isolated ? updatedPet : null,
-                                actorIds: isolated ? new Set([updatedPet.guid]) : null,
-                                refreshActorIds: isolated ? new Set([updatedPet.hero_id]) : null,
+                                ...scope,
                                 geneReplacement: growth.replaceGene && {
                                     guid: updatedPet.guid,
                                     isolated,

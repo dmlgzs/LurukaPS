@@ -76,6 +76,11 @@ export function registerHome(on, tables) {
             result = caressPet(tables, c.state, target, c.now)
         if (named || result.changed) {
             c.state.petRevision = (c.state.petRevision || 0) + 1
+            c.petGrowth = {
+                guid: target.guid,
+                favorChanged: result.response.favor_lv_add > 0,
+                attributesChanged: false,
+            }
         }
         return result.response
     })
