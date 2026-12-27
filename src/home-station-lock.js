@@ -2,6 +2,7 @@ import { petView } from './roster-draft.js'
 import { parsePetGuid } from './pet-guid.js'
 import { isFreeStation } from './home-free-station.js'
 import { farmWorkSlots } from './farm-work-context.js'
+import { homeBuildingGroup } from './home-building-availability.js'
 
 const indices = new WeakMap(),
     warned = new Set(),
@@ -120,11 +121,7 @@ function index(tables, state) {
             const pet = owned.get(guid)
             if (pet?.work_status !== 5 || pet.work_build !== build.guid || pet.capacity_id !== capacity) continue
             const config = tables.find('home_building', build.build_id)
-            if (
-                config &&
-                tables.get('home_building_group').some((row) => row.groupId === config.groupId && row.type === 16)
-            )
-                add(pet)
+            if (config && homeBuildingGroup(tables, config.groupId)?.type === 16) add(pet)
         }
         if (ranches.some((ranch) => owned.has(String(ranch?.harvest_pet ?? '0')))) {
             const capacity = Number(

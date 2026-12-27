@@ -2,6 +2,7 @@ import { homeWishlistPresentation } from './home-wishlist.js'
 import { productionFormulas } from './production-limits.js'
 import { recentProduction } from './recent-production.js'
 import { ErrorCode } from './error-codes.js'
+import { homeBuildingGroup } from './home-building-availability.js'
 import { homeHubPayload } from './home-hub.js'
 import { reconcileHomeExperience } from './home-experience.js'
 import { reconcileHomeStage } from './home-stage.js'
@@ -47,7 +48,7 @@ export function ensureHomeCanteens(tables, state) {
     let changed = false
     for (const build of home.builds) {
         const config = tables.find('home_building', build.build_id)
-        const group = config && tables.get('home_building_group').find((row) => row.groupId === config.groupId)
+        const group = config && homeBuildingGroup(tables, config.groupId)
         if (group?.type !== 6 || build.pet_canteen) continue
         // The client only creates HomeBuildSatiety for type-6 builds carrying
         // pet_canteen. Without this empty object it reports capacity 0/0.
@@ -77,7 +78,7 @@ export function ensureHomeFarmHouses(tables, state) {
             continue
         }
         const config = tables.find('home_building', build.build_id)
-        const group = config && tables.get('home_building_group').find((row) => row.groupId === config.groupId)
+        const group = config && homeBuildingGroup(tables, config.groupId)
         if (group?.type !== 16) continue
         // CBT3 HomeBuildData.Populate calls HomeBuildAutoData.Populate without
         // a null check for field houses. An unstaffed house still needs this

@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { homeBuildingGroup } from './home-building-availability.js'
 import { markHeroFavorLevelChange } from './hero-change-sources.js'
 import { randomInt } from 'node:crypto'
 import { ensure, hero } from './handlers/common.js'
@@ -55,7 +56,7 @@ export function dormSceneConfig(tables, actor) {
 }
 export function dormCapacity(tables, build) {
     const row = tables.find('home_building', build.build_id)
-    const group = row && tables.get('home_building_group').find((entry) => entry.groupId === row.groupId)
+    const group = row && homeBuildingGroup(tables, row.groupId)
     ensure(group?.type === 5, 'Building is not a dormitory')
     // CBT3 PageHomeDormitory.RefreshData reads this field, not the older
     // home_building_dorm.checkInMax (which disagrees with both CBT3 buildings).
@@ -71,7 +72,7 @@ export function hasPermanentDormResident(tables, state) {
     return (state.home?.builds ?? []).some((build) => {
         if (!build.locate || build.status !== 1) return false
         const row = tables.find('home_building', build.build_id),
-            group = row && tables.get('home_building_group').find((entry) => entry.groupId === row.groupId)
+            group = row && homeBuildingGroup(tables, row.groupId)
         if (group?.type !== 5) return false
         const residents = build.dorm?.dorm_heros ?? []
         ensure(Array.isArray(residents), 'Saved dorm residents are malformed', ErrorCode.GameConfig)
@@ -126,7 +127,7 @@ export function ensureHomeDormitories(tables, state) {
     }
     for (const build of [...home.builds, ...(home.storedBuilds ?? [])]) {
         const row = tables.find('home_building', build.build_id)
-        const group = row && tables.get('home_building_group').find((entry) => entry.groupId === row.groupId)
+        const group = row && homeBuildingGroup(tables, row.groupId)
         if (group?.type !== 5) continue
         if (!build.dorm) {
             build.dorm = { block_id: build.locate?.block_id ?? 0, name: '', hero_ids: [], dorm_heros: [] }
