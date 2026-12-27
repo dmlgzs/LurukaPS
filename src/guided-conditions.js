@@ -1,4 +1,6 @@
-import { readDraftField, readDraftBranch } from './dirty-rows.js'
+import { readBag, readDraftField, readDraftBranch, trackedRows } from './dirty-rows.js'
+import { actorReader } from './roster-index.js'
+import { farmWorkSlots } from './farm-work-context.js'
 import { petView } from './roster-draft.js'
 import { npcDuelConditionValue } from './npc-duel-condition-progress.js'
 import { readTable } from './table-source.js'
@@ -17,6 +19,36 @@ const commonItemTypes = new Map(table('common_item').map((row) => [row.id, row.t
 const productRows = new Map(table('products').map((row) => [row.id, row]))
 const petGroups = new Map(table('pet_rank').map((row) => [row.petId, row.petGroup]))
 const homeKiboTables = { get: table }
+
+// Multiple objectives may read different stack totals from one published
+// bag. Only keep IDs used by the current task table. An edit replaces the
+// tracked array, and ordinary mutable bags are always read directly.
+const stockIds = new Set(
+    [...conditions.values()].flatMap((row) => {
+        const [kind, id] = String(row.condition).split('|')
+        return kind === '12041' ? [Number(id)] : []
+    }),
+)
+const stockByBag = new WeakMap()
+function guidedStock(state, id) {
+    const items = readBag(state.player)?.items
+    if (!items?.length) return 0
+    if (!trackedRows(items) || !stockIds.has(id)) {
+        let count = 0
+        for (const item of items)
+            if (item.itemid === id && Number.isSafeInteger(item.itemnum) && item.itemnum > 0) count += item.itemnum
+        return count
+    }
+    let counts = stockByBag.get(items)
+    if (!counts) {
+        counts = new Map()
+        for (const { itemid, itemnum } of items)
+            if (stockIds.has(itemid) && Number.isSafeInteger(itemnum) && itemnum > 0)
+                counts.set(itemid, (counts.get(itemid) ?? 0) + itemnum)
+        stockByBag.set(items, counts)
+    }
+    return counts.get(id) ?? 0
+}
 
 // Resolve only fixed slots declared by the shop. Index configuration once,
 // never a player's mutable purchase counts or the inventory remaining after use.
@@ -146,12 +178,7 @@ export function guidedConditionValue(id, state, context, providedRow) {
         parts[0] === 12041 &&
         parts.slice(1).every((value) => Number.isSafeInteger(value) && value > 0)
     )
-        return (state.player?.sbag_infos?.items ?? []).reduce(
-            (count, item) =>
-                count +
-                (item.itemid === parts[1] && Number.isSafeInteger(item.itemnum) && item.itemnum > 0 ? item.itemnum : 0),
-            0,
-        )
+        return guidedStock(state, parts[1])
     // HomePetStation: pet group, exact pet ID, EStationType, capacity, count.
     // EStationType.Crop=3 counts occupied, placed field-house work slots.
     if (
@@ -163,24 +190,17 @@ export function guidedConditionValue(id, state, context, providedRow) {
         parts[5] > 0
     ) {
         const stationed = new Set()
-        for (const build of state.home?.builds ?? []) {
+        const worker = actorReader(petView(state))
+        for (const build of readDraftField(readDraftBranch(state, 'home'), 'builds') ?? []) {
             if (build.build_type !== 16 || !build.locate) continue
-            for (const [capacity, field] of [
-                [1001, 'plant_pet'],
-                [1002, 'water_pet'],
-                [1003, 'harvest_pet'],
-            ]) {
+            for (const [capacity, field] of farmWorkSlots) {
                 if (parts[4] && capacity !== parts[4]) continue
                 const id = build.auto_info?.[field]
-                const pet = (petView(state) ?? []).find(
-                    (pet) =>
-                        pet.guid === id &&
-                        pet.work_status === 5 &&
-                        pet.work_build === build.guid &&
-                        pet.capacity_id === capacity,
-                )
+                const pet = worker(id)
                 if (
-                    !pet ||
+                    pet?.work_status !== 5 ||
+                    pet.work_build !== build.guid ||
+                    pet.capacity_id !== capacity ||
                     (parts[1] && petGroups.get(pet.config_id) !== parts[1]) ||
                     (parts[2] && pet.config_id !== parts[2])
                 )
