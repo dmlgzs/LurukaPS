@@ -16,6 +16,11 @@ test('battle pass purchases use count not target level, actual diamond cost, exi
         })
         const packets = f.call('BattlePassBuyLevel', { u32: 3 }),
             data = f.protocol.decode('SCBattlePassLevelExpPaySync', packets.find((p) => p.id === 18010).payload)
+        const sync = packets.filter((p) => p.id === 18005)
+        assert.equal(sync.length, 1)
+        assert.deepEqual(f.protocol.decode(f.protocol.byId.get(18005).rsp, sync[0].payload), data)
+        assert(packets.indexOf(sync[0]) < packets.findIndex((p) => p.id === 18010))
+        assert(!packets.some((p) => p.id === 18006), 'no task changed on a level purchase')
         assert.equal(data.level, 4)
         assert.equal(data.exp, 499)
         assert.equal(data.curr_week_exp, 600)
@@ -72,6 +77,16 @@ test('battle pass same transport purchase key is once-only and reply codec failu
         assert.equal(state.player.basic_info.diamond, 700)
         assert.equal(prepareBattlePass(f.tables, state, c.now).ledger.level, 3)
         assert.throws(() => buyBattlePassLevels(c, { u32: 1 }), /sequence changed/)
+        const request = f.protocol.byId.get(18010)
+        const frame = { id: 18010, seq: 1234, payload: f.protocol.encode(request.req, { u32: 2 }) }
+        for (let i = 0; i < 2; i++) {
+            const out = f.game.dispatch(f.session, frame)
+            const notices = out.filter((p) => p.id === 18005)
+            assert.equal(notices.length, 1)
+            assert.equal(f.protocol.decode(f.protocol.byId.get(18005).rsp, notices[0].payload).level, 3)
+            assert.equal(out.filter((p) => p.id === 18010).length, 1)
+            assert.equal(f.state().player.basic_info.diamond, 700)
+        }
     } finally {
         f.store.close()
     }
