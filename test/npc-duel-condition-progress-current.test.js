@@ -60,8 +60,8 @@ test('NPC entry first wins and natural finishes update real journey/task packets
         game.tickArena(session.id, session)
         assert.equal(state().multiCampaign.arena_status, 4)
         assert.deepEqual(npcDuelConditionFacts(state()), before, 'real start is not a completed participation')
-        assert.equal(dayJoins(), oldDay, 'NPC daily/weekly source must not count a start')
-        assert(!state().combat.npcDuel.active_task_join_recorded)
+        assert.equal(dayJoins(), Math.min(1, oldDay + 1))
+        assert(state().combat.npcDuel.active_task_join_recorded)
         return duel
     }
     const terminal = (win) => {
@@ -120,7 +120,7 @@ test('NPC entry first wins and natural finishes update real journey/task packets
             initialExitDay = dayJoins()
         call('KiboDuelSurrender')
         assert.equal(state().combat.npcDuel.result.reason, 3)
-        assert(!state().combat.npcDuel.active_task_join_recorded)
+        assert(state().combat.npcDuel.active_task_join_recorded)
         assert(!state().combat.npcDuel.conditionCounterReceipt)
         assert.deepEqual(npcDuelConditionFacts(state()), initialExitFacts)
         assert.equal(dayJoins(), initialExitDay)

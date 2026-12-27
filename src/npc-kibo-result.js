@@ -4,7 +4,7 @@ import { recordNpcRosterElementCompletion } from './npc-duel-roster-progress.js'
 import { recordNpcEndAlive } from './npc-end-alive-progress.js'
 import { recordNpcSingleKiboKill } from './npc-single-kibo-kill-progress.js'
 import { notifyNpcRosterAchievements, notifyConditionAchievements } from './achievements.js'
-import { recordActiveProgress, notifyActive } from './daily-active.js'
+
 import { ErrorCode } from './error-codes.js'
 import { recordNoviceDuelVictory } from './novice-duel-victory.js'
 import { recordNoviceNpcEventWin } from './novice-duel-events.js'
@@ -111,11 +111,7 @@ export function settleNpcArena(c, outcome) {
     if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(account)
     if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(account, 'npc-end-alive')
     if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(account, 'npc-single-kibo-kill')
-    if (conditionChanged && !run.active_task_join_recorded) {
-        recordActiveProgress(c.tables, c.state, 15071, 1, account.now)
-        c.state.combat.npcDuel = { ...c.state.combat.npcDuel, active_task_join_recorded: true }
-        notifyActive(account)
-    }
+
     const timing = arenaOutcomeTime(c, outcome)
     const activeNow = timing.known ? timing.atMs / 1000 : arenaSimulationMillis(c) / 1000
     const elapsed = Math.max(0, activeNow - (run.regular_started_at ?? activeNow))

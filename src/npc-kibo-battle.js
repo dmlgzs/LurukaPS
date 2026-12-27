@@ -1,4 +1,5 @@
 import { stopArenaCasts } from './npc-kibo-interrupt.js'
+import { recordActiveProgress, notifyActive } from './daily-active.js'
 import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { refundArenaDeathPoints } from './npc-kibo-death-cost.js'
 import { finishNpcArenaSummonCycle } from './npc-kibo-ai.js'
@@ -477,6 +478,13 @@ export function reportNpcArenaLoadFinish(c) {
         ensure(Number.isFinite(seconds) && seconds > 0, 'Arena first selection time unavailable', ErrorCode.GameConfig)
         info.arena_status = 3
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, first_until: c.now + seconds }
+        // 15071 selector 0 counts the first selection once. Selector 1 waits for natural settlement.
+        if (!run.active_task_join_recorded) {
+            const account = { ...c, now: Math.floor(c.now) }
+            recordActiveProgress(c.tables, c.state, 15071, 1, account.now)
+            c.state.combat.npcDuel.active_task_join_recorded = true
+            notifyActive(account)
+        }
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 3,
             status_endtime: npcArenaDeadlineSeconds(c, c.now + seconds),
