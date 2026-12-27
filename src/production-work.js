@@ -526,6 +526,7 @@ function prepare(tables, state, ledger, rows, at, meals) {
         entry.pauseReason = null
         if (id === '0' || entry.budget === null) {
             const legacyPet = id === '0' ? null : petView(state).find((pet) => pet.guid === id)
+            row.pet = legacyPet
             entry.seconds = secondsFor(tables, state, build, job, legacyPet, null, entry.seconds)
             if (legacyPet?.canteen_id || legacyPet?.work_pause) {
                 stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
@@ -685,13 +686,10 @@ function stamp(value) {
     ensure(uint(result), 'Production work wire timestamp overflows', ErrorCode.GameConfig)
     return result
 }
-function project(state, ledger, at) {
-    const active = new Map(
-        activeRows(state, ledger, at)
-            .filter((row) => row.entry)
-            .map((row) => [String(row.build.guid), row.entry.epoch]),
-    )
+function project(tables, state, ledger, at, rows) {
+    const active = new Map(rows.map((row) => [row.build.guid, row]))
     for (const build of state.home.builds) {
+        const running = active.get(build.guid)
         let queuedAt = F(at),
             unknown = false
         for (const job of state.home.productionJobs?.[build.guid] ?? []) {
@@ -707,7 +705,27 @@ function project(state, ledger, at) {
                 job.workProjection = { start_time: end, finish_time: end, total_finish_time: end }
                 continue
             }
-            const isActive = active.get(String(build.guid)) === entry.epoch
+            const isActive = running?.entry === entry
+            // A waiting slot displays the current worker's quote. Never admit
+            // the slot, consume a meal or anticipate a future fatigue change here.
+            if (!isActive && !entry.paused && !unknown && !entry.legacyUnpriced) {
+                const same =
+                    running?.entry &&
+                    kind(running.job) === kind(job) &&
+                    running.job.productId === job.productId &&
+                    running.job.hatchConfigId === job.hatchConfigId
+                entry.seconds = same
+                    ? running.entry.seconds
+                    : secondsFor(
+                          tables,
+                          state,
+                          build,
+                          job,
+                          running?.pet,
+                          running?.record?.balance ?? null,
+                          entry.seconds,
+                      )
+            }
             const remainder = sub(entry.progress, F(floor(entry.progress)))
             const start = isActive ? sub(at, mul(remainder, entry.seconds)) : queuedAt
             if (entry.paused || unknown) {
@@ -747,15 +765,10 @@ function project(state, ledger, at) {
         record.lastWire = pet.satiety_val
     }
 }
-function nextEvent(tables, state, ledger, at) {
+function nextEvent(tables, rows, at) {
     let next = null
-    for (const row of activeRows(state, ledger, at)) {
-        if (row.entry) {
-            if (row.entry.paused) continue
-            if (row.entry.worker !== '0' && row.entry.budget !== null) {
-                row.record = ledger.pets[row.entry.worker]
-            }
-        }
+    for (const row of rows) {
+        if (row.entry?.paused) continue
         const duration = horizon(tables, row, at)
         if (duration && cmp(duration, 0) > 0) next = next === null ? add(at, duration) : min(next, add(at, duration))
         if (row.entry && !row.entry.paused) {
@@ -844,8 +857,8 @@ function run(tables, state, now, policy, reconcile, meals) {
         ledger.settledAt = serial(cursor)
         rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor, meals)
     }
-    project(draft, ledger, cursor)
-    ledger.nextAt = nextEvent(tables, draft, ledger, cursor)
+    project(tables, draft, ledger, cursor, rows)
+    ledger.nextAt = nextEvent(tables, rows, cursor)
     const homeChanged = wireHome(draft) !== homeBefore,
         workers = changedWorkers(petsBefore, draft.pets),
         petChanged = workers.length > 0

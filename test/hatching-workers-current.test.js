@@ -247,6 +247,66 @@ test('6513 keeps a simultaneous hatch completion in the 6518 deletion update', (
     }
 })
 
+test('6532 refreshes waiting eggs as well as the active slot and 6112 keeps their payment and clock separate', async () => {
+    const f = setupHatchWorker('hatch-live-queue-projection', 500064)
+    try {
+        const { configuration } = await import('../src/config.js')
+        const { productionWorkPolicy, homeAutomationPolicy } = configuration()
+        Object.assign(f.game, { productionWorkPolicy, homeAutomationPolicy })
+        f.store.transact(f.session.id, 0, (state) => {
+            const pet = state.pets.find((p) => p.guid === f.worker)
+            Object.assign(pet, { satiety_val: 100, labor_infos: [{ labor_id: 9, labor_grade: 45 }], talent_id: [] })
+        })
+        f.start()
+        f.start(f.eggIds[1])
+        f.start(f.eggIds[2])
+        const original = f.jobs()
+        const selected = f.state().eggOutcomes[f.eggIds[1]]
+        const cost = f.amount(1000001)
+        f.advance(original[0].seconds / 2, false)
+        const packets = f.station()
+        const duration = nativeHatchDuration(f).seconds
+        assert(duration < original[0].seconds)
+        const firstEnd = f.now() + Math.ceil(duration / 2)
+        const ends = [firstEnd, firstEnd + duration, firstEnd + duration * 2]
+        const build = packets
+            .filter((p) => p.id === 6102)
+            .flatMap((p) => p.data.home_builds)
+            .find((b) => b.guid === f.build().guid)
+        assert(build)
+        assert.deepEqual(
+            build.product.map((row) => row.total_finish_time),
+            ends,
+        )
+        assert.deepEqual(
+            build.hatch.hatch_infos.map((row) => row.finish_time),
+            ends,
+        )
+        assert.deepEqual(
+            build.hatch.hatch_infos.map((row) => row.state),
+            [2, 1, 1],
+        )
+        assert.equal(f.state().pets.find((p) => p.guid === f.worker).satiety_val, 100)
+        f.call('ProductCancel', { guid: build.guid, product_guids: [original[1].guid] })
+        assert.equal(f.amount(1000001), cost)
+        assert.equal(f.state().eggOutcomes[f.eggIds[1]], selected)
+        assert.deepEqual(
+            f.build().product.map((row) => row.total_finish_time),
+            ends.slice(0, 2),
+        )
+        f.advance(ends[1] - f.now())
+        assert.deepEqual(
+            f.build().hatch.hatch_infos.map((row) => row.state),
+            [3, 3],
+        )
+        assert.equal(f.state().pets.find((p) => p.guid === f.worker).satiety_val, 25)
+        const claimed = f.call('ProductFinish', { guid: build.guid, is_all: true }).find((p) => p.id === 6111)
+        assert.equal(claimed.data.reward.rewards.filter((r) => r.itemtype === 5).length, 2)
+        assert.equal(f.jobs().length, 0)
+    } finally {
+        f.close()
+    }
+})
 test('current helper replacement preserves elapsed work and queue; cancellation retains selected species', () => {
     const f = setupHatchWorker('hatch-worker-current-retime')
     try {

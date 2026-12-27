@@ -180,6 +180,36 @@ test('Game food recovery, fee/progress and inventory stay atomic with pending st
     }
 })
 
+test('6532 removes the worker speed bonus from all waiting production rows without billing them', () => {
+    const f = productionWorkGameFixture('production-queue-quote', { satiety: 60, layoutVersion: 5 })
+    try {
+        f.start(2)
+        f.start(3)
+        const queue = () => f.state().home.builds.find((b) => b.guid === 1).product
+        const start = f.now()
+        assert.deepEqual(
+            queue().map((p) => p.total_finish_time - start),
+            [4, 10],
+        )
+        f.advance(1)
+        const packets = f.call('PetStationed', { build_guid: 1, build_type: 1, pet_guid: '0', out_hub: true })
+        const build = packets
+            .filter((p) => p.id === 6102)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).home_builds)
+            .find((b) => b.guid === 1)
+        assert.deepEqual(
+            build.product.map((p) => p.total_finish_time - start),
+            [6, 15],
+        )
+        assert.equal(workCompare(f.state().home.productionWork.stats.spent, { n: '1', d: '2' }), 0)
+        f.advance(14)
+        f.call('ProductFinish', { guid: 1, is_all: true })
+        assert.equal(f.bag(350000), 5)
+        assert.equal(workCompare(f.state().home.productionWork.stats.spent, { n: '1', d: '2' }), 0)
+    } finally {
+        f.close()
+    }
+})
 test('actual half-unit worker replacement apportions the fee and cancellation refunds only unfinished materials', () => {
     const f = productionWorkGameFixture('work-game-worker-cut', { satiety: 60 })
     try {
