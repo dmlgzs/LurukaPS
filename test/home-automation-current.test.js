@@ -809,6 +809,49 @@ test('offline fixed collection matches ordered rolls through the first full seco
     }
 })
 
+test('6156 moves an elemental collector directly to watering and preserves collection progress', (t) => {
+    const f = fixture({
+        builds: [
+            {
+                guid: 205,
+                build_id: 130041,
+                build_type: 24,
+                status: 1,
+                locate: { block_id: 101, anchor: gridAnchor(-32, -9), direction: 0 },
+            },
+        ],
+    })
+    t.after(() => f.close())
+    const guid = f.edit((s) => {
+        grantRewards(tables, s, [{ itemtype: 5, itemid: 500002, itemnum: 1 }])
+        const pet = s.pets.find((row) => row.config_id === 500002)
+        assert.deepEqual(
+            pet.labor_infos.map((l) => l.labor_id),
+            [4, 6],
+        )
+        return pet.guid
+    })
+    f.call('PetStationed', { build_guid: 205, build_type: 1, pet_guid: guid })
+    const job = () => f.state().home.collectionProduction[205]
+    const worker = () => f.state().pets.find((p) => p.guid === guid)
+    assert.equal(job().pet, guid)
+    const old = structuredClone(job().clocks)
+    f.wait(5)
+    const req = { build_guid: 20, work_type: 1002, pet_guid: guid, out_hub: false }
+    const packets = f.call('ChoseAutoWorkPet', req)
+    assert.equal(f.build(205).station_pet_guid, '0')
+    assert.equal(job().pet, '0')
+    assert.equal(f.build(20).auto_info.water_pet, guid)
+    assert.equal(worker().work_build, 20)
+    assert.equal(worker().work_status, 5)
+    assert.equal(worker().capacity_id, 1002)
+    assert.equal(f.state().home.stationPets.filter((id) => id === guid).length, 1)
+    assert.equal(job().clocks.length, old.length)
+    for (const [i, clock] of job().clocks.entries())
+        assert.equal(clock.remaining, (old[i].next - f.now()) / old[i].seconds)
+    assert(packets.some((p) => p.id === 6156))
+})
+
 test('6517 precise gathering starts at dispatch and clears when the worker leaves the hub', () => {
     const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
     try {

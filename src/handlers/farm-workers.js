@@ -1,4 +1,5 @@
 import { editPet } from '../roster-draft.js'
+import { clearProductionPetSlots } from '../home-free-station.js'
 import { ErrorCode } from '../error-codes.js'
 import { registerFarmStorage, requireHomeManagement } from '../farm-storage.js'
 import { farmWorkSlots } from '../farm-work-context.js'
@@ -49,7 +50,7 @@ export function registerFarmWorkers(on, tables) {
         ensure(capacity, 'Farm work slot configuration is missing', ErrorCode.GameConfig)
         ensureHomeFarmHouses(tables, c.state)
         const id = String(r.pet_guid ?? '0'),
-            chosen = id === '0' ? null : c.state.pets.find((item) => item.guid === id)
+            chosen = id === '0' ? null : editPet(c.state, id)
         ensure(id === '0' || chosen, 'Farm worker pet is not owned', ErrorCode.PetNotExist)
         if (chosen) {
             ensure(
@@ -58,10 +59,25 @@ export function registerFarmWorkers(on, tables) {
                 ErrorCode.PetLaborNotMatch,
             )
             ensure(
-                !chosen.work_status || [5, 6, 7].includes(chosen.work_status),
+                !chosen.work_status || [1, 2, 5, 6, 7].includes(chosen.work_status),
                 'Pet is working elsewhere',
                 ErrorCode.PetIsWorking,
             )
+            if (chosen.work_status === 1 || chosen.work_status === 2) {
+                const source = home.builds.find((b) => b.guid === chosen.work_build)
+                ensure(
+                    source?.locate && source.station_pet_guid === chosen.guid,
+                    'Production worker record is inconsistent',
+                    ErrorCode.GameConfig,
+                )
+                // PageStation allows a transfer unless a running recipe explicitly needs its worker.
+                if (chosen.work_status === 2)
+                    ensure(
+                        !source.product?.some((job) => tables.find('products', job.product_id)?.isNeedPet),
+                        'Current production requires this worker',
+                        ErrorCode.PetIsWorking,
+                    )
+            }
             if (chosen.work_status === 5)
                 ensure(
                     home.builds.some(
@@ -94,6 +110,8 @@ export function registerFarmWorkers(on, tables) {
             )
             ensure(admission.allowed, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
             outHub = admission.outHub
+            if (chosen.work_status === 1 || chosen.work_status === 2)
+                clearProductionPetSlots(c.state, chosen.guid, c.now)
             clearFarmPetSlots(c.state, chosen.guid)
             detachDisplayedPet(c, chosen.guid)
             clearRanchPetSlots(c.state, chosen.guid)

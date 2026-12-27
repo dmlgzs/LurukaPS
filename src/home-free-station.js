@@ -17,6 +17,20 @@ const list = (value) =>
 export const freeStations = (state) => state.home?.automation?.free ?? {}
 export const isFreeStation = (state, build, guid) =>
     !!guid && String(guid) !== '0' && freeStations(state)[build] === String(guid)
+export function clearProductionPetSlots(state, guid, now) {
+    let cleared = false
+    for (const build of state.home?.builds ?? [])
+        if (build.station_pet_guid === guid) {
+            build.station_pet_guid = '0'
+            stopCollection(build, state, now)
+            cleared = true
+        }
+    if (cleared) {
+        const chosen = editPet(state, guid)
+        if (chosen) chosen.station_lock = false
+    }
+}
+
 export function markPreciseStation(state, build) {
     const free = freeStations(state)
     if (!Object.hasOwn(free, build)) return false

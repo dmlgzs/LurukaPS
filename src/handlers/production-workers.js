@@ -1,4 +1,3 @@
-import { editPet } from '../roster-draft.js'
 import { ErrorCode } from '../error-codes.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { ensureHome } from '../home.js'
@@ -12,21 +11,9 @@ import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
 import { collectionStation, stopCollection } from '../home-collection.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
-import { isFreeStation, markPreciseStation } from '../home-free-station.js'
+import { clearProductionPetSlots, isFreeStation, markPreciseStation } from '../home-free-station.js'
 
-export function clearProductionPetSlots(state, guid, now) {
-    let cleared = false
-    for (const build of state.home?.builds ?? [])
-        if (build.station_pet_guid === guid) {
-            build.station_pet_guid = '0'
-            stopCollection(build, state, now)
-            cleared = true
-        }
-    if (cleared) {
-        const chosen = editPet(state, guid)
-        if (chosen) chosen.station_lock = false
-    }
-}
+export { clearProductionPetSlots }
 
 export function registerProductionWorkers(on, tables) {
     on('PetStationed', (c, r) => {
