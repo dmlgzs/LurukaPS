@@ -43,6 +43,10 @@ test('9701 acquisition at level zero waits for level one before publishing the f
         const result = f.protocol.decode(f.protocol.byId.get(9701).rsp, packets.find((p) => p.id === 9701).payload)
             .gacha_results[0].main_item
         assert(result.first_get && result.item_type === 1)
+        const topicIndex = packets.findIndex((p) => p.id === 6215)
+        assert(topicIndex >= 0 && topicIndex < packets.findIndex((p) => p.id === 9701))
+        const topics = f.protocol.decode(f.protocol.byId.get(6215).rsp, packets[topicIndex].payload).storys
+        assert(topics.some((row) => row.heor_id === result.item_id))
         const first = f.tables.get('pami_letter_list').find((row) => row.condition === '13000#' + result.item_id + '#1')
         assert(first)
         assert(!deliveries(f, packets).some((x) => x.mail_id === first.id))

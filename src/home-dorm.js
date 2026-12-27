@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import policy from '../configs/home-dorm-topic-policy.json' with { type: 'json' }
 import { homeBuildingGroup } from './home-building-availability.js'
 import { markHeroFavorLevelChange } from './hero-change-sources.js'
 import { randomInt } from 'node:crypto'
@@ -15,6 +16,41 @@ const list = (value) =>
         .map(Number)
 export const homeMapId = (tables) => Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
 const dormSceneCache = new WeakMap()
+const sceneByHero = new WeakMap()
+function dormDefinition(tables, heroId) {
+    const rows = tables.get('home_dorm_scene')
+    let index = sceneByHero.get(rows)
+    if (!index) {
+        index = new Map()
+        for (const row of rows) if (row.canEnterDorm === 1) index.set(row.heroId, row)
+        sceneByHero.set(rows, index)
+    }
+    return index.get(heroId)
+}
+const topicsByScene = new WeakMap()
+function topicChoices(row) {
+    if (!row?.dailyStory) return
+    const old = topicsByScene.get(row)
+    if (old?.text === row.dailyStory) return old.choices
+    const choices = String(row.dailyStory)
+        .split('|')
+        .filter(Boolean)
+        .map((entry) => entry.split('#').map(Number))
+    ensure(
+        choices.length &&
+            choices.every(
+                ([id, reward, ...extra]) =>
+                    !extra.length && Number.isInteger(id) && id > 0 && Number.isInteger(reward) && reward >= 0,
+            ),
+        'Invalid dorm daily topic',
+        ErrorCode.GameConfig,
+    )
+    topicsByScene.set(row, { text: row.dailyStory, choices })
+    return choices
+}
+export function hasDormTopic(tables, actor) {
+    return !!dormDefinition(tables, actor.conf_id)?.dailyStory
+}
 export function isDormScene(tables, mapId) {
     let scenes = dormSceneCache.get(tables)
     if (!scenes) {
@@ -50,7 +86,7 @@ export function dormSceneConfig(tables, actor) {
         'Dorm hero is unavailable in the current client',
         ErrorCode.HeroNotExist,
     )
-    const row = tables.get('home_dorm_scene').find((row) => row.heroId === actor.conf_id)
+    const row = dormDefinition(tables, actor.conf_id)
     ensure(row?.canEnterDorm === 1, 'Hero has no available dorm scene')
     return row
 }
@@ -81,12 +117,7 @@ export function hasPermanentDormResident(tables, state) {
             if (!Number.isSafeInteger(slot?.dorm_index) || slot.dorm_index < 1 || slot.dorm_index > capacity)
                 return false
             const actor = heroes.get(String(slot.hero_id))
-            return (
-                !!actor &&
-                tables
-                    .get('home_dorm_scene')
-                    .some((scene) => scene.heroId === actor.conf_id && scene.canEnterDorm === 1)
-            )
+            return !!actor && !!dormDefinition(tables, actor.conf_id)
         })
     })
 }
@@ -106,9 +137,7 @@ export function ensureHomeDormitories(tables, state) {
         const rewards = home.dorm.back_ground_scene.rewards
         for (const item of tables.get('home_dorm_item')) {
             if (!owned.has(item.heroId)) continue
-            const scene = tables
-                .get('home_dorm_scene')
-                .find((row) => row.heroId === item.heroId && row.canEnterDorm === 1)
+            const scene = dormDefinition(tables, item.heroId)
             const index = scene ? list(scene.unlockItem).indexOf(item.id) : -1
             if (
                 index < 0 ||
@@ -200,9 +229,7 @@ export function dormPayload(tables, state) {
         // Assignment projection only; preserve raw pajamas and style ownership.
         hero_pajamas: (data.hero_pajamas ?? []).filter((entry) => actorIds.has(String(entry.hero_id))),
         hero_back_ground: actors
-            .filter((actor) =>
-                tables.get('home_dorm_scene').some((row) => row.heroId === actor.conf_id && row.canEnterDorm === 1),
-            )
+            .filter((actor) => dormDefinition(tables, actor.conf_id))
             .map((actor) =>
                 dormBackground(
                     tables,
@@ -299,6 +326,11 @@ export function addHeroFavorability(tables, actor, amount, state) {
     return reward
 }
 export function dormTopics(tables, state, now, rng = randomInt) {
+    ensure(
+        policy.assignment === 'one-per-eligible-permanent-hero' && policy.selection === 'uniform-per-reset-day',
+        'Unsupported dorm topic policy',
+        ErrorCode.GameConfig,
+    )
     refreshDormGiftDay(tables, state, now)
     const day = refreshDay(tables, now)
     const topics = (state.home.dormTopics ??= { day, heroes: {} })
@@ -308,19 +340,8 @@ export function dormTopics(tables, state, now, rng = randomInt) {
     }
     const storys = []
     for (const actor of dormHeroes(tables, state)) {
-        const row = tables.get('home_dorm_scene').find((row) => row.heroId === actor.conf_id && row.canEnterDorm === 1)
-        const choices = String(row?.dailyStory ?? '')
-            .split('|')
-            .filter(Boolean)
-            .map((entry) => entry.split('#').map(Number))
-        if (!choices.length) continue
-        ensure(
-            choices.every(([id, reward]) => Number.isInteger(id) && id > 0 && Number.isInteger(reward) && reward >= 0),
-            'Invalid dorm daily topic',
-            ErrorCode.GameConfig,
-        )
-        // TODO: official topic-selection weights are not supplied; use a uniform
-        // draw from this hero's configured stories, saved for the whole reset day.
+        const choices = topicChoices(dormDefinition(tables, actor.conf_id))
+        if (!choices) continue
         topics.heroes[actor.conf_id] ??= { story_id: choices[rng(choices.length)][0], complete: false }
         const selected = topics.heroes[actor.conf_id]
         if (!selected.complete) storys.push({ heor_id: actor.conf_id, story_id: selected.story_id })
@@ -338,10 +359,7 @@ export function claimDormTopic(tables, state, request, now) {
     ensure(selected?.story_id === request.story_id, 'Daily topic was not offered')
     if (selected.complete) return { storys: request, favorability: 0 }
     const row = dormSceneConfig(tables, actor)
-    const choice = String(row.dailyStory)
-        .split('|')
-        .map((entry) => entry.split('#').map(Number))
-        .find(([id]) => id === request.story_id)
+    const choice = topicChoices(row)?.find(([id]) => id === request.story_id)
     ensure(choice, 'Daily topic configuration missing', ErrorCode.GameConfig)
     const reward = addHeroFavorability(tables, editableHero(state, actor), choice[1], state)
     selected.complete = true

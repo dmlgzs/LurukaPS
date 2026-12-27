@@ -428,7 +428,14 @@ import { rebaseCanteenFoodValues } from './canteen-food-ledger.js'
 import { registerCooking } from './handlers/cooking.js'
 import { registerHome } from './handlers/home.js'
 import { registerHomeDorm } from './handlers/home-dorm.js'
-import { ensureHomeDormitories, syncDormResidents, activeDormVisit, dormTopics, dormDayDue } from './home-dorm.js'
+import {
+    ensureHomeDormitories,
+    syncDormResidents,
+    activeDormVisit,
+    dormTopics,
+    dormDayDue,
+    hasDormTopic,
+} from './home-dorm.js'
 import {
     ensureHome,
     ensureHomeCanteens,
@@ -821,15 +828,21 @@ function includeNewHeroActors(c, previousLength) {
     const heroes = heroView(c.state)
     if (heroes.length <= previousLength) return
     const vitals = readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'battle_infos')
+    let topicsChanged = false
     for (let i = previousLength; i < heroes.length; i++) {
         const hero = heroes[i]
-        if (hero.trail || hero.abyss || vitals.some((row) => row.hero_id === hero.guid)) continue
+        if (hero.trail || hero.trial || hero.is_trial || hero.abyss || hero.type === 2) continue
+        topicsChanged ||= hasDormTopic(c.tables, hero)
+        if (vitals.some((row) => row.hero_id === hero.guid)) continue
         const update = (c.heroGrowth ??= { owners: new Set() })
         update.owners.add(hero.guid)
         update.skipHeroProfile = false
         update.attributesChanged = true
         update.skillsOnly = false
     }
+    // 6215 clears the client dictionary. Publish one complete list after
+    // all permanent grants, even when gacha already created the actors.
+    if (topicsChanged) c.pushBefore('SCProtoHomeHeroStoryInfoNtf', dormTopics(c.tables, c.state, c.now))
 }
 // Writers replace these ledgers. A private whole-player draft (e.g. mail)
 // can also replace an unchanged ledger, so verify only on identity change.
