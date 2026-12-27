@@ -71,6 +71,19 @@ test('5988 publishes trial level, card, aptitude, open gene slots and initial sa
     const partial = wire(5988, { trial_pets: [{ guid: pet.guid }] }).trial_pets[0]
     assert(!Object.hasOwn(partial, 'base_lv') && !Object.hasOwn(partial, 'talent_grade'))
 })
+test('10006 customized trial movement uses module 6 for both rideable and walking-only pets', () => {
+    const state = seedPlayer(tables, 1, 'trial-movement')
+    const speeds = (pet) => {
+        const battle = modules(state, pet)
+        assert(!battle.get(4).attrs.attrs.some((a) => a.attr_id === 35 || a.attr_id === 36))
+        return Object.fromEntries(battle.get(6).attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)]))
+    }
+    const mount = { ...trial(310), speed: 9643 }
+    assert.deepEqual(speeds(mount), { 35: 67500, 36: 81001 })
+    assert.equal(mount.speed, 9643)
+    assert.deepEqual(speeds(trial(330)), { 35: 85000, 36: 85000 })
+})
+
 test('5988 pet-only update and 10006 trial 310 include exact movement and gene skill lists', () => {
     const state = seedPlayer(tables, 1, 'trial-skill-view')
     const pet = trial(310),

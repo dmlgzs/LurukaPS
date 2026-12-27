@@ -780,10 +780,10 @@ function sharedPetSource(c, heroes) {
         )
     }
 }
-// Current owned-pet 10006 separates speed from inherent attributes.
+// Current 10006 separates speed for both owned and customized trial pets.
 // Riding bonuses are transient and never change the saved individual speed.
 function petSpeedModule(tables, pet, base, rates) {
-    if (!(base > 0) || pet.type === 2 || pet.trial || pet.trail || pet.is_trial) return
+    if (!(base > 0) || (pet.type === 2 && !pet.customized_id) || pet.trial || pet.trail || pet.is_trial) return
     const mount = tables.find('mount', pet.config_id)
     const speed = Number.isSafeInteger(pet.speed) && pet.speed > 0 ? pet.speed : 10000
     // LOCAL wire precision inferred from 500072 and 500297. Compute sprint
