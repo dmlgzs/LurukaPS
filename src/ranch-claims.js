@@ -77,16 +77,31 @@ export function storeRanchDrop(tables, state, ranch, guid) {
     return true
 }
 
+function activeHarvester(state, ranch) {
+    if (!ranch.drops.length || ranch.harvest_pet === '0') return
+    const pet = findActor(petView(state), ranch.harvest_pet)
+    if (pet?.work_status === 6 && pet.work_build === ranch.block_id && !harvestPaused(pet)) return pet
+}
+
+// The producer already owns this writable ranch. A second copy would strand
+// subsequent drops and bonus counters in the old draft.
+export function harvestDueFloor(tables, state, ranch, labor, at) {
+    const record = labor[ranch.harvest_pet]
+    if (!record || record.paused || record.from >= at) return false
+    const pet = activeHarvester(state, ranch)
+    if (!pet || record.key !== `6:r${ranch.block_id}:${pet.capacity_id}`) return false
+    return transferToStorage(tables, state, ranch, pet, ranch.drops) > 0
+}
+
 // Pickup by the assigned harvester while the client is away. In the home scene
 // the pet's own behaviour tree sends RanchPetAutoGetReward for each drop.
 export function storeRanchDropsInBackground(tables, state, now) {
     let stored = false
-    for (const { block_id, harvest_pet, drops } of Object.values(state.home?.ranches ?? {})) {
-        if (!drops.length || harvest_pet === '0') continue
-        const pet = findActor(petView(state), harvest_pet)
-        if (pet?.work_status !== 6 || pet.work_build !== block_id || harvestPaused(pet)) continue
+    for (const ranch of Object.values(state.home?.ranches ?? {})) {
+        const pet = activeHarvester(state, ranch)
+        if (!pet) continue
         for (;;) {
-            const draft = writableRanch(state, block_id)
+            const draft = writableRanch(state, ranch.block_id)
             if (!transferToStorage(tables, state, draft, pet, draft.drops)) break
             stored = true
             const full = draft.drops.length > 0

@@ -17,6 +17,45 @@ function unchangedFailure(f, run, verify) {
     assert.deepEqual(f.state(), before)
 }
 
+test('remote 6163 collects every assisted cycle beyond one floorful and does not replay the same production', () => {
+    const f = ranchFixture('ranch-remote-capacity', { automation: true, layoutVersion: 5, pets: 11 })
+    try {
+        remote(f)
+        const worker = f.pets[10]
+        f.store.transact(f.session.id, 0, (s) => {
+            const pet = s.pets.find((p) => p.guid === worker)
+            Object.assign(pet, { labor_infos: [{ labor_id: 9, labor_grade: 1 }], satiety_val: 100 })
+        })
+        for (let i = 0; i < 10; i++) f.assign(f.pets[i], i + 1)
+        f.assign(worker, 0, 2)
+        const period = f.productionPeriod()
+        assert.equal(period, 720)
+        // 10 workers × two guaranteed products × 60 cycles, while the
+        // harvester still has 25 satiety. These items only take two storage slots.
+        f.elapse(period * 60)
+        const frames = f.call('RanchGetStoreReward', { u32: 201 })
+        const items = f.protocol.decode('Rewards', frames.find((p) => p.id === 6163).payload).rewards
+        assert.equal(
+            items.reduce((n, r) => n + r.itemnum, 0),
+            1200,
+        )
+        assert.deepEqual(items.map((r) => [r.itemid, r.itemnum]).sort(), [
+            [302012, 600],
+            [302019, 600],
+        ])
+        const ranch = f.state().home.ranches[201]
+        assert.equal(ranch.drops.length, 0)
+        assert.equal(ranch.stores.length, 0)
+        assert.equal(ranch.nextDropGuid, 1201)
+        assert.equal(f.state().pets.find((p) => p.guid === worker).satiety_val, 25)
+        assert.throws(
+            () => f.call('RanchGetStoreReward', { u32: 201 }),
+            (e) => e.code === ErrorCode.HomeRanchStoreIsNull,
+        )
+    } finally {
+        f.close()
+    }
+})
 test('remote ranch stores a due drop before the next satiety event and settles 6163 before a timer can run', () => {
     const f = ranchFixture('ranch-remote-due', { automation: true, layoutVersion: 5 })
     const ranch = () => f.state().home.ranches[201]

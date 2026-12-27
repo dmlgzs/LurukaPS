@@ -1,4 +1,5 @@
 import { petView, editPet } from './roster-draft.js'
+import { findActor } from './roster-index.js'
 import { isQueryDraft } from './query-draft.js'
 import {
     ranchBonusEnabled,
@@ -360,7 +361,7 @@ export function retimeRanches(tables, state, now) {
         const changes = []
         for (let slotIndex = 0; slotIndex < ranch.product_pets.length; slotIndex++) {
             const slot = ranch.product_pets[slotIndex],
-                pet = petView(state).find((item) => item.guid === slot.pet_guid)
+                pet = findActor(petView(state), slot.pet_guid)
             ensure(pet, 'Missing assigned ranch pet', ErrorCode.GameConfig)
             const drops = ranchPetDrops(tables, pet)
             if (prepareRanchSlotClocks(tables, pet, slot, drops, now, (row) => ranchSeconds(tables, state, pet, row))) {
@@ -395,21 +396,27 @@ export function retimeRanches(tables, state, now) {
     if (updated) changed(state)
     return updated
 }
-// Geometric skipping is bounded by visible capacity, not missed periods.
-function successes(attempts, probability, limit, randomInt) {
-    if (!probability || !attempts || !limit) return []
-    const result = []
-    let at = 0
-    while (result.length < limit) {
-        const failures =
-            probability === 1
-                ? 0
-                : Math.floor(Math.log1p(-(randomInt(0x100000000) + 0.5) / 0x100000000) / Math.log1p(-probability))
-        at += failures
-        if (at >= attempts) break
-        result.push(at++)
+// Keep just the next successful drop per clock. The earliest event is at
+// the end so a long absence never allocates a row per elapsed cycle.
+function queueNextDrop(queue, event, until, randomInt) {
+    if (event.at > until || !event.row.rate) return
+    if (event.row.rate < 10000) {
+        const failed = Math.floor(
+            Math.log1p(-(randomInt(0x100000000) + 0.5) / 0x100000000) / Math.log1p(-event.row.rate / 10000),
+        )
+        event.at += failed * event.seconds
+        if (event.at > until) return
     }
-    return result
+    let lo = 0,
+        hi = queue.length
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1,
+            other = queue[mid]
+        const order = other.at - event.at || other.slot.slot - event.slot.slot || other.row.id - event.row.id
+        if (order > 0) lo = mid + 1
+        else hi = mid
+    }
+    queue.splice(lo, 0, event)
 }
 function floorLimit(tables, ranch) {
     const config = ranchCatalog(tables).levels.get(ranch.lv)
@@ -468,7 +475,7 @@ export function reconcileRanchTechnology(tables, state) {
     }
     return updated
 }
-export function settleRanches(tables, state, now, randomInt) {
+export function settleRanches(tables, state, now, randomInt, harvestFullFloor) {
     const enabled = ranchBonusEnabled()
     let updated = false
     for (const original of ensureRanches(tables, state)) {
@@ -487,10 +494,10 @@ export function settleRanches(tables, state, now, randomInt) {
             if (drainInto(tables, ranch).length) updated = true
         }
         const limit = floorLimit(tables, ranch),
-            room = Math.max(0, limit - ranch.drops.length),
+            canQueue = ranch.drops.length < limit || !!(harvestFullFloor && ranch.harvest_pet !== '0'),
             pending = []
         for (const slot of ranch.product_pets) {
-            const pet = petView(state).find((item) => item.guid === slot.pet_guid)
+            const pet = findActor(petView(state), slot.pet_guid)
             ensure(
                 pet && pet.work_status === 6 && pet.work_build === ranch.block_id,
                 'Inconsistent ranch production assignment',
@@ -515,8 +522,8 @@ export function settleRanches(tables, state, now, randomInt) {
                 )
                 if (clock.time > now) continue
                 const attempts = Math.floor((now - clock.time) / clock.seconds) + 1
-                for (const offset of successes(attempts, row.rate / 10000, room, randomInt))
-                    pending.push({ at: clock.time + offset * clock.seconds, slot, row })
+                if (canQueue)
+                    queueNextDrop(pending, { at: clock.time, seconds: clock.seconds, slot, row }, now, randomInt)
                 clock.time += attempts * clock.seconds
                 ensure(
                     Number.isSafeInteger(clock.time) && clock.time <= 0xffffffff,
@@ -526,13 +533,22 @@ export function settleRanches(tables, state, now, randomInt) {
                 updated = true
             }
         }
-        pending.sort((a, b) => a.at - b.at || a.slot.slot - b.slot.slot || a.row.id - b.row.id)
-        const append = pending.length && ranchProductionWriter(tables, ranch)
-        for (const { at, slot, row } of pending) {
+        let append
+        while (pending.length) {
+            const event = pending.pop()
+            const { at, slot, row } = event
+            // A staffed remote ranch can empty the floor before the next
+            // production. Sealed bonuses take the newly available room first.
+            while (ranch.drops.length >= limit && harvestFullFloor?.(ranch, at)) {
+                if (ranch.bonus?.pendingBonus.length) drainInto(tables, ranch)
+            }
             if (ranch.drops.length >= limit || ranch.bonus?.pendingBonus.length) break
+            append ??= ranchProductionWriter(tables, ranch)
             const count = row.minValue + (row.maxValue > row.minValue ? randomInt(row.maxValue - row.minValue + 1) : 0)
             append(slot.pet_guid, row, count, at, randomInt)
             if (ranch.bonus?.pendingBonus.length) drainInto(tables, ranch)
+            event.at += event.seconds
+            queueNextDrop(pending, event, now, randomInt)
         }
         // First close every legacy <=T window above without bonus, then adopt.
         if (enabled && !managed) adoptRanchBonus(tables, state, ranch, now)

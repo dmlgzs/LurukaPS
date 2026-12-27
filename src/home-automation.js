@@ -6,7 +6,7 @@ import { homeConstant } from './home-buffs.js'
 import { advanceFarm, farmHasWorkers, nextFarmAction } from './farm-automation.js'
 import { settleCollections, retimeCollections } from './home-collection.js'
 import { retimeRanches, settleRanches } from './ranch.js'
-import { storeRanchDropsInBackground } from './ranch-claims.js'
+import { harvestDueFloor, storeRanchDropsInBackground } from './ranch-claims.js'
 import { reconcileFreeStations } from './home-free-station.js'
 import {
     chargeLabor,
@@ -179,11 +179,12 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         actions += result.actions
         if (result.actions) state.homeRevision = (state.homeRevision ?? 0) + 1
     }
+    const pickup = clientDriven ? undefined : (ranch, at) => harvestDueFloor(tables, state, ranch, next.labor, at)
     let stoppedAt
     const settleTo = (at) => {
         farmTo(at)
         if (next.farm.behind && at >= next.farm.from) at = stoppedAt = next.farm.from
-        settleRanches(tables, state, at, rng)
+        settleRanches(tables, state, at, rng, pickup)
         settleCollections(tables, state, at, rng)
         if (!clientDriven) storeRanchDropsInBackground(tables, state, at)
     }
