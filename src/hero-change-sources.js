@@ -1,3 +1,4 @@
+import { heroFavorAttributes } from './hero-favor-attributes.js'
 // The request owns its player draft. Several draws or kills can change the
 // roster together. Coalesce them without storing an observer flag in SQLite.
 const changed = new WeakSet()
@@ -12,13 +13,29 @@ export function queueGrantedHeroes(c, rewards) {
     }
 }
 // Mail can run before journey and achievements. Consume their signals separately.
-const favorLevels = new WeakSet()
-export function markHeroFavorLevelChange(state) {
-    favorLevels.add(state)
+const favorLevels = new WeakMap()
+export function markHeroFavorLevelChange(tables, state, actor, before, after) {
+    let owners = favorLevels.get(state)
+    if (!owners) favorLevels.set(state, (owners = new Set()))
     markPamiHeroChange(state)
+    if (heroFavorAttributes(tables, actor.conf_id, before) === heroFavorAttributes(tables, actor.conf_id, after))
+        return false
+    owners.add(actor.guid)
+    return true
 }
-export function takeHeroFavorLevelChange(state) {
-    return favorLevels.delete(state)
+export function takeHeroFavorLevelChange(state, context) {
+    const owners = favorLevels.get(state)
+    if (!owners) return false
+    favorLevels.delete(state)
+    // Gifts, dorm topics and dungeon grants already publish the profile.
+    // Combat reports collect the actual hero and pet IDs inside their loop.
+    if (context && owners.size) {
+        const update = (context.heroGrowth ??= { owners: new Set(), skipHeroProfile: true })
+        for (const id of owners) update.owners.add(id)
+        update.attributesChanged = true
+        update.skillsOnly = false
+    }
+    return true
 }
 export function markPamiHeroChange(state) {
     changed.add(state)

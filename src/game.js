@@ -3075,7 +3075,7 @@ export class Game {
                 // Task triggers can satisfy GetTask (2008) on this very request.
                 // Observe once, after the automatic accept list is final.
                 if (notifySystems) {
-                    const favorChanged = takeHeroFavorLevelChange(state)
+                    const favorChanged = takeHeroFavorLevelChange(state, context)
                     if (favorChanged || journeyNamed(e.name)) notifyJourney(context, e.name, favorChanged)
                     else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
                 }

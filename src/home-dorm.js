@@ -292,7 +292,8 @@ export function addHeroFavorability(tables, actor, amount, state) {
             if (!actor.store_favor_rewards.includes(info.id)) actor.store_favor_rewards.push(info.id)
         }
     }
-    if (state && level !== (actor.favorability_lv ?? 0)) markHeroFavorLevelChange(state)
+    if (state && level !== (actor.favorability_lv ?? 0))
+        markHeroFavorLevelChange(tables, state, actor, actor.favorability_lv ?? 0, level)
     actor.favorability_lv = level
     actor.favorability_exp = level === max ? 0 : exp
     return reward
