@@ -47,6 +47,7 @@ export function registerPetEvolution(on) {
         recordPetAcquisition(c.tables, c.state, plan.to)
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.Evolve)
+        c.petGrowth = { guid: pet.guid, attributesChanged: true, evolved: true }
         // Evolution keeps the instance GUID. Let the normal post-grant path
         // publish 6565 after the evolved profile, including any new wheel slot.
         if (!wasRideable && availablePetMount(c.tables, c.state, pet)) c.evolvedMount = pet

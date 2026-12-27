@@ -13,6 +13,7 @@ import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { setCurrency } from './helpers/valid-player-data.js'
 import { syncLinkPower } from '../src/currency.js'
+import { preparePetHandbook } from '../src/pet-handbook.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 const rng = (min, max) => (max === undefined ? 0 : min)
@@ -95,7 +96,11 @@ test('6510 and 11912 apply the current star-soul skill floor without lowering tr
         p.inherent_skills.find((s) => s.skill_slot === 206).skill_lv = 4
         p.inherent_skills.find((s) => s.skill_slot === 601).skill_lv = 2
         setCurrency(s, 'gold', 24000)
+        createPets(tables, s, 500001, 7)
+        preparePetHandbook(tables, s)
     })
+    // Settle the fixture's player-level and home unlock changes separately.
+    f.call('EnterGame', { open_id: 'evolve-trained-water' }, {})
     const verify = (frames, id) => {
         const index = frames.findIndex((p) => p.id === id)
         assert(index > 0)
@@ -111,6 +116,19 @@ test('6510 and 11912 apply the current star-soul skill floor without lowering tr
             .flatMap((x) => x.heros)
             .find((p) => p.hero_guid === f.guid)
         assert.equal(profile.config_id, 500003)
+        assert.deepEqual(
+            data(6517).flatMap((x) => x.pet_infos.pets.map((p) => p.guid)),
+            [f.guid],
+        )
+        assert(!frames.some((p) => p.id === 6547))
+        if (id === 6510) {
+            assert(data(6517).some((x) => x.record_pets.includes(500003)))
+            assert(data(6517).every((x) => !x.pet_infos.add_guid.length))
+        }
+        assert.deepEqual(
+            data(10006).flatMap((x) => x.heros.map((h) => h.hero_guid)),
+            [f.guid],
+        )
         for (const skills of [
             f.pet().inherent_skills,
             profile.inherent_skills,

@@ -3249,7 +3249,10 @@ export class Game {
                               petSyncPresentation(
                                   this.tables,
                                   state,
-                                  { pet_infos: { pets: profileDelta } },
+                                  {
+                                      pet_infos: { pets: profileDelta },
+                                      ...(growth?.evolved ? { record_pets: state.recordPets ?? [] } : {}),
+                                  },
                                   this.protocol,
                                   { profilesOnly: true },
                               ),
