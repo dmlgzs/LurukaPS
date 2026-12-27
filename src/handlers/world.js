@@ -50,7 +50,7 @@ import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
 import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle, syncDungeonReturnBattle } from '../battle.js'
-import { snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
+import { detachSceneParty, snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
 import { acceptsMountStatus, mountSelection, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
@@ -463,15 +463,18 @@ function isPhotoScene(c, map) {
     return c.tables.find('world_city', map)?.type === 20
 }
 
-// Home uses a default formation and photo skips the normal formation refresh.
-// Keep party vitals and live cooldowns, never the outgoing encounter.
-function changeDisplayScene(c, position, request) {
-    const party = snapshotDungeonParty(c)
-    delete c.state.combat
-    Object.assign(c.state.world, position)
-    worldSync(c, request)
+// worldSync may change the active formation or initialize a new encounter.
+// Restore the surviving permanent members only after that work has finished.
+function syncTransferredParty(c, request, party, cmd = WORLD_MAP_CMD_ENTER) {
+    worldSync(c, request, cmd)
     restoreDungeonParty(c, party)
     syncBattle(c)
+}
+
+function changeDisplayScene(c, position, request) {
+    const party = detachSceneParty(c)
+    Object.assign(c.state.world, position)
+    syncTransferredParty(c, request, party)
 }
 
 export function changeHomeScene(c, position, request) {
@@ -555,6 +558,7 @@ export function registerWorld(on) {
             r = { ...r, map_id: w.map_id, point_id: 0 }
         }
         delete c.state.pendingTaskScene
+        let party
         if ((r.map_id && r.map_id !== w.map_id) || r.point_id > 0) {
             const p =
                 taskPoint ??
@@ -564,12 +568,8 @@ export function registerWorld(on) {
             ensure(p && (!r.map_id || p.cityId === r.map_id), 'Invalid map/point')
             const mapChanged = w.map_id !== p.cityId
             rememberMap(c, p.cityId)
-            if (mapChanged && !taskPoint && isPhotoScene(c, p.cityId)) {
-                changeDisplayScene(c, c.tables.position(p), r)
-                return {}
-            }
+            if (mapChanged) party = detachSceneParty(c)
             Object.assign(w, c.tables.position(p))
-            if (mapChanged) delete c.state.combat
             if (taskPoint && preserveCampaignTaskTransfer(c.tables, c.state, r, taskPoint)) {
                 ensureStoryCampaignScene(c.tables, c.state, c.now)
                 c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
@@ -579,11 +579,10 @@ export function registerWorld(on) {
         if (w.map_id === homeMapId) {
             const area = c.tables.get('world_area').find((row) => row.sceneId === homeMapId)
             ensure(area, 'Missing home world area', ErrorCode.GameConfig)
-            if (w.area_id !== area.id) delete c.state.combat
+            if (w.area_id !== area.id && c.state.combat) party = detachSceneParty(c)
             w.area_id = area.id
         }
-        worldSync(c, r)
-        syncBattle(c)
+        syncTransferredParty(c, r, party)
         return {}
     })
     on('WorldPoint', (c, r) => {
@@ -644,6 +643,7 @@ export function registerWorld(on) {
         )
         const sameScene = c.state.world.map_id === p.cityId
         rememberMap(c, p.cityId)
+        const party = !sameScene && !c.state.sharedTeamRun ? detachSceneParty(c) : undefined
         Object.assign(c.state.world, c.tables.position(p))
         if (!sameScene && recovery) {
             ensure(
@@ -651,7 +651,6 @@ export function registerWorld(on) {
                 'Recovery lost its campaign context',
                 ErrorCode.EntrustMapInvalid,
             )
-            delete c.state.combat
             ensureStoryCampaignScene(c.tables, c.state, c.now)
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         }
@@ -663,8 +662,7 @@ export function registerWorld(on) {
         }
         // Current SceneService.OnPlayerRefresh060287e2 ignores19 for another
         // map. Every admitted cross-scene point needs the normal entry path.
-        worldSync(c, r, sameScene ? 19 : WORLD_MAP_CMD_ENTER)
-        syncBattle(c)
+        syncTransferredParty(c, r, party, sameScene ? 19 : WORLD_MAP_CMD_ENTER)
         return {}
     })
     on('WorldQuitHome', (c) => {
@@ -758,12 +756,9 @@ export function registerWorld(on) {
             c.tables.get('world_borthpos').some((p) => p.cityId === target.map_id),
             'Return map unavailable',
         )
-        if (photo) changeDisplayScene(c, target)
-        else {
-            Object.assign(c.state.world, target)
-            worldSync(c)
-            syncBattle(c)
-        }
+        const party = target.map_id !== c.state.world.map_id && !c.state.sharedTeamRun ? detachSceneParty(c) : undefined
+        Object.assign(c.state.world, target)
+        syncTransferredParty(c, {}, party)
         return {}
     })
     on(
