@@ -1,13 +1,41 @@
 import test from 'node:test'
+
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
-import { initialPetGenes, petData, customizedPetData, customizedPetRewardDefinition } from '../src/pets.js'
+import {
+    initialPetTalents,
+    initialPetLock,
+    initialPetGenes,
+    petData,
+    customizedPetData,
+    customizedPetRewardDefinition,
+} from '../src/pets.js'
 import { birthGeneModel, compatibleBirthGenes } from '../src/pet-birth-genes.js'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
+test('LOCAL birth keeps every explicit home talent and locks only protected new pets', () => {
+    const base = new Tables(configuration().tables)
+    const tables = {
+        get: (n) => base.get(n),
+        find: (n, id) =>
+            n === 'pet_customized' && id === 101
+                ? { ...base.find(n, id), skillType: 0, homeTalent: '20010120|20010430' }
+                : base.find(n, id),
+    }
+    const pet = customizedPetData(tables, 101)
+    assert.deepEqual(pet.talent_id, [20010120, 20010430])
+    assert.deepEqual(initialPetTalents(tables, 500001, pet.talent_id), pet.talent_id)
+    assert.deepEqual(
+        initialPetTalents(tables, 500001, [], (n) => n - 1),
+        [20010230],
+    )
+    assert.equal(initialPetLock(tables, pet), false)
+    assert.equal(initialPetLock(tables, { ...pet, special: 4 }), true)
+    assert.equal(initialPetLock(tables, { ...pet, soul_link_level: String(4n << 32n) }), true)
+})
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { petGrade } from '../src/pets.js'
 
@@ -152,7 +180,8 @@ test('actual wild capture seals difficulty genes, upgrades invalid uncaught prev
             profile = structuredClone(f.state().petCatchPreviews[id].profile)
         assert(first.gene_infos.length >= 2 && first.gene_infos.length <= 5)
         assert.deepEqual(f.state().petCatchPreviews[id].gene_source.pool_ids, [1000])
-        assert.equal(f.state().petCatchPreviews[id].gene_source.rule_id, 1000)
+        assert.equal(f.state().petCatchPreviews[id].gene_source.rule_id, 1001)
+        assert(profile.comprehension.every((r) => r.level <= 8))
         f.call('WorldDifficultySwitch', { map_id: 100, difficulty: 2 })
         assert.deepEqual(scan(), first, 'changing difficulty cannot reroll the same sealed specimen')
         assert.deepEqual(f.state().petCatchPreviews[id].profile, profile)
@@ -168,6 +197,7 @@ test('actual wild capture seals difficulty genes, upgrades invalid uncaught prev
                     .map((r) => r.dna),
             )
         assert.deepEqual(source.pool_ids, [1001])
+        assert.equal(source.rule_id, 1002)
         assert(next.gene_infos.slice(1).every((r) => ordinary.has(r.gene_id)))
         const aptitude = structuredClone(next.comprehension)
         f.store.transact(f.session.id, 0, (s) => {

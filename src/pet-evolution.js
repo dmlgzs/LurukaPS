@@ -61,26 +61,7 @@ function evolvedLabor(tables, pet, nextId) {
     const old = new Map((pet.labor_infos ?? []).map((row) => [row.labor_id, row]))
     return initialPetLabor(tables, nextId).map((row) => (old.has(row.labor_id) ? { ...old.get(row.labor_id) } : row))
 }
-function evolvedTalents(tables, pet, nextId) {
-    const defaults = initialPetTalents(tables, nextId)
-    const byId = new Map(tables.get('home_talent').map((row) => [row.talentId, row]))
-    const allowed = new Set(
-        String(tables.find('pet_home_talent', nextId)?.talentGroupId || '')
-            .split('|')
-            .filter(Boolean)
-            .map((token) => Number(token.split('#')[0])),
-    )
-    const retained = [],
-        groups = new Set()
-    for (const id of [...(pet.talent_id ?? []), ...defaults]) {
-        const group = byId.get(id)?.talentGroupId
-        if (allowed.has(group) && !groups.has(group)) {
-            retained.push(id)
-            groups.add(group)
-        }
-    }
-    return retained.slice(0, defaults.length)
-}
+
 export function planPetEvolution(tables, state, pet, random) {
     requireNoMutationPending(state, pet.guid)
     const row = petEvolutionRule(pet.config_id),
@@ -148,7 +129,7 @@ export function planPetEvolution(tables, state, pet, random) {
         rank: rank + 1,
         inherent_skills: evolvedSkills(tables, pet, next),
         labor_infos: evolvedLabor(tables, pet, next.id),
-        talent_id: evolvedTalents(tables, pet, next.id),
+        talent_id: initialPetTalents(tables, next.id, pet.talent_id, random),
     }
     const oldDefault = Buffer.from(old.name, 'utf8').toString('base64')
     if (!pet.pet_name || pet.pet_name === oldDefault)

@@ -14,7 +14,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { selectBaseHatchSpecies, constrainedEggPools } from './egg-pools.js'
 import { hatchGuaranteeRule, planHatchGuarantee, recordHatchGuarantee } from './hatch-guarantees.js'
-import { createPets, petGrade } from './pets.js'
+import { createPets, petGrade, initialPetLock } from './pets.js'
 import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
 import {
     sealHatchAptitude,
@@ -136,6 +136,7 @@ export function claimHatch(c, job) {
     try {
         pets = createPets(c.tables, c.state, petId, 1, builderRuleId, rng, {
             aptitudeRange: job.aptitude_version === 1,
+            talentRng: hatchRandom(seed + ':home-talent'),
         })
     } catch (error) {
         ensure(error.code !== ErrorCode.BagPetFullForAdd, error.message, ErrorCode.BagPetFullForHatch)
@@ -149,6 +150,7 @@ export function claimHatch(c, job) {
     }
     const appearance = applyHatchEffects(c.tables, pet, plan, rng)
     const cardAppearance = settleHatchCardAppearance(c, job, pet, egg.hatch_build_guid)
+    pet.is_lock = initialPetLock(c.tables, pet)
     // Isolate this new draw from the sealed appearance/aptitude stream.
     const flashGenes = finalizeFlashBirthGenes(c.tables, pet, { rng: hatchRandom(seed + ':flash-birth-genes-v1') })
     if (flashGenes?.changed || aptitude?.triggered) pet.grade = petGrade(c.tables, pet)

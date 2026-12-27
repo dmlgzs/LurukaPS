@@ -1,3 +1,4 @@
+import acquisition from '../../configs/pet-acquisition-policy.json' with { type: 'json' }
 import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import {
@@ -144,18 +145,24 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
         (isFlashBirth(specimen?.profile) && specimen.gene_source?.flash_guarantee?.version !== 1)
     ) {
         const customized = customizedId ? customizedPetRewardDefinition(c.tables, customizedId).config : null,
+            difficulty = selectedWorldDifficulty(c.tables, c.state),
+            row = worldDifficultyCatalogue(c.tables).maps.get(c.state.world.map_id)?.get(difficulty),
+            wildBuilder = !customized && row ? acquisition.wildBuilders[row.difficultLv - 1] : undefined,
             ruleId =
+                wildBuilder ||
                 customized?.builderRule ||
                 Number(c.tables.get('game').find((row) => row.title === 'PET_WILD_DNA_POOL')?.value),
-            rule = c.tables.find('pet_builder_rule', ruleId),
-            difficulty = selectedWorldDifficulty(c.tables, c.state),
-            row = worldDifficultyCatalogue(c.tables).maps.get(c.state.world.map_id)?.get(difficulty)
+            rule = c.tables.find('pet_builder_rule', ruleId)
         ensure(rule, 'Wild birth gene builder is unavailable', ErrorCode.GeneConfIsNull)
         const poolIds = birthGenePoolIds(row?.dnaPoolList || rule.petDnaPoolId),
             geneContext = { geneRuleId: ruleId, genePools: poolIds },
             fresh = customizedId
                 ? customizedPetData(c.tables, customizedId, '0', 0, geneContext)
-                : petData(c.tables, petId, '0', 0, undefined, undefined, { ...geneContext, wildCatchLabor: true })
+                : petData(c.tables, petId, '0', 0, wildBuilder, undefined, {
+                      ...geneContext,
+                      aptitudeRange: !!wildBuilder,
+                      wildCatchLabor: true,
+                  })
         let rolled = fresh
         const sameSource =
             specimen?.config_id === petId &&

@@ -1,3 +1,4 @@
+import acquisition from '../configs/pet-acquisition-policy.json' with { type: 'json' }
 import { inferredPetGrade } from './pet-grade.js'
 import { ErrorCode } from './error-codes.js'
 import { recordPetAcquisition } from './pet-catalog.js'
@@ -28,20 +29,73 @@ const fixedPetFactors = new Set([1, 3, 4, 5, 201, 229, 230])
 export function initialPetLabor(tables, configId) {
     return initialPetLaborFromPolicy(tables, configId, laborPolicy)
 }
-export function initialPetTalents(tables, configId) {
-    const row = tables.find('pet_home_talent', configId)
-    if (!row) return []
-    const groups = String(row.talentGroupId || '')
-        .split('|')
-        .filter(Boolean)
-        .map((token) => Number(token.split('#')[0]))
-    return [...new Set(groups)]
-        .slice(0, 3)
-        .map(
-            (group) =>
-                tables.get('home_talent').find((t) => t.talentGroupId === group && t.talentLevel === 1)?.talentId,
+const talentIndexes = new WeakMap()
+function talentIndex(tables) {
+    let index = talentIndexes.get(tables)
+    if (!index) {
+        const rows = tables.get('home_talent')
+        index = { byId: new Map(rows.map((row) => [row.talentId, row])), species: new Map() }
+        talentIndexes.set(tables, index)
+    }
+    return index
+}
+export function initialPetTalents(tables, configId, retained = [], rng = randomInt) {
+    const index = talentIndex(tables)
+    let groups = index.species.get(configId)
+    if (!groups) {
+        groups = new Map()
+        const spec = tables.find('pet_home_talent', configId)?.talentGroupId
+        for (const token of String(spec || '')
+            .split('|')
+            .filter(Boolean)) {
+            const [group, min, max] = token.split('#').map(Number)
+            const ids = [...index.byId.values()]
+                .filter((t) => t.talentGroupId === group && t.talentLevel >= min && t.talentLevel <= max)
+                .map((t) => t.talentId)
+            if (ids.length) groups.set(group, ids)
+        }
+        index.species.set(configId, groups)
+    }
+    const kept = new Map()
+    for (const id of retained) {
+        const group = index.byId.get(id)?.talentGroupId
+        if (!kept.has(group) && groups.get(group)?.includes(id)) kept.set(group, id)
+    }
+    if (kept.size || !groups.size) return [...kept.values()]
+    const levels = [...groups.values()][rng(groups.size)]
+    return [levels[rng(levels.length)]]
+}
+function templateTalents(tables, value) {
+    if (value === undefined || value === 0) return []
+    const ids = Array.isArray(value) ? value : typeof value === 'string' ? value.split('|').map(Number) : [value]
+    const groups = new Set()
+    for (const id of ids) {
+        const row = talentIndex(tables).byId.get(id)
+        ensure(
+            row && !groups.has(row.talentGroupId),
+            'Invalid or conflicting customized pet home talent',
+            ErrorCode.GameConfig,
         )
-        .filter(Boolean)
+        groups.add(row.talentGroupId)
+    }
+    return ids
+}
+const lockRules = new WeakMap()
+export function initialPetLock(tables, pet) {
+    if (pet.special || pet.colorful || pet.color) return true
+    let rule = lockRules.get(tables)
+    if (!rule) {
+        const read = (title) => Number(tables.get('game').find((r) => r.title === title)?.value)
+        rule = { rare: read(acquisition.lockRare), stage: read(acquisition.lockStage) }
+        ensure(
+            Object.values(rule).every((n) => Number.isSafeInteger(n) && n > 0),
+            'Invalid initial pet lock rules',
+            ErrorCode.GameConfig,
+        )
+        lockRules.set(tables, rule)
+    }
+    const stage = Number(BigInt(pet.soul_link_level || 0) >> 32n) || 1
+    return stage >= rule.stage || tables.find('pet', pet.config_id).petrare >= rule.rare
 }
 export function petGrade(tables, pet) {
     return inferredPetGrade(tables, pet) ?? previousPetGrade(tables, pet)
@@ -218,7 +272,7 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
         context.wildCatchLabor === true
             ? initialPetLaborFromPolicy(tables, configId, laborPolicy, rng)
             : initialPetLabor(tables, configId)
-    pet.talent_id = initialPetTalents(tables, configId)
+    pet.talent_id = initialPetTalents(tables, configId, [], context.talentRng)
     return pet
 }
 function allocatePets(tables, state, configId, count, factory) {
@@ -257,6 +311,7 @@ function allocatePets(tables, state, configId, count, factory) {
         created.map(() => configId),
     )
     state.petBoxes.push(...boxes)
+    for (const pet of created) pet.is_lock = initialPetLock(tables, pet)
     appendPets(state, created)
     recordPetAcquisition(tables, state, configId)
     state.petRevision = (state.petRevision || 0) + 1
@@ -406,18 +461,8 @@ export function customizedPetRewardDefinition(tables, customizedId) {
             'Invalid customized pet mount speed',
             ErrorCode.GameConfig,
         )
-    ensure(
-        config.homeTalent === undefined || (Number.isSafeInteger(config.homeTalent) && config.homeTalent >= 0),
-        'Malformed customized pet home talent',
-        ErrorCode.GameConfig,
-    )
-    if (config.homeTalent > 0)
-        ensure(
-            tables.get('home_talent').some((row) => row.talentId === config.homeTalent),
-            'Customized pet home talent is unavailable',
-            ErrorCode.GameConfig,
-        )
-    return { config, comprehensionRows, fixedGenes, maxGenes, labor, appearance }
+    const talents = templateTalents(tables, config.homeTalent)
+    return { config, comprehensionRows, fixedGenes, maxGenes, labor, appearance, talents }
 }
 function customizedComprehension(comprehensionRows) {
     return comprehensionRows.map(({ attr_id, level, minimum, maximum }) => ({
@@ -428,7 +473,12 @@ function customizedComprehension(comprehensionRows) {
         cur_exp: 0,
     }))
 }
-function decorateCustomizedPet(tables, pet, { config, fixedGenes, maxGenes, labor, appearance }, comprehension) {
+function decorateCustomizedPet(
+    tables,
+    pet,
+    { config, fixedGenes, maxGenes, labor, appearance, talents },
+    comprehension,
+) {
     pet.customized_id = config.id
     pet.lv = config.level
     pet.comprehension = comprehension.map((row) => ({ ...row }))
@@ -444,7 +494,7 @@ function decorateCustomizedPet(tables, pet, { config, fixedGenes, maxGenes, labo
     if (labor) pet.labor_infos = labor.map((row) => ({ ...row }))
     // Explicit template field; home_talent is keyed by talentId, not id.
     // This local generation rule replaces the base random/default list.
-    if (config.homeTalent > 0) pet.talent_id = [config.homeTalent]
+    if (talents.length) pet.talent_id = [...talents]
     if (config.mountType === 1) pet.speed = config.mountSpeed
     Object.assign(pet, customizedPetAppearance(tables, appearance, pet))
     finalizeFlashBirthGenes(tables, pet, { fixed: config.dnaType === 1 })
@@ -470,6 +520,9 @@ export function createCustomizedPets(tables, state, customizedId, count) {
         comprehension = customizedComprehension(definition.comprehensionRows),
         { config } = definition,
         pets = createPets(tables, state, config.petId, count, config.builderRule || 1001)
-    for (const pet of pets) decorateCustomizedPet(tables, pet, definition, comprehension)
+    for (const pet of pets) {
+        decorateCustomizedPet(tables, pet, definition, comprehension)
+        pet.is_lock = initialPetLock(tables, pet)
+    }
     return pets
 }
