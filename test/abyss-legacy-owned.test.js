@@ -140,13 +140,28 @@ test('typed and legacy low56 collisions and duplicate permanent records reject b
     for (const duplicate of [false, true]) {
         const f = fixture('abyss-collision-' + duplicate)
         try {
-            f.store.transact(f.session.id, 0, (s) => {
+            const addCollision = (s) => {
                 const source = s.pets.find((p) => p.guid === '500752')
                 s.pets.push({
                     ...structuredClone(source),
                     guid: duplicate ? '500752' : ((2n << 56n) | 500752n).toString(),
                 })
-            })
+            }
+            if (duplicate) {
+                // v5 cannot persist duplicate primary keys. Supply the malformed
+                // roster inside each real 11451 transaction before validation.
+                const transact = f.store.transact.bind(f.store)
+                f.store.transact = (id, message, apply, options) =>
+                    transact(
+                        id,
+                        message,
+                        (state, ...rest) => {
+                            if (message === 11451) addCollision(state)
+                            return apply(state, ...rest)
+                        },
+                        options,
+                    )
+            } else f.store.transact(f.session.id, 0, addCollision)
             const exact = f.request()
             reject(f, exact)
             const copy = f.request()

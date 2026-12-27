@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { heroView, petView } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { heroModules, heroBattleLimits, petModules } from './battle.js'
 import { requirePetModel } from './pet-model-eligibility.js'
@@ -14,7 +15,9 @@ function parsedGuid(value) {
     const id = BigInt(text)
     return id < 1n << 64n ? id : null
 }
-function ownedResolver(state, kind, copyKind) {
+// The copy kind replaces the high byte, so two actors with the same
+// low 56 bits cannot be distinguished even if one uses a legacy GUID.
+function ownedIndex(state, kind) {
     const field = kind === 1 ? 'heroes' : 'pets'
     const temporary = new Set(
         [
@@ -23,9 +26,8 @@ function ownedResolver(state, kind, copyKind) {
             ...(kind === 1 && state.npcArenaTrialTrainer?.hero ? [state.npcArenaTrialTrainer.hero] : []),
         ].map((actor) => String(actor.guid)),
     )
-    const actors = kind === 1 ? state.player.heros_info.heros : state.pets
-    const exact = new Map(),
-        copies = new Map()
+    const actors = kind === 1 ? heroView(state) : petView(state)
+    const byId = new Map()
     for (const actor of actors) {
         const id = parsedGuid(actor.guid)
         if (
@@ -41,33 +43,31 @@ function ownedResolver(state, kind, copyKind) {
             continue
         const type = Number(id >> 56n)
         if (type !== 0 && type !== kind) continue
-        const source = id.toString(),
-            copy = ((BigInt(copyKind) << 56n) | (id & LOW56)).toString()
-        const matching = copies.get(copy) ?? []
-        matching.push(source)
-        copies.set(copy, matching)
-        exact.set(source, actor)
+        const key = id & LOW56
+        byId.set(key, byId.has(key) ? null : actor)
     }
+    return byId
+}
+function ownedResolver(state, kind, copyKind) {
+    let index
     return (value) => {
         const id = parsedGuid(value ?? '0')
         ensure(id !== null, 'Invalid abyss actor identity', ErrorCode.AbyssInvalidTroop)
-        if (id === 0n) return '0'
-        const type = Number(id >> 56n),
-            key = id.toString()
+        if (id === 0n) return null
+        const type = Number(id >> 56n)
         ensure(
             type === 0 || type === kind || type === copyKind,
             'Invalid abyss actor type',
             ErrorCode.AbyssInvalidTroop,
         )
-        const copy = ((BigInt(copyKind) << 56n) | (id & LOW56)).toString(),
-            candidates = copies.get(copy)
-        // Legacy IDs are admitted only by an exact permanent record. Typed
-        // requests never fall back to another low56 source. FO30/31 round trips
-        // require a unique real source; a typed/legacy collision is ambiguous
-        // even when only one of those actors was selected in this request.
-        const source = type === copyKind ? candidates?.[0] : exact.has(key) ? key : null
-        ensure(source && candidates?.length === 1, 'Abyss actor is not uniquely owned', ErrorCode.AbyssInvalidTroop)
-        return source
+        index ??= ownedIndex(state, kind)
+        const actor = index.get(id & LOW56)
+        ensure(
+            actor && (type === copyKind || String(actor.guid) === id.toString()),
+            'Abyss actor is not uniquely owned',
+            ErrorCode.AbyssInvalidTroop,
+        )
+        return actor
     }
 }
 export function abyssChallengeRoster(tables, state, level, request) {
@@ -122,15 +122,15 @@ export function abyssChallengeRoster(tables, state, level, request) {
                 ErrorCode.AbyssInvalidTroop,
             )
             indices.add(unit.index)
-            const sourceHero = ownedHero(unit.hero?.hero_guid),
-                sourcePet = ownedPet(unit.hero?.pet_guid)
-            if (sourceHero === '0') {
-                ensure(sourcePet === '0', 'Abyss pet has no team hero', ErrorCode.AbyssInvalidTroop)
+            const original = ownedHero(unit.hero?.hero_guid),
+                originalPet = ownedPet(unit.hero?.pet_guid)
+            if (!original) {
+                ensure(!originalPet, 'Abyss pet has no team hero', ErrorCode.AbyssInvalidTroop)
                 slots.push({ index: unit.index, hero: { hero_guid: '0', pet_guid: '0' }, hp: 0, pet_hp: 0 })
                 continue
             }
-            const original = state.player.heros_info.heros.find((x) => String(x.guid) === sourceHero)
-            ensure(original, 'Abyss hero is not owned', ErrorCode.AbyssInvalidTroop)
+            const sourceHero = String(original.guid),
+                sourcePet = String(originalPet?.guid ?? '0')
             ensure(!usedHeroes.has(sourceHero), 'Abyss hero repeated across teams', ErrorCode.AbyssHeroRepeated)
             usedHeroes.add(sourceHero)
             const guid = abyssHeroGuid(sourceHero),
@@ -141,16 +141,14 @@ export function abyssChallengeRoster(tables, state, level, request) {
                     abyss: true,
                     pet_id: sourcePet === '0' ? '0' : abyssPetGuid(sourcePet),
                 },
-                originalPet = sourcePet === '0' ? null : state.pets.find((x) => String(x.guid) === sourcePet),
-                attributes = withoutGmBattleBoost(heroModules(tables, state, original, false, originalPet ?? null)),
+                attributes = withoutGmBattleBoost(heroModules(tables, state, original, false, originalPet)),
                 limits = heroBattleLimits(attributes)
             attributes.hero_guid = guid
             attributes.type = 30
             heroAttrs[guid] = attributes
             heroes.push(hero)
             let petHp = 0
-            if (sourcePet !== '0') {
-                ensure(originalPet, 'Abyss pet is not owned', ErrorCode.AbyssInvalidTroop)
+            if (originalPet) {
                 requirePetModel(tables, originalPet)
                 ensure(!usedPets.has(sourcePet), 'Abyss pet repeated across teams', ErrorCode.AbyssPetRepeated)
                 usedPets.add(sourcePet)
@@ -185,7 +183,7 @@ export function abyssChallengeRoster(tables, state, level, request) {
             ErrorCode.AbyssHeroEmpty,
         )
         const sourceControl = ownedHero(node.control),
-            control = sourceControl === '0' ? '0' : abyssHeroGuid(sourceControl)
+            control = sourceControl ? abyssHeroGuid(sourceControl.guid) : '0'
         ensure(
             slots.some((x) => x.hero.hero_guid === control && control !== '0'),
             'Abyss control hero is not in the team',
