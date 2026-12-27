@@ -79,16 +79,25 @@ export function endCultTrialScene(c, r) {
 export function registerCultTrial(on, tables, catalog) {
     on('SweepCultTrial', (c, r) => sweepCultTrial(c, r, catalog))
     const start = (c, r, restart = false) => {
-        if (restart && !r.activity_id && !r.trial_id) {
-            const run = c.state.cultTrial
-            ensure(run && run.map_id === c.state.world.map_id, 'No active cultivation trial to restart')
-            r = { ...r, activity_id: run.activity_id, trial_id: run.trial_id, archive_id: run.archive_id }
+        const old = c.state.cultTrial
+        if (old) {
+            ensure(
+                old.map_id === c.state.world.map_id,
+                'No active cultivation trial on this map',
+                ErrorCode.NotInCultTrial,
+            )
+            ensure(
+                old.activity_id === r.activity_id &&
+                    old.trial_id === r.trial_id &&
+                    (old.archive_id || 0) === (r.archive_id || 0),
+                'Another cultivation trial is active',
+                ErrorCode.CultTrailSelectTrialNotEqual,
+            )
         }
         const { row, entry } = catalog.require(c.state, c.now, r.activity_id, [60])
         ensure(!row.guideTaskId || catalog.taskDone(c.state, row.guideTaskId), 'Complete cultivation guide first')
         const { trial, route, dungeon, point } = cultTrialRoute(tables, catalog, r.activity_id, r.trial_id),
-            selected = r.archive_id ? selectCultArchive(c, row, entry, r, trial) : null,
-            archive = restart && c.state.cultTrial?.archive_id ? c.state.cultTrial.archive : selected,
+            archive = r.archive_id ? selectCultArchive(c, row, entry, r, trial, old) : null,
             g = archive ? null : catalog.growup.ensure(entry, row.systemId)
         ensure(
             archive || trial.phase !== 4,
@@ -99,6 +108,7 @@ export function registerCultTrial(on, tables, catalog) {
             archive ||
                 (g.cur_starting_id > 0 && g.cur_stage === trial.phase && g.cur_growup_trail_stage === trial.phase),
             'Cultivation examination is not ready',
+            ErrorCode.CultTrailStageNotEqual,
         )
         ensure(
             archive || (growupTrialAvailable(g, trial) && catalog.growup.condition(trial.condition, g)),
@@ -106,21 +116,7 @@ export function registerCultTrial(on, tables, catalog) {
             ErrorCode.CultTrailNotUnlock,
         )
         ensure(!c.state.entrust?.run && !c.state.storyCampaign && !c.state.multiCampaign, 'Another dungeon is active')
-        const old = c.state.cultTrial
-        if (old && !restart) {
-            ensure(
-                old.activity_id === r.activity_id &&
-                    old.trial_id === r.trial_id &&
-                    (old.archive_id || 0) === (r.archive_id || 0),
-                'Another cultivation trial is active',
-            )
-            return enterCultTrialScene(c)
-        }
-        if (old)
-            ensure(
-                old.activity_id === r.activity_id && old.trial_id === r.trial_id,
-                'Cannot restart another cultivation trial',
-            )
+        if (old && !restart) return enterCultTrialScene(c)
         if (old) clearCultFormation(c.state)
         if (!archive && !old && c.state.world.map_id === catalog.growup.config(row.systemId).sceneID)
             getCultTrialGroup(c, { u32: row.id }, { forEntry: true })
@@ -170,21 +166,21 @@ export function registerCultTrial(on, tables, catalog) {
     on('EnterCultTrial', (c, r) => start(c, r))
     on('ReEnterCultTrial', (c, r) => {
         const run = c.state.cultTrial
-        if (r.archive_id || run?.archive_id) {
-            ensure(
-                run?.archive_id && run.map_id === c.state.world.map_id,
-                'No active archived cultivation trial to restart',
-                ErrorCode.NotInCultTrial,
-            )
-            ensure(
-                (!r.activity_id && !r.trial_id && !r.archive_id) ||
-                    (r.activity_id === run.activity_id &&
-                        r.trial_id === run.trial_id &&
-                        r.archive_id === run.archive_id),
-                'Cultivation restart selection differs from the active archive',
-                ErrorCode.ActivityGrowUpInvalidParam,
-            )
-        }
+        ensure(
+            run && run.map_id === c.state.world.map_id,
+            'No active cultivation trial to restart',
+            ErrorCode.NotInCultTrial,
+        )
+        // Some clients send the empty restart form. Only the active instance
+        // can supply its identity; never infer it from a selected examination.
+        if (!r.activity_id && !r.trial_id && !r.archive_id)
+            r = { activity_id: run.activity_id, trial_id: run.trial_id, archive_id: run.archive_id }
+        ensure(
+            (r.archive_id || 0) === (run.archive_id || 0),
+            'Cultivation restart selection differs from the active archive',
+            ErrorCode.ActivityGrowUpInvalidParam,
+        )
+        ensure(!run.switch_step_accepted, 'Cultivation result already accepted', ErrorCode.CultTrailStageNotEqual)
         return start(c, r, true)
     })
     on('EndlessCultTrialWaves', (c, r) => {

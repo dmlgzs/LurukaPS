@@ -2,6 +2,34 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './cult-archive-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { permanentFixture } from './growup-permanent-fixture.js'
+
+test('9611 only restarts the active normal trial, including the zero-id legacy request', () => {
+    const f = permanentFixture('cult-normal-restart-gates')
+    const normal = { activity_id: 60001, trial_id: 101 }
+    try {
+        f.unlock()
+        f.start()
+        f.atTrial(1, 248)
+        const initial = structuredClone(f.state())
+        assert.throws(() => f.call('ReEnterCultTrial', normal), { code: ErrorCode.NotInCultTrial })
+        assert.deepEqual(f.state(), initial)
+        f.call('EnterCultTrial', normal)
+        const playing = structuredClone(f.state())
+        assert.throws(() => f.call('ReEnterCultTrial', { ...normal, trial_id: 201 }), {
+            code: ErrorCode.CultTrailSelectTrialNotEqual,
+        })
+        assert.deepEqual(f.state(), playing)
+        f.call('ReEnterCultTrial', {})
+        const next = f.state().cultTrial
+        assert.equal(next.instance_id, playing.cultTrial.instance_id + 1)
+        assert.deepEqual(next.return_world, playing.cultTrial.return_world)
+        assert.equal(next.trial_id, normal.trial_id)
+        assert.equal(next.real_start_time, undefined)
+    } finally {
+        f.store.close()
+    }
+})
 const request = { activity_id: 60001, trial_id: 306, archive_id: 1 }
 function ready(f) {
     f.start()
@@ -92,8 +120,15 @@ test('9611 validates the active archive and keeps both source and instance intac
         assert.throws(() => f.call('ReEnterCultTrial', request), /restart codec/)
         f.protocol.encode = encode
         assert.deepEqual(f.state(), before)
+        // The in-progress trial owns its frozen selection even if the
+        // archive list available for new entries has since changed.
+        f.store.transact(f.session.id, 0, (s) => {
+            s.activities[60001].growupArchive.archive = []
+        })
         f.call('ReEnterCultTrial', {})
         assert.equal(f.state().cultTrial.archive_id, 1)
+        assert.deepEqual(f.state().cultTrial.archive, before.cultTrial.archive)
+        assert.deepEqual(f.state().activities[60001].growupArchive.archive, [])
         assert.equal(f.state().cultTrial.instance_id, before.cultTrial.instance_id + 1)
     } finally {
         f.store.close()

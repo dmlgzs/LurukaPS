@@ -8,7 +8,7 @@ import { heroGradeRows } from './hero-grade.js'
 
 // Each fight owns a deep copy. Saving/resetting a normal run, or overwriting a
 // numbered archive while fighting, must not change actors or the score rate.
-export function selectCultArchive(c, row, entry, request, trial) {
+export function selectCultArchive(c, row, entry, request, trial, activeRun) {
     ensure(
         Number.isInteger(request.archive_id) &&
             request.archive_id >= 1 &&
@@ -17,7 +17,15 @@ export function selectCultArchive(c, row, entry, request, trial) {
         ErrorCode.ActivityArchiveParamError,
     )
     ensure(trial.phase === 4, 'A saved archive requires the endless trial', ErrorCode.ActivityGrowUpInvalidStage)
-    const saved = entry.growupArchive?.archive?.find((x) => x.archive_id === request.archive_id)
+    const saved = activeRun
+        ? activeRun.archive
+        : entry.growupArchive?.archive?.find((x) => x.archive_id === request.archive_id)
+    if (activeRun)
+        ensure(
+            saved?.archive_id === request.archive_id,
+            'Active trial archive snapshot is missing or inconsistent',
+            ErrorCode.GameConfig,
+        )
     ensure(saved, 'Cultivation archive does not exist', ErrorCode.ActivityArchiveParamError)
     const config = c.activityCatalog.growup.config(row.systemId),
         attrs = c.activityCatalog.tables.get('game_events_cul_attr').filter((x) => x.systemId === row.systemId)
