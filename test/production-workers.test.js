@@ -247,6 +247,30 @@ test('retiming leaves completed batches and an unchanged ordinary hatch untouche
     assert.deepEqual(state, before)
 })
 
+test('empty production queues clear the last hatch without reading an unassigned roster', () => {
+    const build = {
+        guid: 15,
+        build_id: 30231,
+        status: 4,
+        product: [{ product_guid: 1 }],
+        hatch: { hatch_infos: [{ egg_guid: 1 }] },
+        specials: [{ product_guid: 1, extra_guid: 1 }],
+    }
+    const state = {
+        get pets() {
+            assert.fail('unassigned queues should not read pets')
+        },
+        home: { builds: [{ guid: 1, station_pet_guid: '0', status: 1 }, build], productionJobs: { 1: [], 15: [] } },
+    }
+    assert.equal(retimeProduction(tables, state, 200), false)
+    assert.equal(refreshProduction(state, 200), true)
+    assert.equal(build.status, 1)
+    assert.deepEqual(build.product, [])
+    assert.deepEqual(build.hatch.hatch_infos, [])
+    assert.deepEqual(build.specials, [])
+    assert.equal(refreshProduction(state, 201), false)
+})
+
 test('production refresh copies only a changed worker when deferred transactions share pets', () => {
     const worker = { guid: '1', work_build: 1, work_status: 2 },
         untouched = { guid: '2', work_status: 0 }

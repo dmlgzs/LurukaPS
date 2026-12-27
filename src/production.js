@@ -1,6 +1,7 @@
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { petView, hasPetDraft, editPet } from './roster-draft.js'
+import { actorSlot } from './roster-index.js'
 import { ensure } from './handlers/common.js'
 
 export function completed(job, now) {
@@ -63,14 +64,19 @@ export function refreshProduction(state, now) {
             }
         })
         const status = jobs.some((j) => completed(j, now) < j.count) ? 4 : 1
-        const pets = petView(state)
-        const workerIndex =
-            pets?.findIndex((pet) => pet.guid === build.station_pet_guid && pet.work_build === build.guid) ?? -1
+        const guid = build.station_pet_guid
+        const pets = guid && guid !== '0' ? petView(state) : undefined
+        const workerIndex = pets ? actorSlot(pets, guid) : -1
         const worker = pets?.[workerIndex]
-        if (worker && [1, 2].includes(worker.work_status) && worker.work_status !== (status === 4 ? 2 : 1)) {
+        if (
+            worker &&
+            worker.work_build === build.guid &&
+            [1, 2].includes(worker.work_status) &&
+            worker.work_status !== (status === 4 ? 2 : 1)
+        ) {
             // Some deferred requests share the pet collection. Copy only this
             // changed worker so a later rejected request cannot leak its status.
-            if (hasPetDraft(state)) editPet(state, worker.guid).work_status = status === 4 ? 2 : 1
+            if (hasPetDraft(state)) editPet(state, worker.guid, workerIndex).work_status = status === 4 ? 2 : 1
             else {
                 state.pets = [...pets]
                 state.pets[workerIndex] = { ...worker, work_status: status === 4 ? 2 : 1 }

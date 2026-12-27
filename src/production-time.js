@@ -132,7 +132,8 @@ export function retimeProduction(tables, state, now) {
     tables = productionTables(tables)
     let changed = false
     for (const build of state.home?.builds ?? []) {
-        let jobs = readDraftField(state.home, 'productionJobs')?.[build.guid] ?? []
+        let jobs = readDraftField(state.home, 'productionJobs')?.[build.guid]
+        if (jobs == null || jobs.length === 0) continue
         const updates = jobs.map((job) => {
             if (job.workEpoch !== undefined) return job.seconds
             if (now >= job.start + job.count * job.seconds) return job.seconds
