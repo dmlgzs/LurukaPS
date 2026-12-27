@@ -1,6 +1,7 @@
 import { ErrorCode } from '../error-codes.js'
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { ensureHome } from '../home.js'
+import { workReceipt } from '../home-work-receipt.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
@@ -17,6 +18,8 @@ export { clearProductionPetSlots }
 
 export function registerProductionWorkers(on, tables) {
     on('PetStationed', (c, r) => {
+        const receipt = workReceipt(c, r, 'productionStationReceipts')
+        if (receipt.repeated) return {}
         const home = ensureHome(tables, c.state)
         // HomeCenter opens production and collection management with an owned
         // building GUID from other scenes (06029822 / 06013248). Physical
@@ -56,6 +59,7 @@ export function registerProductionWorkers(on, tables) {
         if (id !== '0' && id === current && isFreeStation(c.state, build.guid, current)) {
             markPreciseStation(c.state, build.guid)
             c.state.homeRevision = (c.state.homeRevision || 0) + 1
+            receipt.commit()
             return {}
         }
         markPreciseStation(c.state, build.guid)
@@ -105,7 +109,7 @@ export function registerProductionWorkers(on, tables) {
             old.station_lock = false
             if (outHub) removeHomeHubStationPet(c.state, old.guid)
         }
-        build.station_pet_guid = chosen?.guid ?? '0'
+        build.station_pet_guid = '0'
         if (chosen) {
             clearProductionPetSlots(c.state, chosen.guid, c.now)
             detachDisplayedPet(c, chosen.guid)
@@ -133,6 +137,7 @@ export function registerProductionWorkers(on, tables) {
         }
         c.state.petRevision = (c.state.petRevision || 0) + 1
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
+        receipt.commit()
         return {}
     })
 }

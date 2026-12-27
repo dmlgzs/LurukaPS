@@ -60,6 +60,52 @@ test('6156 precise farm assignment, retry, cancellation and hub withdrawal follo
     assert(f.state().achievements.entries[goal].finishTime > 0)
 })
 
+test('6532 retries preserve the pinned worker and a prior cancellation cannot clear a later assignment', (t) => {
+    const f = petModelFixture('home-production-retry')
+    t.after(() => f.store.close())
+    const id = f.owned(500002).guid
+    const building = f.store.transact(f.session.id, 0, (s) => {
+        s.home.level = 30
+        const guid = allocateHomeGuid(s.home)
+        s.home.builds.push({
+            guid,
+            build_id: 130041,
+            build_type: 24,
+            status: 1,
+            locate: { block_id: 101, anchor: 6750200, direction: 0 },
+        })
+        return guid
+    })
+    const send = (seq, out_hub = false) =>
+        f.game.dispatch(f.session, {
+            id: 6532,
+            seq,
+            payload: f.protocol.encode(f.protocol.byId.get(6532).req, {
+                pet_guid: id,
+                build_type: 1,
+                build_guid: building,
+                source_build: 0,
+                out_hub,
+            }),
+        })
+    const assigned = () => f.state().home.builds.find((b) => b.guid === building).station_pet_guid
+    send(101)
+    assert.equal(assigned(), id)
+    const before = structuredClone(f.state())
+    send(101)
+    assert.equal(assigned(), id)
+    assert.deepEqual(f.state(), before)
+    send(102, true)
+    assert.equal(assigned(), '0')
+    assert(!f.state().home.stationPets.includes(id))
+    send(102, true)
+    assert.equal(assigned(), '0')
+    send(103)
+    send(102, true)
+    assert.equal(assigned(), id)
+    assert(f.state().home.stationPets.includes(id))
+})
+
 test('current fixed collection workers publish station lock atomically and clear it on cancel or formation transfer', () => {
     const f = petModelFixture('home-precise-station-current'),
         state = () => f.state(),
