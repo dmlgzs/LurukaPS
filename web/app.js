@@ -626,6 +626,7 @@ function renderPlayer() {
     $('#edit-player').disabled = !player || state.accountBusy
     $('#import-backup').disabled = !player || player.online || state.accountBusy
     $('#export-backup').disabled = !player || state.accountBusy
+    $('#copy-save').disabled = !player || state.accountBusy
     for (const node of document.querySelectorAll('#account-editor input,#account-editor textarea')) {
         const profile = state.accountProfile
         const reason =
@@ -776,6 +777,12 @@ function previewRows(rows) {
 async function accountPreview(id, kind, input) {
     const result = await api(`players/${id}/${kind}-preview`, input)
     if (state.player?.id !== id) return
+    showAccountPreview(id, kind, state.player.name, result, input)
+}
+function showAccountPreview(id, kind, name, result, input) {
+    const overwrites = ['restore', 'copy'].includes(kind),
+        source = { task: '影响', copy: '覆盖警告' }[kind] ?? '来源提示',
+        warnings = result.warnings.map((text) => [source, text, 'warning'])
     state.draft = {
         account: true,
         accountKind: kind,
@@ -786,7 +793,7 @@ async function accountPreview(id, kind, input) {
     }
     state.rollbackBackup = result.rollbackBackup ?? null
     previewRows([
-        ['目标玩家', `${state.player.name || '未命名玩家'} · UID ${id}`],
+        ['目标玩家', `${name || '未命名玩家'} · UID ${id}`],
         [
             '操作',
             result.actionLabel ||
@@ -798,19 +805,19 @@ async function accountPreview(id, kind, input) {
                           : '修改资产属性'
                       : '恢复个人存档'),
         ],
-        ...result.summary,
-        ...result.warnings.map((text) => [kind === 'task' ? '影响' : '来源提示', text, 'warning']),
+        // What gets overwritten must be visible without scrolling.
+        ...(kind === 'copy' ? [...warnings, ...result.summary] : [...result.summary, ...warnings]),
         ['生效方式', result.online ? '保存后向在线客户端推送；预览5分钟有效' : '保存后，下次登录同步；预览5分钟有效'],
     ])
     $('#download-rollback').hidden = !state.rollbackBackup
-    $('#download-rollback').textContent = kind === 'restore' ? '先下载覆盖前备份' : '先下载修改前备份'
+    $('#download-rollback').textContent = overwrites ? '先下载覆盖前备份' : '先下载修改前备份'
     $('#download-rollback').classList.remove('done')
     $('#risk-row').hidden = false
     $('#risk-check').checked = false
     $('#risk-check').required = true
     $('#risk-check').disabled = !!state.rollbackBackup
     $('#risk-label').textContent = state.rollbackBackup
-        ? kind !== 'restore'
+        ? !overwrites
             ? '我已保存修改前备份，确认目标玩家与本次修改'
             : '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
         : '确认目标玩家与修改内容'
@@ -2726,6 +2733,7 @@ async function execute(event) {
 const recordLabels = {
     'account-edit': '修改玩家资料',
     'account-restore': '恢复个人存档',
+    'account-copy': '复制存档',
     'account-asset': '修改存档资产',
     'account-task': '修改任务流程',
     ban: '封禁账号',
@@ -2963,9 +2971,43 @@ $('#backup-file').addEventListener('change', async () => {
         await accountPreview(id, 'restore', { version: profile.version, backup })
     })
 })
+$('#copy-form').elements.mode.addEventListener('change', () => {
+    const { mode, target } = $('#copy-form').elements,
+        uid = mode.value === 'targetId'
+    $('#copy-label').textContent = uid ? 'UID' : 'openid'
+    target.inputMode = uid ? 'numeric' : 'text'
+    target.pattern = uid ? '[1-9][0-9]*' : '.*'
+    target.value = ''
+})
+$('#copy-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    const { mode, target } = $('#copy-form').elements,
+        uid = mode.value === 'targetId'
+    void accountTask(async (id) => {
+        const input = { [mode.value]: uid ? Number(target.value) : target.value },
+            result = await api(`players/${id}/copy-preview`, input)
+        // Nothing is overwritten by a new account, so it needs no confirmation.
+        if (result.created) {
+            const made = await api(`players/${id}/account-commit`, {
+                token: result.token,
+                requestId: requestId(),
+                confirmed: true,
+            })
+            target.value = ''
+            notice(`复制完成 · UID ${made.playerId}\n${made.message}`)
+            await refresh()
+            return
+        }
+        if (state.player?.id !== id || !(await confirmDiscard('复制存档'))) return
+        showAccountPreview(result.playerId, 'copy', result.target.name, result, input)
+    })
+})
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return
-    downloadBackup(state.rollbackBackup, state.draft?.accountKind === 'restore' ? 'before-restore' : 'before-change')
+    downloadBackup(
+        state.rollbackBackup,
+        { restore: 'before-restore', copy: 'before-copy' }[state.draft?.accountKind] ?? 'before-change',
+    )
     $('#download-rollback').textContent = '已下载备份，可再次下载'
     $('#download-rollback').classList.add('done')
     $('#risk-check').disabled = false

@@ -13,6 +13,7 @@ import { liveAttributeEditReason, liveAssetFieldReason } from './admin-live-edit
 import { syncBattle } from './battle.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { setStamina, staminaBalance } from './stamina.js'
+import { carrySequences, copyPlayerState, keepRelations } from './player-copy.js'
 
 const ONLINE_RESET_REASON = '该活动的进度要在玩家离线后才能重置'
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
@@ -437,6 +438,203 @@ export class AdminAccounts {
         for (const [token, preview] of this.previews)
             if (Date.now() >= preview.expiresAt || (owner && preview.owner === owner)) this.previews.delete(token)
     }
+    keepPreview(owner, saved, preview) {
+        this.prune(owner)
+        const bytes = Buffer.byteLength(JSON.stringify(saved))
+        check(bytes <= ACCOUNT_BACKUP_LIMIT, '存档过大', 413)
+        const used = [...this.previews.values()].reduce((n, row) => n + row.bytes, 0)
+        check(this.previews.size < 16 && used + bytes <= 32 * 1024 * 1024, '待确认操作过多，请稍后重试', 429)
+        const token = randomBytes(32).toString('base64url'),
+            expiresAt = Date.now() + 5 * 60 * 1000
+        this.previews.set(token, { ...preview, owner, expiresAt, bytes })
+        return { token, expiresAt }
+    }
+    // An overwritten save never reuses instance identifiers the player already had.
+    continueIdentities(replacement, current, id) {
+        replacement.player.basic_info.account = current.player.basic_info.account
+        if (current.nextItemGuid !== undefined || replacement.nextItemGuid !== undefined) {
+            const values = [
+                current.nextItemGuid ?? '1',
+                replacement.nextItemGuid ?? '1',
+                ...current.player.sbag_infos.items.map((row) => String(BigInt(row.guid ?? '0') + 1n)),
+            ].map(BigInt)
+            replacement.nextItemGuid = String(values.reduce((a, b) => (a > b ? a : b)))
+        }
+        if (current.nextPetSequence !== undefined || replacement.nextPetSequence !== undefined)
+            replacement.nextPetSequence = Math.max(current.nextPetSequence ?? 1, replacement.nextPetSequence ?? 1)
+        replacement.nextEssenceGuid = Math.max(
+            current.nextEssenceGuid ?? 1,
+            replacement.nextEssenceGuid ?? 1,
+            ...current.player.soulessence_infos.soulessences.map((row) => row.guid + 1),
+        )
+        replacement.petGuidAllocation = {
+            version: 1,
+            ownerId: id,
+            nextIndex: Math.max(
+                current.petGuidAllocation?.nextIndex ?? 1,
+                replacement.petGuidAllocation?.nextIndex ?? 1,
+                petGuidAllocationFloor(this.gm.game.tables, current),
+                petGuidAllocationFloor(this.gm.game.tables, replacement),
+            ),
+        }
+    }
+    // Callbacks still expected by the connection that played this save.
+    clearRuntime(state) {
+        delete state.pendingTaskStorySync
+        if (state.world) {
+            delete state.world.mountActionLifecycle
+            delete state.world.eventRuntime
+        }
+        if (state.storyCampaign) delete state.storyCampaign.task_context_loaded_map
+    }
+    comparison(current, replacement) {
+        const counts = ({ player, pets }) =>
+            [player.heros_info.heros, pets, player.soulessence_infos.soulessences]
+                .map((rows) => rows.length)
+                .join(' / ')
+        const before = this.values(current),
+            after = this.values(replacement)
+        return [
+            ...['level', 'gold', 'diamond'].map((key) => [labels[key], `${before[key]} → ${after[key]}`]),
+            ['角色 / 奇波 / 灵子', `${counts(current)} → ${counts(replacement)}`],
+        ]
+    }
+    copyTarget(input) {
+        const db = this.gm.store.db
+        if (input.targetId !== undefined) {
+            check(Number.isSafeInteger(input.targetId) && input.targetId > 0, '目标 UID 无效')
+            check(this.gm.store.hasPlayer(input.targetId), '目标 UID 不存在，要新建账号请改填 openid', 404)
+            const { open_id: openId } = db.prepare('SELECT open_id FROM accounts WHERE id=?').get(input.targetId)
+            return { id: input.targetId, openId }
+        }
+        const { openId } = input
+        check(
+            typeof openId === 'string' &&
+                openId.length > 0 &&
+                openId === openId.trim() &&
+                !/[\x00-\x1f\x7f]/.test(openId) &&
+                Buffer.byteLength(openId) <= 128,
+            'openid 不能为空、首尾不能有空格，且不超过 128 字节',
+        )
+        return { id: db.prepare('SELECT id FROM accounts WHERE open_id=?').get(openId)?.id, openId }
+    }
+    copyFor(source, from, id, current) {
+        const state = copyPlayerState(this.gm.protocol, source, from, id)
+        keepRelations(state, current)
+        this.clearRuntime(state)
+        return state
+    }
+    // A save from an older version may fail the strict rules for backups until
+    // its next login repairs it. The copy is then repaired by that login as well.
+    checkCopy(source, from, copy, id) {
+        try {
+            this.validateState(source, from, source.schema)
+        } catch (error) {
+            if (error instanceof AdminError) return
+            throw error
+        }
+        this.validateState(copy, id, source.schema)
+    }
+    // Copies the save of player `from` onto another account. An unknown openid
+    // gets a new account, which has nothing to overwrite.
+    previewCopy(from, input, owner) {
+        check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
+        const source = this.snapshot(from),
+            target = this.copyTarget(input)
+        check(target.id !== from, '来源和目标是同一个玩家')
+        const name = this.values(source).name || '未命名玩家',
+            changes = { from, name, openId: target.openId }
+        try {
+            this.independent(from, source)
+        } catch (error) {
+            throw error instanceof AdminError ? new AdminError(error.status, '来源玩家：' + error.message) : error
+        }
+        delete source.player.basic_info.account
+        if (target.id === undefined) {
+            // Any problem shows now rather than when the account is being created.
+            const id = (this.gm.store.db.prepare('SELECT max(id) AS id FROM accounts').get().id ?? 0) + 1
+            this.checkCopy(source, from, this.copyFor(source, from, id), id)
+            const kept = this.keepPreview(owner, source, { id: from, kind: 'copy', source, changes })
+            return { ...kept, playerId: from, kind: 'copy', created: true, target, summary: [], warnings: [] }
+        }
+        const { id } = target
+        this.offline(id)
+        const current = this.snapshot(id),
+            replacement = this.copyFor(source, from, id, current)
+        this.independent(id, current)
+        this.continueIdentities(replacement, current, id)
+        this.checkCopy(source, from, replacement, id)
+        const targetName = this.values(current).name || '未命名玩家'
+        const kept = this.keepPreview(owner, replacement, {
+            id,
+            kind: 'copy',
+            version: hash(current),
+            binding: this.binding(id),
+            replacement,
+            online: false,
+            changes,
+            actionLabel: '复制存档',
+        })
+        return {
+            ...kept,
+            playerId: id,
+            kind: 'copy',
+            created: false,
+            target: { ...target, name: targetName },
+            summary: [
+                ['复制来源', `${name} · UID ${from}`],
+                ['昵称', `${targetName} → ${name}`],
+                ...this.comparison(current, replacement),
+                ['保留不变', '目标账号的 UID、openid、好友和聊天'],
+            ],
+            warnings: [`${targetName}（UID ${id}）现有的存档会被整个覆盖，包括角色、奇波、背包、家园和任务进度`],
+            online: false,
+            actionLabel: '复制存档',
+            rollbackBackup: this.backup(id, current),
+        }
+    }
+    createCopy(input, preview, fingerprint) {
+        const { store, insert } = this.gm,
+            { from, openId } = preview.changes
+        let result
+        store.db
+            .transaction(() => {
+                check(
+                    !store.db.prepare('SELECT 1 FROM accounts WHERE open_id=?').get(openId),
+                    '这个 openid 刚刚有了账号，请重新操作并确认是否覆盖',
+                    409,
+                )
+                const { id } = store.login(openId, (id) => {
+                    const state = this.copyFor(preview.source, from, id)
+                    state.player.basic_info.account = Buffer.from(openId).toString('base64')
+                    this.checkCopy(preview.source, from, state, id)
+                    return state
+                })
+                carrySequences(store.db, from, id)
+                result = {
+                    requestId: input.requestId,
+                    playerId: id,
+                    persisted: true,
+                    created: true,
+                    sync: 'next-login',
+                    mode: 'offline',
+                    message: `已新建账号并复制 UID ${from} 的存档，用 openid「${openId}」登录即可`,
+                }
+                insert.run(
+                    input.requestId,
+                    fingerprint,
+                    id,
+                    'offline',
+                    'account-copy',
+                    JSON.stringify([JSON.stringify(preview.changes)]),
+                    Date.now(),
+                    200,
+                    JSON.stringify(result),
+                )
+            })
+            .immediate()
+        return result
+    }
     preview(id, kind, input, owner) {
         const current = this.snapshot(id),
             live = this.allowLiveEdit(id, kind, input.operation, current, input.changes),
@@ -500,65 +698,19 @@ export class AdminAccounts {
                 }
             this.validateState(replacement, id, current.schema)
             this.independent(id, replacement)
-            replacement.player.basic_info.account = current.player.basic_info.account
-            if (current.nextItemGuid !== undefined || replacement.nextItemGuid !== undefined) {
-                const values = [
-                    current.nextItemGuid ?? '1',
-                    replacement.nextItemGuid ?? '1',
-                    ...current.player.sbag_infos.items.map((row) => String(BigInt(row.guid ?? '0') + 1n)),
-                ].map(BigInt)
-                replacement.nextItemGuid = String(values.reduce((a, b) => (a > b ? a : b)))
-            }
-            // Never reuse instance identifiers issued after the backup was made.
-            if (current.nextPetSequence !== undefined || replacement.nextPetSequence !== undefined)
-                replacement.nextPetSequence = Math.max(current.nextPetSequence ?? 1, replacement.nextPetSequence ?? 1)
-            replacement.nextEssenceGuid = Math.max(
-                current.nextEssenceGuid ?? 1,
-                replacement.nextEssenceGuid ?? 1,
-                ...current.player.soulessence_infos.soulessences.map((row) => row.guid + 1),
-            )
-            replacement.petGuidAllocation = {
-                version: 1,
-                ownerId: id,
-                nextIndex: Math.max(
-                    current.petGuidAllocation?.nextIndex ?? 1,
-                    replacement.petGuidAllocation?.nextIndex ?? 1,
-                    petGuidAllocationFloor(this.gm.game.tables, current),
-                    petGuidAllocationFloor(this.gm.game.tables, replacement),
-                ),
-            }
-            delete replacement.pendingTaskStorySync
-            if (replacement.world) {
-                delete replacement.world.mountActionLifecycle
-                delete replacement.world.eventRuntime
-            }
-            if (replacement.storyCampaign) delete replacement.storyCampaign.task_context_loaded_map
+            this.continueIdentities(replacement, current, id)
+            this.clearRuntime(replacement)
             if (hash(backup.source) !== hash(this.source))
                 warnings.push('备份来源与当前服务不同，请核对资源和玩法配置；来源标记将按备份保留。')
             summary = [
                 ['备份时间', new Date(backup.exportedAt).toLocaleString('zh-CN')],
                 ['昵称', this.values(replacement).name],
-                ...['level', 'gold', 'diamond'].map((key) => [
-                    labels[key],
-                    `${this.values(current)[key]} → ${this.values(replacement)[key]}`,
-                ]),
-                [
-                    '角色 / 奇波 / 灵子',
-                    `${current.player.heros_info.heros.length} / ${current.pets.length} / ${current.player.soulessence_infos.soulessences.length} → ${replacement.player.heros_info.heros.length} / ${replacement.pets.length} / ${replacement.player.soulessence_infos.soulessences.length}`,
-                ],
+                ...this.comparison(current, replacement),
                 ['覆盖范围', '当前UID的个人存档；共享组队、聊天与全局记录不回滚'],
             ]
         }
         const rollbackBackup = kind !== 'edit' || online ? this.backup(id, current) : undefined
-        this.prune(owner)
-        const bytes = Buffer.byteLength(JSON.stringify(replacement))
-        check(bytes <= ACCOUNT_BACKUP_LIMIT, '存档过大', 413)
-        const used = [...this.previews.values()].reduce((n, row) => n + row.bytes, 0)
-        check(this.previews.size < 16 && used + bytes <= 32 * 1024 * 1024, '待确认操作过多，请稍后重试', 429)
-        const token = randomBytes(32).toString('base64url'),
-            expiresAt = Date.now() + 5 * 60 * 1000
-        this.previews.set(token, {
-            owner,
+        const { token, expiresAt } = this.keepPreview(owner, replacement, {
             id,
             kind,
             version,
@@ -570,8 +722,6 @@ export class AdminAccounts {
             randomDraws,
             changes,
             actionLabel,
-            expiresAt,
-            bytes,
         })
         return {
             token,
@@ -602,6 +752,12 @@ export class AdminAccounts {
         const preview = this.previews.get(input.token)
         check(preview && preview.owner === owner && preview.id === id, '预览已失效，请重新预览', 409)
         check(input.confirmed === true, '请确认目标与覆盖内容')
+        if (preview.source) {
+            check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
+            const result = this.createCopy(input, preview, fingerprint)
+            this.previews.delete(input.token)
+            return result
+        }
         const live = this.gm.connection(id)
         check(
             !!live === preview.online && (!live || live.session === preview.session),
@@ -616,7 +772,7 @@ export class AdminAccounts {
             this.independent(id, current)
             this.independent(id, preview.replacement)
             if (preview.kind === 'task') this.tasks.validate(preview.replacement)
-            else this.validateState(preview.replacement, id, current.schema)
+            else if (preview.kind !== 'copy') this.validateState(preview.replacement, id, current.schema)
         }
         const result = {
             requestId: input.requestId,
@@ -629,11 +785,14 @@ export class AdminAccounts {
                     ? '玩家资料已修改'
                     : ['asset', 'task'].includes(preview.kind)
                       ? `${preview.actionLabel}已保存`
-                      : '个人存档已恢复',
+                      : preview.kind === 'copy'
+                        ? `已复制 UID ${preview.changes.from} 的存档`
+                        : '个人存档已恢复',
         }
         this.gm.store.withCommitHook(
             id,
-            () =>
+            () => {
+                if (preview.kind === 'copy') carrySequences(this.gm.store.db, preview.changes.from, id)
                 this.gm.insert.run(
                     input.requestId,
                     fingerprint,
@@ -646,7 +805,8 @@ export class AdminAccounts {
                     Date.now(),
                     200,
                     JSON.stringify(result),
-                ),
+                )
+            },
             () =>
                 this.gm.store.transact(id, 0, (state) => {
                     check(

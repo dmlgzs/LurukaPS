@@ -411,6 +411,27 @@
                                                 hidden
                                             />
                                         </div>
+                                        <form id="copy-form" class="backup-action wide" autocomplete="off">
+                                            <h2>复制到其他账号</h2>
+                                            <p class="muted">
+                                                把当前玩家的存档复制过去，当前玩家不受影响，在线时也可复制。openid
+                                                还没有账号时会自动新建并分配 UID；已有账号会先提醒覆盖，目标玩家需离线。
+                                            </p>
+                                            <div class="copy-target">
+                                                <label>
+                                                    <span>复制到</span>
+                                                    <select name="mode">
+                                                        <option value="openId">指定 openid</option>
+                                                        <option value="targetId">已有玩家的 UID</option>
+                                                    </select>
+                                                </label>
+                                                <label>
+                                                    <span id="copy-label">openid</span>
+                                                    <input name="target" maxlength="128" required spellcheck="false" />
+                                                </label>
+                                                <button id="copy-save" class="primary">复制存档</button>
+                                            </div>
+                                        </form>
                                     </div>
                                     <form id="asset-editor" hidden>
                                         <div class="editor-head">

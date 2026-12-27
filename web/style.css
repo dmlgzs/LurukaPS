@@ -1109,6 +1109,20 @@ main:focus {
 .backup-action button {
     margin-top: auto;
 }
+.backup-action.wide {
+    grid-column: 1 / -1;
+}
+.copy-target {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.8rem;
+    width: 100%;
+}
+.copy-target label {
+    flex: 1 1 180px;
+    max-width: 320px;
+}
 
 /* Tasks */
 .task-toolbar > label:not(.search-field) {

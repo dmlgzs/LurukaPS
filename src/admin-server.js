@@ -145,7 +145,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     return operation()
                 })
             const accountRoute =
-                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
+                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|copy-preview|account-commit)$/.exec(
                     url.pathname,
                 )
             if (accountRoute) {
@@ -195,6 +195,10 @@ export async function startAdminServer(config, dependencies, logger = console) {
                         `attachment; filename="lurukaps-player-${id}-${Date.now()}.json"`,
                     )
                     json(200, backup)
+                    return
+                }
+                if (req.method === 'POST' && action === 'copy-preview') {
+                    json(200, accounts.previewCopy(id, await jsonBody(req, 4096), token))
                     return
                 }
                 if (
