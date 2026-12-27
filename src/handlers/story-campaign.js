@@ -20,7 +20,7 @@ import { storyCampaignStagePlan } from '../table-wave-campaign.js'
 import { ensure } from './common.js'
 import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
-import { teachingSceneVictory } from '../teaching-scene-victory.js'
+import { teachingSceneVictory, teachingSceneExit } from '../teaching-scene-victory.js'
 import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
 import { detachSceneParty, leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
@@ -258,11 +258,19 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
         )
         putWorld(c.state, key, record)
     }
+    if (run.stage_index === waves.length && storySceneDefeated(c.tables, c.state)) {
+        run.completed_scenes.push(run.map_id)
+        const exit = run.teaching_id ? teachingSceneExit(c.tables, scene) : null
+        if (exit?.initStatus === 1) {
+            const key = run.map_id + ':' + exit.id
+            const door = worldView(c.state)[key]
+            if (door && !door.active) putWorld(c.state, key, { ...door, active: true })
+        }
+    }
     run.scene_objects = c.tables.get(`worldmap_${run.map_id}`).map((row) => {
         const { claims, ...object } = worldView(c.state)[`${run.map_id}:${row.id}`]
         return object
     })
-    if (run.stage_index === waves.length && storySceneDefeated(c.tables, c.state)) run.completed_scenes.push(run.map_id)
     c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     c.push('CSProtoWorldMapSync', {
         cmd: 47,

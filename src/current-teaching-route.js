@@ -1,6 +1,6 @@
 import { currentSceneTrialRoster } from './current-scene-trials.js'
 import courses from '../configs/teaching-course-routes.json' with { type: 'json' }
-import { teachingSceneVictory } from './teaching-scene-victory.js'
+import { teachingSceneVictory, teachingSceneExit } from './teaching-scene-victory.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 const positive = (n) => Number.isSafeInteger(n) && n > 0
@@ -74,18 +74,12 @@ function courseRooms(tables, route, first) {
             ErrorCode.GameConfig,
         )
         // DungeonPhaseTransferAction parses the second comma-delimited field.
-        const doors = []
-        for (const row of tables.get('worldmap_' + map)) {
-            if (!row.interactOptions) continue
-            const ids = String(row.interactOptions).split('|')
-            for (const [slot, id] of ids.entries()) {
-                if (tables.find('world_interact', Number(id))?.interactAction !== 14) continue
-                const param = String(row.interactOverrideParams).split('|')[slot]
-                doors.push(/^14#[^,]+,([01])$/.exec(param)?.[1])
-            }
-        }
+        const door = teachingSceneExit(tables, scene)
+        const slots = String(door?.interactOptions ?? '').split('|')
+        const slot = slots.findIndex((id) => tables.find('world_interact', Number(id))?.interactAction === 14)
+        const param = String(door?.interactOverrideParams).split('|')[slot]
         ensure(
-            doors.length === 1 && doors[0] === (index === route.length - 1 ? '0' : '1'),
+            slot >= 0 && /^14#[^,]+,([01])$/.exec(param)?.[1] === (index === route.length - 1 ? '0' : '1'),
             'Teaching course exit direction is inconsistent',
             ErrorCode.GameConfig,
         )

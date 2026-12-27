@@ -64,6 +64,10 @@ function rejectsKillWithoutMutation(f, enemy) {
     assert.deepEqual(f.state(), before, 'rejected StoryKill must roll back all state')
 }
 function completeRoom(f, pending) {
+    const current = f.state().storyCampaign
+    const door = f.tables.get('worldmap_' + current.map_id).find((r) => r.commonTag === '11')
+    const active = (objects) => objects.find((obj) => obj.obj_id === door.id)?.active
+    assert.equal(active(current.scene_objects), false, 'door starts hidden')
     const allEnemies = targets(f)
     const ids = allEnemies.map((row) => row.uid)
     const kill = f.call('StoryKill', { guid: ids })
@@ -79,7 +83,13 @@ function completeRoom(f, pending) {
         assert.equal(terminal.pack_id, s.combat.entities[id].pack_id)
         assert.equal(terminal.config_id, s.combat.entities[id].config_id)
     }
-    if (!pending) f.call('EndDungeonScene', { result: 3 })
+    assert.equal(active(s.storyCampaign.scene_objects), true, 'door opens on room completion')
+    const updates = kill
+        .filter((p) => p.id === 9103)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload))
+    assert(updates.some((update) => update.cmd === 47 && active(update.map_info.objs)))
+    // The non-final blueprint branch creates tag 11 directly, without 9507.
+    if (!pending && current.map_id === current.scenes.at(-1)) f.call('EndDungeonScene', { result: 3 })
     return ids
 }
 

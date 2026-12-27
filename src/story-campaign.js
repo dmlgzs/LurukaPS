@@ -11,7 +11,7 @@ import { campaignSceneGroupPhase } from './campaign-scene-group-policy.js'
 import { currentCampaignStageRoute } from './current-campaign-stage-route.js'
 import { clearCampaignPlayables } from './campaign-playable-ledger.js'
 import { teachingConfig } from './teaching.js'
-import { teachingSceneVictory } from './teaching-scene-victory.js'
+import { teachingSceneVictory, teachingSceneExit } from './teaching-scene-victory.js'
 import { ErrorCode } from './error-codes.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
 import { tableWaveCampaignRoute, storyCampaignStagePlan } from './table-wave-campaign.js'
@@ -348,13 +348,10 @@ export function ensureStoryCampaignScene(tables, state, now) {
         changed = true
     }
     const battle = combatState(state, now)
-    const waves = rows
-        .filter(
-            (row) =>
-                row.spawnerId ===
-                Number(String(tables.find('dungeon_scene', run.map_id)?.victoryCondition).split('#')[1]),
-        )
-        .sort((a, b) => a.id - b.id)
+    const scene = tables.find('dungeon_scene', run.map_id)
+    const exit = run.teaching_id ? teachingSceneExit(tables, scene) : null
+    const spawnerId = Number(String(scene?.victoryCondition).split('#')[1])
+    const waves = rows.filter((row) => row.spawnerId === spawnerId).sort((a, b) => a.id - b.id)
     for (const row of rows) {
         const key = `${run.map_id}:${row.id}`
         let record = editWorld(state, key)
@@ -375,6 +372,13 @@ export function ensureStoryCampaignScene(tables, state, now) {
                 state_data: { step: 0, complete: false },
             })
             changed = true
+        }
+        if (row.id === exit?.id && row.initStatus === 1) {
+            const opened = run.completed_scenes.includes(run.map_id)
+            if (record.active !== opened) {
+                record.active = opened
+                changed = true
+            }
         }
         const spawner = tables.find('world_spawner', row.spawnerId)
         // Current ServerMap adds10 to next_time. Restore persistent hidden
