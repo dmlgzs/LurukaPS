@@ -21,6 +21,7 @@ import { commitTaskCompletion } from '../task-completion.js'
 import { skippedTaskReplay } from '../task-dungeon-skip-receipts.js'
 import { taskStepRows } from '../task-step-rows.js'
 import { currentTaskAvailable } from '../task-compatibility.js'
+import { recoverInitialDungeonKills } from '../task-kills.js'
 import {
     TaskGraphs,
     activeTask,
@@ -327,7 +328,7 @@ export function registerTasks(register, tables) {
         })
     on('TaskClientBefore', (c, r) => {
         if (finished(c, r)) return {}
-        const { node, config } = current(c, r)
+        const { task, node, config } = current(c, r)
         // Rebuilt/rewound nodes start with client_before=false. A retransmitted
         // Before for the same active attempt must retain its genuine witness.
         const clearedCultivation = !node.client_before && clearTaskCultivationWitnesses(c.state, r.task_id, r.node_id)
@@ -348,6 +349,8 @@ export function registerTasks(register, tables) {
             return {}
         }
         node.client_before = true
+        if (readDraftField(c.state, 'storyCampaign') && nodeConditions(config).some((q) => q.conditionId === 2518))
+            recoverInitialDungeonKills(tables, c.state, { task, node })
         reconcileTaskRangeSignals({ ...c, push: c.pushBefore })
         reconcileTaskNpcRangeReports(c, r.task_id, r.node_id)
         sync(c, {}, true)
