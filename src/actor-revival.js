@@ -15,7 +15,27 @@ import { currentMapFormation } from './current-map-member.js'
 import { friendlyPetLife, restoreFriendlyPetLife } from './friendly-pet-state.js'
 import rescuePolicy from '../configs/actor-rescue-policy.json' with { type: 'json' }
 
-export function restoreDungeonRestartHeroes(c) {
+export function restoreWipedDungeonHeroes(c, run) {
+    if (
+        c.state.sharedTeamRun ||
+        run.map_id !== c.state.world.map_id ||
+        run.status === 3 ||
+        run.battle_complete ||
+        !rescuePolicy.restoreWipedOnSoloExit
+    )
+        return
+    const heroes = currentMapFormation(c.state).heroes
+    if (
+        !heroes.length ||
+        !heroes.every((hero) => {
+            const row = c.state.player.heros_info.battle_infos.find((r) => r.hero_id === hero.guid)
+            return row?.hp === 0 && row.alive_state === 1
+        })
+    )
+        return
+    restoreDungeonRestartHeroes(c, heroes)
+}
+export function restoreDungeonRestartHeroes(c, heroes = currentMapFormation(c.state).heroes) {
     // LOCAL restart HP rule,configured separately from10721's actual HP value
     // and from rescue's provisional percentage. SP is not reset by this rule.
     const rows = c.tables.get('game').filter((row) => row.title === rescuePolicy.restartHpGameKey),
@@ -26,7 +46,7 @@ export function restoreDungeonRestartHeroes(c) {
         ErrorCode.GameConfig,
     )
     invalidateMedicineContext(c.state, 'dungeon-restart', c.now)
-    for (const hero of currentMapFormation(c.state).heroes) {
+    for (const hero of heroes) {
         const saved = c.state.player.heros_info.battle_infos.find((row) => row.hero_id === String(hero.guid)),
             max = heroBattleLimits(heroModules(c.tables, c.state, hero)).hp
         ensure(

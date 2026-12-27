@@ -40,7 +40,7 @@ import { enterCultTrialScene, exitCultTrial, endCultTrialScene } from './cult-tr
 import { loadCultTrialScene } from '../cult-trial.js'
 import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
-import { restoreDungeonRestartHeroes } from '../actor-revival.js'
+import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
 import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
 import {
     requireChestMultiplier,
@@ -614,6 +614,7 @@ export function exitEntrust(c, { multiQuit = false } = {}) {
         publishDungeonMapQuit(c)
         c = { ...c, pushBefore: c.push }
     }
+    restoreWipedDungeonHeroes(c, run)
     claimRepeatFirstPass(c)
     const single = isSingleEntrust(c)
     run.status = !single && run.status === 3 ? 5 : 1

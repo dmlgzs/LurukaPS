@@ -24,7 +24,7 @@ import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory } from '../teaching-scene-victory.js'
 import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
 import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
-import { restoreDungeonRestartHeroes } from '../actor-revival.js'
+import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
 import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
 import { inactiveCampaignEnemyGroup } from '../inactive-campaign-enemies.js'
@@ -464,6 +464,7 @@ export function exitStoryCampaign(c) {
         creditStoryCampaign(c, run.dungeon_id)
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     }
+    restoreWipedDungeonHeroes(c, run)
     // DungeonManager.ServerInfoSync clears the dungeon task HUD on CST_QUIT
     // only. This notification must not overwrite the earned result below.
     c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state, c.arena_now_ms), status: 1 })

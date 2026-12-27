@@ -4,6 +4,62 @@ import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { repeatClearFixture } from './repeat-clear-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { currentMapFormation } from '../src/current-map-member.js'
+import { heroModules, heroBattleLimits } from '../src/battle.js'
+
+test('9511 restores the wiped solo team at the dungeon rate and preserves SP across login', () => {
+    const f = materialServerFixture('solo-wipe-leave', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        f.advance()
+        const run = f.run(),
+            hero = currentMapFormation(f.state()).heroes[0]
+        const enemy = f.living(
+            f.catalog.stages(run.entrust_id, 'material').find((s) => s.index === run.stage_index).row.id,
+        )[0]
+        const vital = () => f.state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid)
+        f.call('BattleInfoReduce', {
+            base_time: String(run.battle_start_time * 1000 + 3000),
+            uint64_dic: [enemy.uuid, hero.guid],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -99999 } }],
+        })
+        assert.equal(vital().hp, 0)
+        const sp = vital().sp
+        f.call('MultiCampaignQuit')
+        assert.equal(vital().hp, heroBattleLimits(heroModules(f.tables, f.state(), hero)).hp)
+        assert.equal(vital().sp, sp)
+        assert.equal(vital().alive_state, 0)
+        f.login()
+        assert(vital().hp > 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('3009 keeps victory when the final wave and last deployed hero die in the same accepted report', () => {
+    const f = materialServerFixture('solo-same-report', { layoutVersion: 5 })
+    try {
+        f.begin(30101)
+        const stages = f.catalog.stages(30101, 'material'),
+            last = stages.findLast((s) => s.type === 50)
+        for (let i = 0; i < stages.length && f.run().stage_index !== last.index; i++) f.advance()
+        const enemies = f.living(last.row.id),
+            hero = currentMapFormation(f.state()).heroes[0]
+        assert(enemies.length)
+        f.call('BattleInfoReduce', {
+            base_time: String(f.run().battle_start_time * 1000 + 5000),
+            uint64_dic: [hero.guid, ...enemies.map((x) => x.uuid)],
+            battle_info: [
+                ...enemies.map((x, i) => ({ hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp } })),
+                { hurt_info: { from_id: '2', tar_id: '1', hp_change: -99999 } },
+            ],
+        })
+        assert.equal(f.state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid).hp, 0)
+        assert.equal(f.run().status, 3)
+        assert(f.run().battle_complete)
+    } finally {
+        f.close()
+    }
+})
 
 test('3009 settles only terminal solo formation deaths and allows a clean restart after reconnect', () => {
     const f = materialServerFixture('solo-formation-wipe', { layoutVersion: 5 })
