@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
-import { journeyLedger, journeyModel, journeyPoints, publishJourney, observeJourney } from './journey.js'
+import { journeyLedger, journeyModel, journeyPoints, publishJourneyPointClaim, observeJourney } from './journey.js'
 import { rewardSource } from './reward-source.js'
 
 const catalogues = new WeakMap()
@@ -56,8 +56,9 @@ export function claimJourneyPointRewards(c) {
         c.state,
         fresh.flatMap((r) => r.rewards),
     )
+    const previous = ledger.pointMask
     for (const row of fresh) markJourneyPointClaim(ledger, row)
-    publishJourney(c)
+    publishJourneyPointClaim(c, previous, points)
     // No source ID is present in the actual journey rows. This deliberately
     // logs a missing mapping and preserves earned rewards, never guesses ID88.
     return { rewards, ...(rewards.length ? { src: rewardSource(c.tables, 'journeyPointReward') } : {}) }

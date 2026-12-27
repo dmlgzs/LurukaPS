@@ -513,13 +513,19 @@ function sourceFacts(model, state, now) {
     ].join(',')
     return { completed, nodes, entrusts, level, homeLevel, reputations, systems, activeTasks, times, key }
 }
-function syncKey(ledger, facts, trace = ledger.traceId, targetRevision = ledger.targetRevision) {
+function syncKey(
+    ledger,
+    facts,
+    trace = ledger.traceId,
+    targetRevision = ledger.targetRevision,
+    pointMask = ledger.pointMask,
+) {
     return [
         facts.key,
         targetRevision,
         ledger.claimRevision,
         trace,
-        ledger.pointMask,
+        pointMask,
         ledger.windowShow,
         ledger.unlockRevision,
     ].join('/')
@@ -1084,6 +1090,24 @@ function targetDelta(model, ledger, changed, c, facts) {
     }
     delta.journey_target = Array.from(ids, (id) => wireTarget(model.byTarget.get(id), targets[id]))
     return delta
+}
+// JourneyStore.RefreshJourney (0601baf3) merges task rows by ID and
+// reads pointVal, rewardIndex and specialItem independently. Only send
+// a reward delta when the client already has every other current field.
+export function publishJourneyPointClaim(c, previousMask, points) {
+    const ledger = journeyLedger(c.state)
+    const facts = sourceFacts(journeyModel(c.tables), c.state, c.now)
+    if (ledger.sourceSignature !== syncKey(ledger, facts, ledger.traceId, ledger.targetRevision, previousMask))
+        return publishJourney(c, facts)
+    c.stageProjection?.('journey.facts', facts)
+    if (ledger.pointMask === previousMask) return
+    c.pushBefore('SCProtoJourneySync', {
+        trace_id: ledger.traceId,
+        reward_index: ledger.pointMask,
+        point_val: points,
+        ...(ledger.specialItem ? { special_item: ledger.specialItem } : {}),
+    })
+    ledger.sourceSignature = syncKey(ledger, facts)
 }
 export function publishJourney(c, facts = sourceFacts(journeyModel(c.tables), c.state, c.now), changed) {
     const ledger = journeyLedger(c.state)
