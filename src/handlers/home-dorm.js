@@ -18,8 +18,7 @@ import {
 } from '../home-dorm.js'
 import { spend } from '../inventory.js'
 import { grantRewards, parseRewards } from '../rewards.js'
-import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
-import { syncBattle } from '../battle.js'
+import { changeHomeScene } from './world.js'
 import { configTime } from '../shops.js'
 import { heroGiftRecipient } from '../hero-favor-ownership.js'
 import { replayHeroGiftRequest, recordHeroGiftProgress } from '../hero-gift-progress.js'
@@ -29,14 +28,7 @@ function changed(c) {
     c.state.homeRevision = (c.state.homeRevision ?? 0) + 1
     c.pushBefore('CSProtoSyncPlayerData', { heros_info: c.state.player.heros_info })
 }
-function scene(c, position) {
-    c.previousMapId = c.state.world.map_id
-    Object.assign(c.state.world, position)
-    delete c.state.combat
-    const before = { ...c, push: c.pushBefore }
-    worldSync(before, {}, WORLD_MAP_CMD_ENTER)
-    syncBattle(before)
-}
+
 function enter(c, build, actor) {
     const home = c.state.home,
         previous = activeDormVisit(c.tables, c.state)
@@ -69,7 +61,7 @@ function enter(c, build, actor) {
     c.pushBefore('CSProtoHomeSync', homePayload(c.tables, c.state))
     c.pushBefore('SCProtoHomeHeroStoryInfoNtf', dormTopics(c.tables, c.state, c.now))
     c.pushBefore('SCProtoHomeDormReEnterNtf', { hero_id: actor.guid })
-    scene(c, position)
+    changeHomeScene(c, position)
 }
 
 function giftCounter(value, label) {
@@ -172,7 +164,7 @@ export function registerHomeDorm(on, tables) {
         }
         ensure(visit.return_position?.map_id === homeMapId(tables), 'Dorm return position is not home')
         delete c.state.home.dormVisit
-        scene(c, visit.return_position)
+        changeHomeScene(c, visit.return_position)
         return {}
     })
     on('ChangeHeroBackGround', (c, r) => {

@@ -455,6 +455,19 @@ export function rememberMap(c, destination) {
         history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
     if (history.length > 8) history.shift()
 }
+
+// The home adapter creates its own display formation. Keep the real party's
+// vitals and live cooldowns, but never reuse the outgoing encounter.
+export function changeHomeScene(c, position, request) {
+    const before = { ...c, push: c.pushBefore }
+    const party = snapshotDungeonParty(before)
+    delete c.state.combat
+    Object.assign(c.state.world, position)
+    worldSync(before, request)
+    restoreDungeonParty(before, party)
+    syncBattle(before)
+}
+
 // Type 29 uses the permanent roster. Its combat runtime is disposable, but
 // the next examination must still see the original party's vitals.
 function changeCultPresentationMap(c, position, request) {
@@ -662,19 +675,13 @@ export function registerWorld(on) {
             previous = candidate
             break
         }
-        if (previous) {
-            Object.assign(c.state.world, previous)
-        } else {
+        if (!previous) {
             const fallback = c.tables.find('world_borthpos', 10045)
             ensure(fallback, 'Missing exploration return point', ErrorCode.GameConfig)
-            Object.assign(c.state.world, c.tables.position(fallback))
+            previous = c.tables.position(fallback)
         }
-
-        delete c.state.combat
         delete c.state.pendingTaskScene
-        const sceneContext = { ...c, push: c.pushBefore }
-        worldSync(sceneContext, {}, WORLD_MAP_CMD_ENTER)
-        syncBattle(sceneContext)
+        changeHomeScene(c, previous)
         return {}
     })
     on('WorldPointAck', (c) => {
