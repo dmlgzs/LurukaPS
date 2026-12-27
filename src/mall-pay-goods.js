@@ -97,7 +97,7 @@ export function registerPayGoods(on, catalog) {
         queueGrantedHeroes(c, rewards)
         return {
             pay_shop_id: shop.shopId,
-            pay_goods: catalog.goods(true, goods.goodsId, c.state, c.now, period),
+            pay_goods: catalog.goods(true, goods.goodsId, c.state, c.now, { period }),
             pay_rewards: { rewards },
         }
     })

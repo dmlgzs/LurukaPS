@@ -8,10 +8,16 @@ const sources = ['mall_shop', 'mall_goods', 'mall_pay_goods', 'mall_shop_recomme
 
 const schedules = new WeakMap()
 export function mallLocalTimeIds(tables, configured = policy) {
-    const ids = scheduleIds(tables, configured)
-    return ids && new Set(ids)
+    const index = scheduleIndex(tables, configured)
+    return index && new Set(index.ids)
 }
-function scheduleIds(tables, configured) {
+// Only the synchronous 18030/18032 list shares this read. A new request
+// still checks all source identities and lengths before reusing the index.
+function scheduleIndex(tables, configured, batch) {
+    if (!batch) return readScheduleIndex(tables, configured)
+    return (batch.scheduleIndex ??= readScheduleIndex(tables, configured))
+}
+function readScheduleIndex(tables, configured) {
     ensure(
         configured?.version === 2 && typeof configured.enabled === 'boolean',
         'Invalid local mall time policy',
@@ -34,7 +40,7 @@ function scheduleIds(tables, configured) {
         prior.version === configured.resourceVersion &&
         prior.sources.every(({ name, rows, length }) => tables.get(name) === rows && rows.length === length)
     )
-        return prior.ids
+        return prior
     observeArtifactSource('mall-time-policy', { packageVersion: configured.resourceVersion })
     noticePackageVersions(
         'mall-time:packages',
@@ -42,30 +48,36 @@ function scheduleIds(tables, configured) {
         Object.values(manifest.packageVersions ?? {}),
     )
     const ids = new Set(),
+        begins = new Map(),
         refs = []
     for (const name of sources) {
         ensure(manifest.names.has(name), 'Missing current mall policy source', ErrorCode.GameConfig)
         const rows = tables.get(name)
         ensure(Array.isArray(rows), 'Invalid current mall policy source', ErrorCode.GameConfig)
         refs.push({ name, rows, length: rows.length })
-        for (const row of rows) {
+        for (const [slot, row] of rows.entries()) {
             ensure(
                 row && Number.isInteger(row.timelimit) && row.timelimit >= 0 && row.timelimit <= 0xffffffff,
                 'Invalid mall time reference',
                 ErrorCode.GameConfig,
             )
             if (row.timelimit) ids.add(row.timelimit)
+            if (row.refreshType === 6 && (name === 'mall_goods' || name === 'mall_pay_goods')) {
+                if (!begins.has(row.goodsId)) begins.set(row.goodsId, [])
+                begins.get(row.goodsId).push({ rows, slot })
+            }
         }
     }
-    schedules.set(tables, { version: configured.resourceVersion, sources: refs, ids })
-    return ids
+    const index = { version: configured.resourceVersion, sources: refs, ids, begins }
+    schedules.set(tables, index)
+    return index
 }
 
-export function mallLocalSchedule(tables, id, configured = policy) {
-    return scheduleIds(tables, configured)?.has(id) ? { start: 0, end: 0 } : undefined
+export function mallLocalSchedule(tables, id, configured = policy, batch) {
+    return scheduleIndex(tables, configured, batch)?.ids.has(id) ? { start: 0, end: 0 } : undefined
 }
 
-export function mallBeginTimeRefreshWindow(tables, row, configured = policy) {
+export function mallBeginTimeRefreshWindow(tables, row, configured = policy, batch) {
     ensure(
         row.refreshType === 6 &&
             typeof row.refreshTypeParam === 'string' &&
@@ -74,22 +86,20 @@ export function mallBeginTimeRefreshWindow(tables, row, configured = policy) {
         'Invalid BeginTime mall refresh parameter',
         ErrorCode.GameConfig,
     )
-    const ids = scheduleIds(tables, configured)
+    const index = scheduleIndex(tables, configured, batch)
     ensure(
-        ids?.has(row.timelimit) &&
+        index?.ids.has(row.timelimit) &&
             configured.beginTimeRefresh?.enabled === true &&
             configured.beginTimeRefresh.localStrategy === 'hold-until-authoritative-period' &&
-            ['mall_goods', 'mall_pay_goods'].some((name) =>
-                tables
-                    .get(name)
-                    .some(
-                        (entry) =>
-                            entry.goodsId === row.goodsId &&
-                            entry.refreshType === row.refreshType &&
-                            entry.refreshTypeParam === row.refreshTypeParam &&
-                            entry.timelimit === row.timelimit,
-                    ),
-            ),
+            index.begins.get(row.goodsId)?.some(({ rows, slot }) => {
+                const entry = rows[slot]
+                return (
+                    entry?.goodsId === row.goodsId &&
+                    entry.refreshType === row.refreshType &&
+                    entry.refreshTypeParam === row.refreshTypeParam &&
+                    entry.timelimit === row.timelimit
+                )
+            }),
         'Mall refresh period source unavailable',
         ErrorCode.MallConfigError,
     )
@@ -100,7 +110,7 @@ export function mallBeginTimeRefreshWindow(tables, row, configured = policy) {
 }
 
 export function* mallCommonTimeDefinitions(tables, configured = policy) {
-    const ids = scheduleIds(tables, configured)
+    const ids = scheduleIndex(tables, configured)?.ids
     if (!ids) return
     // Native PlayerMallGoods accepts 0/0, but CommonTimeManager does not:
     // IsShopStillOnline/IsShopRecommendStillOnline require start <= now <= end.
