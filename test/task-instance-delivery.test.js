@@ -141,6 +141,13 @@ test('current egg instance submission consumes exactly the chosen egg, clears ou
     ]
     s.eggOutcomes = { 23: { chosen: 1 }, 24: { chosen: 2 } }
     s.eggHatchConstraints = { 23: { color: 1 }, 24: { color: 2 } }
+    // Cancelling a previous incubation retains its sealed roll until the
+    // egg itself leaves the inventory. The other egg stays eligible to retry.
+    s.eggGenerationSeeds = { 23: 'a'.repeat(32), 24: 'b'.repeat(32) }
+    s.eggGenerationVersions = { 23: 3, 24: 3 }
+    s.eggAffixProbabilityPlans = { 23: { egg_guid: 23 }, 24: { egg_guid: 24 } }
+    s.eggAptitudePlans = { 23: { egg_guid: 23 }, 24: { egg_guid: 24 } }
+    s.hatchCardReceipts = { '18:1': { status: 'cancelled', egg_guid: 23 } }
     const ctx = { taskId: 100002, nodeId: 21, index: 1 },
         condition = fixed(14, id)
     submitTaskItems({ state: s, tables, now: 1, push: () => {} }, condition, ctx, [entry(14, id, 23)])
@@ -151,6 +158,11 @@ test('current egg instance submission consumes exactly the chosen egg, clears ou
     assert.equal(s.eggOutcomes[23], undefined)
     assert.equal(s.eggHatchConstraints[23], undefined)
     assert.ok(s.eggOutcomes[24])
+    assert.deepEqual(s.eggGenerationSeeds, { 24: 'b'.repeat(32) })
+    assert.deepEqual(s.eggGenerationVersions, { 24: 3 })
+    assert.deepEqual(s.eggAffixProbabilityPlans, { 24: { egg_guid: 24 } })
+    assert.deepEqual(s.eggAptitudePlans, { 24: { egg_guid: 24 } })
+    assert.equal(s.hatchCardReceipts['18:1'].status, 'cancelled')
     assert.equal(s.eggRevision, 1)
     assert.equal(deliveryComplete(s, condition, ctx), true)
     assert.equal(s.releaseLedgers, undefined)

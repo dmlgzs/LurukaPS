@@ -8,6 +8,7 @@ import { batchReleaseColorRewards } from '../pet-release-colors.js'
 import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
 import { removeOwnedPets } from '../pet-removal.js'
+import { removePetEggs } from '../eggs.js'
 import { petView, heroView } from '../roster-draft.js'
 import { readDraftBranch, readDraftField } from '../dirty-rows.js'
 
@@ -110,16 +111,7 @@ export function registerRelease(on, tables) {
         }
         const ledger = releaseLedger(c.state, 'egg', c.now, hour),
             granted = grantRewards(tables, c.state, releaseBonus(tables, 'egg', ledger, ids.size))
-        c.state.petEggs = c.state.petEggs.filter((e) => !ids.has(e.guid))
-        for (const id of ids) {
-            if (c.state.eggOutcomes) delete c.state.eggOutcomes[id]
-            if (c.state.eggGenerationSeeds) delete c.state.eggGenerationSeeds[id]
-            if (c.state.eggGenerationVersions) delete c.state.eggGenerationVersions[id]
-            if (c.state.eggAffixProbabilityPlans) delete c.state.eggAffixProbabilityPlans[id]
-            if (c.state.eggAptitudePlans) delete c.state.eggAptitudePlans[id]
-            if (c.state.eggHatchConstraints) delete c.state.eggHatchConstraints[id]
-        }
-        c.state.eggRevision = (c.state.eggRevision || 0) + 1
+        removePetEggs(c.state, ids)
         ledger.lastTime = c.now
         c.state.releaseLedgers ??= {}
         c.state.releaseLedgers.egg = ledger

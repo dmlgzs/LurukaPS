@@ -2,6 +2,31 @@ import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { constrainedEggPools } from './egg-pools.js'
+import { readDraftField } from './dirty-rows.js'
+
+const incubationFields = [
+    'eggOutcomes',
+    'eggGenerationSeeds',
+    'eggGenerationVersions',
+    'eggAffixProbabilityPlans',
+    'eggAptitudePlans',
+    'eggHatchConstraints',
+]
+
+// Only terminal removals discard sealed rolls. Cancelling an incubation
+// leaves the egg in the bag, and payment/delivery receipts have their own lifetime.
+export function removePetEggs(state, ids) {
+    // Task instance IDs arrive as uint64 strings, bag and hatch IDs as uint32.
+    const asText = typeof ids.values().next().value === 'string'
+    state.petEggs = state.petEggs.filter((egg) => !ids.has(asText ? String(egg.guid) : egg.guid))
+    for (const key of incubationFields) {
+        const saved = readDraftField(state, key)
+        if (!saved) continue
+        for (const guid of ids) if (Object.hasOwn(saved, guid)) delete state[key][guid]
+    }
+    state.eggRevision = (state.eggRevision ?? 0) + 1
+}
+
 function weights(text) {
     return String(text || '')
         .split('|')

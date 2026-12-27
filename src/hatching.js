@@ -24,6 +24,7 @@ import {
 } from './hatch-aptitude.js'
 import { hatchAptitudeEnabled } from './hatch-aptitude-rule.js'
 import { hatchSeconds } from './hatching-time.js'
+import { removePetEggs } from './eggs.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from './pet-acquisition-context.js'
 export function hatchBuilding(state, guid) {
     const b = state.home?.builds.find((b) => b.guid === guid)
@@ -170,14 +171,7 @@ export function claimHatch(c, job) {
     })
     recordHatchGuarantee(c.state, guarantee)
     job.petId = petId
-    c.state.petEggs = c.state.petEggs.filter((e) => e.guid !== job.eggGuid)
-    delete c.state.eggOutcomes[job.eggGuid]
-    if (c.state.eggGenerationSeeds) delete c.state.eggGenerationSeeds[job.eggGuid]
-    if (c.state.eggGenerationVersions) delete c.state.eggGenerationVersions[job.eggGuid]
-    if (c.state.eggAffixProbabilityPlans) delete c.state.eggAffixProbabilityPlans[job.eggGuid]
-    if (c.state.eggAptitudePlans) delete c.state.eggAptitudePlans[job.eggGuid]
-    if (c.state.eggHatchConstraints) delete c.state.eggHatchConstraints[job.eggGuid]
-    c.state.eggRevision = (c.state.eggRevision || 0) + 1
+    removePetEggs(c.state, new Set([job.eggGuid]))
     job.claimed = 1
     observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.Hatch)
     return { itemtype: 5, itemid: job.petId, itemnum: 1, guid: pet.guid }

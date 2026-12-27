@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { temporaryPets, temporaryHeroes } from './trial-actors.js'
 import { refreshAutoBuildShortcut } from './home.js'
 import { removeOwnedPets } from './pet-removal.js'
+import { removePetEggs } from './eggs.js'
 
 export const instanceTaskTypes = new Set([5, 14, 15])
 export function taskInstanceGuid(value) {
@@ -185,14 +186,7 @@ export function taskResourcePlan(c, items) {
     }
     return () => {
         if (pets.size) removeOwnedPets(c, pets)
-        if (eggs.size) {
-            state.petEggs = state.petEggs.filter((egg) => !eggs.has(String(egg.guid)))
-            for (const guid of eggs) {
-                if (state.eggOutcomes) delete state.eggOutcomes[guid]
-                if (state.eggHatchConstraints) delete state.eggHatchConstraints[guid]
-            }
-            state.eggRevision = (state.eggRevision ?? 0) + 1
-        }
+        if (eggs.size) removePetEggs(state, eggs)
         if (ornaments.size) {
             state.ornaments = state.ornaments.filter((item) => !ornaments.has(String(item.guid)))
             state.ornamentRevision = (state.ornamentRevision ?? 0) + 1
