@@ -336,6 +336,10 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(200, await gm.sendMailToAll(await jsonBody(req, 64 * 1024)))
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/activity-reset-all') {
+                json(200, await gm.resetActivityForAll(await jsonBody(req)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/mail') {
                 const body = await jsonBody(req, 64 * 1024)
                 const result = await write(() => gm.sendMail(body))

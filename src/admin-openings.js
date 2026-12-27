@@ -12,7 +12,8 @@ function status({ enabled, start, end }, now) {
     if (!enabled) return 'disabled'
     return now < start ? 'pending' : now > end ? 'expired' : 'active'
 }
-export function openingList(game, kind, now) {
+// `resettable` tells whether an activity stores progress of its own.
+export function openingList(game, kind, now, resettable = () => false) {
     const { tables, activities, gacha } = game
     const rows =
         kind === 'gacha'
@@ -49,6 +50,7 @@ export function openingList(game, kind, now) {
             endsAt: (!permanent && setting?.ends_at) || 0,
             revision: setting?.revision ?? 0,
             custom: !!setting,
+            resettable: kind === 'activity' && resettable(id),
             status: status({ enabled, start: window.start, end: window.end }, now),
             defaults,
         }

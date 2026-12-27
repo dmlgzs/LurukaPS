@@ -15,6 +15,7 @@ import { migratePetPresetWire } from './pet-guid-preset-wire.js'
 import { soulLevelLimit } from './soul-level.js'
 import { applyOrnamentEdits, ornamentEditFields, ornamentSummary } from './admin-ornaments.js'
 import { markAchievementSource } from './dirty-rows.js'
+import { AdminActivities } from './admin-activities.js'
 
 const check = (ok, message, status = 400) => {
     if (!ok) throw new AdminError(status, message)
@@ -22,7 +23,7 @@ const check = (ok, message, status = 400) => {
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 const integer = (v, min = 0, max = 0xffffffff) => Number.isSafeInteger(v) && v >= min && v <= max
 const text = (value) => Buffer.from(value ?? '', 'base64').toString('utf8')
-const titles = { items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备' }
+const titles = { items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动' }
 const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
 
 // Identity reservations and completed acquisition facts survive deletion, just
@@ -83,9 +84,11 @@ export class AdminAssets {
     constructor(gm) {
         this.gm = gm
         this.tables = gm.game.tables
+        this.activities = new AdminActivities(gm)
     }
     rows(state, kind) {
         check(Object.hasOwn(titles, kind), '资产类别无效')
+        if (kind === 'activities') return this.activities.rows()
         return kind === 'items'
             ? state.player.sbag_infos.items
             : kind === 'pets'
@@ -97,6 +100,7 @@ export class AdminAssets {
                   : state.player.heros_info.heros
     }
     key(row, index, state, kind) {
+        if (kind === 'activities') return String(row.id)
         return row.guid === undefined || (kind === 'items' && state.inventoryVersion !== 1)
             ? `legacy:${index}`
             : String(row.guid)
@@ -129,6 +133,7 @@ export class AdminAssets {
         return names.length ? [`${names.join('、')} 装备中`] : []
     }
     brief(state, kind, row, index) {
+        if (kind === 'activities') return this.activities.brief(state, row)
         if (kind === 'ornaments')
             return {
                 key: this.key(row, index, state, kind),
@@ -236,9 +241,15 @@ export class AdminAssets {
             note: `当前玩家等级下，灵子最高 ${cap} 级。修改等级后，当前等级的经验从 0 开始；不消耗也不返还材料。`,
         }
     }
+    // What a preview confirms: an edit fails once this differs.
+    snapshot(state, kind, key) {
+        const { row } = this.find(state, kind, key)
+        return kind === 'activities' ? this.activities.values(state, row, this.gm.game.clock()) : row
+    }
     detail(state, kind, key) {
-        const { row, index } = this.find(state, kind, key),
-            brief = this.brief(state, kind, row, index)
+        const { row, index } = this.find(state, kind, key)
+        if (kind === 'activities') return this.activities.detail(state, row)
+        const brief = this.brief(state, kind, row, index)
         if (kind === 'souls') return this.soulDetail(state, row, brief)
         if (kind === 'ornaments') {
             const { values, fields, editable } = ornamentEditFields(this.tables, row)
@@ -458,6 +469,49 @@ export class AdminAssets {
             row.lock = changes.locked
         }
     }
+    changed(before, after) {
+        const display = (field, value) =>
+            field.type === 'boolean'
+                ? value
+                    ? '是'
+                    : '否'
+                : field.type === 'select'
+                  ? (field.options.find((r) => r.id === value)?.name ?? value)
+                  : value
+        return before.fields
+            .filter((field) => before.values[field.key] !== after.values[field.key])
+            .map((field) => [
+                field.label,
+                `${display(field, before.values[field.key])} → ${display(field, after.values[field.key])}`,
+            ])
+    }
+    activity(state, row, before, { key, action, changes }, context) {
+        const reset = action === 'delete'
+        const empty = changes === undefined || (object(changes) && Object.keys(changes).length === 0)
+        if (reset) {
+            check(empty, '重置操作不能附带属性修改')
+            check(this.activities.started(state, row), '该活动没有可重置的进度', 409)
+            this.activities.reset(state, row)
+        } else {
+            check(
+                object(changes) &&
+                    !empty &&
+                    Object.keys(changes).every((name) => before.fields.some((field) => field.key === name)),
+                '没有修改或包含不支持的属性',
+            )
+            this.activities.update(state, row, changes)
+        }
+        if (context) this.activities.publish(context, row)
+        return {
+            summary: [
+                ['活动', `${before.name} · ID ${key}`],
+                ...(reset
+                    ? [['影响', '清空该玩家在此活动中的进度和领奖记录，奖励可以重新领取；已发出的奖励不收回']]
+                    : this.changed(before, this.detail(state, 'activities', key))),
+            ],
+            label: reset ? '重置活动进度' : '修改活动进度',
+        }
+    }
     apply(state, operation, context = null, rng) {
         check(object(operation) && ['update', 'delete'].includes(operation.action), '资产操作无效')
         check(
@@ -467,6 +521,7 @@ export class AdminAssets {
         const { kind, key, action, changes } = operation
         const { row, index, rows } = this.find(state, kind, key),
             before = this.detail(state, kind, key)
+        if (kind === 'activities') return this.activity(state, row, before, operation, context)
         if (kind === 'items')
             check((row.itemtype ?? 3) === 3 && this.tables.find('common_item', row.itemid), '仅支持普通背包物品')
         if (kind === 'items' && state.inventoryVersion !== 1) upgradeInventory(state)
@@ -551,24 +606,7 @@ export class AdminAssets {
                 }
             }
             const after = this.detail(state, kind, this.key(row, rows.indexOf(row), state, kind))
-            const display = (field, value) =>
-                field.type === 'boolean'
-                    ? value
-                        ? '是'
-                        : '否'
-                    : field.type === 'select'
-                      ? (field.options.find((r) => r.id === value)?.name ?? value)
-                      : value
-            summary = [
-                ['资产', `${titles[kind]} · ${before.name}`],
-                ['实例', key],
-                ...before.fields
-                    .filter((field) => before.values[field.key] !== after.values[field.key])
-                    .map((field) => [
-                        field.label,
-                        `${display(field, before.values[field.key])} → ${display(field, after.values[field.key])}`,
-                    ]),
-            ]
+            summary = [['资产', `${titles[kind]} · ${before.name}`], ['实例', key], ...this.changed(before, after)]
             if (kind === 'pets' && (Object.hasOwn(changes, 'special') || Object.hasOwn(changes, 'colorful')))
                 summary.push(['保存配色', `模型 ${row.color ?? 0} · 星彩 ${row.colorful ?? 0}`])
         }

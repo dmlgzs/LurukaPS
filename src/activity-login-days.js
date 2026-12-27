@@ -125,6 +125,38 @@ function loginSources(catalog) {
     return sources
 }
 
+// For the panel: the count in the current window and the most days it can hold,
+// or null while the window is closed.
+export function activityLoginDayRange(catalog, state, activityId, now) {
+    const source = loginSources(catalog).find((entry) => entry.activityId === activityId)
+    if (!source) return null
+    const current = model(catalog, activityId, source.tokens, now)
+    if (current.error || !current.active) return null
+    return {
+        count: activityLoginDayValue(catalog, state, source.tokens, activityId, now) ?? 0,
+        maximum: day(now, current.source) - day(current.source.start, current.source) + 1,
+        source: current.source,
+    }
+}
+export function setActivityLoginDays(catalog, state, activityId, count, now) {
+    const { source, maximum } = activityLoginDayRange(catalog, state, activityId, now),
+        { data } = ledger(state),
+        windows = { ...data?.windows }
+    ensure(data && uint(count) && count <= maximum, 'Invalid limited-login correction', ErrorCode.InvalidArgument)
+    const lastDay = day(now, source)
+    if (!count) delete windows[key(source)]
+    else
+        windows[key(source)] = {
+            source,
+            firstDay: lastDay - count + 1,
+            lastDay,
+            firstTime: Math.max(source.start, now - (count - 1) * 86400),
+            lastTime: now,
+            count,
+        }
+    state.activityLoginDays = { ...data, windows }
+}
+
 // Only the successful5001 transaction calls this; snapshots,5009 and online
 // midnight ticks cannot create facts. Count the time window even before its UI
 // unlock:16083 names a time ID, while the activity's unlock gates claiming.

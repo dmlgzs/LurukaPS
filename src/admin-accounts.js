@@ -14,6 +14,7 @@ import { syncBattle } from './battle.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { setStamina, staminaBalance } from './stamina.js'
 
+const ONLINE_RESET_REASON = '该活动的进度要在玩家离线后才能重置'
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -99,6 +100,12 @@ export class AdminAccounts {
                 overrides: state.taskGoalOverrides,
                 guards: state.taskLiveEditGuards,
             })
+        if (operation.kind === 'activities')
+            return hash(
+                this.assets
+                    .rows(state, 'activities')
+                    .map(({ id }) => [id, this.assets.snapshot(state, 'activities', String(id))]),
+            )
         // A full bag holds thousands of souls or items, so read their editable fields directly.
         if (operation.kind === 'ornaments')
             return hash(
@@ -119,7 +126,7 @@ export class AdminAccounts {
         )
     }
     editTarget(state, kind, changes) {
-        if (kind === 'asset') return hash(this.assets.find(state, changes.kind, changes.key).row)
+        if (kind === 'asset') return hash(this.assets.snapshot(state, changes.kind, changes.key))
         if (kind === 'task') return hash(this.tasks.liveTarget(state, changes.taskId))
         const keys = new Set(Object.keys(changes))
         if (keys.has('level') || keys.has('experience')) {
@@ -133,11 +140,19 @@ export class AdminAccounts {
         check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
         const live = this.gm.connection(id)
         if (!live) return null
+        const reset = kind === 'asset' && operation?.kind === 'activities' && operation.action === 'delete'
         check(
-            kind === 'edit' || kind === 'task' || (kind === 'asset' && operation?.action === 'update'),
+            kind === 'edit' || kind === 'task' || reset || (kind === 'asset' && operation?.action === 'update'),
             '删除资产和存档恢复仍要求玩家离线',
             409,
         )
+        if (reset) {
+            const { row } = this.assets.find(state, operation.kind, operation.key),
+                reason = this.assets.activities.resettableOnline(row)
+                    ? liveAttributeEditReason(this.gm, state, '活动进度')
+                    : ONLINE_RESET_REASON
+            check(!reason, reason, 409)
+        }
         if (kind === 'task') this.tasks.checkLive(state, operation)
         else if (kind === 'edit') {
             if (Object.keys(changes ?? {}).some((key) => ['level', 'experience'].includes(key))) {
@@ -181,6 +196,7 @@ export class AdminAccounts {
                 ...field,
                 onlineReason: liveAssetFieldReason(this.gm, state, kind, row, field.key),
             }))
+            if (result.item.onlineDelete === false) result.item.deleteReason = ONLINE_RESET_REASON
         }
         return {
             playerId: id,

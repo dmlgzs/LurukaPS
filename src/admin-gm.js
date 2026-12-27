@@ -10,6 +10,8 @@ import { adminDuelHand, adminTeleportRows } from './admin-points.js'
 import { banNotice, kickNotice } from './account-bans.js'
 import { adminMailLimits, appendAdminMail, parseAdminMail } from './admin-mail.js'
 import { maintenanceNotice } from './maintenance.js'
+import { AdminActivities } from './admin-activities.js'
+import { liveAttributeEditReason } from './admin-live-edits.js'
 import { openingKinds, openingList, parseOpening } from './admin-openings.js'
 import { giftCodeLevelLimit, giftCodeView, parseGiftCode } from './admin-gift-codes.js'
 
@@ -84,8 +86,8 @@ export class AdminGM {
             player_id INTEGER NOT NULL, mode TEXT NOT NULL, command TEXT NOT NULL, args TEXT NOT NULL,
             created_at INTEGER NOT NULL, status INTEGER NOT NULL, result TEXT NOT NULL CHECK(json_valid(result))
         )`)
-        // Progress of a mail to all players. Each row commits together with that
-        // player's mail, so a repeated request only reaches those still missing.
+        // Progress of a change to all players, such as a mail. Each row commits with
+        // that player's change, so a repeated request only reaches those still missing.
         store.db.exec(`CREATE TABLE IF NOT EXISTS admin_mail_deliveries (
             request_id TEXT NOT NULL, player_id INTEGER NOT NULL, digest TEXT NOT NULL,
             PRIMARY KEY(request_id, player_id)
@@ -366,8 +368,55 @@ export class AdminGM {
     async sendMailToAll({ requestId, mail: input }) {
         if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
             throw new AdminError(400, '请求 ID 无效')
-        const mail = this.parseMail(input),
-            fingerprint = JSON.stringify(['mail-all', mail])
+        const mail = this.parseMail(input)
+        return this.applyToAll({
+            requestId,
+            command: 'mail-all',
+            args: [JSON.stringify(mail)],
+            fingerprint: ['mail-all', mail],
+            writer: (id) => this.mailWriter(id, mail),
+            message: ({ sent, total, pushed }) =>
+                `邮件「${mail.title}」已发送给 ${sent} / ${total} 位玩家，其中 ${pushed} 位在线并已收到推送`,
+        })
+    }
+    // Players without any progress in the activity are left alone.
+    async resetActivityForAll({ requestId, id }) {
+        if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId) || !Number.isSafeInteger(id))
+            throw new AdminError(400, '活动或请求 ID 无效')
+        const editor = (this.activityEditor ??= new AdminActivities(this)),
+            row = editor.rows().find((activity) => activity.id === id)
+        if (!row) throw new AdminError(404, '该活动没有可重置的进度')
+        return this.applyToAll({
+            requestId,
+            command: 'activity-reset-all',
+            args: [String(id)],
+            fingerprint: ['activity-reset-all', id],
+            wanted: (playerId) => this.store.read(playerId, (state) => editor.started(state, row)),
+            writer: (playerId) => ({
+                online: (live) => {
+                    if (!editor.resettableOnline(row)) throw new AdminError(409, '玩家在线，需离线后重置')
+                    return this.game.dispatchAdminEdit(live.session, (context) => {
+                        const reason = liveAttributeEditReason(this, context.state, '活动进度')
+                        if (reason) throw new AdminError(409, reason)
+                        editor.reset(context.state, row)
+                        editor.publish(context, row)
+                    })
+                },
+                offline: () =>
+                    this.store.transact(playerId, 0, (state) => {
+                        editor.reset(state, row)
+                        return []
+                    }),
+            }),
+            message: ({ sent, pushed }) =>
+                `活动「${row.name}」（ID ${id}）的进度已重置，共 ${sent} 位玩家，其中 ${pushed} 位在线`,
+        })
+    }
+    // Runs one change for every player, one at a time. `wanted` may leave some
+    // out. Each write commits with its own mark, so repeating the request after
+    // an interruption only reaches the players still missing.
+    async applyToAll({ requestId, fingerprint: content, ...job }) {
+        const fingerprint = JSON.stringify(content)
         const conflict = () => new AdminError(409, '请求 ID 已用于其他操作')
         const previous = this.find.get(requestId)
         if (previous) {
@@ -378,7 +427,7 @@ export class AdminGM {
         if (this.broadcast) {
             // A retry after a lost response joins the run that is still going.
             if (this.broadcast.requestId !== requestId)
-                throw new AdminError(409, '另一封全员邮件正在发送，请等它完成后再试')
+                throw new AdminError(409, '另一项全服操作正在进行，请等它完成后再试')
             if (this.broadcast.fingerprint !== fingerprint) throw conflict()
             return this.broadcast.result
         }
@@ -387,7 +436,7 @@ export class AdminGM {
             .prepare('SELECT digest FROM admin_mail_deliveries WHERE request_id=? LIMIT 1')
             .get(requestId)
         if (started && started.digest !== digest) throw conflict()
-        const result = this.deliverToAll(requestId, mail, fingerprint, digest)
+        const result = this.runForAll(requestId, fingerprint, digest, job)
         this.broadcast = { requestId, fingerprint, result }
         try {
             return await result
@@ -395,7 +444,7 @@ export class AdminGM {
             this.broadcast = null
         }
     }
-    async deliverToAll(requestId, mail, fingerprint, digest) {
+    async runForAll(requestId, fingerprint, digest, { command, args, wanted, writer: write, message }) {
         const { db } = this.store
         const ids = db
             .prepare('SELECT account_id FROM players ORDER BY account_id')
@@ -409,28 +458,30 @@ export class AdminGM {
         for (const id of ids) {
             // Let game traffic run between players.
             await nextTurn()
-            if (this.closing) throw new AdminError(503, '服务端正在关闭，重启后可重试以补发其余玩家')
+            if (this.closing) throw new AdminError(503, '服务端正在关闭，重启后可重试以处理其余玩家')
             try {
-                await this.store.afterFlush(() => {
-                    if (delivered.get(requestId, id)) return
+                const done = await this.store.afterFlush(() => {
+                    if (delivered.get(requestId, id)) return true
+                    if (wanted && !wanted(id)) return false
                     const live = this.connection(id),
-                        writer = this.mailWriter(id, mail)
+                        writer = write(id)
                     const packets = this.store.withCommitHook(
                         id,
                         () => mark.run(requestId, id, digest),
                         () => (live ? writer.online(live) : writer.offline()),
                     )
                     if (live && this.push(live, packets)) pushed++
+                    return true
                 })
-                sent++
+                if (done) sent++
             } catch (error) {
-                // The mail is saved once its marker is; only the live push failed.
+                // The change is saved once its marker is; only the live push failed.
                 if (delivered.get(requestId, id)) {
                     sent++
                     continue
                 }
                 const known = !!error.status || Number.isInteger(error.code)
-                if (!known) this.logger.warn(`Administrative mail to ${id} failed: ${error.message}`)
+                if (!known) this.logger.warn(`Administrative ${command} for ${id} failed: ${error.message}`)
                 failures.push({ id, reason: known ? error.message : '存档写入失败，请检查服务端日志' })
             }
         }
@@ -440,14 +491,14 @@ export class AdminGM {
             requestId,
             playerId: 0,
             mode: 'all',
-            persisted: sent > 0,
+            persisted: sent > 0 || !failures.length,
             sync: 'broadcast',
             total: ids.length,
             sent,
             failed: failures.length,
             message: [
-                `邮件「${mail.title}」已发送给 ${sent} / ${ids.length} 位玩家，其中 ${pushed} 位在线并已收到推送`,
-                ...(failures.length ? [`未送达 ${failures.length} 位：`, ...shown] : []),
+                message({ sent, pushed, total: ids.length }),
+                ...(failures.length ? [`未完成 ${failures.length} 位：`, ...shown] : []),
             ].join('\n'),
         }
         db.transaction(() => {
@@ -456,8 +507,8 @@ export class AdminGM {
                 fingerprint,
                 0,
                 'all',
-                'mail-all',
-                JSON.stringify([JSON.stringify(mail)]),
+                command,
+                JSON.stringify(args),
                 Date.now(),
                 200,
                 JSON.stringify(body),
@@ -554,7 +605,9 @@ export class AdminGM {
     }
     openings(kind) {
         if (!Object.hasOwn(openingKinds, kind)) throw new AdminError(400, '类别无效')
-        return { items: openingList(this.game, kind, this.game.clock()) }
+        const editor = (this.activityEditor ??= new AdminActivities(this)),
+            stored = new Set(editor.rows().map((row) => row.id))
+        return { items: openingList(this.game, kind, this.game.clock(), (id) => stored.has(id)) }
     }
     // `opening` null returns to the default times.
     saveOpening({ requestId, kind, id, revision, opening: input }) {

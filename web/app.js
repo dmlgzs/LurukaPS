@@ -305,7 +305,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         account: account && `基础资料：${account} 项`,
         asset:
             asset &&
-            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailEditor.input()),
         gift: giftChanged() && giftLabel(giftInput().code),
@@ -643,7 +643,7 @@ function renderPlayer() {
         (player.online && !state.taskSelection.item.onlineEditable)
     $('#asset-delete').disabled =
         !player ||
-        player.online ||
+        (player.online && !state.assetSelection?.item.onlineDelete) ||
         state.accountBusy ||
         !state.assetSelection ||
         !!state.assetSelection.item.deleteReason
@@ -919,7 +919,7 @@ async function loadAssets(page = 1) {
             row.append(
                 el('strong', '', item.name),
                 el('small', '', `${item.detail} · ID ${item.configId}`),
-                el('small', '', `实例 ${item.key}`),
+                ...(kind === 'activities' ? [] : [el('small', '', `实例 ${item.key}`)]),
             )
             return row
         }),
@@ -952,7 +952,11 @@ async function loadAsset(id, kind, key) {
     const item = result.item,
         form = $('#asset-editor')
     $('#asset-title').textContent = item.name
-    $('#asset-identity').textContent = `配置ID ${item.configId} · 实例 ${item.key}`
+    const activity = kind === 'activities'
+    $('#asset-identity').textContent = activity
+        ? `活动 ID ${item.configId}`
+        : `配置ID ${item.configId} · 实例 ${item.key}`
+    $('#asset-delete').textContent = item.deleteLabel ?? '删除该实例'
     $('#asset-note').textContent =
         item.note +
         (result.online
@@ -1000,6 +1004,8 @@ async function loadAsset(id, kind, key) {
                 const details = el('details', 'asset-field-group'),
                     body = el('div', 'account-fields')
                 details.append(el('summary', '', field.group), body)
+                // These groups are the editor itself, except the long list of daily targets.
+                details.open = activity && !/^第 \d+ 天$/.test(field.group)
                 groups.set(field.group, { details, body })
             }
             groups.get(field.group).body.append(label)
@@ -2437,6 +2443,7 @@ function selectOpening(row, input = row) {
             .filter(Boolean)
             .join('')
         $('#opening-reset').disabled = !row.custom
+        $('#activity-reset').hidden = !row.resettable
     }
     for (const node of document.querySelectorAll('#opening-list .gift-row'))
         node.setAttribute('aria-current', String(node.dataset.key === `${row?.kind}:${row?.id}`))
@@ -2557,6 +2564,18 @@ function previewOpening(row, input) {
     openSimplePreview(warnings.length > 0)
     if (warnings.length) $('#risk-label').textContent = '确认开放设置的影响'
 }
+function previewActivityReset(row) {
+    state.draft = { path: 'activity-reset-all', id: row.id, requestId: requestId() }
+    previewRows([
+        ['操作', '重置全服进度'],
+        ['活动', `${row.name} · ID ${row.id}`],
+        ['影响', '清空所有玩家在此活动中的进度和领奖记录，奖励可以重新领取；已发出的奖励不收回'],
+        ['提醒', '无法撤销。正在副本、组队或战斗中的玩家会跳过，并在结果里列出；建议先开启维护模式', 'warning'],
+        ['生效方式', '逐个玩家立即保存，在线玩家自动刷新'],
+    ])
+    openSimplePreview(true)
+    $('#risk-label').textContent = '确认重置全部玩家的这个活动'
+}
 function requestId() {
     if (globalThis.crypto?.randomUUID) return crypto.randomUUID()
     // getRandomValues is available on LAN HTTP even where randomUUID is not.
@@ -2629,7 +2648,7 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest,
             giftSaved = state.draft.path === 'gift-code',
-            maintained = state.draft.path === 'maintenance',
+            serverWide = ['maintenance', 'activity-reset-all'].includes(state.draft.path),
             openingSaved = state.draft.path === 'opening' && `${state.draft.kind}:${state.draft.id}`,
             giftEdited = !!state.draft.giftCode
         const result = await api(
@@ -2641,7 +2660,7 @@ async function execute(event) {
             state.draft,
         )
         await closePreviewDialog()
-        if (mail === 'mail-all' || giftSaved || openingSaved || maintained)
+        if (mail === 'mail-all' || giftSaved || openingSaved || serverWide)
             notice(`${result.repeated ? '已查询到原请求结果\n' : ''}${result.message}`, result.failed > 0)
         else
             notice(
@@ -2710,6 +2729,7 @@ const recordLabels = {
     'maintenance-end': '结束维护',
     mail: '发送自定义邮件',
     'mail-all': '发送全员邮件',
+    'activity-reset-all': '重置全服活动进度',
     'gift-code-add': '新增兑换码',
     'gift-code-edit': '修改兑换码',
     'gift-code-enable': '启用兑换码',
@@ -3059,6 +3079,7 @@ $('#opening-form').addEventListener('submit', (event) => {
     }
 })
 $('#opening-reset').addEventListener('click', () => previewOpening(opening.row, null))
+$('#activity-reset').addEventListener('click', () => previewActivityReset(opening.row))
 $('#gift-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadGifts().catch(showError)
