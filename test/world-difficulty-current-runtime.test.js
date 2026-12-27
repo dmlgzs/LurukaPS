@@ -87,8 +87,20 @@ test('current map difficulty updates admitted native enemies and defaults undecl
         assert.throws(() => f.call('WorldDifficultySwitch', { map_id: map, difficulty: 1 }), /difficulty-current-codec/)
         assert.deepEqual(snapshot(), before)
         p.encode = encode
-        const down = f.call('WorldDifficultySwitch', { map_id: map, difficulty: 1 }),
-            settled = f.state().combat.entities[id],
+        let reads = 0
+        const get = f.tables.get
+        f.tables.get = function (name) {
+            if (name === 'world_difficulty_obj_level') reads++
+            return get.call(this, name)
+        }
+        let down
+        try {
+            down = f.call('WorldDifficultySwitch', { map_id: map, difficulty: 1 })
+        } finally {
+            f.tables.get = get
+        }
+        assert.equal(reads, 2, 'one old and one new definition; sending 10009 reuses the computed result')
+        const settled = f.state().combat.entities[id],
             expectedHp = Number(
                 (BigInt(damaged.hp) * BigInt(original.max_hp) + BigInt(damaged.max_hp) - 1n) / BigInt(damaged.max_hp),
             ),

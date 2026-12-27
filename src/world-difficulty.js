@@ -50,7 +50,11 @@ export function worldDifficultyUnlocked(state, row) {
 }
 
 export function worldDifficultySnapshot(tables, state, selection) {
-    const ledger = ensureWorldDifficulties(tables, state)
+    return projectDifficulty(tables, ensureWorldDifficulties(tables, state), selection)
+}
+
+// Requests that just validated and edited this ledger can project it directly.
+function projectDifficulty(tables, ledger, selection) {
     return {
         // Current worldMapLvAction recreates itemDic for type0. Login must
         // replace stale cached rows; a selected-map notification only merges.
@@ -113,7 +117,7 @@ export function switchWorldDifficulty(c, request) {
             )
                 continue
             if (value.hp === 0) {
-                changing.push({ id, value, dead: true })
+                changing.push({ id, value, dead: true, definition })
                 continue
             }
             if (value.hp === undefined) {
@@ -129,11 +133,13 @@ export function switchWorldDifficulty(c, request) {
         }
     saved.selectedLevels = [...new Set([...selected, saved.difficulty, request.difficulty])]
     saved.difficulty = request.difficulty
-    const infos = []
+    const infos = [],
+        definitions = new Map()
     for (const entry of changing) {
         const { id, value } = entry
         if (entry.dead) {
             // Do not rewrite historical levels or resurrect dead/captured units.
+            definitions.set(id, entry.definition)
             infos.push({ uuid: id, hp: 0, alive_state: 1, reason: 0 })
             continue
         }
@@ -159,12 +165,13 @@ export function switchWorldDifficulty(c, request) {
             level: next.level,
             ...(next.hp_phases ? { hp_phases: next.hp_phases } : {}),
         })
+        definitions.set(id, next)
         infos.push({ uuid: id, hp: saved.hp, alive_state: saved.alive_state ?? 0, reason: 0 })
     }
     // Lua sets the per-map global parameter and the native enemy change event
     // refreshes units. No invented teleport or whole-wave respawn is sent.
-    c.pushBefore('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(c.tables, c.state, [request.map_id]))
-    if (infos.length) pushEnemyBattleInfo(c, { infos }, { before: true })
+    c.pushBefore('SCProtoWorldDifficultyInfo', projectDifficulty(c.tables, ledger, [request.map_id]))
+    if (infos.length) pushEnemyBattleInfo(c, { infos }, { before: true, definitions })
     return {}
 }
 
@@ -189,6 +196,6 @@ export function acknowledgeWorldDifficulty(c, request) {
         ErrorCode.WorldDifficultyNotEnough,
     )
     if (!saved.redpoints.includes(difficulty)) saved.redpoints.push(difficulty)
-    c.pushBefore('SCProtoWorldDifficultyInfo', worldDifficultySnapshot(c.tables, c.state, [mapId]))
+    c.pushBefore('SCProtoWorldDifficultyInfo', projectDifficulty(c.tables, ledger, [mapId]))
     return {}
 }
