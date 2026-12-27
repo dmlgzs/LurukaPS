@@ -4,6 +4,34 @@ import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { committedPlayer } from './helpers/committed-player.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 
+test('9133 LOCAL harvest uses the configured crop roll and reward-only resource aliases', () => {
+    const f = petModelFixture('harvest-alias-current')
+    try {
+        const catalog = new WorldObjectCatalog(f.tables)
+        const collect = (map, obj_id) => {
+            const { pos } = catalog.object(map, obj_id)
+            f.store.transact(f.session.id, 0, (s) => {
+                s.tasks = []
+                s.world.map_id = map
+                s.world.pos = pos
+            })
+            const entry = f.protocol.byName.get('CSProtoWorldObjInteract')
+            const packets = f.call('WorldObjInteract', {
+                objs: [{ obj: { obj_id, complete: true, state_data: { step: 1 } }, pos, interact_type: 2 }],
+            })
+            return f.protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload).objs[0]
+        }
+        assert.deepEqual(collect(100, 400624).drop_ids, [45001])
+        assert.deepEqual(
+            collect(101, 1301313).rewards.rewards.map((r) => r.itemid),
+            [305902],
+        )
+        assert.deepEqual(collect(101, 1301313).rewards.rewards, [])
+        assert.deepEqual(f.state().worldCollectedIds, [4001])
+    } finally {
+        f.store.close()
+    }
+})
 test('9133 crop hit advances state once and pays only the final weighted drop from the live capture', () => {
     const f = petModelFixture('crop-collect-current')
     try {

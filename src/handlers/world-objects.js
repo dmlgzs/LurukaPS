@@ -244,7 +244,13 @@ export function registerWorldObjects(on, tables) {
             )
             ensure([0, 1, 2].includes(input.interact_type ?? 0), 'Unknown world interaction mode')
             const incoming = stateData(input.obj.state_data ?? {})
-            const collecting = !row.statusReward ? (collectingSpawners(tables).get(spawner.id) ?? []) : []
+            const directory = collectingSpawners(tables)
+            const direct = directory.get(spawner.id)
+            const alias =
+                c.state.world.map_id === 101 && spawner.objectType === 12 && !direct
+                    ? harvest.localRewardAliases[spawner.id]
+                    : undefined
+            const collecting = !row.statusReward ? (direct ?? (alias && directory.get(alias)) ?? []) : []
             const collection = !row.statusReward ? collectionReward(catalog, spawner, collecting) : {}
             // The closing hit can send the default zero step after the
             // preceding state update. Preserve the last reported step.
@@ -430,7 +436,7 @@ export function registerWorldObjects(on, tables) {
                     // MapStore keys its collection dictionary by world_collecting.id.
                     // A shared spawner can yield different materials; only mark
                     // entries actually obtained from this completed source.
-                    if (full && spawner.objectType === 12 && collecting.length)
+                    if (full && spawner.objectType === 12 && direct?.length)
                         for (const entry of collecting)
                             if (
                                 rewards.some(
@@ -450,7 +456,7 @@ export function registerWorldObjects(on, tables) {
                             full,
                             claims,
                             rewards,
-                            dropIds.length > 0,
+                            dropIds.length > 0 || !!alias,
                         )
                     if (collectionMode)
                         recordToolCollection(
