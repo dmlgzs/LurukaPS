@@ -101,6 +101,16 @@ test('solo 9590 distinguishes boss HP loss from elite damage and restores both t
         burst.battle_info = Array.from({ length: 33 }, (_, i) => report(boss, 1, i + 3).battle_info[0])
         const original = f.call('BattleInfoReduce', burst, nextSession)
         damage(original)
+        const life = original
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => protocol.decode(protocol.byId.get(10009).rsp, p.payload).infos)
+            .filter((v) => v.uuid === boss.uuid)
+        assert.deepEqual(
+            life.map((v) => v.hp),
+            [boss.hp_phases[0] - 47],
+        )
+        assert.equal(original.filter((p) => p.id === 10706).length, 1)
+        assert(original.findIndex((p) => p.id === 10009) < original.findIndex((p) => p.id === 10706))
         const issued = original
             .filter((p) => p.id === 10706)
             .flatMap((p) => protocol.decode(protocol.byId.get(10706).rsp, p.payload).battle_info)
@@ -115,6 +125,7 @@ test('solo 9590 distinguishes boss HP loss from elite damage and restores both t
         f.call('EnterGame', { open_id: f.name }, fresh)
         store.setOnline(fresh.id, true, fresh.token)
         const acks = f.call('BattleInfoReduce', burst, fresh).filter((p) => p.id === 10706)
+        assert.equal(acks.length, 1)
         assert.equal(f.state().combat.entities[boss.uuid].hp, after)
         assert.equal(f.state().entrust.run.boss_damage_total, '47')
         const hits = acks.flatMap((p) => protocol.decode(protocol.byId.get(10706).rsp, p.payload).battle_info)

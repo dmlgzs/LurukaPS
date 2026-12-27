@@ -1170,8 +1170,11 @@ export function registerCombat(on) {
                 if (Number.isSafeInteger(fromHp) && fromHp >= 0 && fromHp <= 0x7fffffff) accepted.from_hp = fromHp
                 else delete accepted.from_hp
             }
-            if (definition?.hp_phases) {
-                flush()
+            // A bar transition resets the client's pending damage indexes.
+            // Otherwise one final status per actor precedes the batched ACKs.
+            const ordered = definition?.hp_phases && (!solo || crossed?.has(hurt.tar_id))
+            if (ordered) flush()
+            if (definition?.hp_phases && (ordered || phased.delete(hurt.tar_id))) {
                 pushEnemyBattleInfo(
                     c,
                     {
@@ -1190,10 +1193,10 @@ export function registerCombat(on) {
                     },
                     { transitions: transition && !duplicate ? new Map([[hurt.tar_id, hurt.from_id]]) : undefined },
                 )
-                accepted.cur_phase = view.phase
-                notifications.push({ hurt_info: accepted })
-                flush()
-            } else notifications.push({ hurt_info: accepted })
+            }
+            if (view.phase !== undefined) accepted.cur_phase = view.phase
+            notifications.push({ hurt_info: accepted })
+            if (ordered) flush()
         }
         const deferArenaHurt = !c.sharedBattle && battle.npcDuel?.map_id === c.state.world.map_id
         if (!deferArenaHurt) flush()
