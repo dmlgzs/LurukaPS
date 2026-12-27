@@ -113,6 +113,7 @@ function saveAbyssProgress(c) {
         level_info: abyssLevelInfo(abyssTables(c.tables), run.mode, run.level_id, saved.levels[run.level_id]),
     })
     const improved = (passed && old.passed !== true) || stars > (old.star_num ?? 0)
+    if (passed && improved) c.abyssJourneyChanged = true
     if (passed && improved && run.mode !== 3) {
         c.activityCatalog?.notifyAbyssStars(
             { ...c, pushBefore: c.push },

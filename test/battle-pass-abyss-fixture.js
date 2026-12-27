@@ -34,11 +34,16 @@ export function clearRoom(f, beforeFinalHit) {
             (row) => run.wave_objects.includes(row.object_id) && row.hp > 0,
         )
         assert(targets.length > 0)
+        // Later waves and fresh scenes reject timestamps from the prior generation.
+        f.time.now++
         for (const target of targets) {
             state = f.state()
             const request = {
+                base_time: String(f.time.now * 1000),
                 uint64_dic: [state.abyssRun.challenges[state.abyssRun.part_index].control, target.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -target.hp } }],
+                battle_info: (target.hp_phases ?? [target.hp]).map((hp) => ({
+                    hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp },
+                })),
             }
             beforeFinalHit?.(request)
             packets = f.call('BattleInfoReduce', request)

@@ -47,6 +47,8 @@ export function battleProgress(s) {
     return {
         revisions: notices.map(({ field, key }) => s[field]?.[key] ?? 0),
         weekly: s.weeklyDungeonRecords,
+        material: s.materialClearRevision,
+        entrust: s.mainEntrustClearRevision,
         kills: s.worldBossKillProgress?.revision ?? 0,
         noDamage: s.worldBossNoDamageProgress?.revision ?? 0,
         crisis: crisisRevision(s),
@@ -77,8 +79,22 @@ export function publishBattleProgress(game, c, before) {
         (s.worldBossKillProgress?.revision ?? 0) !== before.kills ||
         (s.worldBossNoDamageProgress?.revision ?? 0) !== before.noDamage
     const crisisChanged = crisisRevision(s) !== before.crisis
-    if (favorChanged || bossChanged || crisisChanged)
-        notifyBattleJourney(output(), { favorChanged, bossChanged, crisisChanged })
+    // Only successful settlements advance these revisions. Neither an
+    // enemy hit nor claiming the box should evaluate a dungeon target.
+    const materialChanged = s.materialClearRevision !== before.material
+    const entrustChanged = s.mainEntrustClearRevision !== before.entrust
+    const abyssChanged = c.abyssJourneyChanged
+    if (favorChanged || bossChanged || crisisChanged || materialChanged || entrustChanged || abyssChanged)
+        notifyBattleJourney(output(), {
+            favorChanged,
+            bossChanged,
+            crisisChanged,
+            materialChanged,
+            entrustChanged,
+            abyssChanged,
+        })
+    if (materialChanged) notifyConditionAchievements(output(), 'material-clears')
+    if (entrustChanged) notifyConditionAchievements(output(), 'entrust-stars')
     if (bossChanged) notifyWorldBossAchievements(output())
     if (favorChanged) notifyConditionAchievements(output(), 'hero-favor')
     if (crisisChanged) notifyCrisisAchievements(output())

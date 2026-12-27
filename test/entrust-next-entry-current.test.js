@@ -39,7 +39,16 @@ test('9514 moves a paid solo commission victory to the next table entry without9
             if (stage.type === 13) f.interact(stage.row.id)
             else {
                 assert.equal(stage.type, 50)
-                f.hurt(stage.row.id)
+                const frames = f.hurt(stage.row.id)
+                if (f.run().battle_complete) {
+                    const sync = frames.find((p) => p.id === 11880)
+                    assert(sync)
+                    const reward = f.protocol
+                        .decode(f.protocol.byId.get(11880).rsp, sync.payload)
+                        .journey_target.find((t) => t.target_id === 5040102)
+                    assert.equal(reward.target_reward_status, 1)
+                    assert.equal(f.state().achievements.entries[5050018].value, 2)
+                }
             }
         }
         assert.equal(f.run().battle_complete, true)

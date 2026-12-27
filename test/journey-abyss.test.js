@@ -79,9 +79,9 @@ test('real10001 and10003 room battles produce both journey targets and independe
         for (const id of [10001, 10002, 10003]) {
             f.enter(id)
             assert.equal(f.state().abyss.modes[1].levels[id].passed, false)
-            clearRoom(f)
+            const packets = clearRoom(f)
             assert.equal(f.state().abyss.modes[1].levels[id].passed, true)
-            const packets = f.call('AbyssChallengeQuit')
+            f.call('AbyssChallengeQuit')
             if (id === 10001 || id === 10003) {
                 const target = id === 10001 ? 1520406 : 5040301
                 assert.equal(ledger(f, target).value, 1)

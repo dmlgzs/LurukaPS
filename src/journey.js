@@ -323,8 +323,9 @@ export function journeyModel(tables) {
             ...new Set(targets.filter((row) => row.supported && row.tokens[0] === 13111).map((row) => row.tokens[1])),
         ].sort((a, b) => a - b),
         abyssPassedValue: (state, id) => journeyAbyssValue(tables, state, id),
-        abyssStarSignature: (state, now) => {
-            const facts = new Map()
+        abyssSignature: (state) =>
+            model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
+        abyssStarSignature: (state, now, facts = new Map()) => {
             return [1, 2, 3].map((mode) => journeyAbyssStars(tables, state, mode, now, facts)).join(',')
         },
     }
@@ -634,12 +635,11 @@ export function journeyUnlocked(model, state, task, now) {
 export function taskComplete(model, state, id, now) {
     return evaluation(model, state, now).isComplete(id)
 }
-export function observeJourney(tables, state, kinds, now) {
+export function observeJourney(tables, state, kinds, now, facts = new Map()) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
         previous = readDraftField(ledger, 'targets'),
-        changed = [],
-        facts = new Map()
+        changed = []
     const rows =
         kinds instanceof Set
             ? [...kinds].map((id) => model.byTarget.get(id)).filter(Boolean)
@@ -882,9 +882,7 @@ function sourceRevisions(state, model, now) {
         'Invalid journey source revision',
         ErrorCode.GameConfig,
     )
-    // These few referenced records can change during the battle-report path,
-    // where general journey observation is deferred. A later ordinary request
-    // must notice them even when its name does not match Entrust/Dungeon.
+    // Keep the same signatures for non-combat producers and reloaded saves.
     return {
         ...sources,
         petFormation: petTeamSelection(state).signature,
@@ -896,7 +894,7 @@ function sourceRevisions(state, model, now) {
         homeSaleIncome: homeSaleIncomeSignature(state),
         systems: [...model.systemFacts(state)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
         entrust: [...entrustFacts(model, state)].map(([id, stars]) => `${id}:${stars}`).join(','),
-        abyss: model.sourceAbyssIds.map((id) => `${id}:${model.abyssPassedValue(state, id)}`).join(','),
+        abyss: model.abyssSignature(state),
         abyssStars: model.abyssStarSignature(state, now),
         activeTasks: [...activeTaskFacts(model, state)].sort((a, b) => a - b).join(','),
         conditionTimes: [...model.timeFacts(now)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
@@ -1008,18 +1006,39 @@ export function notifyJourney(c, protocolName, favorChanged = false) {
     publishJourney(c, facts, changed)
 }
 
-export function notifyBattleJourney(c, { favorChanged, bossChanged, crisisChanged }) {
+export function notifyBattleJourney(
+    c,
+    { favorChanged, bossChanged, crisisChanged, materialChanged, entrustChanged, abyssChanged },
+) {
     // One combat settlement may advance several targets. Own the borrowed
     // ledger once and publish the combined delta after observing all of them.
     const kinds = []
     if (bossChanged) kinds.push(15049)
     if (favorChanged) kinds.push(12229)
     if (crisisChanged) kinds.push(12253)
-    const changed = observeRows(c.state, 'journey', 'targets', () => observeJourney(c.tables, c.state, kinds, c.now))
-    if (changed.length) publishJourney(c, undefined, changed)
-    if (!crisisChanged) return
+    if (materialChanged) kinds.push(15010)
+    if (entrustChanged) kinds.push(13044)
+    if (abyssChanged) kinds.push(13111, 13124)
+    const values = new Map()
+    const changed = observeRows(c.state, 'journey', 'targets', () =>
+        observeJourney(c.tables, c.state, kinds, c.now, values),
+    )
+    // A main commission can also open a task directly via its unlock rule.
+    // Do not claim to have observed unrelated domains in this combat draft.
+    const model = journeyModel(c.tables)
+    const facts = entrustChanged ? sourceFacts(model, c.state, c.now) : undefined
+    if (changed.length || entrustChanged) publishJourney(c, facts, changed)
+    if (!crisisChanged && !materialChanged && !entrustChanged && !abyssChanged) return
     const ledger = journeyLedger(c.state)
-    ledger.observedSources = { ...ledger.observedSources, crisisClears: crisisRevision(c.state) }
+    const observed = { ...ledger.observedSources }
+    if (crisisChanged) observed.crisisClears = crisisRevision(c.state)
+    if (materialChanged) observed.material = materialClearRevision(c.state)
+    if (entrustChanged) observed.entrust = [...facts.entrusts].map(([id, stars]) => `${id}:${stars}`).join(',')
+    if (abyssChanged) {
+        observed.abyss = model.abyssSignature(c.state)
+        observed.abyssStars = model.abyssStarSignature(c.state, c.now, values)
+    }
+    ledger.observedSources = observed
 }
 // A single observed target revision can also unlock a chain of 12096
 // successors. Include progress earned before each card first became visible.
