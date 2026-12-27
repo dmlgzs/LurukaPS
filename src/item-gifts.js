@@ -39,8 +39,9 @@ export function itemGiftRewards(tables, item, request, randomInt) {
         ensure(selected.length === 1, 'Duplicate gift choices', ErrorCode.GameConfig)
         const count = selected[0].itemnum * request.num
         ensure(Number.isSafeInteger(count) && count <= 0xffffffff, 'Gift quantity overflow', ErrorCode.InvalidArgument)
-        // Unique resources must keep individual reward instances.
-        if ([1, 5, 9, 14, 17, 25, 26, 30, 33, 37, 40].includes(type))
+        // createEggs allocates the entire selection once and grantRewards
+        // returns one GUID per egg. Other factories retain their unit limits.
+        if ([1, 5, 9, 17, 25, 26, 30, 33, 37, 40].includes(type))
             return Array.from({ length: request.num }, () => ({ ...selected[0] }))
         return [{ ...selected[0], itemnum: count }]
     }

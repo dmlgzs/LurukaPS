@@ -226,6 +226,34 @@ test('talent material batch opens multiple choices from the same box and persist
         c.store.close()
     }
 })
+test('6038 allocates a stack of selected eggs once and syncs every instance before the reply', () => {
+    const c = setup([{ itemid: 1600050, itemnum: 4 }])
+    try {
+        const batch = { itemid: 1600050, num: 3, args: ['14', '50001001'] }
+        assert.deepEqual(itemGiftRewards(tables, tables.find('common_item', batch.itemid), batch), [
+            { itemtype: 14, itemid: 50001001, itemnum: 3 },
+        ])
+        const frames = c.call('BatchUseItem', { items: [batch, { ...batch, num: 1, args: ['14', '50001002'] }] })
+        const result = reply(frames).rewards
+        assert.deepEqual(
+            result.map((r) => r.itemid),
+            [50001001, 50001001, 50001001, 50001002],
+        )
+        assert.equal(new Set(result.map((r) => r.guid)).size, 4)
+        const index = frames.findIndex((p) => p.id === 6518)
+        assert(index >= 0 && index < frames.findIndex((p) => p.id === 6038))
+        const synced = protocol.decode(protocol.byId.get(6518).rsp, frames[index].payload).egg_infos.eggs
+        const state = c.state()
+        for (const r of result) {
+            assert.equal(r.itemnum, 1)
+            for (const eggs of [synced, state.petEggs])
+                assert(eggs.some((e) => e.configid === r.itemid && String(e.guid) === r.guid))
+        }
+        assert(!state.player.sbag_infos.items.some((row) => row.itemid === batch.itemid && row.itemnum > 0))
+    } finally {
+        c.store.close()
+    }
+})
 test('single-use self-selection shares the batch executor and returns a real equipment identity', () => {
     const c = setup([{ itemid: 1520900, itemnum: 1 }])
     try {
