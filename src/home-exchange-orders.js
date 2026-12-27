@@ -228,6 +228,7 @@ function updateBoard(c, exchange) {
         old.start === window.start &&
         old.end === window.end &&
         old.initialized &&
+        (!old.deferred || (old.slots.length >= config.limit && !old.slots.some((s) => s.done))) &&
         (!required || old.slots.some((s) => !s.done && s.order_id === config.first))
     )
         return old
@@ -246,7 +247,7 @@ function updateBoard(c, exchange) {
         refreshes: refreshBudget(config, window, compatible ? old : null),
         slots,
     }
-    if (old?.deferred) {
+    if (old?.deferred && config.byId.get(old.deferred.order_id)?.orderLevel === old.deferred.level) {
         if (slots.length < config.limit) slots.push(old.deferred)
         else board.deferred = old.deferred
     }
@@ -321,6 +322,7 @@ export function refreshExchangeOrder(c, r) {
     )
     const excluded = new Set([
             exchangeOrderCatalogue(c.tables).first,
+            board.deferred?.order_id,
             ...board.slots.map((s) => s.order_id).filter(Boolean),
         ]),
         pool = orderCandidates(c.tables, c.state, slot.level, excluded)
@@ -406,6 +408,9 @@ export function submitExchangeOrder(c, r) {
     for (const key of keys.slice(0, Math.max(0, keys.length - 256))) delete receipts[key]
     recordHomeOrderCompletion(c.tables, c.state, row.orderLevel)
     recordActiveProgress(c.tables, c.state, 15003, 1, c.now)
+    // 6227 replaces the cached order list until the next business day.
+    // Restore the displaced offer on the first vacancy, without a new roll.
+    if (board.deferred) updateBoard(c, exchange)
     c.pushBefore('CSProtoSyncPlayerData', {
         basic_info: c.state.player.basic_info,
         attr_infos: c.state.player.attr_infos,

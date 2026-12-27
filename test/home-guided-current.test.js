@@ -101,6 +101,47 @@ test('6228 restores a spent four-order board once, keeps receipts and carries pe
     }
 })
 
+test('6227 immediately restores the displaced offer when a full board makes room for 402001', () => {
+    const f = fixture('board-displaced')
+    try {
+        const tasks = f.state().tasks
+        f.edit((s) => {
+            s.tasks = []
+        })
+        const original = f.board()
+        assert.equal(original.slots.length, 15)
+        const last = original.slots.at(-1)
+        f.call('CSRefrshOneOrder', { order_guid: last.guid })
+        const refreshed = f.board()
+        const held = refreshed.slots.at(-1)
+        assert.notEqual(held.order_id, last.order_id)
+        f.edit((s) => {
+            s.tasks = tasks
+        })
+        const tutorial = targetOrder(f)
+        assert.deepEqual(f.state().homeExchange.board.deferred, held)
+        const reply = f.submit(tutorial).find((p) => p.id === 6227)
+        const result = f.protocol.decode(f.protocol.byId.get(6227).rsp, reply.payload)
+        assert.deepEqual(
+            result.base.order_guid,
+            refreshed.slots.map(({ guid, order_id }) => ({ guid, order_id })),
+        )
+        assert.equal(result.base.refresh_times, refreshed.refreshes)
+        assert.equal(f.state().homeExchange.board.deferred, undefined)
+        const receipt = f.state().homeExchange.orderReceipts[tutorial.guid]
+        assert.equal(receipt.id, 1000001)
+        f.call('CSFinishOrder', { order_guid: tutorial.guid })
+        f.login()
+        assert.deepEqual(
+            f.state().homeExchange.board.slots.filter((s) => !s.done),
+            refreshed.slots,
+        )
+        assert.deepEqual(f.state().homeExchange.orderReceipts[tutorial.guid], receipt)
+    } finally {
+        f.close()
+    }
+})
+
 test('actual402001 node4 requires real successful sale AND exact order1000001 before current task callbacks can advance it', () => {
     const f = fixture('and')
     try {
