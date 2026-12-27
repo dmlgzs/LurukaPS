@@ -3,6 +3,7 @@ import { detachDisplayedPets } from './home-pet-show-state.js'
 import { cancelRemovedMutationPet } from './pet-mutation-state.js'
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
 import { lockedNpcDuels } from './kibo-duel-progress.js'
+import { detachBattlePets } from './pet-combat-retirement.js'
 
 // 10740 and the type-6 manager in 5008 feed separate client caches.
 // Only edit future formations. The active match has a separate snapshot
@@ -41,37 +42,6 @@ function detachDuelPets(c, ids) {
             groups: changes,
             locked_kibo_duel: lockedNpcDuels(c.tables, state),
         })
-}
-
-// A permanent removal ends the instance's recovery clock. Unequipping
-// must keep it paused for a later rebind. Copy only dictionaries with a hit.
-function detachBattlePets(state, ids) {
-    const combat = readDraftBranch(state, 'combat')
-    if (!combat) return
-    const withoutRemoved = (rows) => {
-        if (!rows) return
-        let next
-        for (const id of ids) {
-            if (!Object.hasOwn(rows, id)) continue
-            next ??= { ...rows }
-            delete next[id]
-        }
-        return next
-    }
-    for (const key of ['friendlyPets', 'entities', 'petSp', 'energyRemainders', 'energyNaturalRemainders']) {
-        const next = withoutRemoved(readDraftField(combat, key))
-        if (next) state.combat[key] = next
-    }
-    const cooldowns = readDraftField(combat, 'heroCooldowns')
-    if (!cooldowns) return
-    const actors = withoutRemoved(cooldowns.actors)
-    const pending = withoutRemoved(cooldowns.pending_charges)
-    if (actors || pending)
-        state.combat.heroCooldowns = {
-            ...cooldowns,
-            ...(actors && { actors }),
-            ...(pending && { pending_charges: pending }),
-        }
 }
 
 // Selection, spending and refunds remain specific to release, training or delivery.

@@ -259,6 +259,41 @@ test('wire-fallback trial templates preserve legitimately unlocked empty DNA slo
         })
 })
 
+test('retiring trial pet clears its battle state before the same template returns', (t) => {
+    const f = fixture('pet-retire-live')
+    t.after(() => f.store.close())
+    const open = () => f.call('TrialGroupChange', { open: true, trial_id: 3 })
+    open()
+    const pet = f.state().trialGroup.pets[0]
+    const id = pet.guid
+    f.call('SwitchPetAction', { uuid: id, type: 1 })
+    f.call('BattleInfoReduce', {
+        base_time: '1800000000001',
+        uint64_dic: [id],
+        battle_info: [{ hurt_info: { from_id: '0', tar_id: '1', hp_change: -1000000, dmg_inc_id: 1 } }],
+    })
+    assert.equal(f.state().combat.friendlyPets[id].alive_state, 1)
+    f.edit((s) => {
+        ;(s.petSkillRolls ??= {})[id] = { request_key: 'trial-old', rate: 0, success: true, fail_vec: [] }
+        ;(s.combat.petSp ??= {})[id] = 17
+    })
+    f.call('TrialGroupChange', { open: false, trial_id: 3 })
+    const after = f.state()
+    assert.equal(after.combat?.friendlyPets?.[id], undefined)
+    assert.equal(after.combat?.petSp?.[id], undefined)
+    assert.equal(after.combat?.petPresentation?.[id], undefined)
+    assert.equal(after.petSkillRolls?.[id], undefined)
+    f.call('TrialGroupChange', { open: true, trial_id: 2 })
+    const again = open()
+    assert.equal(f.state().trialGroup.pets[0].guid, id)
+    assert(
+        !again
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10009).rsp, p.payload).infos)
+            .some((info) => info.uuid === id && (info.alive_state === 1 || info.sp === 17)),
+    )
+})
+
 test('real FSM-source group3 emits correct Abi10006 stats/DNA/501+601 skills, closes/reopens without owned acquisitions', () => {
     const f = fixture('group3')
     try {

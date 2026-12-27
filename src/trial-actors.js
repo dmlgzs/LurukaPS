@@ -1,5 +1,6 @@
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from './medicine-state.js'
 import { effectiveFormationManager } from './formation-scope.js'
+import { detachBattlePets } from './pet-combat-retirement.js'
 export function retireTrialActors(state, actors) {
     const active = activeFormationManager(state),
         group = active?.groups.find((row) => row.id === active.cur_group)
@@ -11,7 +12,14 @@ export function retireTrialActors(state, actors) {
         'trial-retirement',
     )
     const ids = new Set(state.retiredTrialActors ?? [])
-    for (const actor of actors) ids.add(actor.guid)
+    const pets = new Set()
+    for (const actor of actors) {
+        ids.add(actor.guid)
+        // Trial templates can be issued again under the same GUID. Only
+        // discard the actual copy, never its source or a retained slot.
+        if (actor.config_id && (actor.type === 2 || actor.abyss)) pets.add(actor.guid)
+    }
+    detachBattlePets(state, pets)
     state.retiredTrialActors = [...ids].slice(-128)
 }
 // A report asks about the same sealed list for every row.
