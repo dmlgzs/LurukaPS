@@ -6,6 +6,7 @@ import { preparedSystemAccess } from './system-access.js'
 import { ensure } from './handlers/common.js'
 import { validateAbyssCheckpoint, restoreAbyssCheckpoint } from './abyss-resume.js'
 import { recordLastAbyssChallengeMode } from './abyss-last-mode.js'
+import { snapshotDungeonParty } from './dungeon-party-return.js'
 export function abyssLevelRecord(state, mode, id, rotationId = 0) {
     return mode === 3
         ? state.abyss?.rotation?.id === rotationId
@@ -94,8 +95,11 @@ export function createAbyssRun(c, request) {
         roster = abyssChallengeRoster(tables, s, level, request),
         saved = abyssModeRecord(s, request.mode, rotation),
         old = saved.levels[level.id],
-        checkpoint = validateAbyssCheckpoint(old?.resume, roster, level, rotation)
+        checkpoint = validateAbyssCheckpoint(old?.resume, roster, level, rotation),
+        party = snapshotDungeonParty(c)
+    // The entrance belongs to this visit only, never to a saved half-room.
     const run = {
+        ...(party ? { return_party: party } : {}),
         version: 1,
         mode: request.mode,
         level_id: level.id,

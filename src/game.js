@@ -1395,6 +1395,9 @@ export class Game {
         return true
     }
     appendScenePacketContext(session, state, target, value, meta, emit, now) {
+        // Abyss primes and clears hero map elements before cutting scenes.
+        // The command only changes the element cache on the previous proxy.
+        if (value.cmd === 47 && value.map_info?.map_ele && !value.map_info.players && !value.map_info.objs) return
         if (
             value.cmd !== WORLD_MAP_CMD_QUIT &&
             !meta?.worldPoseOnly &&

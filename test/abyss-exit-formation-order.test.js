@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { abyssFixture } from './abyss-fixture.js'
 import { worldSync } from '../src/handlers/world.js'
+import { combatState } from '../src/combat-state.js'
 
 function decoded(f, packets, name) {
     const p = f.p.byName.get(name)
@@ -19,7 +20,7 @@ function departureOrder(f, packets, destination, copies = []) {
         groups = decoded(f, packets, 'CSProtoSyncPlayerData').filter((p) =>
             p.value.group_mgrs?.some((m) => m.type === 7),
         ),
-        mode = decoded(f, packets, 'CSProtoOnlineModeChange').find((p) => p.value.mode === 1)
+        mode = decoded(f, packets, 'CSProtoSceneModeChange').find((p) => p.value.mode === 1)
     assert(
         cut && prime && groups.length && mode,
         'departure publishes clear, true scene entry, final manager and ordinary mode',
@@ -61,6 +62,47 @@ function helperSync(f, cmd, edit) {
     })
     return packets
 }
+
+test('11463 restores the world pet without inheriting FO31 health or losing SP on reset', (t) => {
+    const f = abyssFixture('abyss-exit-owned-pet')
+    t.after(() => f.store.close())
+    const pet = f.state().pets.at(-1)
+    const main = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail)
+    f.call('WearPet', { hero_guid: main.guid, pet_guid: pet.guid })
+    f.store.transact(f.session.id, 0, (s) => {
+        const b = combatState(s, f.time.now)
+        b.petSp = { [pet.guid]: 31 }
+        b.friendlyPets = {
+            [pet.guid]: {
+                version: 1,
+                uuid: pet.guid,
+                hp: 112,
+                max_hp: 1000,
+                alive_state: 0,
+                remaining: 0,
+                duration: 30,
+            },
+        }
+    })
+    const origin = f.state().world.map_id
+    f.call('AbyssChallenge', f.request())
+    const copy = f.state().abyssRun.pets[0]
+    assert.equal(copy.source_guid, pet.guid)
+    assert.notEqual(copy.guid, pet.guid)
+    assert(!f.state().combat.friendlyPets?.[pet.guid])
+    const out = f.call('AbyssChallengeQuit')
+    departureOrder(f, out, origin, [copy.guid])
+    const restored = decoded(f, out, 'CSProtoObjBattleInfoSync')
+        .flatMap((p) => p.value.infos)
+        .find((v) => v.uuid === pet.guid)
+    assert.deepEqual([restored?.hp, restored?.sp], [112, 31])
+    assert(!f.state().combat.friendlyPets[copy.guid])
+    f.call('AbyssChallenge', f.request())
+    f.call('AbyssChallengeReset', { mode: 1, abyss_level: 10001 })
+    assert.equal(f.state().combat.friendlyPets[pet.guid].hp, 112)
+    assert.equal(f.state().combat.petSp[pet.guid], 31)
+    assert(!f.state().abyssRun)
+})
 
 test('11463 publishes the real proxy barrier before emptygroup7, preserves original party/HP/control/rewards and ignores late retired actor packets', () => {
     const f = abyssFixture('abyss-exit-order')
@@ -123,7 +165,7 @@ test('11459 and real world-transfer callers preserve the barrier, early group re
             assert.equal(maps.length, 1)
             assert.equal(maps[0].value.cmd, cmd)
             assert.deepEqual(f.state().abyssRun, run)
-            assert(!decoded(f, packets, 'CSProtoOnlineModeChange').some((p) => p.value.mode === 1))
+            assert(!decoded(f, packets, 'CSProtoSceneModeChange').some((p) => p.value.mode === 1))
         }
         // Explicit helper compatibility vector: an already authoritative map
         // departure must not be emitted as a cmd47 delta. This is not a claim

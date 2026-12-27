@@ -11,6 +11,7 @@ import { abyssModeRecord } from './abyss-run.js'
 import { publishAbyssHeroMapElements } from './abyss-buffs.js'
 import { clearAbyssEnemyPresence } from './abyss-presence.js'
 import { recordLastAbyssChallengeMode } from './abyss-last-mode.js'
+import { restoreDungeonParty } from './dungeon-party-return.js'
 export function nextAbyssRoom(c) {
     const run = requireAbyssRun(c)
     if (run.phase === 'ready' && run.last_transition === 'next') return run
@@ -118,12 +119,13 @@ export function clearAbyssRuntime(c, { checkpoint = true } = {}) {
     delete s.abyssRun
     delete s.combat
     c.push('SCProtoAbyssDungeonMonsterBuffSync', { buff_ids: [] })
-    return { restoredManager: structuredClone(restored) }
+    return { restoredManager: structuredClone(restored), party: run.return_party }
 }
 export function publishAbyssExit(c, exit) {
     if (!exit) return false
     c.push('CSProtoSyncPlayerData', { group_mgrs: [exit.restoredManager] })
     pushSceneMode(c)
+    restoreDungeonParty(c, exit.party)
     syncBattle(c)
     return true
 }

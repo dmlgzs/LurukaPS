@@ -33,6 +33,7 @@ export function abyssFixture(name = 'abyss-challenge', file = ':memory:', resume
         store.transact(session.id, 0, (s) => {
             s.tasks = []
             s.taskRecords = tables.get('task').map((x) => ({ task_id: x.id, count: 1 }))
+            game.systemUnlocks.prepare(s)
             Object.assign(s.world, tables.position(tables.find('world_borthpos', 20005)))
             if (!s.player.heros_info.heros.some((x) => x.conf_id === 101010))
                 s.player.heros_info.heros.push(heroData(101010, session.id))

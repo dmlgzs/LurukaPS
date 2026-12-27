@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { abyssModeLevels, abyssRoute, abyssRotation } from './abyss-catalog.js'
 import { clearAbyssRuntime } from './abyss-flow.js'
+import { restoreDungeonParty } from './dungeon-party-return.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { noticeSourceFingerprint } from './source-diagnostics.js'
@@ -92,7 +93,9 @@ export function recoverRetiredAbyssRun(tables, state, now) {
         archive = ((state.compatibilityDiagnostics ??= {}).abyssSources ??= {})
     archive[key] ??= { reason, time: now, run: old, progress: structuredClone(record ?? null) }
     Object.assign(state.world, structuredClone(target))
-    clearAbyssRuntime({ state, tables, now, push: () => {} }, { checkpoint: false })
+    const login = { state, tables, now, push: () => {} }
+    const exit = clearAbyssRuntime(login, { checkpoint: false })
+    restoreDungeonParty(login, exit.party)
     noticeSourceFingerprint('saved-abyss-entry', key, reason)
     return true
 }
