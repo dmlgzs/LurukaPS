@@ -257,7 +257,7 @@ export function buyGrowupShop(c, catalog, request) {
     const saved = c.requestKey && ledger.replies[c.requestKey]
     if (saved !== undefined) {
         ensure(saved === request.good_id, 'Cultivation shop request identity changed', ErrorCode.InvalidArgument)
-        catalog.notifyGrowup(c, row, true)
+        catalog.notifyOne(c, row, true)
         return {}
     }
     ensure(
@@ -322,7 +322,7 @@ export function buyGrowupShop(c, catalog, request) {
         })
     if (growupShopBenefit(c.tables, good).some((command) => command.kind === 'train-experience'))
         c.pushBefore('CSProtoSyncGrowUpTrainOptionData', { data: g.train_options })
-    catalog.notifyGrowup(c, row, true)
+    catalog.notifyOne(c, row, true)
     return {}
 }
 export function publishGrowupShop(c, catalog, force = false, rows = catalog.rows) {

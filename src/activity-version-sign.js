@@ -127,7 +127,7 @@ export function claimAttendance(c, catalog, id, type) {
         key = createHash('sha256').update(c.requestKey).digest('hex')
     }
     if ((key && data.claims?.some((claim) => claim.key === key)) || data.reward_count === data.count) {
-        catalog.notify(c, true)
+        catalog.notifyOne(c, row)
         return { rewards: [] }
     }
     const from = data.reward_count + 1,
@@ -139,15 +139,10 @@ export function claimAttendance(c, catalog, id, type) {
     }
     data.reward_count = to
     data.claims.push({ from, to, time: c.now, key })
-    // Publish authoritative stock before the Rewards callback displays it.
-    if (daily) queueGrantedHeroes(c, granted)
-    else
-        c.pushBefore('CSProtoSyncPlayerData', {
-            sbag_infos: c.state.player.sbag_infos,
-            attr_infos: c.state.player.attr_infos,
-            heros_info: c.state.player.heros_info,
-        })
-    catalog.notify(c, true)
+    // Game publishes the changed inventory, vehicles and heroes before
+    // the Rewards callback. Don't send a second full roster and bag.
+    queueGrantedHeroes(c, granted)
+    catalog.notifyOne(c, row)
     const source = rewardSource(c.tables, daily ? 'activityDailySign' : 'activityVersionSign')
     return { rewards: granted, ...(source === undefined ? {} : { src: source }) }
 }

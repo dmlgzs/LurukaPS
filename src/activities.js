@@ -417,16 +417,18 @@ export class ActivityCatalog {
     due(state, now) {
         return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
     }
-    // An in-run action changes the selected event only. The client already
-    // knows its config from login. Keep calendar rollover on the full path.
-    notifyGrowup(c, row, forceExtras = false) {
+    // Use only for actions local to one event. The client already knows
+    // its config from login. Keep calendar rollover on the full path.
+    notifyOne(c, row, forceExtras = false) {
         if (this.due(c.state, c.now)) return this.notify(c, true)
         const activity = this.activityRow(c.state, row, c.now, this.rankFacts(c))
         // Do not let a prior full snapshot suppress a later return to that state.
         delete c.state.activitySyncSignature
         c.pushBefore('CSProtoActivitySync', { activitys: [activity] })
-        publishGrowupCredit(c, this, forceExtras, [row])
-        publishGrowupShop(c, this, forceExtras, [row])
+        if (row.type === 60) {
+            publishGrowupCredit(c, this, forceExtras, [row])
+            publishGrowupShop(c, this, forceExtras, [row])
+        }
     }
     notify(c, force = false) {
         this.syncGrowupHistory(c)

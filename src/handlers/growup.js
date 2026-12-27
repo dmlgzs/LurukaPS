@@ -28,7 +28,7 @@ export function registerGrowup(on, catalog) {
             starting_id: g.cur_starting_id,
             train_datas: g.assist_chars,
         })
-        catalog.notifyGrowup(c, row, result?.refreshRun)
+        catalog.notifyOne(c, row, result?.refreshRun)
         if (result?.dayChanged)
             c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
                 activity_id: row.id,
@@ -56,7 +56,7 @@ export function registerGrowup(on, catalog) {
             // No head-pat reward/refresh formula was found in the current tables.
             g.is_touch_head = 1
         }
-        catalog.notifyGrowup(c, row)
+        catalog.notifyOne(c, row)
         return {}
     })
     on('ActivityGrowUpEnterReq', (c, r) => {

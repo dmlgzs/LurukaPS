@@ -92,6 +92,28 @@ function fixture({ unlocked = true, prepareTables, now: initial = Date.UTC(2026,
     }
 }
 
+function checkAttendanceSync(f, packets, id, activityId, itemId) {
+    const before = packets.slice(
+        0,
+        packets.findIndex((p) => p.id === id),
+    )
+    const read = (message) =>
+        before
+            .filter((p) => p.id === message)
+            .map((p) => f.protocol.decode(f.protocol.byId.get(message).rsp, p.payload))
+    const activity = read(10400)
+    assert.equal(activity.length, 1)
+    assert.deepEqual(
+        activity[0].activitys.map((r) => r.id),
+        [activityId],
+    )
+    assert.deepEqual(activity[0].confs, [])
+    assert(!packets.some((p) => p.id === 10772 || p.id === 10434 || p.id === 10429))
+    const assets = read(5008).filter((p) => p.sbag_infos?.items.some((r) => r.itemid === itemId))
+    assert.equal(assets.length, 1)
+    assert(!assets[0].heros_info?.heros.length)
+}
+
 test('10403 advances on a new active day only and cannot consume another day with a prior claim', () => {
     const f = fixture()
     try {
@@ -101,6 +123,7 @@ test('10403 advances on a new active day only and cannot consume another day wit
         const first = f.dispatch(initial)
         assert.equal(first.data.src, 96)
         assert.equal(first.data.rewards[0].itemid, 501000)
+        checkAttendanceSync(f, first.packets, 10403, 2001, 501000)
         f.advance(-86400)
         assert.deepEqual(claim().data.rewards, [])
         assert.equal(sign().count, 1)
@@ -198,6 +221,7 @@ test('current10428 publishes nonnull VersionSign, grants real2D-table tickets, l
                 ),
         )
         assert.equal(result.data.src, undefined)
+        checkAttendanceSync(f, result.packets, 10428, 2002, 501001)
         const ack = result.packets.findIndex((packet) => packet.id === 10428)
         assert(result.packets.findIndex((packet) => packet.id === sync.id) < ack)
         assert(
@@ -205,7 +229,11 @@ test('current10428 publishes nonnull VersionSign, grants real2D-table tickets, l
         )
         assert.deepEqual(f.dispatch(request).data.rewards, [])
         f.advance(10) // Cross the table's04:00 business-day boundary on the same connection.
-        assert.deepEqual(f.dispatch(request).data.rewards, [])
+        const rollover = f.dispatch(request)
+        assert.deepEqual(rollover.data.rewards, [])
+        const full = f.protocol.decode(sync.rsp, rollover.packets.find((p) => p.id === sync.id).payload)
+        assert(full.confs.some((r) => r.activity_id === 2002))
+        assert(full.activitys.some((r) => r.id === 2001))
         assert.equal(f.sign().count, 2)
         assert.equal(f.sign().reward_count, 1)
         f.call('ActivityVersionSign', { u32: 2002 })
