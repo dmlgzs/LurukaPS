@@ -41,7 +41,7 @@ export function activityAbyssStarValue(tables, state, tokens) {
         stars = saved.star_num === undefined ? 0 : saved.star_num
     ensure(typeof passed === 'boolean', 'Invalid saved abyss activity passed flag', ErrorCode.GameConfig)
     ensure(uint(stars) && stars <= level.star, 'Invalid saved abyss activity stars', ErrorCode.GameConfig)
-    // CBT3 AbbysLevelPassStarCond06028cc5: HasLevelPassed && maxStar>=target.
-    // Populate0602a4f7 reads both properties from the sealed AbyssLevelInfo.
+    // 1.0.0 AbbysLevelPassStarCond.OnCheckCond (0602c3fb) reads
+    // HasLevelPassed and OnLevelMaxStar, independently of the pass reward.
     return Number(passed && stars >= target)
 }

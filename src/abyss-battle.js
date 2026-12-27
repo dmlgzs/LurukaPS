@@ -112,7 +112,16 @@ function saveAbyssProgress(c) {
         mode: run.mode,
         level_info: abyssLevelInfo(abyssTables(c.tables), run.mode, run.level_id, saved.levels[run.level_id]),
     })
-    return (passed && old.passed !== true) || stars > (old.star_num ?? 0)
+    const improved = (passed && old.passed !== true) || stars > (old.star_num ?? 0)
+    if (passed && improved && run.mode !== 3) {
+        c.activityCatalog?.notifyAbyssStars(
+            { ...c, pushBefore: c.push },
+            run.level_id,
+            old.passed ? (old.star_num ?? 0) : 0,
+            saved.levels[run.level_id].star_num,
+        )
+    }
+    return improved
 }
 export function syncAbyssBattleScene(c) {
     const run = c.state.abyssRun

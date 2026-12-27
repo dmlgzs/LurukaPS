@@ -60,6 +60,18 @@ export class ActivityCatalog {
             if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
             this.rewardsByGroup.get(row.groupId).push(row)
         }
+        // 13123 belongs to a specific level. No activity scans on ordinary
+        // combat reports, unrelated victories or replays below the best score.
+        this.abyssRewards = new Map()
+        for (const row of this.rows) {
+            for (const reward of this.rewardsByGroup.get(row.id) ?? []) {
+                for (const [kind, level, stars] of finishConditionLeaves(reward.finishCondition)) {
+                    if (kind !== 13123) continue
+                    if (!this.abyssRewards.has(level)) this.abyssRewards.set(level, [])
+                    this.abyssRewards.get(level).push({ row, stars, id: reward.id })
+                }
+            }
+        }
         this.levelEvents = this.rows.filter((row) =>
             this.rewardsByGroup.get(row.id)?.some((reward) => finishConditionHasKind(reward.finishCondition, 2004)),
         )
@@ -459,6 +471,22 @@ export class ActivityCatalog {
         if (row.type === 60) {
             publishGrowupCredit(c, this, forceExtras, [row])
             publishGrowupShop(c, this, forceExtras, [row])
+        }
+    }
+    notifyAbyssStars(c, level, previous, current) {
+        const rewards = this.abyssRewards.get(level)
+        if (!rewards) return
+        const sent = new Set()
+        for (const { row, stars, id } of rewards) {
+            if (previous >= stars || current < stars || sent.has(row.id) || this.guideIssues.has(row.id)) continue
+            if (
+                readDraftField(c.state, 'activities')?.[row.id]?.claims?.includes(id) ||
+                !this.active(row, c.state, c.now)
+            )
+                continue
+            if (this.due(c.state, c.now)) return this.notify(c, true)
+            this.notifyOne(c, row)
+            sent.add(row.id)
         }
     }
     notifyLevelChange(c) {
