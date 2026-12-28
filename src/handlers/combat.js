@@ -94,9 +94,11 @@ import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './wor
 import { playerDamageSourceMatcher } from '../damage-owner.js'
 import { advanceEntrustCombat, syncEntrust } from './entrust.js'
 import { expireSoloCampaign } from '../material-campaign-clock.js'
+import { finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
 import { soloFormationDefeated } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
-import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryWaveDefeat } from './story-campaign.js'
+import { soloStatsRecorder, isDungeonBoss } from '../solo-dungeon-stats.js'
+import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryCampaignDefeat } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js'
 import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
@@ -446,6 +448,7 @@ export function registerCombat(on) {
             c.state.entrust?.run?.map_id === c.state.world.map_id && c.state.entrust.run.status === 2
                 ? c.state.entrust.run
                 : null
+        const stats = soloStatsRecorder(c, entrustRun)
         const effectCursor = {}
         let entrustDamageChanged = false,
             fallenHeroes,
@@ -585,7 +588,16 @@ export function registerCombat(on) {
                 return
             }
             if (friendlyTarget && values.delta !== undefined) {
-                changed.set(id, changeFriendlyPetHealth(c, friendlyTarget, applyHp ? values.delta : 0, hurt))
+                changed.set(
+                    id,
+                    changeFriendlyPetHealth(
+                        c,
+                        friendlyTarget,
+                        applyHp ? values.delta : 0,
+                        hurt,
+                        stats && applyHp ? (delta) => stats.friendly(id, source, delta, sourceDefinition) : undefined,
+                    ),
+                )
                 return
             }
             const abyssPet = values.delta !== undefined && updateAbyssPetHealth(c, id, values.delta, hurt)
@@ -613,6 +625,8 @@ export function registerCombat(on) {
                 // a late ordinary heal must not bypass the downed contract.
                 if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
                     saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                if (applyHp && previousHp !== saved.hp)
+                    stats?.friendly(id, source, saved.hp - previousHp, sourceDefinition)
                 if (applyHp) observeNoDamageHeroLoss(id, previousHp, saved.hp)
                 const healingKind = applyHp && characterHealingSource(hurt, previousHp, saved.hp)
                 if (healingKind) {
@@ -628,7 +642,7 @@ export function registerCombat(on) {
                     recordHeroDefeat(c, { heroId: id, definition: sourceDefinition, hurt, previousHp, hp: saved.hp })
                 if (previousHp > 0 && saved.hp === 0) {
                     if (entrustRun && entrustRun.hero_deaths !== undefined) entrustRun.hero_deaths++
-                    if (!c.sharedBattle && applyHp && hurt && (entrustRun || c.state.storyCampaign?.wave_start_ms))
+                    if (!c.sharedBattle && applyHp && hurt && (entrustRun || c.state.storyCampaign))
                         (fallenHeroes ??= new Set()).add(id)
                 }
                 changed.set(id, { uuid: id, hp: saved.hp, sp: saved.sp, alive_state: saved.alive_state, reason: 0 })
@@ -702,14 +716,14 @@ export function registerCombat(on) {
                         if (pack && pack.ECampType !== 2) {
                             // 9590 separates BOSS (1) from Elite (2). Only the
                             // accepted HP loss belongs to the player's total.
-                            if (
-                                entrustRun &&
-                                pack.specialCreateType !== 1 &&
-                                c.tables.find('enemy', definition.config_id)?.enemyType === 1
-                            )
-                                entrustRun.boss_damage_total = String(
-                                    BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
-                                )
+                            if (entrustRun) {
+                                const boss = isDungeonBoss(c.tables, definition, pack)
+                                if (boss)
+                                    entrustRun.boss_damage_total = String(
+                                        BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
+                                    )
+                                stats?.damage(source, lost, boss)
+                            }
                             const overlimit = overlimitDamageElement(c, hurt)
                             if (overlimit !== null)
                                 overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)
@@ -1247,14 +1261,16 @@ export function registerCombat(on) {
         if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths)
         advanceAbyssCombat(c)
         advanceEntrustCombat(c, deadGroups, ownedDeaths)
+        // A destroyed objective takes priority over a simultaneous final wave.
+        if (deadGroups.size && c.state.storyCampaign && settleStoryCampaignDefeat(c, { deaths: deadGroups })) return
         settleStoryCampaignScene(c)
         // Damage confirmations must reach the client before the failure UI.
         // Keep the existing victory path for a terminal wave already settled.
         if (fallenHeroes && c.state.storyCampaign) {
-            settleStoryWaveDefeat(c, fallenHeroes)
+            settleStoryCampaignDefeat(c, { fallen: fallenHeroes })
         } else if (fallenHeroes && soloFormationDefeated(c, entrustRun, fallenHeroes)) {
             entrustRun.status = 4
-            entrustRun.end_time = c.now
+            finishCampaignBattle(c, entrustRun)
             syncEntrust({ ...c, pushBefore: c.push }, entrustRun)
             return
         }
@@ -1268,9 +1284,8 @@ export function registerCombat(on) {
         if (cult && cult.map_id === c.state.world.map_id && (cult.status === 4 || expireCultTrialRequest(c))) return {}
         const story = c.state.storyCampaign
         if (
-            story?.wave_deadline_ms &&
-            story.map_id === c.state.world.map_id &&
-            (story.status === 4 || expireStoryWaveRequest(c))
+            story?.map_id === c.state.world.map_id &&
+            (story.status === 4 || (story.wave_deadline_ms && expireStoryWaveRequest(c)))
         )
             return {}
         if (c.state.sharedTeamRun && c.state.entrust?.run?.map_id === c.state.world.map_id)
@@ -1278,7 +1293,7 @@ export function registerCombat(on) {
         const run = c.state.entrust?.run
         if (run && run.map_id === c.state.world.map_id) {
             if (run.status === 4) return {}
-            if (expireSoloCampaign(c.tables, c.state, c.receivedAtMs ?? c.arena_now_ms ?? c.now * 1000)) {
+            if (expireSoloCampaign(c.tables, c.state, campaignReceiptMillis(c))) {
                 syncEntrust(c, run)
                 return {}
             }

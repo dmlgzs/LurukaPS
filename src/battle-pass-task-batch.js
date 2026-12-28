@@ -6,6 +6,7 @@ import {
     battlePassTaskSnapshot,
     grantBattlePassTaskExp,
     publishBattlePassTasks,
+    seasonTasks,
 } from './battle-pass-tasks.js'
 import { rewardSource } from './reward-source.js'
 export function claimAllBattlePassTasks(c) {
@@ -16,7 +17,9 @@ export function claimAllBattlePassTasks(c) {
                 .filter((x) => x.state === 1)
                 .map((x) => x.task_id),
         )
-    const eligible = battlePassTaskModel(c.tables).rows.filter((row) => row.supported && ready.has(row.id))
+    const eligible = seasonTasks(battlePassTaskModel(c.tables), p.season).filter(
+        (row) => row.supported && ready.has(row.id),
+    )
     ensure(
         p.ledger.level < p.season.maxLevel || eligible.length === 0,
         'Battle pass maximum level reached',
@@ -35,7 +38,7 @@ export function claimAllBattlePassTasks(c) {
             ErrorCode.BattlePassConfInvalid,
         )
     }
-    publishBattlePassTasks(c, p)
+    publishBattlePassTasks(c, p, eligible.length ? undefined : data)
     return {
         rewards: amount ? [{ itemtype: 10, itemid: 50, itemnum: amount }] : [],
         ...(amount ? { src: rewardSource(c.tables, 'battlePassTask') } : {}),

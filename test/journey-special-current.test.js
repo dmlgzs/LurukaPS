@@ -35,6 +35,65 @@ function compatible(f, definition) {
     assert(chosen)
     return { hero, chosen }
 }
+test('11882 and 11883 update point masks without replacing stable task lists, retaining full refresh on changed progress', () => {
+    const f = fixture('points-mask-only')
+    try {
+        const choice = selectionDefinition(f.tables).choices[0]
+        trustedClaimedPoints(f, 300)
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const entry = decode(f.login().find((p) => p.id === 11880))
+        const check = (ack, mask) => {
+            const frames = f.packets(),
+                updates = frames.filter((p) => p.id === 11880)
+            assert.equal(updates.length, 1)
+            const delta = decode(updates[0])
+            assert.equal(delta.trace_id, entry.trace_id)
+            assert.deepEqual([delta.journey_group, delta.journey_task, delta.journey_target], [[], [], []])
+            assert.deepEqual([delta.point_val, delta.reward_index], [300, mask])
+            assert(frames.indexOf(updates[0]) < frames.findIndex((p) => p.id === ack))
+            return delta
+        }
+        const claim = () => f.call('JourneyReceivePointReward', {})
+        const choose = () => f.call('JourneyReceiveSpecialReward', { u32s: [choice.itemid, 9] })
+        const before = f.saved(),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === this.byId.get(11880).rsp) throw Error('point-mask-rollback')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(claim, /point-mask-rollback/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.saved(), before)
+        assert.equal(
+            claim().rewards.reduce((n, item) => n + item.itemnum, 0),
+            35,
+        )
+        assert.equal(check(11882, 31).special_item, undefined)
+        const [awarded] = choose().rewards
+        const selected = check(11883, 63)
+        assert.equal(selected.special_item.itemid, choice.itemid)
+        assert.equal(selected.special_item.guid, awarded.guid)
+        assert.deepEqual(claim().rewards, [])
+        assert(!f.packets().some((p) => p.id === 11880))
+        const after = decode(f.login().find((p) => p.id === 11880))
+        assert.equal(after.reward_index, 63)
+        assert.equal(after.special_item.guid, awarded.guid)
+        // A stale observation is not a valid baseline even for a repeated claim.
+        f.edit((state) => {
+            delete state.journey.sourceSignature
+        })
+        assert.deepEqual(claim().rewards, [])
+        const full = decode(f.packets().find((p) => p.id === 11880))
+        assert.equal(full.journey_task.length, entry.journey_task.length)
+        assert.equal(full.reward_index, 63)
+    } finally {
+        f.close()
+    }
+})
+
 test('strict current300 boundary, preserved physical box, unique profile and current rarity/base skill after real6046 equip', () => {
     const low = fixture('below-threshold')
     try {

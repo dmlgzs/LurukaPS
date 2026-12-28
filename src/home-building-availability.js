@@ -69,6 +69,21 @@ function index(rows, key, title) {
     }
     return result
 }
+// HomeSync reads the same group for many placed fields and stations.
+// Keep the index per source array so independent Tables never share rows.
+const groupIndexes = new WeakMap()
+function buildingGroups(tables) {
+    const rows = tables.get('home_building_group')
+    let groups = groupIndexes.get(rows)
+    if (!groups) {
+        groups = index(rows, 'groupId', 'group')
+        groupIndexes.set(rows, groups)
+    }
+    return groups
+}
+export function homeBuildingGroup(tables, groupId) {
+    return buildingGroups(tables).get(groupId)
+}
 function catalog(tables) {
     let result = catalogs.get(tables)
     if (result) return result
@@ -76,7 +91,7 @@ function catalog(tables) {
     result = {
         buildings,
         objects: index(tables.get('home_object'), 'id', 'object'),
-        groups: index(tables.get('home_building_group'), 'groupId', 'group'),
+        groups: buildingGroups(tables),
     }
     catalogs.set(tables, result)
     return result

@@ -3,15 +3,12 @@ import { findActor } from './roster-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
-import { drainRanchPending, ranchCatalog, writableRanch } from './ranch.js'
+import { drainRanchPending, harvestPaused, ranchCatalog, writableRanch } from './ranch.js'
 import { ranchItem, ranchStoreItems, ranchItemSlots } from './ranch-items.js'
 
 export function ranchStoredSlots(stores, tables) {
     return ranchStoreItems(tables, stores).reduce((count, item) => count + ranchItemSlots(item), 0)
 }
-// HomeStoreModule_Satiety.IsWorkPause checks both the canteen and workPause.
-// A zero wire balance by itself can still represent a positive fraction.
-const harvestPaused = (pet) => pet.work_pause || pet.canteen_id > 0
 // Both a single 6161 and an offline batch must stop at the first drop that
 // does not fit. Only the affected stack can change the number of used cells.
 function transferToStorage(tables, state, ranch, pet, drops) {

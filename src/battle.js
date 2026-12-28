@@ -28,6 +28,7 @@ import { friendlyPetBattleInfo, friendlyPetSp, rebaseFriendlyPetMax } from './fr
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
+import { heroFavorAttributes } from './hero-favor-attributes.js'
 // CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
 // ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
 export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
@@ -286,6 +287,9 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
     const factors = parsePairs(requireRow(tables, 'template_value', property.baseAttributeId).baseAttribute, false)
     const base = parsePairs(requireRow(tables, 'template_value', growth.baseAttribute).baseAttribute, false)
     const runes = runeBonuses(tables, hero)
+    if (config.favor === 1 && !hero.trail && !hero.trial && !hero.is_trial && hero.type !== 2)
+        for (const [id, value] of heroFavorAttributes(tables, hero.conf_id, hero.favorability_lv))
+            runes.attrs.set(id, (runes.attrs.get(id) ?? 0) + value)
     const attrs = heroBaseRows(base, factors, runes.attrs, readOnlyBase)
     const grade = heroGradeEffects(hero)
     const modules = [

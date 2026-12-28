@@ -12,7 +12,9 @@ test('battle pass batch grants only reached free layers on an unpaid account and
         const before = f.state().player.basic_info.gold,
             paidBefore = quantity(f.state(), 400002),
             packets = f.call('BattlePassGetAllLevelReward')
-        assert(f.reply(packets, 18004).rewards.length > 0)
+        const result = f.reply(packets, 18004)
+        assert(result.rewards.length > 0)
+        assert.equal(result.src, 132)
         const ledger = prepareBattlePass(f.tables, f.state(), 1800000000).ledger
         assert.deepEqual(ledger.free, [1, 2, 3])
         assert.deepEqual(ledger.paid, [])
@@ -24,8 +26,40 @@ test('battle pass batch grants only reached free layers on an unpaid account and
         f.store.close()
     }
 })
+test('18004 mixed layers pay both tracks without a single-track source or a duplicate payout', () => {
+    const f = achievementFixture('pass-batch-mixed')
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            const { ledger } = prepareBattlePass(f.tables, s, 1800000000)
+            ledger.level = 1
+            ledger.pay_state = 1
+        })
+        const claim = () => f.reply(f.call('BattlePassGetAllLevelReward'), 18004)
+        const result = claim()
+        assert(result.rewards.length >= 2)
+        assert.equal(result.src ?? 0, 0)
+        const { ledger } = prepareBattlePass(f.tables, f.state(), 1800000000)
+        assert.deepEqual(ledger.free, [1])
+        assert.deepEqual(ledger.paid, [1])
+        const retry = claim()
+        assert.deepEqual(retry.rewards, [])
+        assert.equal(retry.src ?? 0, 0)
+    } finally {
+        f.store.close()
+    }
+})
 test('paid battle pass batch leaves the marked soul tier unclaimed while granting ordinary paid levels and free level30', () => {
-    const f = achievementFixture('pass-batch-paid')
+    // This case exercises the legacy direct-choice box. The current useType 28
+    // stored gift is covered by battle-pass-stored-soul-current.test.js.
+    const f = achievementFixture('pass-batch-paid', ':memory:', {
+        prepareTables(tables) {
+            const find = tables.find.bind(tables)
+            tables.find = (name, id) => {
+                const row = find(name, id)
+                return name === 'common_item' && id === 1520900 && row ? { ...row, useType: 3 } : row
+            }
+        },
+    })
     try {
         f.store.transact(f.session.id, 0, (s) => {
             const { ledger } = prepareBattlePass(f.tables, s, 1800000000)

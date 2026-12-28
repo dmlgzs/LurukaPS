@@ -79,9 +79,15 @@ test('last-win revision refreshes after10705,stable callbacks do not resend,and9
     try {
         const model = journeyModel(f.tables),
             sync = f.protocol.byName.get('SCProtoJourneySync').id
-        f.win(10101)
-        const first = f.refreshObservers()
-        assert(first.some((p) => p.id === sync))
+        const last = f.readyLast(10101)
+        const first = f.kill(last)
+        assert.equal(first.filter((p) => p.id === sync).length, 1)
+        const packet = first.find((p) => p.id === sync)
+        const target = f.protocol
+            .decode(f.protocol.byId.get(sync).rsp, packet.payload)
+            .journey_target.find((row) => row.target_id === 1320203)
+        assert.equal(target.target_reward_status, 1)
+        assert.equal(f.state().achievements.entries[5050009].value, 1)
         assert(!f.refreshObservers().some((p) => p.id === sync))
         f.edit((s) => (s.journey.targets[5040118] = { value: 20, complete: false, claimed: false }))
         f.call('JourneyClientTrace', { journey_id: 0, is_trace: false })

@@ -58,6 +58,15 @@ test('current first login primes all three abyss mode lists before the first pag
             assert(levels.every((level) => !level.passed && level.star_num === 0 && !level.pass_level_reward_flag))
             assert.deepEqual(initial[field + '_star_reward_info'].reward_list, [])
         }
+        for (const level of initial.rotation_mode_info) {
+            const config = tables.find('abbys_level', level.cur_level)
+            assert.equal(level.inherited, true)
+            assert.deepEqual(
+                level.challenge_list.map((room) => room.dungeon_id),
+                config.dungeonId.split('|').map(Number),
+            )
+            assert(level.challenge_list.every((room) => !room.win && room.heros.length === 0 && !room.buff_id))
+        }
         assert.equal(initial.rotation_id, season.id)
         assert.equal(initial.rotation_mode_end_time, configTime(season.endTime))
         assert.equal(before.abyss, undefined, 'publishing the cache must not create progress or reward receipts')

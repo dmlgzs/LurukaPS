@@ -16,8 +16,7 @@ function parts(text, separator) {
     ensure(values[0] === 2500, 'Teaching scene victory rule is not supported', ErrorCode.InvalidLogic)
     return values
 }
-export function teachingSceneVictory(tables, scene) {
-    const base = parts(scene?.victoryCondition, '#')
+function sceneBinding(tables, scene) {
     const blueprint = tables.find('world_blueprint', scene.blueprintId)
     ensure(!scene.blueprintId || blueprint, 'Teaching blueprint configuration is missing', ErrorCode.GameConfig)
     const path = blueprint?.path
@@ -28,8 +27,43 @@ export function teachingSceneVictory(tables, scene) {
     )
     const bindings = contract.bindings.filter((b) => b.blueprintPath === path)
     ensure(bindings.length <= 1, 'Duplicate teaching blueprint contract', ErrorCode.GameConfig)
-    if (!bindings.length) return base
-    const binding = bindings[0]
+    return bindings[0]
+}
+
+// The blueprint creates the same tagged exit after either the intermediate
+// challenge or the final result. It is separate from the victory enemy group.
+const exits = new WeakMap()
+export function teachingSceneExit(tables, scene) {
+    const binding = sceneBinding(tables, scene)
+    if (!binding?.exitConditionParameter) return
+    const rows = tables.get('worldmap_' + scene.id)
+    const cached = exits.get(rows)
+    if (cached?.params === scene.stringParam && cached?.binding === binding) return cached.exit
+    const prefix = binding.exitConditionParameter + '#'
+    const conditions = String(scene.stringParam ?? '')
+        .split('|')
+        .filter((s) => s.startsWith(prefix))
+    if (!conditions.length) return
+    const [, spawner, , id, count] = parts(conditions[0].slice(prefix.length), ',')
+    const found = rows.filter(
+        (row) =>
+            row.spawnerId === spawner &&
+            (!id || row.id === id) &&
+            String(row.commonTag).split('|').includes(String(binding.exitTag)),
+    )
+    ensure(
+        conditions.length === 1 && count === 1 && found.length === 1,
+        'Teaching exit target is missing or ambiguous',
+        ErrorCode.GameConfig,
+    )
+    const exit = found[0]
+    exits.set(rows, { params: scene.stringParam, binding, exit })
+    return exit
+}
+export function teachingSceneVictory(tables, scene) {
+    const base = parts(scene?.victoryCondition, '#')
+    const binding = sceneBinding(tables, scene)
+    if (!binding) return base
     ensure(
         typeof binding.primaryConditionParameter === 'string' &&
             binding.primaryConditionParameter.length > 0 &&

@@ -5,11 +5,13 @@ import { configTime } from '../src/shops.js'
 import { SystemUnlocks } from '../src/system-unlocks.js'
 import { journeyModel, observeJourney } from '../src/journey.js'
 import { journeyAbyssStars } from '../src/journey-abyss-stars.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 function clearRoom(f, beforeHit) {
+    let packets = []
     for (let guard = 0; guard < 100; guard++) {
         let state = f.state()
-        if (state.abyssRun.phase === 'won') return
+        if (state.abyssRun.phase === 'won') return packets
         if (state.abyssRun.phase === 'intro') {
             f.call('AbyssBossIntroDone', { stage_id: state.abyssRun.intro.stage_id })
             continue
@@ -24,10 +26,12 @@ function clearRoom(f, beforeHit) {
             state = f.state()
             f.time.now++
             beforeHit?.()
-            f.call('BattleInfoReduce', {
+            packets = f.call('BattleInfoReduce', {
                 base_time: String(f.time.now * 1000),
                 uint64_dic: [state.abyssRun.challenges[state.abyssRun.part_index].control, enemy.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
+                battle_info: (enemy.hp_phases ?? [enemy.hp]).map((hp) => ({
+                    hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp },
+                })),
             })
             assert.equal(f.state().combat.entities[enemy.uuid].hp, 0)
         }
@@ -123,28 +127,24 @@ test('current rotating abyss victory credits mode stars once, rolls back failure
         assert.deepEqual(f.state().abyss, lastBefore.abyss)
         assert.deepEqual(f.state().combat, lastBefore.combat)
         assert.deepEqual(f.state().journey, lastBefore.journey)
-        clearRoom(f)
+        const packets = clearRoom(f)
         assert.equal(f.state().abyss.rotation.levels[level.id].star_num, 3)
         assert.equal(journeyAbyssStars(tables, f.state(), 3, time.now), 18)
-        // Battle packets defer general journey observation. The next ordinary
-        // request must notice star facts even without an Abyss request name.
-        const packets = f.call('GachaData'),
-            sync = protocol.byName.get('SCProtoJourneySync'),
+        const sync = protocol.byName.get('SCProtoJourneySync'),
             target = protocol
                 .decode(sync.rsp, packets.find((p) => p.id === sync.id).payload)
                 .journey_target.find((row) => row.target_id === 5040307)
         assert.equal(target.target_progress[0].condition_val, 1)
         assert.equal(target.target_reward_status, 1)
-        assert(packets.findIndex((p) => p.id === sync.id) < packets.findIndex((p) => p.id === 9700))
+        assert.equal(packets.filter((p) => p.id === sync.id).length, 1)
+        assert(packets.findIndex((p) => p.id === 11461) < packets.findIndex((p) => p.id === sync.id))
         assert(!f.call('GachaData').some((p) => p.id === sync.id), 'stable facts do not repeat the journey snapshot')
         const terminal = structuredClone(f.state())
         observeJourney(tables, terminal, [13124], configTime(next.startTime) + 60)
         assert.equal(terminal.journey.targets[5040307].complete, true, 'confirmed lifetime goal remains completed')
         assert.equal(journeyAbyssStars(tables, terminal, 3, configTime(next.startTime) + 60), 0)
         f.store.flushPending()
-        const saved = JSON.parse(
-            f.store.db.prepare('SELECT state FROM players WHERE account_id=?').get(f.session.id).state,
-        )
+        const saved = committedPlayer(f.store, f.session.id).persisted
         assert.equal(saved.journey.targets[5040307].value, 1)
         assert.equal(saved.journey.targets[5040307].complete, true)
     } finally {

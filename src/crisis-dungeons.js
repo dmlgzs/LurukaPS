@@ -1,4 +1,7 @@
 import { markAchievementSource } from './dirty-rows.js'
+import { chestsFor } from './stamina-chest-rules.js'
+import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { campaignElapsedMillis } from './solo-campaign-time.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -38,7 +41,7 @@ export function crisisDefinition(tables, id) {
     const entry = tables.find('dungeon_crisiscrusade', id),
         dungeon = entry && tables.find('dungeon', entry.dungeonId)
     ensure(entry && dungeon, 'Crisis dungeon definition is missing', ErrorCode.DungeonConfNotExist)
-    const boxes = tables.get('stamina_chest_drop').filter((row) => row.worldFilter === `4|${dungeon.id}`)
+    const boxes = chestsFor(tables, 4, dungeon.id)
     ensure(boxes.length > 0, 'Crisis chest definition is missing', ErrorCode.NoStaminaBoxDropConf)
     ensure(boxes.length === 1, 'Crisis chest definition is ambiguous', ErrorCode.GameConfig)
     const chest = boxes[0],
@@ -300,7 +303,7 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         achieved = previous?.achieved_mask ?? 0,
         count = (previous?.clear_count ?? 0) + 1,
         revision = old.revision + 1,
-        elapsed = run.clearance_time_ms ?? (run.end_time - run.battle_start_time) * 1000
+        elapsed = run.clearance_time_ms ?? campaignElapsedMillis(run)
     ensure(
         !previous || previous.dungeon_id === run.dungeon_id,
         'Crisis result history belongs to another dungeon',
@@ -372,16 +375,7 @@ export function crisisDungeonSnapshot(tables, state) {
                 'Malformed crisis snapshot record',
                 ErrorCode.GameConfig,
             )
-            return {
-                dungeon_id: row.dungeon_id,
-                status: 4,
-                // Current crisis goals are nested elapsed-time thresholds.
-                // Keep earned history on a later slower run; this is not a
-                // fabricated score or the live run's current star result.
-                star: row.achieved_mask,
-                score: 0,
-                clearance_time: row.clearance_time,
-            }
+            return soloDungeonHistory(row.dungeon_id, row.entry_id, config.chest.worldmapcityid, row)
         }),
     }
 }

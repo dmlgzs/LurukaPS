@@ -60,6 +60,18 @@ export class ActivityCatalog {
             if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
             this.rewardsByGroup.get(row.groupId).push(row)
         }
+        // 13123 belongs to a specific level. No activity scans on ordinary
+        // combat reports, unrelated victories or replays below the best score.
+        this.abyssRewards = new Map()
+        for (const row of this.rows) {
+            for (const reward of this.rewardsByGroup.get(row.id) ?? []) {
+                for (const [kind, level, stars] of finishConditionLeaves(reward.finishCondition)) {
+                    if (kind !== 13123) continue
+                    if (!this.abyssRewards.has(level)) this.abyssRewards.set(level, [])
+                    this.abyssRewards.get(level).push({ row, stars, id: reward.id })
+                }
+            }
+        }
         this.levelEvents = this.rows.filter((row) =>
             this.rewardsByGroup.get(row.id)?.some((reward) => finishConditionHasKind(reward.finishCondition, 2004)),
         )
@@ -461,6 +473,22 @@ export class ActivityCatalog {
             publishGrowupShop(c, this, forceExtras, [row])
         }
     }
+    notifyAbyssStars(c, level, previous, current) {
+        const rewards = this.abyssRewards.get(level)
+        if (!rewards) return
+        const sent = new Set()
+        for (const { row, stars, id } of rewards) {
+            if (previous >= stars || current < stars || sent.has(row.id) || this.guideIssues.has(row.id)) continue
+            if (
+                readDraftField(c.state, 'activities')?.[row.id]?.claims?.includes(id) ||
+                !this.active(row, c.state, c.now)
+            )
+                continue
+            if (this.due(c.state, c.now)) return this.notify(c, true)
+            this.notifyOne(c, row)
+            sent.add(row.id)
+        }
+    }
     notifyLevelChange(c) {
         if (this.due(c.state, c.now)) return this.notify(c, true)
         for (const row of this.levelEvents) {
@@ -534,7 +562,21 @@ export class ActivityCatalog {
                           resolveScoped: (tokens) => ndayRule(this.external, tokens) ?? this.resolveFinishLeaf(tokens),
                       }),
             }))
-        this.sevenDayModel = { targets, lastDay: Math.max(...days.values()) }
+        // Keep table order for 10772. A page award depends on its own
+        // group, while a 10771 day may cover more than one group.
+        const byDay = new Map(),
+            members = new Map(),
+            tops = []
+        for (const [index, target] of targets.entries()) {
+            if (!byDay.has(target.day)) byDay.set(target.day, [])
+            byDay.get(target.day).push(index)
+            if (target.isTop) tops.push(index)
+            else {
+                if (!members.has(target.group)) members.set(target.group, [])
+                members.get(target.group).push(target.id)
+            }
+        }
+        this.sevenDayModel = { targets, byDay, members, tops, lastDay: Math.max(...days.values()) }
         return this.sevenDayModel
     }
     nday(state, now, onChange) {
@@ -551,7 +593,7 @@ export class ActivityCatalog {
             nday_progress: { ...old?.nday_progress },
         }
         let changed = !old?.opened || !old.nday_progress || !old.nday_finished || !old.nday_claims || !old.nday_totals
-        const { targets, lastDay } = this.ndayModel(row)
+        const { targets, lastDay, members, tops } = this.ndayModel(row)
         const unlock_day = Math.min(lastDay, this.day(now) - this.day(entry.opened) + 1)
         const evaluate = currentFinishEvaluator(
             {
@@ -566,32 +608,39 @@ export class ActivityCatalog {
             },
             'event-reward',
         )
+        const finished = new Set(entry.nday_finished),
+            claimed = new Set(entry.nday_claims)
+        let total_count = 0
         const target_infos = targets.map((x) => {
             const unlocked = x.day <= unlock_day
-            const done = entry.nday_finished.includes(x.id)
-            const value = unlocked && !done && !x.isTop ? evaluate(x.program).rawValue : null
+            const value = unlocked && !x.isTop && !finished.has(x.id) ? evaluate(x.program).rawValue : null
             const previous = entry.nday_progress[x.id] ?? 0
             const progress = unlocked ? Math.max(previous, value ?? 0) : 0
             if (progress > previous) {
                 entry.nday_progress[x.id] = progress
                 changed = true
             }
-            if (value !== null && progress >= x.param) entry.nday_finished.push(x.id)
+            if (value !== null && progress >= x.param) {
+                finished.add(x.id)
+                entry.nday_finished.push(x.id)
+            }
+            const done = finished.has(x.id)
+            if (!x.isTop && done) total_count++
             return {
                 id: x.id,
                 progress,
-                state: entry.nday_claims.includes(x.id) ? 2 : entry.nday_finished.includes(x.id) ? 1 : 0,
+                state: claimed.has(x.id) ? 2 : done ? 1 : 0,
             }
         })
-        for (const x of targets.filter((x) => x.isTop)) {
-            const siblings = targets.filter((s) => s.group === x.group && !s.isTop)
-            const complete = siblings.length > 0 && siblings.every((s) => entry.nday_finished.includes(s.id))
-            if (complete && !entry.nday_finished.includes(x.id)) entry.nday_finished.push(x.id)
-            const wire = target_infos.find((t) => t.id === x.id)
+        for (const index of tops) {
+            const x = targets[index],
+                siblings = members.get(x.group)
+            const complete = siblings?.length && siblings.every((id) => finished.has(id))
+            if (complete && !finished.has(x.id)) entry.nday_finished.push(x.id)
+            const wire = target_infos[index]
             wire.progress = complete ? x.param : 0
-            wire.state = entry.nday_claims.includes(x.id) ? 2 : complete ? 1 : 0
+            wire.state = claimed.has(x.id) ? 2 : complete ? 1 : 0
         }
-        const total_count = targets.filter((x) => !x.isTop && entry.nday_finished.includes(x.id)).length
         const total_infos = this.tables
             .get('seven_day_target_reward')
             .map((x) => ({ id: x.id, state: entry.nday_totals.includes(x.id) ? 2 : total_count >= x.count ? 1 : 0 }))

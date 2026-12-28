@@ -87,7 +87,11 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
                     if (plan.applied) {
                         next = { ...next, ...plan.updates, fight_favorability_exp: used + plan.applied }
                         state.fightFavorDay = favorDay(tables, now)
-                        if (plan.level !== plan.beforeLevel) markHeroFavorLevelChange(state)
+                        if (
+                            plan.level !== plan.beforeLevel &&
+                            markHeroFavorLevelChange(tables, state, hero, plan.beforeLevel, plan.level)
+                        )
+                            actorIds.add(hero_id)
                         markAchievementSource(state, 'hero-favor')
                     }
                 }

@@ -31,7 +31,7 @@ import {
     forkCombatEnergyState,
 } from './combat-energy.js'
 import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
-import { heroView, petView, editedPetProfiles } from './roster-draft.js'
+import { heroView, petView, petByGuid, editedPetProfiles, hasPetDraft } from './roster-draft.js'
 import { homeTotemAttributes } from './home-totem.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
 import { materialCampaignClockSnapshot, soloTimeoutDue, expireSoloCampaign } from './material-campaign-clock.js'
@@ -93,7 +93,7 @@ import { pushPermanent } from './growup-permanent.js'
 import { publishGrowupCredit } from './growup-finance.js'
 import { publishGrowupShop } from './growup-shop.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
-import { battlePassPeriod, notifyBattlePassTasks } from './battle-pass-tasks.js'
+import { battlePassPeriod, notifyBattlePassTasks, notifyCombatBattlePass } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
 import { withPetAcquisitionRequest } from './pet-acquisition-context.js'
 import { settlePetHandbookReports, takePetHandbookReports } from './pet-handbook-report.js'
@@ -178,9 +178,10 @@ import { openPageSnapshot } from './open-page-progress.js'
 import { starHealingSnapshot } from './star-healing.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
-import { abyssDataSnapshot } from './abyss-data.js'
+import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
+import { prepareAbyssRotation, rotationCarry, applyRotationCarry } from './abyss-rotation-carry.js'
 import { abyssRotationView } from './abyss-global-view.js'
-import { abyssRotationWatch } from './abyss-rotation.js'
+import { activeAbyssRotation, abyssRotationWatch } from './abyss-rotation.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
 import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
@@ -284,7 +285,8 @@ import {
 } from './handlers/trial-groups.js'
 import { prepareTaskScenes } from './task-scenes.js'
 import { beginSceneTransition } from './scene-transition.js'
-import { worldSync, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
+import { worldSync, syncTransferredParty, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
+import { detachSceneParty, restoreDungeonParty } from './dungeon-party-return.js'
 import { worldMarkPayload } from './world-marks.js'
 import {
     TaskGraphs,
@@ -428,7 +430,14 @@ import { rebaseCanteenFoodValues } from './canteen-food-ledger.js'
 import { registerCooking } from './handlers/cooking.js'
 import { registerHome } from './handlers/home.js'
 import { registerHomeDorm } from './handlers/home-dorm.js'
-import { ensureHomeDormitories, syncDormResidents, activeDormVisit, dormTopics, dormDayDue } from './home-dorm.js'
+import {
+    ensureHomeDormitories,
+    syncDormResidents,
+    activeDormVisit,
+    dormTopics,
+    dormDayDue,
+    hasDormTopic,
+} from './home-dorm.js'
 import {
     ensureHome,
     ensureHomeCanteens,
@@ -450,6 +459,7 @@ import { registerStory } from './handlers/story.js'
 import { registerTasks } from './handlers/tasks.js'
 import { registerProgression } from './handlers/progression.js'
 import { publishMountSpeed, syncBattle, syncHeroGrowthBattle } from './battle.js'
+import { mountSpeedBand } from './mount-speed.js'
 import { findActor } from './roster-index.js'
 import { upgradeSkillState } from './skills.js'
 import { randomBytes, randomInt } from 'node:crypto'
@@ -821,15 +831,21 @@ function includeNewHeroActors(c, previousLength) {
     const heroes = heroView(c.state)
     if (heroes.length <= previousLength) return
     const vitals = readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'battle_infos')
+    let topicsChanged = false
     for (let i = previousLength; i < heroes.length; i++) {
         const hero = heroes[i]
-        if (hero.trail || hero.abyss || vitals.some((row) => row.hero_id === hero.guid)) continue
+        if (hero.trail || hero.trial || hero.is_trial || hero.abyss || hero.type === 2) continue
+        topicsChanged ||= hasDormTopic(c.tables, hero)
+        if (vitals.some((row) => row.hero_id === hero.guid)) continue
         const update = (c.heroGrowth ??= { owners: new Set() })
         update.owners.add(hero.guid)
         update.skipHeroProfile = false
         update.attributesChanged = true
         update.skillsOnly = false
     }
+    // 6215 clears the client dictionary. Publish one complete list after
+    // all permanent grants, even when gacha already created the actors.
+    if (topicsChanged) c.pushBefore('SCProtoHomeHeroStoryInfoNtf', dormTopics(c.tables, c.state, c.now))
 }
 // Writers replace these ledgers. A private whole-player draft (e.g. mail)
 // can also replace an unchanged ledger, so verify only on identity change.
@@ -1107,6 +1123,19 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
 // Only an in-process administrative caller can attach a mutation to a frame.
 // No network protocol, command string or decoded request can supply a handler.
 const administrativeEdits = new WeakMap()
+
+// Keep the no-transfer observer independent of combat clocks and rosters.
+// Only capture the outgoing party once, before the first real map change.
+function prepareTaskTransition(c, login = false) {
+    let party
+    const changed = prepareTaskScenes(c.tables, c.state, {
+        login,
+        beforeTransfer() {
+            if (!c.state.sharedTeamRun) party = detachSceneParty(c)
+        },
+    })
+    return changed && { party }
+}
 
 function complete(steps) {
     let step
@@ -1791,7 +1820,9 @@ export class Game {
                 yield
                 ensureAppearance(this.tables, state)
                 recoverRetiredAbyssRun(this.tables, state, now)
-                prepareTaskScenes(this.tables, state, { login: true })
+                prepareAbyssRotation(this.tables, state, now)
+                const taskContext = { tables: this.tables, state, now, arena_now_ms: arenaNowMs }
+                const taskMove = prepareTaskTransition(taskContext, true)
                 expireSoloCampaign(this.tables, state, arenaNowMs)
                 expireStoryWaves(state, arenaNowMs)
                 ensureEntrustSceneObjects(this.tables, state, now)
@@ -1825,6 +1856,8 @@ export class Game {
                     settleStoryCampaignScene({ state, tables: this.tables, id: session.id, now, push: () => {} })
                 expireTaskTrialGroup(this.tables, state)
                 restoreMixedTrialGroup(this.tables, state)
+                // Login publishes the full battle snapshot below. 9151 replays live cooldowns.
+                if (taskMove?.party) restoreDungeonParty(taskContext, taskMove.party, false)
                 repairSoulEssenceStars(state)
                 refundPendingCatchCards(state)
                 syncCurrencyMirrors(state.player)
@@ -2471,7 +2504,7 @@ export class Game {
                         if ((state.mountNoFoodProgress?.revision ?? 0) !== hungryRevision)
                             notifyConditionAchievements(context, 'mount-no-food')
                         if ((state.petRevision ?? 0) !== petRevision) {
-                            const pet = context.mountSpeedChanged ?? findActor(petView(state), state.world.mount)
+                            const pet = context.mountSpeedChanged ?? petByGuid(state, state.world.mount)
                             if (context.mountSpeedChanged) publishMountSpeed(context, pet)
                             if (pet)
                                 before.unshift(
@@ -2808,6 +2841,9 @@ export class Game {
                 const eliteBefore = readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures
                 const appearanceRevision = state.appearanceRevision ?? 0
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
+                // Combat producers replace the pass root only when recording
+                // progress. Leave unrelated damage reports off the task path.
+                const combatPassBefore = battleReport && readDraftField(state, 'battlePass')
                 const petViewBefore = battleReport ? null : hiddenTaskPetGuids(this.tables, state).join(',')
                 const acquisitionBefore =
                     this.syncOptimization &&
@@ -3075,7 +3111,7 @@ export class Game {
                 // Task triggers can satisfy GetTask (2008) on this very request.
                 // Observe once, after the automatic accept list is final.
                 if (notifySystems) {
-                    const favorChanged = takeHeroFavorLevelChange(state)
+                    const favorChanged = takeHeroFavorLevelChange(state, context)
                     if (favorChanged || journeyNamed(e.name)) notifyJourney(context, e.name, favorChanged)
                     else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
                 }
@@ -3083,11 +3119,11 @@ export class Game {
                     technologyPoints(this.tables, state)
                     state.homeRevision = (state.homeRevision || 0) + 1
                 }
-                if (!battleReport && check('task-scenes', (c) => prepareTaskScenes(c.tables, c.state))) {
+                const taskMove = !battleReport && check('task-scenes', prepareTaskTransition)
+                if (taskMove) {
                     markAchievementSource(state, 'pet-roster')
                     markAchievementSource(state, 'hero-roster')
-                    worldSync({ ...context, push: context.pushBefore })
-                    syncBattle({ ...context, push: context.pushBefore })
+                    syncTransferredParty({ ...context, push: context.pushBefore }, {}, taskMove.party)
                 }
                 if (!battleReport && check('trial-group', (c) => expireTaskTrialGroup(c.tables, c.state))) {
                     context.pushBefore('CSProtoTrialDatas', trialPayload(state))
@@ -3127,6 +3163,7 @@ export class Game {
                 const reportRewardsChanged = !battleReport && settlePetHandbookReports(this.tables, state)
                 if (!battleReport) preparePetHandbook(this.tables, state)
                 if (notifySystems) check('battle-pass', notifyBattlePassTasks, battlePassTime)
+                else if (battleReport && !pendingDirectory) notifyCombatBattlePass(context, combatPassBefore)
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.
@@ -3206,6 +3243,7 @@ export class Game {
                 const growth = context.petGrowth
                 const updatedPet = growth && findActor(roster, growth.guid)
                 const boxMove = context.petBoxMove
+                const fed = context.fedMount && petByGuid(state, context.fedMount.guid)
                 const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
                 // A handbook level may affect multiple actors, but only the
                 // trained pet's 6517 profile changes. Scope 10006 separately.
@@ -3223,8 +3261,8 @@ export class Game {
                     petIdsBefore().every((id, i) => roster[i].guid === id)
                 // Use the final sparse draft, including displaced workers and any
                 // automatic replacements. A changed battle source requires full sync.
-                const stationProfiles =
-                    stationRequests.has(e.name) &&
+                const workProfiles =
+                    (context.fedMount || stationRequests.has(e.name)) &&
                     (state.petRevision ?? 0) !== petRevision &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
@@ -3235,7 +3273,15 @@ export class Game {
                     state.world.mount === previousMount &&
                     heroView(state).length === heroCountBefore &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
-                    editedPetProfiles(state, onlyWorkChanged)
+                    (hasPetDraft(state)
+                        ? editedPetProfiles(state, onlyWorkChanged)
+                        : fed &&
+                            state.petRevision === petRevision + 1 &&
+                            (state.homeRevision || 0) === homeRevision &&
+                            petIdsBefore().length === roster.length &&
+                            petIdsBefore().every((id, i) => roster[i].guid === id)
+                          ? [fed]
+                          : undefined)
                 // A move or swap does not change combat stats or create pets.
                 // Use the final roster after observers, preserving its order.
                 const profileDelta = isolated
@@ -3244,7 +3290,7 @@ export class Game {
                         : [updatedPet]
                     : progressOnly
                       ? battlePets.pets
-                      : stationProfiles
+                      : workProfiles
                 const petSync = profileDelta
                     ? [
                           this.packet(
@@ -3306,7 +3352,7 @@ export class Game {
                     const actorIds = progressOnly ? battlePets.actorIds : context.battleLevelActors
                     if (actorIds.size)
                         syncBattle({ ...context, push: context.pushBefore }, { actorIds, refreshActorIds: actorIds })
-                } else if (petSync.length && !isolated && !stationProfiles)
+                } else if (petSync.length && !isolated && !workProfiles)
                     syncBattle({ ...context, push: context.pushBefore }, { unchangedBoxedPets: acquisition?.unchanged })
                 else if (context.heroGrowth) {
                     const update = { ...context, push: context.pushBefore }
@@ -3331,6 +3377,17 @@ export class Game {
                         group_mgrs: isHomeMap(this.tables, state) ? groups.map((m) => ({ ...m, src: 1 })) : groups,
                     })
                 }
+                // A meal can change the active mount's speed without any other
+                // combat attributes changing. A full refresh already includes it.
+                if (
+                    fed &&
+                    profileDelta &&
+                    state.world.status === 1 &&
+                    state.world.mount === fed.guid &&
+                    mountSpeedBand(this.tables, fed.config_id, context.fedMount.before) !==
+                        mountSpeedBand(this.tables, fed.config_id, fed.satiety_val)
+                )
+                    publishMountSpeed(context, fed)
                 // Full pet refreshes already include unmodified speeds. A
                 // plain leave, direct swap or scene cleanup may have no such refresh.
                 if (previousMount && previousMount !== '0' && previousMount !== state.world.mount && !petSync.length) {
@@ -3339,7 +3396,7 @@ export class Game {
                             ...context,
                             pushBefore: (name, value) => before.unshift(statePacket(name, value)),
                         },
-                        findActor(petView(state), previousMount),
+                        petByGuid(state, previousMount),
                         true,
                     )
                 }
@@ -3410,14 +3467,17 @@ export class Game {
                             technologyFirstOpenSync(this.tables, state, context.openedTechnologyId),
                         ),
                     )
-                else if ((state.homeRevision || 0) !== homeRevision)
-                    homeSync.push(
-                        this.packet('CSProtoHomeSync', {
-                            ...homePayload(this.tables, state),
-                            del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
-                            del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
-                        }),
-                    )
+                else if (context.dormEntry || (state.homeRevision || 0) !== homeRevision) {
+                    // Both a visit and a live style change need the final home
+                    // snapshot before 6215/6217. Build it once, including deletions.
+                    const packet = this.packet('CSProtoHomeSync', {
+                        ...homePayload(this.tables, state),
+                        del_builds: removedIds(homeBuildIdsBefore(), state.home.builds),
+                        del_wishlist: removedIds(homeWishIdsBefore(), state.home.wishlist, 'uid'),
+                    })
+                    if (context.dormEntry) before.unshift(packet)
+                    else homeSync.push(packet)
+                }
                 if (!battleReport && pruneItemShortcuts(state, now))
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
@@ -3987,24 +4047,24 @@ export class Game {
                 session.id === id &&
                 this.abyssTickOwners.get(id) === session &&
                 staminaTimerDue(this.tables, current, now, session, token)
-        // The rotation is a client cache transition, independent of a save
-        // mutation. Prepare both packets before any due maintenance commits.
-        let refresh, watch, shopClock, shopPacket
+        // Pre-encode both packets before committing a new rotation ledger.
+        let refresh, watch, shopClock, shopPacket, carry
         if (session?.entered && now >= session.shopRefreshAt && this.abyssTickOwners.get(id) === session) {
             shopClock = this.shops.catalog.refreshCalendar(now)
             if (shopClock.payload.data.length) shopPacket = this.packet('SCProtoShopRefreshTimeNtf', shopClock.payload)
         }
         if (session?.entered && now >= session.abyssRotationWatch?.next && this.abyssTickOwners.get(id) === session) {
             watch = abyssRotationWatch(this.tables, now)
-            const data = abyssDataSnapshot(this.tables, current, now)
+            carry = rotationCarry(this.tables, current.abyss, activeAbyssRotation(this.tables, now))
+            const data = abyssDataSnapshot(this.tables, current, now, undefined, carry)
             refresh = []
             // 11455 removes rotation teams. A clock extension alone must
             // preserve them. 11450 replaces the actual list of levels.
             if (watch.id !== session.abyssRotationWatch.id)
                 refresh.push(this.packet('SCProtoAbyssGlobalView', abyssRotationView(data)))
-            refresh.push(this.packet('SCProtoAbyssData', data))
+            refresh.push(this.packet('SCProtoAbyssData', abyssWireData(data)))
         }
-        if (!plan) {
+        if (!plan && !carry) {
             if (staminaReady) {
                 const packets = this.store.transact(
                     id,
@@ -4057,9 +4117,9 @@ export class Game {
             perennialReady,
             dnaReady,
             durable: planDurable,
-        } = plan
+        } = plan ?? {}
         // A shared maintenance transaction must own the resource attributes.
-        const durable = planDurable || staminaReady
+        const durable = planDurable || staminaReady || !!carry
         const result = this.store.transact(
             id,
             0,
@@ -4238,6 +4298,7 @@ export class Game {
                         attrs.push(state.player.attr_infos.attrs.find((r) => r.attr_id === 104))
                     if (attrs.length) packets.push(this.packet('CSProtoSyncPlayerData', { attr_infos: { attrs } }))
                 }
+                if (carry) applyRotationCarry(state, carry)
                 if (abyssDue)
                     expireAbyssTimeout(
                         {
@@ -4620,10 +4681,25 @@ export class Game {
             randomInt: this.rng,
             combatSessionId: session.token,
         })
-        const dungeonSnapshot = () =>
-            state.sharedTeamRun && state.entrust?.run?.map_id === state.world.map_id
+        const activeDungeonPackets = () => {
+            const run = state.entrust.run
+            const snapshot = state.sharedTeamRun
                 ? this.teamV2.runs.multiSnapshot({ id: session.id, state, now, combatSessionId: session.token })
-                : entrustMultiSnapshot(state.entrust.run, 1)
+                : entrustMultiSnapshot(run)
+            const packets = []
+            // Solo history was already published above. Lua replaces the
+            // whole entry by dungeon ID on each 9512, including on a retry.
+            if (state.sharedTeamRun) {
+                const team = { ...snapshot }
+                if (run.kind === 'material')
+                    team.star = state.materialDungeonRecords?.[run.entrust_id]?.material_star ?? 0
+                if (run.kind === 'weekly')
+                    team.star = state.weeklyDungeonRecords?.[run.entrust_id]?.star ?? run.star_mask ?? 0
+                packets.push(this.packet('CSProtoMultiCampaignInfoSync', { camp: [team] }))
+            }
+            packets.push(this.packet('CSProtoCurMultiCampaignInfoSync', currentEntrustMultiSnapshot(run, snapshot)))
+            return packets
+        }
         validateMedicineLedger(state)
         reconcileMedicine({ state, now, tables: this.tables })
         repairPetModelBindings(this.tables, state)
@@ -4738,7 +4814,7 @@ export class Game {
             // PageAbbysMain.OnPreOpen reads mode lists immediately after its
             // asynchronous11449 request. Prime the registered11450 consumer
             // after player entry, including reconnects, before the first page.
-            this.packet('SCProtoAbyssData', abyssDataSnapshot(this.tables, state, now)),
+            this.packet('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(this.tables, state, now))),
             ...(state.abyssRun?.map_id === state.world.map_id
                 ? [this.packet('SCProtoPausableClockSync', abyssClockSnapshot(state, now, { bootstrap: true }))]
                 : []),
@@ -4854,32 +4930,7 @@ export class Game {
                                         combatSessionId: session.token,
                                     }),
                                 ),
-                                this.packet('CSProtoMultiCampaignInfoSync', {
-                                    camp: [
-                                        {
-                                            ...dungeonSnapshot(),
-                                            ...(state.entrust.run.kind === 'material'
-                                                ? {
-                                                      star:
-                                                          state.materialDungeonRecords?.[state.entrust.run.entrust_id]
-                                                              ?.material_star ?? 0,
-                                                  }
-                                                : state.entrust.run.kind === 'weekly'
-                                                  ? {
-                                                        star:
-                                                            state.weeklyDungeonRecords?.[state.entrust.run.entrust_id]
-                                                                ?.star ??
-                                                            state.entrust.run.star_mask ??
-                                                            0,
-                                                    }
-                                                  : {}),
-                                        },
-                                    ],
-                                }),
-                                this.packet(
-                                    'CSProtoCurMultiCampaignInfoSync',
-                                    currentEntrustMultiSnapshot(state.entrust.run, dungeonSnapshot()),
-                                ),
+                                ...activeDungeonPackets(),
                             ]),
                       this.packet(
                           'SCProtoMultiCampaignPlayerDmgInfoSync',

@@ -3,6 +3,7 @@ import { parsePetGuid } from './pet-guid.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { farmWorkSlots } from './farm-work-context.js'
+import { homeBuildingGroup } from './home-building-availability.js'
 import { observeHomeEmptyWork } from './home-empty-work-progress.js'
 import { createHash } from 'node:crypto'
 import { editPet, hasPetDraft, petView } from './roster-draft.js'
@@ -141,8 +142,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             )
         } else if (build.build_type === 16) {
             const definition = tables.find('home_building', build.build_id),
-                group =
-                    definition && tables.get('home_building_group').find((row) => row.groupId === definition.groupId)
+                group = definition && homeBuildingGroup(tables, definition.groupId)
             if (group?.type !== 16) continue
             for (const [capacity, slot] of farmWorkSlots) {
                 const pet = owned.get(build.auto_info?.[slot])

@@ -191,12 +191,12 @@ export function advanceEcology(c, request) {
         'Ecology attempt timed out; refresh to restart',
         ErrorCode.WorldInvalidEcology,
     )
+    // EEPUnit.GetStartStepIndex resumes at index zero until the checkpoint.
+    // ExecuteProcessList reports that index plus one.
+    const resumeStep = template.jumpStep > 0 && event.step >= template.jumpStep ? template.jumpStep : 1
     ensure(
         step <= template.stepMax &&
-            (step === progress.last_step ||
-                step === progress.last_step + 1 ||
-                (template.jumpStep > 0 && progress.last_step >= template.jumpStep && step === template.jumpStep) ||
-                (template.jumpStep === 0 && step === 1)),
+            (step === progress.last_step || step === progress.last_step + 1 || step === resumeStep),
         'Ecology step is out of sequence',
         ErrorCode.WorldInvalidEcology,
     )
@@ -207,10 +207,10 @@ export function advanceEcology(c, request) {
         ensure(triggers < 0xffffffff, 'Ecology trigger count overflow', ErrorCode.WorldInvalidEcology)
         triggers++
     }
-    if (step === template.stepMax) {
-        next.terminal_reports = Math.min(2, next.terminal_reports + 1)
-        next.ready = next.terminal_reports === 2
-    }
+    // Moving back to the checkpoint abandons an unfinished terminal action.
+    // Only its next entry and completion together make the reward claimable.
+    next.terminal_reports = step === template.stepMax ? Math.min(2, next.terminal_reports + 1) : 0
+    next.ready = next.terminal_reports === 2
     saveEcology(c, event.id, { ...event, step, timestamp: next.started_at, triggertimes: triggers }, next)
     syncEcologyEvent(c, c.state.ecology.events[event.id])
     return {}

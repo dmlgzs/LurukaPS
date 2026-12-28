@@ -7,7 +7,44 @@ import { configuration } from '../src/config.js'
 import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
 import { Game } from '../src/game.js'
+import { registerPlayableSaves } from '../src/handlers/playable-saves.js'
 import { Store } from '../src/store.js'
+
+test('9408 groups existing archives once in request order, retaining missing groups and subrecord order', () => {
+    let query,
+        reads = 0
+    registerPlayableSaves((name, handler) => {
+        if (name === 'PlayableGetSaveData') query = handler
+    })
+    const playableSaves = {}
+    for (const id of [10077, 62026, 62035])
+        for (const sub_id of [2, 1]) {
+            playableSaves[id + ':' + sub_id] = Object.freeze({
+                get play_id() {
+                    reads++
+                    return id
+                },
+                sub_id,
+                save_data: 'Ag==',
+            })
+        }
+    const c = { state: { playableSaves: Object.freeze(playableSaves) } }
+    const { save_data } = query(c, { play_ids: [62035, 10039, 10077, 62035] })
+    assert.equal(reads, 6)
+    assert.deepEqual(
+        save_data.map((row) => [row.play_id, row.sub_id]),
+        [
+            [62035, 1],
+            [62035, 2],
+            [10039, 0],
+            [10077, 1],
+            [10077, 2],
+        ],
+    )
+    reads = 0
+    assert.deepEqual(query(c, {}), { save_data: [] })
+    assert.equal(reads, 0)
+})
 
 test('current archive wire correlation and missing-play records survive binary updates, read-only queries, codec failure and cold login', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'current-playable-archive-')),

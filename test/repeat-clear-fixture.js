@@ -6,6 +6,23 @@ import { Game } from '../src/game.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { repeatEventTables } from '../src/repeat-event.js'
 import { finishTask } from './helpers/valid-player-data.js'
+import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+
+export function qualifiedRepeatFixture(name, now) {
+    const f = repeatClearFixture(name, ':memory:', {
+        now,
+        storeOptions: { layoutVersion: 5 },
+        currentReportClock: true,
+    })
+    f.edit((s) => {
+        qualifyCurrentCombatWorld(f.tables, s)
+        fundCurrentCombatActors(f.tables, s)
+        s.player.basic_info.lv = 80
+        s.taskRecords.push({ task_id: 108016, count: 1, time: 1 })
+    })
+    f.login()
+    return f
+}
 
 export function repeatClearFixture(name, filename = ':memory:', options = {}) {
     const cfg = configuration(),

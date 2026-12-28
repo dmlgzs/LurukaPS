@@ -55,14 +55,14 @@ export function moveTaskScene(tables, state, point, remember = true) {
     if (remember && state.world.map_id !== point.cityId) {
         const w = state.world,
             history = (state.worldHistory ??= [])
-        history.push({ map_id: w.map_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
+        history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
         if (history.length > 8) history.shift()
     }
     Object.assign(state.world, tables.position(point))
 }
 // Server-side TeamChange has no network request in CBT3. Apply once per node
 // before the client starts its story queue. Legacy wrong-scene saves recover here.
-export function prepareTaskScenes(tables, state, { login = false } = {}) {
+export function prepareTaskScenes(tables, state, { login = false, beforeTransfer } = {}) {
     const graphs = catalog(tables)
     let receipts = readDraftField(state, 'taskSceneReceipts') ?? (state.taskSceneReceipts = {})
     function acknowledge(key) {
@@ -124,6 +124,7 @@ export function prepareTaskScenes(tables, state, { login = false } = {}) {
             }
             if (!point) continue
             if (state.world.map_id !== point.cityId) {
+                if (!changed) beforeTransfer?.()
                 moveTaskScene(tables, state, point, !login)
                 if (login)
                     state.pendingTaskScene = {

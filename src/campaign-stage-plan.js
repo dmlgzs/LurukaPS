@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { worldView } from './world-object-draft.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 
 // Key on the actual scene table, never on a player, instance or map ID alone.
 // Only the static rows and packed slot identities are shared between reports.
@@ -65,7 +66,7 @@ export function campaignStagePlan(tables, mapId) {
     plans.set(objects, { source: scene?.stringParam, size: objects.length, plan: Object.freeze(plan) })
     return plan
 }
-function slotsFor(tables, row) {
+export function campaignEnemySlots(tables, row) {
     const list = tables.find('world_enemy_group', row.expandId)?.enemyList
     const cached = enemySlots.get(row)
     if (cached && cached.list === list && cached.id === row.id) return cached.slots
@@ -83,11 +84,11 @@ export function campaignStageSatisfied(tables, state, rows) {
     return rows.every((row) => {
         const type = tables.find('world_spawner', row.spawnerId)?.objectType
         if (type === 50) {
-            const packs = slotsFor(tables, row)
+            const packs = campaignEnemySlots(tables, row)
             return (
                 packs.length > 0 &&
                 packs.every(({ pack, uuid }) => {
-                    const e = state.combat?.entities[uuid]
+                    const e = combatEntityView(state.combat, uuid)
                     return e?.hp === 0 && e.alive_state === 1 && !e.captured && e.pack_id === pack
                 })
             )

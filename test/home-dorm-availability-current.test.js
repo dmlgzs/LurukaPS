@@ -9,6 +9,38 @@ import { grantRewards } from '../src/rewards.js'
 import { dormPayload, dormTopics, homeMapId } from '../src/home-dorm.js'
 import * as dormModule from '../src/home-dorm.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { achievementFixture } from './achievement-fixture.js'
+
+test('current 104001 is eligible for its configured dorm background and daily topic', (t) => {
+    const f = achievementFixture('dorm-chiyo')
+    t.after(() => f.store.close())
+    const { tables, session, store } = f
+    store.transact(session.id, 0, (s) => {
+        grantRewards(tables, s, [{ itemtype: 1, itemid: 104001, itemnum: 1 }])
+        s.tasks = []
+        s.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+        s.home.builds.push({
+            guid: 922,
+            build_id: 50011,
+            build_type: 5,
+            status: 1,
+            locate: { block_id: 101, anchor: 7405623, direction: 0 },
+        })
+        s.home.inventory.push({ build_id: 50011, total_num: 1, used_num: 1, unlock: true })
+    })
+    f.call('EnterHome', { creator_id: session.id })
+    const hero = f.state().player.heros_info.heros.find((h) => h.conf_id === 104001)
+    const definition = tables.get('home_dorm_scene').find((r) => r.heroId === hero.conf_id)
+    assert.equal(definition.canEnterDorm, 1)
+    f.call('HomeDormCheckIn', { build_guid: 922, dorm_index: 1, hero_in: hero.guid, hero_out: '0' })
+    f.call('HomeDormEnter', { build_guid: 922, hero_id: hero.guid })
+    const state = structuredClone(f.state())
+    assert.equal(state.home.dormVisit.hero_id, hero.guid)
+    const background = dormPayload(tables, state).hero_back_ground.find((r) => r.hero_id === hero.guid)
+    assert.equal(background.sceneid, definition.sceneId)
+    const topic = dormTopics(tables, state, 1800000000).storys.find((s) => s.heor_id === hero.conf_id)
+    assert(definition.dailyStory.split('|').some((x) => Number(x.split('#')[0]) === topic.story_id))
+})
 
 test('current dorm publication and new-entry eligibility use permanent available heroes while raw legacy assets survive', () => {
     const cfg = configuration(),
@@ -19,6 +51,12 @@ test('current dorm publication and new-entry eligibility use permanent available
         account = 'dorm-current-availability'
     let session = {},
         seq = 1
+    // Model only the old missing row, in this private provider. Never use
+    // the retired case to hide a character present in the live catalogue.
+    tables.cache.set(
+        'hero',
+        tables.get('hero').filter((row) => row.id !== 104001),
+    )
     const game = new Game(protocol, store, tables, { clock: () => now, rng: () => 0 })
     let oldGuid, validGuid, mainGuid
     const row = store.login(account, (id, open) => {

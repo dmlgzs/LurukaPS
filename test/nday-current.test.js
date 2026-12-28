@@ -104,7 +104,19 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
         })
         assert.throws(() => claimDay(10102), { code: ErrorCode.ActivityRewardParamError })
         assert.throws(() => claimDay(2), { code: ErrorCode.ActivityEntryTimeLimit })
+        let reads = 0
+        const nday = game.activities.nday
+        game.activities.nday = function (...args) {
+            reads++
+            return nday.apply(this, args)
+        }
         const day = claimDay(1)
+        game.activities.nday = nday
+        assert.equal(reads, 1)
+        assert.deepEqual(
+            day.filter((p) => [10400, 10772, 10771].includes(p.id)).map((p) => p.id),
+            [10772, 10771],
+        )
         const daily = decode(day, 'SCProtoNDayInfoSync')
         assert.equal(daily.total_count, 6)
         assert.equal(daily.target_infos.filter((x) => x.state === 2).length, 7)

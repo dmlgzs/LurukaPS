@@ -1,4 +1,4 @@
-import { petView } from './roster-draft.js'
+import { petByGuid, petView } from './roster-draft.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import policy from '../configs/mount-no-food-policy.json' with { type: 'json' }
@@ -144,9 +144,9 @@ function rider(c, session, runtime) {
         proof.map_id !== world.map_id
     )
         return null
-    let index = runtime?.petIndex
-    if (petView(state)[index]?.guid !== world.mount) index = petView(state).findIndex((pet) => pet.guid === world.mount)
-    const pet = petView(state)[index]
+    const pets = petView(state)
+    const cached = pets[runtime?.petIndex]
+    const pet = cached?.guid === world.mount ? cached : petByGuid(state, world.mount)
     if (
         !pet ||
         pet.type !== 1 ||
@@ -164,7 +164,7 @@ function rider(c, session, runtime) {
     const identity = parsePetGuid(pet.guid)
     if (identity.guid !== pet.guid || identity.type !== 2 || identity.ownerId !== state.player.basic_info.id)
         return null
-    return { pet, index }
+    return { pet, index: pet === cached ? runtime.petIndex : pets.indexOf(pet) }
 }
 // Pre/post accepted ordinary requests and the existing tick own the draft.
 // Root replacements keep deferred shared drafts safe on a later codec error.

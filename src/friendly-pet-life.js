@@ -88,7 +88,7 @@ function running(c, source) {
     const hero = c.state.player.heros_info.battle_infos.find((row) => row.hero_id === source.hero.guid)
     return !c.state.world.pause?.operate && !!hero && hero.hp > 0 && hero.alive_state === 0
 }
-export function changeFriendlyPetHealth(c, target, delta, hurt) {
+export function changeFriendlyPetHealth(c, target, delta, hurt, onHealthChange) {
     ensure(Number.isSafeInteger(delta), 'Friendly pet HP change is invalid', ErrorCode.GameConfig)
     rebaseFriendlyPetMax(c.state, target.id, target.max_hp)
     const previous = friendlyPetLife(c.state, target.id),
@@ -129,6 +129,7 @@ export function changeFriendlyPetHealth(c, target, delta, hurt) {
         hurt,
         lifecycle: 'normal-formation',
     })
+    if (hp !== oldHp) onHealthChange?.(hp - oldHp)
     return friendlyPetBattleInfo(c.state, target.id)
 }
 export function friendlyPetLifeDue(state, now, key) {

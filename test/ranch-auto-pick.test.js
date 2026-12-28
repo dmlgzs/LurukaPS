@@ -32,8 +32,11 @@ test('6161 respects a real food pause while 6160 remains available and its recei
             )
         })
         f.assign()
+        const unassisted = f.productionPeriod()
         f.assign(f.pets[1], 0, 2)
-        f.elapse(f.productionPeriod())
+        assert(f.productionPeriod() < unassisted)
+        // The worker stops at 576 seconds. Allow the remaining unassisted time.
+        f.elapse(unassisted)
         f.game.tick(f.session.id, f.session)
         const before = structuredClone(f.state())
         const worker = before.pets.find((p) => p.guid === f.pets[1])

@@ -5,7 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { combatState } from './combat-state.js'
 import { enemyDefinition } from './enemy-state.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
-import { combatEntityStates } from './combat-enemy-lifecycle.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 
 // Current AbyssGraphComponent.OnGraphInitSuccess06031b2f sends empty9509
@@ -116,7 +116,6 @@ export function ensureAbyssScene(external, state, now) {
             active: record.active,
             now,
         })
-        const states = combatEntityStates(battle)
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString(),
                 base = enemyDefinition(tables, state, uid)
@@ -127,7 +126,7 @@ export function ensureAbyssScene(external, state, now) {
                 'Invalid abyss enemy HP scale',
                 ErrorCode.GameConfig,
             )
-            const entity = (battle.entities[uid] = states[uid] ?? {
+            const entity = (battle.entities[uid] = combatEntityView(battle, uid) ?? {
                 uuid: uid,
                 ...base,
                 max_hp,
@@ -148,7 +147,7 @@ export function ensureAbyssScene(external, state, now) {
             }
         })
         record.expand_data = {
-            battle_group: { monsters, world_indexes: visibleEnemySlots(monsters, combatEntityStates(battle)) },
+            battle_group: { monsters, world_indexes: visibleEnemySlots(monsters, battle.entities) },
         }
     }
     run.scene_objects = rows.map((x) => {

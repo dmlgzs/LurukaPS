@@ -19,6 +19,14 @@ function permanentParty(state) {
     return ids
 }
 
+// Snapshot against the old map before changing world.map_id. The destination
+// may build its own enemy runtime before the party is restored.
+export function detachSceneParty(c) {
+    const party = snapshotDungeonParty(c)
+    delete c.state.combat
+    return party
+}
+
 // Dungeon returns have two distinct vital snapshots. The first closes the dungeon, the
 // second primes the restored world formation. Do not bring the encounter
 // itself (enemies, projectiles, cast ownership) into the destination map.
@@ -54,7 +62,7 @@ export function snapshotDungeonParty(c, notify = false) {
     return { pets, cooldowns }
 }
 
-export function restoreDungeonParty(returning, saved) {
+export function restoreDungeonParty(returning, saved, notify = true) {
     if (!saved || returning.state.sharedTeamRun) return
     const restored = permanentParty(returning.state)
     const cooldowns = saved.cooldowns && dungeonReturnCooldowns(returning, restored, saved.cooldowns)
@@ -72,6 +80,6 @@ export function restoreDungeonParty(returning, saved) {
     }
     if (cooldowns) {
         battle.heroCooldowns = cooldowns
-        publishHeroCooldowns(returning)
+        if (notify) publishHeroCooldowns(returning)
     }
 }

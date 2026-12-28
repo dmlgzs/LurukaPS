@@ -1,4 +1,4 @@
-import { editPet, petView } from './roster-draft.js'
+import { editPet, petByGuid, petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { endMountActionLifecycle } from './mount-action-lifecycle.js'
 import { ErrorCode } from './error-codes.js'
@@ -26,7 +26,7 @@ export function isRidingPet(state, guid) {
 // mode. A glider can fill the flight wheel slot without supporting FLY.
 export function acceptsMountStatus(tables, state, status) {
     const guid = state.world.mount
-    const mount = findActor(petView(state), guid) ?? findActor(state.vehicles ?? [], guid)
+    const mount = petByGuid(state, guid) ?? findActor(state.vehicles ?? [], guid)
     return !!mount && mountMoveTypes(tables, mount).includes(status)
 }
 export function ownedMountSaddles(tables, state) {
@@ -36,6 +36,14 @@ export function ownedMountSaddles(tables, state) {
 }
 function permanentMountPet(pet) {
     return !pet.trail && !pet.trial && !pet.is_trial && !pet.abyss && pet.type !== 2
+}
+// The food page reads saved slots from SyncMountRouletteData, including
+// legacy workers. This does not admit the pet to ride or change its job.
+export function isWheelPet(tables, pet) {
+    const pos = pet.roulette_pos
+    return (
+        Number.isInteger(pos) && pos >= 1 && pos <= 8 && permanentMountPet(pet) && !!tables.find('mount', pet.config_id)
+    )
 }
 // The edit page resolves mount.unlock, not the pet's own configuration ID.
 // Check before transferring workers: a rejected selection must leave the job intact.
@@ -67,11 +75,8 @@ export function availablePetMount(tables, state, pet) {
 // membership (or falls back to another flyable wheel member). Never evict a
 // player's occupied slot or replace a still-valid choice when granting items.
 export function initializeFlightMount(tables, state, newlyUnlocked) {
-    const wheel = mountCandidates(tables, state)
-    const vehicles = (state.vehicles ?? []).filter((vehicle) => vehicle.roulette_pos > 0 && config(tables, vehicle))
-    const existing = [...wheel, ...vehicles].filter((mount) => mountCanFly(tables, mount))
-    if (existing.some((mount) => mount.guid === state.mountLastFlyRideId)) return false
-    let selected = existing[0]
+    let selected = flightCandidate(tables, state, wheelCandidates(tables, state))
+    if (selected && selected.guid === state.mountLastFlyRideId) return false
     if (!selected) {
         // Only the one-time login migration can select an old, off-wheel pet.
         const pet =
@@ -123,7 +128,7 @@ export function recordMountChoice(tables, state, mount) {
 }
 
 export function ownedMount(tables, state, id) {
-    const mount = petView(state).find((entry) => entry.guid === String(id))
+    const mount = petByGuid(state, String(id))
     if (!mount) return { mount: ownedVehicle(tables, state, id), vehicle: true }
     ensure(!mount.work_status, 'Stationed pet cannot be mounted')
     ensure(tables.find('mount', mount.config_id), 'Pet is not a mount', ErrorCode.PetIsNotMount)
@@ -165,16 +170,31 @@ export function mountCandidates(tables, state) {
         .filter((p) => p.roulette_pos > 0 && availablePetMount(tables, state, p))
         .sort((a, b) => a.roulette_pos - b.roulette_pos || a.config_id - b.config_id)
 }
-export function repairMountSelection(tables, state) {
-    const candidates = [
+function wheelCandidates(tables, state) {
+    return [
         ...mountCandidates(tables, state),
         ...(state.vehicles ?? [])
             .filter((vehicle) => vehicle.roulette_pos > 0 && tables.find('vehicle', vehicle.conf_id))
             .sort((a, b) => a.roulette_pos - b.roulette_pos),
     ]
-    const fly =
-        candidates.find((mount) => mount.guid === state.mountLastFlyRideId && mountCanFly(tables, mount)) ??
-        candidates.find((mount) => mountCanFly(tables, mount))
+}
+
+// GetNextFlyableMountID keeps a valid choice, then checks the previous
+// wheel in slot order before trying the other wheel. Area bans are local.
+function flightCandidate(tables, state, candidates) {
+    const last = state.mountLastFlyRideId
+    const previous = candidates.find((mount) => mount.guid === last)
+    if (previous && mountCanFly(tables, previous)) return previous
+    if (state.vehicles?.some((vehicle) => vehicle.guid === last)) {
+        const replacement = candidates.find((mount) => mount.conf_id && mountCanFly(tables, mount))
+        if (replacement) return replacement
+    }
+    return candidates.find((mount) => mountCanFly(tables, mount))
+}
+
+export function repairMountSelection(tables, state) {
+    const candidates = wheelCandidates(tables, state)
+    const fly = flightCandidate(tables, state, candidates)
     let changed = false
     if (state.mountLastFlyRideId !== (fly?.guid ?? '0')) {
         state.mountLastFlyRideId = fly?.guid ?? '0'

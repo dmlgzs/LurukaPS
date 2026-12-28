@@ -17,7 +17,7 @@ function targets(f) {
         .flatMap((row) => row.expand_data?.battle_group?.monsters ?? [])
     const objectIds = [...new Set(enemies.map((enemy) => enemy.obj_key.obj_id))]
     const expected = objectIds.reduce((sum, id) => {
-        const row = f.tables.find('worldmap_' + f.scene.id, id)
+        const row = f.tables.find('worldmap_' + f.state().world.map_id, id)
         const group = f.tables.find('world_enemy_group', row.expandId)
         return sum + String(group.enemyList).split('|').filter(Boolean).length
     }, 0)
@@ -63,7 +63,11 @@ function rejectsKillWithoutMutation(f, enemy) {
     assert.throws(() => f.call('StoryKill', { guid: [enemy.uid] }))
     assert.deepEqual(f.state(), before, 'rejected StoryKill must roll back all state')
 }
-function finish(f, taskId, enemy, pending) {
+function completeRoom(f, pending) {
+    const current = f.state().storyCampaign
+    const door = f.tables.get('worldmap_' + current.map_id).find((r) => r.commonTag === '11')
+    const active = (objects) => objects.find((obj) => obj.obj_id === door.id)?.active
+    assert.equal(active(current.scene_objects), false, 'door starts hidden')
     const allEnemies = targets(f)
     const ids = allEnemies.map((row) => row.uid)
     const kill = f.call('StoryKill', { guid: ids })
@@ -79,11 +83,74 @@ function finish(f, taskId, enemy, pending) {
         assert.equal(terminal.pack_id, s.combat.entities[id].pack_id)
         assert.equal(terminal.config_id, s.combat.entities[id].config_id)
     }
-    if (!pending) f.call('EndDungeonScene', { result: 3 })
-    s = f.state()
+    assert.equal(active(s.storyCampaign.scene_objects), true, 'door opens on room completion')
+    const updates = kill
+        .filter((p) => p.id === 9103)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload))
+    assert(updates.some((update) => update.cmd === 47 && active(update.map_info.objs)))
+    // The non-final blueprint branch creates tag 11 directly, without 9507.
+    if (!pending && current.map_id === current.scenes.at(-1)) f.call('EndDungeonScene', { result: 3 })
+    return ids
+}
+
+function continueRoom(f, taskId, map) {
+    const s = f.state()
+    assert.equal(s.storyCampaign.status, 2)
+    assert(!s.teachingRecords?.includes(taskId))
+    assert(s.storyCampaign.completed_scenes.includes(s.world.map_id))
+    f.call('EnterDungeonScene', { scene_id: map, point_id: 0 })
+    f.call('TrialGroupChange', { open: true, trial_id: f.tables.find('dungeon_scene', map).trialsId })
+    f.call('StartDungeonClientOk')
+    assert.equal(f.state().world.map_id, map)
+    f.advanceMs(10)
+    rejectsKillWithoutMutation(f, target(f))
+}
+function finish(f, taskId, enemy, pending) {
+    let ids = completeRoom(f, pending)
+    if (taskId === 201) {
+        continueRoom(f, taskId, 602)
+        f.dispatch(skill(f, f.trialActor(108003).guid, 10800322))
+        f.advanceMs(10)
+        f.dispatch(skill(f, f.trialActor(101003).guid, 10100322))
+        f.advanceMs(1999)
+        rejectsKillWithoutMutation(f, target(f))
+        f.advanceMs(1)
+        completeRoom(f, false)
+        continueRoom(f, taskId, 603)
+        const actor = f.trialActor(107001).guid
+        f.dispatch(skill(f, actor, 10700121))
+        f.advanceMs(10)
+        f.dispatch(skill(f, actor, 10700121))
+        ids = completeRoom(f, false)
+    } else if (taskId === 202) {
+        continueRoom(f, taskId, 612)
+        const mob = target(f).uid,
+            hero = f.trialActor(108002).guid
+        for (let i = 1; i <= 30; i++) {
+            f.dispatch(element(f, { cfg: 108002002, executor: mob, attacker: hero, receiver: mob, uid: 920000 + i }))
+            if (i === 29) rejectsKillWithoutMutation(f, target(f))
+        }
+        ids = completeRoom(f, false)
+    } else if (taskId === 203) {
+        continueRoom(f, taskId, 617)
+        const hero = f.trialActor(108001).guid,
+            mob = target(f).uid
+        let uid = 930000
+        for (const [cfg, executor] of [
+            [150, f.playerActorId()],
+            [199, mob],
+        ]) {
+            for (let i = 0; i < 2; i++)
+                f.dispatch(element(f, { cfg, executor, attacker: hero, receiver: mob, uid: uid++ }))
+            f.advanceMs(1000)
+        }
+        ids = completeRoom(f, false)
+    }
+    let s = f.state()
     assert.equal(s.storyCampaign.status, 3)
     assert.equal(s.teachingRecords.filter((id) => id === taskId).length, 1)
     const awarded = structuredClone(assets(s))
+    assert(ids.includes(enemy.uid), 'the same enemy UUID is reused across these teaching maps')
     f.call('StoryKill', { guid: [...ids, enemy.uid] })
     f.call('EndDungeonScene', { result: 3 })
     assert.deepEqual(assets(f.state()), awarded)
@@ -111,6 +178,34 @@ function finish(f, taskId, enemy, pending) {
     assert.deepEqual(f.state().pets, f.initialAssets.pets)
     return awarded
 }
+
+test('a saved single-room teaching visit finishes on its own route and the next entry gets the full course', (t) => {
+    const f = currentTeachingFsmFixture(201)
+    t.after(() => f.store.close())
+    // The stored route is the pre-migration admission, not the new config.
+    f.edit((s) => {
+        s.storyCampaign.scenes = [601]
+    })
+    f.reconnect()
+    assert.deepEqual(f.state().storyCampaign.scenes, [601])
+    const actor = f.trialActor(107001).guid
+    f.dispatch(skill(f, actor, 10700121))
+    f.advanceMs(10)
+    f.dispatch(skill(f, actor, 10700121))
+    f.advanceMs(2000)
+    completeRoom(f, false)
+    assert.equal(f.state().storyCampaign.status, 3)
+    assert.equal(f.state().teachingRecords.filter((id) => id === 201).length, 1)
+    f.call('CampaignQuit')
+    const frames = f.call('TeachStart', { id: 201 })
+    const info = frames.find((p) => p.id === 9505)
+    const route = f.protocol.decode(f.protocol.byId.get(9505).rsp, info.payload)
+    assert.deepEqual(
+        route.scene_datas.map((row) => row.scene_id),
+        [601, 602, 603],
+    )
+    assert.equal(f.state().teachingRecords.filter((id) => id === 201).length, 1)
+})
 
 test('current1001 actual SkillStart omits slot, deduplicates cast/index, waits, then StoryKill clears once across relogin', () => {
     assert.equal(currentTeachingProofCapability(1001).available, true, 'Main must install the current source IR')

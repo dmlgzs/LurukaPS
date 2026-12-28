@@ -24,7 +24,14 @@ export function claimAllBattlePassLevels(c) {
     ledger.free.sort((a, b) => a - b)
     ledger.paid.sort((a, b) => a - b)
     publishBattlePassRewards(c, ledger)
-    // Tables label separate free and paid sources. No confirmed mixed-batch
-    // source exists; log missing metadata and preserve delivery rather than guess.
-    return { rewards, ...(rewards.length ? { src: rewardSource(c.tables, 'battlePassAllLevels') } : {}) }
+    if (!rewards.length) return { rewards }
+    // LOCAL: reuse the single-claim source only for a homogeneous batch.
+    // TODO: confirm the mixed source. Keep logging and delivering until then.
+    const paid = selected[0].paid
+    const operation = selected.some((entry) => entry.paid !== paid)
+        ? 'battlePassAllLevels'
+        : paid
+          ? 'battlePassPaidLevel'
+          : 'battlePassFreeLevel'
+    return { rewards, src: rewardSource(c.tables, operation) }
 }

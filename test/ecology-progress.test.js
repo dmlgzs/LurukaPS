@@ -62,6 +62,36 @@ test('an event must be initialized, map-bound and linked to its real configured 
     }
 })
 
+test('9191 resumes from the start before jumpStep and requires a fresh terminal callback after a rewind', () => {
+    const f = fixture(),
+        id = 996003
+    try {
+        f.reset()
+        const template = tables.find('world_eep_template', f.state().ecology.events[id].template_id)
+        assert.deepEqual([template.jumpStep, template.stepMax], [3, 5])
+        f.step(id, 1)
+        f.step(id, 2)
+        const started = f.state().ecology.progress[id].started_at
+        f.setTime(f.now + 1)
+        f.reload()
+        const sync = f.step(id, 1).find((p) => p.id === 9190).data
+        assert.equal(sync.event_data[0].step, 1)
+        assert.equal(sync.event_data[0].triggertimes, 1)
+        assert.equal(f.state().ecology.progress[id].started_at, started)
+        for (let step = 2; step <= template.stepMax; step++) f.step(id, step)
+        f.reload()
+        unchanged(f, () => f.step(id, 1), ErrorCode.WorldInvalidEcology)
+        for (let step = template.jumpStep; step <= template.stepMax; step++) f.step(id, step)
+        const claim = () => f.call('WorldEcologyGetReward', { id }).find((p) => p.id === 9192).data.rewards
+        unchanged(f, claim, ErrorCode.WorldEcologyCannotReward)
+        f.step(id, template.stepMax)
+        assert.equal(claim().length, 1)
+        assert.deepEqual(claim(), [])
+    } finally {
+        f.close()
+    }
+})
+
 test('skipping stages or going past the reward checkpoint before completion does not invent progress', () => {
     const f = fixture()
     try {

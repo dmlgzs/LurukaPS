@@ -43,6 +43,50 @@ test('1018 freezes both wheel editors during combat and permits each independent
     }
 })
 
+test('6591 keeps flight on the last vehicle wheel by slot, then falls back to the Kibo wheel', () => {
+    const f = petModelFixture('mount-vehicle-flight-wheel')
+    try {
+        f.call('GMCommands', {
+            cmds: [
+                [25, 500024],
+                [5, 500297],
+                [41, 500928],
+                [41, 500929],
+                [41, 500953],
+            ].map(([type, id]) => modelCommand('give', [type, id, 1])),
+        })
+        const [glider, later, earlier] = f.state().vehicles
+        const chick = f.state().pets.find((pet) => pet.config_id === 500297)
+        for (const [vehicle, pos] of [
+            [glider, 5],
+            [later, 7],
+            [earlier, 2],
+        ]) {
+            f.call('SetVehicleRoulettePos', { guid: vehicle.guid, pos })
+        }
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
+        f.call('WorldMapPlayerStatus', { status: 1, arg: glider.guid, doRecord: true })
+        f.call('WorldMapPlayerStatus', { status: 0, arg: '0' })
+        assert.equal(f.state().mountLastFlyRideId, glider.guid)
+        for (const [pos, next] of [
+            [5, earlier],
+            [2, later],
+            [7, chick],
+        ]) {
+            const packets = f.call('RemoveVehicleRoulettePos', { u32: pos })
+            const sync = packets.find((p) => p.id === 6565)
+            assert(sync && packets.indexOf(sync) < packets.findIndex((p) => p.id === 6591))
+            const data = f.protocol.decode(f.protocol.byId.get(6565).rsp, sync.payload)
+            assert.equal(data.last_fly_ride_id, next.guid)
+            assert.equal(data.last_ride_id, glider.guid)
+            assert.equal(f.state().mountLastFlyRideId, next.guid)
+        }
+    } finally {
+        f.store.close()
+    }
+})
+
 test('6560 uses the shared saddle key and 6561 protects the actual rider before publishing only edited slots', () => {
     const f = petModelFixture('saddle-shared-wheel')
     try {

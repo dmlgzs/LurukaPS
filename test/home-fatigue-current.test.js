@@ -112,7 +112,7 @@ function fixture(name, kind, balance, workPolicy) {
     const state = () => store.load(session.id).state
     call('EnterGame', { open_id: name })
     call('EnterHome')
-    let worker, build
+    let worker, build, producer
     store.transact(session.id, 0, (s) => {
         // Trusted current qualification, not a full story/technology earning replay.
         s.player.basic_info.lv = 30
@@ -128,6 +128,11 @@ function fixture(name, kind, balance, workPolicy) {
         )[0]
         worker.talent_id = []
         worker.satiety_val = balance
+        if (kind === 'ranch') {
+            // Apply the permanent system 171 gate after the saved story checkpoint.
+            game.systemUnlocks.prepare(s)
+            producer = createPets(tables, s, 500001, 1, 1001, rng)[0]
+        }
         if (kind === 'collection') grantRewards(tables, s, [{ itemtype: 13, itemid: 130021, itemnum: 1 }])
         if (kind === 'production') {
             s.home.technology.levels[33020] = { level: 1, lastTime: 0 }
@@ -165,6 +170,10 @@ function fixture(name, kind, balance, workPolicy) {
             return session
         },
         worker,
+        assignRanch() {
+            call('RanchSetPetOption', { block_id: 201, slot: 1, pet_guid: producer.guid, work_type: 1 })
+            call('RanchSetPetOption', { block_id: 201, slot: 0, pet_guid: worker.guid, work_type: 2 })
+        },
         build,
         call,
         state,
@@ -194,8 +203,7 @@ for (const kind of ['collection', 'ranch', 'production'])
         for (const balance of [threshold - 1, threshold, threshold + 1]) {
             const f = fixture(`fatigue-${kind}-${balance}`, kind, balance)
             try {
-                if (kind === 'ranch')
-                    f.call('RanchSetPetOption', { block_id: 201, slot: 1, pet_guid: f.worker.guid, work_type: 1 })
+                if (kind === 'ranch') f.assignRanch()
                 else f.call('PetStationed', { build_guid: f.build.guid, build_type: 1, pet_guid: f.worker.guid })
                 if (kind === 'production')
                     f.call('ProductStart', { build_guid: f.build.guid, product_id: 180010, count: 1 })
@@ -293,8 +301,7 @@ for (const kind of ['collection', 'ranch', 'production'])
     test(kind + ' retimes only remaining progress and does not add prior output at equality', () => {
         const f = fixture('fatigue-retime-' + kind, kind, threshold - 1)
         try {
-            if (kind === 'ranch')
-                f.call('RanchSetPetOption', { block_id: 201, slot: 1, pet_guid: f.worker.guid, work_type: 1 })
+            if (kind === 'ranch') f.assignRanch()
             else f.call('PetStationed', { build_guid: f.build.guid, build_type: 1, pet_guid: f.worker.guid })
             if (kind === 'production') {
                 f.edit((s) => grantRewards(tables, s, parseRewards(tables.find('products', 180010).material)))

@@ -11,6 +11,48 @@ const currentDrops = (f) =>
         .map((id) => f.tables.find('home_drop', Number(id)))
 const firstPeriod = (f) => Math.min(...currentDrops(f).map((row) => row.dropTime))
 
+test('6162 times each producer with its ranch harvester and preserves partial progress on withdrawal', () => {
+    const f = ranchFixture('ranch-care-collector', { automation: true, layoutVersion: 5 })
+    try {
+        const worker = f.store.transact(f.session.id, 0, (s) => {
+            const pet = createPets(f.tables, s, 500023, 1)[0]
+            pet.satiety_val = 60
+            pet.talent_id = []
+            pet.labor_infos.find((r) => r.labor_id === 9).labor_grade = 30
+            return pet.guid
+        })
+        const ranch = () => f.state().home.ranches[201]
+        const clock = (index) => ranch().product_pets[index].drop_times[0]
+        f.assign()
+        assert.equal(clock(0).seconds, 720)
+        f.elapse(180)
+        const frames = f.assign(worker, 0, 2)
+        const sync = frames.find((p) => p.id === 6102)
+        assert(sync && frames.indexOf(sync) < frames.findIndex((p) => p.id === 6162))
+        const wire = f.protocol
+            .decode('SCHomeSync', sync.payload)
+            .home_builds.find(
+                (build) => build.build_type === 53 && build.ranch_pet_work_info.block_id === 201,
+            ).ranch_pet_work_info
+        assert.equal(wire.harvest_pet, worker)
+        assert.equal(clock(0).seconds, 648)
+        assert.equal(clock(0).time, f.now() + 486)
+        assert.equal(Number(wire.product_pets[0].drop_times[0].time), clock(0).time)
+        f.assign(f.pets[1], 2)
+        assert.equal(clock(1).seconds, 648)
+        assert.equal(clock(1).time, f.now() + 648)
+        f.assign('0', 0, 2)
+        assert.equal(clock(0).time, f.now() + 540)
+        assert.equal(clock(1).time, f.now() + 720)
+        f.assign(worker, 3)
+        for (const row of ranch().product_pets[2].drop_times)
+            assert.equal(row.seconds, f.tables.find('home_drop', row.drop_id).dropTime)
+        assert.deepEqual(ranch().drops, [])
+    } finally {
+        f.close()
+    }
+})
+
 test('6162 distinguishes missing home data from a missing harvest ability without disturbing an occupied slot', () => {
     const f = ranchFixture('ranch-profile-eligibility', { layoutVersion: 5 })
     try {

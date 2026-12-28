@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { dropRowsFor } from './world-objects.js'
 import policy from '../configs/activity-drop-currency-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -164,9 +165,10 @@ export function creditActivityCurrency(state, eventId, currencyId, count) {
 }
 
 export function rollActivityRewardDrop(tables, state, activityId, dropId, catalog, randomInt) {
-    const pool = catalog
-        .get('drop')
-        .filter((row) => row.dropId === dropId)
+    // Sort a private slice for registry checks, preserving the catalog's
+    // original draw order for all other callers.
+    const pool = dropRowsFor(catalog.get('drop'), dropId)
+        .slice()
         .sort((a, b) => a.id - b.id)
     const registered = registry.get(dropId)
     // A historical type-2 registry entry must not reinterpret a current

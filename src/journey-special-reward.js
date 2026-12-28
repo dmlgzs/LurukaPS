@@ -7,7 +7,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
-import { journeyModel, journeyLedger, journeyPoints, observeJourney, publishJourney } from './journey.js'
+import { journeyModel, journeyLedger, journeyPoints, observeJourney, publishJourneyPointClaim } from './journey.js'
 import { journeyPointRows, hasJourneyPointClaim, markJourneyPointClaim } from './journey-point-rewards.js'
 
 export function claimJourneySpecialReward(c, r) {
@@ -47,9 +47,10 @@ export function claimJourneySpecialReward(c, r) {
         'Journey soul essence instance was not created',
         ErrorCode.GameConfig,
     )
+    const previous = ledger.pointMask
     ledger.specialItem = { ...rewards[0] }
     markJourneyPointClaim(ledger, row)
     c.pushBefore('CSProtoSyncPlayerData', { soulessence_infos: c.state.player.soulessence_infos })
-    publishJourney(c)
+    publishJourneyPointClaim(c, previous, points)
     return { rewards, src: rewardSource(c.tables, 'journeySpecialReward') }
 }

@@ -4,6 +4,87 @@ import { qualifiedGrowupFixture } from './growup-shared-fixture.js'
 import { fixture } from './cult-archive-fixture.js'
 import { committedPlayer } from './helpers/committed-player.js'
 
+test('10405 cultivation cards merge stacks, retain soul ownership and roll back failed delivery', () => {
+    const f = qualifiedGrowupFixture('cult-10405-cards')
+    try {
+        const { tables, store, protocol, session } = f
+        // Supply cumulative facts only. The claim, grants and receipts run
+        // through the current activity protocol, including both soul tiers.
+        store.transact(session.id, 0, (s) => {
+            const g = s.activities[60002].growup
+            Object.assign(g.cond_accum_data, { train_count: [{ key: 1, value: 25 }], rest_count: 20 })
+            g.end_data.complete_end = tables
+                .get('game_events_cul_end')
+                .filter((r) => r.systemId === 60002)
+                .map((r) => ({ id: r.endingId, top_rating: '1', attrs: [], chrs: [], trails: [] }))
+        })
+        const call = (...reward_id_list) => f.call('ActivityReward', { activity_id: 60002, reward_id_list })
+        const read = (packets, id) =>
+            protocol.decode(protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
+        const amount = (id) =>
+            f
+                .state()
+                .player.sbag_infos.items.filter((item) => item.itemid === id)
+                .reduce((sum, x) => sum + x.itemnum, 0)
+        const before = [amount(501000), amount(400002)]
+        const batch = call(600020101, 600020103)
+        const reply = read(batch, 10405)
+        assert.equal(reply.src, 111)
+        assert.deepEqual(
+            reply.rewards.map((r) => [r.itemid, r.itemnum, r.sort_arg1, r.sort_arg2]),
+            [
+                [501000, 2, 4, 501],
+                [400002, 4, 2, 400],
+            ],
+        )
+        for (const r of reply.rewards) {
+            assert.equal(r.display_items.length, 1)
+            assert.deepEqual(r.display_items[0], { ...r, display_items: [] })
+        }
+        assert.deepEqual([amount(501000) - before[0], amount(400002) - before[1]], [2, 4])
+        assert.deepEqual(
+            read(batch, 10400).activitys.map((a) => a.id),
+            [60002],
+        )
+        assert(!batch.some((p) => p.id === 10772))
+        assert.deepEqual(read(call(600020103, 600020101), 10405).rewards, [])
+        const original = structuredClone(f.state()),
+            encode = protocol.encode
+        try {
+            protocol.encode = function (type, ...args) {
+                if (type === protocol.byId.get(10405).rsp) throw Error('cult-claim-encode')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => call(600020301), /cult-claim-encode/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), original)
+        for (const [rewardId, first] of [
+            [600020301, true],
+            [600020304, false],
+        ]) {
+            const frames = call(rewardId)
+            const [soul] = read(frames, 10405).rewards
+            assert.equal(soul.itemid, 10252)
+            assert.equal(soul.first_get, first)
+            assert.equal(soul.sort_arg1, 3)
+            assert.equal(soul.sort_arg2, 0)
+            assert.equal(soul.guid, undefined)
+            assert.deepEqual(soul.display_items, [{ ...soul, display_items: [] }])
+            assert(
+                frames.findIndex((p) => p.id === 5008) >= 0 &&
+                    frames.findIndex((p) => p.id === 5008) < frames.findIndex((p) => p.id === 10405),
+            )
+        }
+        const owned = f.state().player.soulessence_infos.soulessences.filter((s) => s.id === 10252)
+        assert.equal(owned.length, 2)
+        assert.equal(new Set(owned.map((x) => x.guid)).size, 2)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('10400 keeps a reached score but displays the latest unfinished score across reset and save', () => {
     const f = fixture('cultivation-reward-score-current')
     try {

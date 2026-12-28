@@ -5,6 +5,8 @@ import path from 'node:path'
 import os from 'node:os'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { createPets } from '../src/pets.js'
+import { indexRoster } from '../src/roster-index.js'
+import { editPet, managePets, petByGuid } from '../src/roster-draft.js'
 import { grantRewards } from '../src/rewards.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import { currentPetSatietyBalance } from '../src/production-work.js'
@@ -13,6 +15,33 @@ import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 import { savedRow } from './helpers/committed-player.js'
 import policy from '../configs/production-work-policy.json' with { type: 'json' }
+
+test('mounted lookup reads the edited balance, validates gapped ordinals and skips unrelated pets', () => {
+    let reads = 0
+    const pets = Object.freeze(
+        Array.from({ length: 313 }, (_, i) =>
+            Object.freeze({
+                get guid() {
+                    reads++
+                    return String(i + 1)
+                },
+                satiety_val: 31,
+            }),
+        ),
+    )
+    const rows = new Map(pets.map((value, i) => [value.guid, { value, ordinal: i === 311 ? 313 : i }]))
+    indexRoster({ value: pets, rows })
+    const state = { pets }
+    managePets(state, structuredClone)
+    reads = 0
+    assert.equal(petByGuid(state, '313').satiety_val, 31)
+    editPet(state, '313').satiety_val = 30
+    assert.equal(petByGuid(state, '313').satiety_val, 30)
+    assert.equal(pets[312].satiety_val, 31)
+    assert(reads < 10)
+    assert.equal(petByGuid(state, '312'), pets[311])
+    assert.equal(petByGuid(state, '314'), undefined)
+})
 
 test('9120 mounted satiety applies learned 5015 before threshold feeding, preserving the exact remainder', () => {
     const f = productionWorkGameFixture('mount-saving-technology', { productionWorkPolicy: policy })

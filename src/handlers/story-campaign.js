@@ -20,9 +20,9 @@ import { storyCampaignStagePlan } from '../table-wave-campaign.js'
 import { ensure } from './common.js'
 import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
-import { teachingSceneVictory } from '../teaching-scene-victory.js'
+import { teachingSceneVictory, teachingSceneExit } from '../teaching-scene-victory.js'
 import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
-import { leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
+import { detachSceneParty, leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
 import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
@@ -32,6 +32,7 @@ import { worldSync, WORLD_MAP_CMD_ENTER, publishDungeonMapQuit } from './world.j
 import { TaskGraphs, nodeConditions, acceptTask, taskSnapshot, reconcileClearedDungeonBefore } from '../tasks.js'
 import {
     storyCampaignConfig,
+    switchStoryScene,
     storyCampaignSnapshot,
     ensureStoryCampaignScene,
     storySceneDefeated,
@@ -43,7 +44,7 @@ import { playableSnapshot } from './playable-lifecycle.js'
 import { skipTaskDungeon } from '../task-dungeon-skip.js'
 import { finishStoryClock } from '../world-campaign-clock.js'
 import { startStoryWaves, expireStoryWaves, storyWaveLimit } from '../story-wave-timeout.js'
-import { soloFormationDefeated } from '../current-dungeon-failure.js'
+import { soloFormationDefeated, storyProtectionDefeated } from '../current-dungeon-failure.js'
 
 export function syncStoryCampaignEnemies(c) {
     const run = c.state.storyCampaign
@@ -79,25 +80,25 @@ export function enterStoryCampaignScene(c, r) {
         ErrorCode.EntrustMapInvalid,
     )
     ensure(!r.creator_id || r.creator_id === c.id, 'Dungeon creator mismatch')
+    let party
     if (requestedScene !== run.map_id) {
         ensure(
             run.completed_scenes.includes(run.map_id) &&
                 run.scenes.indexOf(requestedScene) === run.scenes.indexOf(run.map_id) + 1,
             'Previous story dungeon scene is not complete',
         )
-        run.map_id = requestedScene
-        run.stage_index = 0
         const config = storyCampaignConfig(c.tables, run.group_id, run.difficulty)
-        Object.assign(
-            c.state.world,
-            c.tables.position(config.scenes.find(({ scene }) => scene.id === requestedScene).point),
-        )
-        delete c.state.combat
+        const position = c.tables.position(config.scenes.find(({ scene }) => scene.id === requestedScene).point)
+        party = detachSceneParty(c)
+        switchStoryScene(run, requestedScene)
+        Object.assign(c.state.world, position)
     }
     ensureStoryCampaignScene(c.tables, c.state, c.now)
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state, c.arena_now_ms))
-    worldSync({ ...c, push: c.pushBefore }, {}, 256, false, { preparedDungeonInfo: true })
-    syncBattle({ ...c, push: c.pushBefore })
+    const destination = { ...c, push: c.pushBefore }
+    worldSync(destination, {}, WORLD_MAP_CMD_ENTER, false, { preparedDungeonInfo: true })
+    restoreDungeonParty(destination, party)
+    syncBattle(destination)
     syncStoryCampaignEnemies(c)
     return {}
 }
@@ -108,10 +109,13 @@ export function expireStoryWaveRequest(c) {
     return true
 }
 
-export function settleStoryWaveDefeat(c, fallen) {
+export function settleStoryCampaignDefeat(c, { fallen, deaths }) {
     const run = c.state.storyCampaign
-    if (!run?.wave_start_ms || !soloFormationDefeated(c, run, fallen)) return false
+    if (!(deaths ? storyProtectionDefeated(c, run, deaths) : soloFormationDefeated(c, run, fallen))) return false
+    // A final clear may still be waiting for the client's 9507 or 9503.
+    if (run.task_ids?.length ? storySceneDefeated(c.tables, c.state) : completedCampaignRoute(run)) return false
     run.status = 4
+    delete run.pending_end_scene
     finishStoryClock(c, run)
     c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     return true
@@ -257,11 +261,19 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
         )
         putWorld(c.state, key, record)
     }
+    if (run.stage_index === waves.length && storySceneDefeated(c.tables, c.state)) {
+        run.completed_scenes.push(run.map_id)
+        const exit = run.teaching_id ? teachingSceneExit(c.tables, scene) : null
+        if (exit?.initStatus === 1) {
+            const key = run.map_id + ':' + exit.id
+            const door = worldView(c.state)[key]
+            if (door && !door.active) putWorld(c.state, key, { ...door, active: true })
+        }
+    }
     run.scene_objects = c.tables.get(`worldmap_${run.map_id}`).map((row) => {
         const { claims, ...object } = worldView(c.state)[`${run.map_id}:${row.id}`]
         return object
     })
-    if (run.stage_index === waves.length && storySceneDefeated(c.tables, c.state)) run.completed_scenes.push(run.map_id)
     c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     c.push('CSProtoWorldMapSync', {
         cmd: 47,
@@ -417,8 +429,7 @@ function completedCampaignRoute(run) {
 export function endStoryCampaignScene(c, r) {
     const run = c.state.storyCampaign
     if (expireStoryWaveRequest(c)) return {}
-    if (run?.wave_start_ms && run.status === 4 && run.map_id === c.state.world.map_id && r.result === 3) return {}
-    if (run?.status === 4 && r.result === 4 && c.state.world.map_id === run.map_id) return {}
+    if (run?.status === 4 && (r.result === 3 || r.result === 4) && c.state.world.map_id === run.map_id) return {}
     ensure(
         (run?.status === 2 || (run?.status === 3 && r.result === 3)) && c.state.world.map_id === run.map_id,
         'No active story dungeon',
@@ -552,6 +563,9 @@ export function restartStoryCampaign(c, start) {
         'Single campaign instance counter is damaged or exhausted',
         ErrorCode.GameConfig,
     )
+    // PrepareWorld can remove a later room's forced trial group and expose
+    // the suspended permanent roster. Heal only the party that actually failed.
+    restoreDungeonRestartHeroes(c)
     const prior = structuredClone(old),
         exterior = structuredClone(storyCampaignReturnWorld(c.tables, c.state, old)),
         previousMapId = c.state.world.map_id,
@@ -593,9 +607,6 @@ export function restartStoryCampaign(c, start) {
         to_instance_id: fresh.instance_id,
         prior,
     }
-    // Uses the explicit local current-table retry HP policy. PrepareWorld has
-    // already reconciled any expired trial formation before publishing actors.
-    restoreDungeonRestartHeroes(context)
     publish()
     return {}
 }

@@ -83,6 +83,9 @@ export function registerClientState(on, store) {
         if (c.state.cultTrial?.map_id === c.state.world.map_id && [2, 3, 4].includes(c.state.cultTrial.status))
             loadCultTrialScene(c)
         const run = c.state.storyCampaign
+        // ClientReadyTask sends 9596 even when there is no timer sending 9509.
+        // Scene switches discard this marker. It never starts a wave timer.
+        if (run?.status === 2 && run.map_id === c.state.world.map_id) run.loading_complete_at ??= c.now
         if (
             run?.status === 2 &&
             run.task_ids?.length &&
