@@ -17,6 +17,55 @@ import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
+import { petModelFixture } from './pet-model-fixture.js'
+import { registerPersonalBuffSource } from '../src/medicine-state.js'
+
+test('empty 9131 clears world state on login and full solo entry without clearing live personal effects', () => {
+    const f = petModelFixture('world-buff-empty')
+    const resets = (packets) =>
+        packets
+            .filter((p) => p.id === 9131)
+            .map((p) => f.protocol.decode('CSWordBuffSync', p.payload))
+            .filter((p) => p.forece_refresh)
+    try {
+        const initial = resets(f.entryPackets)
+        assert.equal(initial.length, 1)
+        assert.deepEqual(initial[0].update_buffs, [])
+        assert(!initial[0].del_buffs?.length)
+        const enter = () => f.call('EnterWorldMap', { map_id: f.state().world.map_id, point_id: 0 })
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, data, ...args) {
+                if (type === f.protocol.byId.get(9131).rsp && data.forece_refresh)
+                    throw Error('empty-world-buff-encode')
+                return encode.call(this, type, data, ...args)
+            }
+            assert.throws(enter, /empty-world-buff-encode/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const frames = enter()
+        assert.equal(resets(frames).length, 1)
+        const entry = frames.findIndex(
+            (p) => p.id === 9103 && f.protocol.decode('WorldMapNotify', p.payload).cmd === 256,
+        )
+        assert(entry >= 0 && entry < frames.findIndex((p) => p.id === 9131))
+        assert(!resets(f.call('WorldTimeSync', { world_time: 1201 })).length)
+        f.store.transact(f.session.id, 0, (s) =>
+            registerPersonalBuffSource(
+                s,
+                f.tables,
+                { guid: 111111, buff_id: 9401, target_id: s.player.heros_info.heros[0].guid },
+                'existing',
+            ),
+        )
+        assert.equal(resets(enter()).length, 0)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('expired food identities stay borrowed and only immutable validation is reused, not the current clock', () => {
     const key = 'food-observe-active',
@@ -224,6 +273,10 @@ test('current hero food6030 commits global9131 with local replacement, accepted 
             'offline hour does not consume duration',
         )
         assert.equal(after.clock.paused, false)
+        assert(
+            !login.some((p) => p.forece_refresh),
+            'live food uses explicit replay without clearing unrelated effects',
+        )
         assert.equal(after.clock.online, true)
         const activeIds = Object.values(after.active),
             deletion = login.findIndex((r) => activeIds.some((id) => r.del_buffs?.includes(id))),

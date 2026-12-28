@@ -18,7 +18,14 @@ import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
 import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
-import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
+import {
+    enterHeroFoodSession,
+    settleHeroFood,
+    heroFoodDue,
+    replayHeroFood,
+    leaveHeroFoodSession,
+    hasActiveHeroFood,
+} from './hero-food.js'
 import { observeMountNoFood, mountNoFoodDue } from './mount-no-food-progress.js'
 import { homeEmptyWorkDue } from './home-empty-work-progress.js'
 import { mountActionPersistence } from './mount-action-persistence.js'
@@ -285,7 +292,7 @@ import {
 } from './handlers/trial-groups.js'
 import { prepareTaskScenes } from './task-scenes.js'
 import { beginSceneTransition } from './scene-transition.js'
-import { worldSync, syncTransferredParty, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
+import { worldSync, syncTransferredParty, WORLD_MAP_CMD_QUIT, WORLD_MAP_CMD_ENTER } from './handlers/world.js'
 import { detachSceneParty, restoreDungeonParty } from './dungeon-party-return.js'
 import { worldMarkPayload } from './world-marks.js'
 import {
@@ -1133,6 +1140,17 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
     )
 }
 
+// 9131 forece_refresh clears both global and personal elements. Only
+// advertise an empty world cache when no live source needs replay.
+function emptySoloWorldBuffs(state) {
+    if (readDraftField(state, 'sharedTeamRun') || hasActiveHeroFood(state)) return false
+    const personal = readDraftField(state, 'personalBuffSources'),
+        medicine = readDraftField(state, 'medicine')
+    const empty = (rows) =>
+        rows != null && typeof rows === 'object' && !Array.isArray(rows) && !Object.keys(rows).length
+    return (personal === undefined || empty(personal)) && (medicine === undefined || empty(medicine?.tracked))
+}
+
 // Only an in-process administrative caller can attach a mutation to a frame.
 // No network protocol, command string or decoded request can supply a handler.
 const administrativeEdits = new WeakMap()
@@ -1470,6 +1488,8 @@ export class Game {
             } else {
                 publishCombatEnemyActivations(ready)
                 replayCombatEnemyTerminals(ready)
+                if (value.cmd === WORLD_MAP_CMD_ENTER && value.map_info?.players?.length && emptySoloWorldBuffs(state))
+                    target.push(this.packet('CSProtoWorldBuffSync', { forece_refresh: true }, meta))
             }
         }
     }
@@ -4817,6 +4837,7 @@ export class Game {
             ),
             ...ecologyPackets,
             ...(globalLevel ? [this.packet('CSProtoWorldMapLevelSync', globalLevel)] : []),
+            ...(emptySoloWorldBuffs(state) ? [this.packet('CSProtoWorldBuffSync', { forece_refresh: true })] : []),
             this.packet(
                 id,
                 {
