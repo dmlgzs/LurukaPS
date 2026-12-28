@@ -39,6 +39,9 @@ export function growupPresentation(tables, g, systemId) {
         cur_stage: g.cur_stage === 4 && g.cur_growup_trail_stage === 4 ? 3 : g.cur_stage,
         growup_status: statusPresentation(tables, g.growup_status),
     }
+    // RuntimeData.RefreshData consumes only train_options[].assist_char_ids.
+    // Keep the actual roster for 10422 and archives, not in every activity snapshot.
+    delete data.assist_chars
     delete data.max_stamina_add
     if (systemId !== undefined) {
         data.growup_stamina = { ...g.growup_stamina, max_stamina: growupStaminaLimit(tables, g, systemId) }

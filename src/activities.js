@@ -519,14 +519,13 @@ export class ActivityCatalog {
     due(state, now) {
         return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
     }
+    growupAssistants(activityId, g) {
+        // OnSync_AssistCharacter populates the client cache independently
+        // of the training option assignments carried by 10400.
+        return { activity_id: activityId, starting_id: g.cur_starting_id, train_datas: g.assist_chars }
+    }
     notifyGrowupTurn(c, row, g, result = {}) {
-        // OnSync_AssistCharacter updates the runtime companion cache. The
-        // train option IDs in 10400 cannot refresh bond or joint training.
-        c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', {
-            activity_id: row.id,
-            starting_id: g.cur_starting_id,
-            train_datas: g.assist_chars,
-        })
+        c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', this.growupAssistants(row.id, g))
         const day = result.dayChanged ? (result.daySnapshot ?? g.day_start_snapshot) : undefined
         this.notifyOne(c, row, result.refreshRun, day)
     }

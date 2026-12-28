@@ -5019,6 +5019,13 @@ export class Game {
             freshEntry: id === this.protocol.byName.get('CSProtoEnterGame').id && !r.reconnect,
         })
         const sevenDay = this.activities.nday(state, now)
+        // Reuse the visible cards. Do not prepare a new cycle or reroll
+        // assignments while restoring a saved run on login or reconnect.
+        for (const card of activitySnapshot.activitys) {
+            if (!card.data?.grow_up?.cur_starting_id) continue
+            const roster = this.activities.growupAssistants(card.id, state.activities[card.id].growup)
+            packets.push(this.packet('CSProtoSyncGrowupTrainAssistCharData', roster))
+        }
         packets.push(
             this.packet('CSProtoActivitySync', activitySnapshot),
             this.packet('CSProtoShareFirstRewardSync', firstShareSnapshot(state)),

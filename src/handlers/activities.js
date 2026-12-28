@@ -81,11 +81,7 @@ export function registerActivities(on, tables, options = {}) {
             const entry = c.state.activities?.[row.id]
             if (entry?.growup?.cur_starting_id && catalog.active(row, c.state, c.now)) {
                 catalog.growup.prepare(entry, row.systemId, c.randomInt)
-                c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', {
-                    activity_id: row.id,
-                    starting_id: entry.growup.cur_starting_id,
-                    train_datas: entry.growup.assist_chars,
-                })
+                c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', catalog.growupAssistants(row.id, entry.growup))
             }
         }
         catalog.rankFacts(c, [
