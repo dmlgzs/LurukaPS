@@ -7,6 +7,7 @@ import { ensureHome } from './home.js'
 import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
 import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
+import { restoreCapturedProgress } from './achievement-capture-progress.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
 import { initialActiveSnapshot } from './daily-active.js'
@@ -250,12 +251,13 @@ export function captureState({ tables, game, capture, openId, now }) {
             ...(data.default_catch_card_id && { hatchDefaultCatchCardId: data.default_catch_card_id }),
         }
     })
+    const achievementRecords = rows('CSProtoAchievementSync', 'achievements')
     part(
         '成就',
         () => {
             const model = achievementCatalogue(tables),
                 entries = {}
-            for (const row of rows('CSProtoAchievementSync', 'achievements')) {
+            for (const row of achievementRecords) {
                 const param = model.byId.get(row.id)?.param,
                     finishTime = Number(row.finish_time ?? 0),
                     value = finishTime ? param : Math.min(row.count?.[0] ?? 0, param)
@@ -772,6 +774,8 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     if ((capture.summary.total_visible_count ?? 0) > capture.mails.length)
         skipped.push('已领取的旧邮件（抓包里没有打开过邮箱）')
+    if (state.achievements && achievementRecords.length)
+        restoreCapturedProgress(tables, state, at, achievementCatalogue(tables), achievementRecords)
     return { state, uid, at, skipped }
 }
 

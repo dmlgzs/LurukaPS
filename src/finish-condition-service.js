@@ -51,8 +51,9 @@ export function currentFinishEvaluator(context, scope) {
             )
         return ctx.facts.get(key)
     }
-    return (program) =>
-        program.scope === scope
-            ? evaluateFinishCondition(program, read)
-            : evaluateCurrentFinishCondition(program, context)
+    return (program, adjust) => {
+        if (program.scope !== scope) return evaluateCurrentFinishCondition(program, context)
+        const source = typeof adjust === 'function' ? (leaf) => adjust(leaf, read(leaf)) : read
+        return evaluateFinishCondition(program, source)
+    }
 }

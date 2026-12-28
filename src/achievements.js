@@ -10,6 +10,7 @@ import {
     recordObservedLedger,
 } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
+import { captureAdjustment } from './achievement-capture-progress.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 import {
     ordinaryAchievementSources,
@@ -287,6 +288,10 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
                 rule.terminalMessage,
                 ErrorCode.GameConfig,
             )
+        const adjust =
+            saved?.capture && rule.supported && !saved.finishTime
+                ? captureAdjustment(row, rule.conditionProgram, saved, state)
+                : undefined
         const projection = rule.conditionProgram?.projection
         const alternatives = projection === 'any-count-vector'
         if (alternatives || projection === 'all-one-vector') {
@@ -301,8 +306,8 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
                     ErrorCode.GameConfig,
                 )
             // The first winning OR branch freezes its siblings' progress.
-            if (!rule.supported || (alternatives && saved?.finishTime)) continue
-            const evaluated = evaluate(rule.conditionProgram)
+            if (!rule.supported || (saved?.finishTime && (alternatives || saved.capture))) continue
+            const evaluated = evaluate(rule.conditionProgram, adjust)
             const leafCounts = evaluated.counts
             if (!leafCounts && !(alternatives && evaluated.complete === true)) continue
             const sameCounts = leafCounts && saved?.leafCounts?.every((v, i) => v === leafCounts[i])
@@ -323,6 +328,7 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
             writableRows(ledger, 'entries')[row.id] = {
                 value,
                 ...(leafCounts && { leafCounts }),
+                ...(adjust && (!complete || !alternatives) && { capture: saved.capture }),
                 finishTime: complete ? Math.floor(now) : 0,
                 claimed: false,
             }
@@ -331,7 +337,7 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
             continue
         }
         if (saved?.finishTime || !rule.supported) continue
-        const evaluated = evaluate(rule.conditionProgram)
+        const evaluated = evaluate(rule.conditionProgram, adjust)
         const raw = evaluated.value
         if (raw === null) continue
         ensure(Number.isSafeInteger(raw) && raw >= 0, 'Invalid achievement progress', ErrorCode.GameConfig)
@@ -349,6 +355,7 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
         writableRows(ledger, 'entries')[row.id] = {
             value,
             ...(completedPeak && { leafCounts: [evaluated.rawValue] }),
+            ...(adjust && !evaluated.complete && { capture: saved.capture }),
             finishTime: evaluated.complete === true ? Math.floor(now) : 0,
             claimed: false,
         }

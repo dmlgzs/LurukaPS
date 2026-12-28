@@ -73,12 +73,17 @@ export function loginDayFacts(tables, state) {
     )
     return saved
 }
-export function recordLoginDay(tables, state, now) {
+export function loginDayNumber(tables, now) {
     ensure(Number.isSafeInteger(now) && now >= 0, 'Invalid login day clock', ErrorCode.GameConfig)
     const data = calendar(tables),
-        day = Math.floor((now + (data.timezoneHours - data.hour) * 3600) / 86400),
-        previous = loginDayFacts(tables, state)
+        day = Math.floor((now + (data.timezoneHours - data.hour) * 3600) / 86400)
     ensure(uint(day), 'Login day bucket overflow', ErrorCode.GameConfig)
+    return day
+}
+export function recordLoginDay(tables, state, now) {
+    const data = calendar(tables),
+        day = loginDayNumber(tables, now),
+        previous = loginDayFacts(tables, state)
     if (previous.totalDays) {
         // A valid sealed calendar needs explicit migration before new dates
         // can be combined with a different configured daily boundary.
