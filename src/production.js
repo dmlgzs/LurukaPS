@@ -31,6 +31,20 @@ export function productionDue(state, now) {
         ),
     )
 }
+// HomeBuildProduct contains only scalar fields. Compare slots in queue order
+// without serializing both lists or treating key insertion order as an edit.
+function sameProducts(current, next) {
+    if (!Array.isArray(current) || current.length !== next.length) return false
+    for (let i = 0; i < next.length; i++) {
+        const before = current[i],
+            after = next[i]
+        if (!before) return false
+        const keys = Object.keys(after)
+        if (Object.keys(before).length !== keys.length) return false
+        for (const key of keys) if (before[key] !== after[key]) return false
+    }
+    return true
+}
 export function refreshProduction(state, now) {
     if (!state.home) return false
     let changed = false
@@ -90,7 +104,7 @@ export function refreshProduction(state, now) {
             state.petRevision = (state.petRevision || 0) + 1
             changed = true
         }
-        if (JSON.stringify(build.product || []) !== JSON.stringify(wire) || build.status !== status) {
+        if (build.status !== status || !sameProducts(build.product ?? [], wire)) {
             build.product = wire
             build.status = status
             changed = true
