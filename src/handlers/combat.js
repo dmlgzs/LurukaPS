@@ -109,7 +109,7 @@ import { observeBreakProperties } from '../combat-break-properties.js'
 import { registerBreakCombine, recordBreakCombineDamage, observeBreakCombineCast } from '../combat-break-combine.js'
 import { beginJointStrike, endJointStrike } from '../combat-joint-strike.js'
 import { ErrorCode } from '../error-codes.js'
-import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
+import { sharedHeroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
 import { effectRecord, writeEffect } from '../damage-journal.js'
 import { refreshHeroGradeElements } from '../hero-grade-elements.js'
@@ -225,8 +225,8 @@ function skillActorKey(c, request, skillId, stopping = false) {
     return passive ? `local-passive:${skillId}:${index}` : `local-item:${index}`
 }
 function limits(c, id) {
-    const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find((h) => h.guid === id)
-    return hero ? heroBattleLimits(heroModules(c.tables, c.state, hero)) : null
+    const hero = findActor(heroView(c.state), id) ?? temporaryHeroes(c.state).find((h) => h.guid === id)
+    return hero ? heroBattleLimits(sharedHeroModules(c.tables, c.state, hero)) : null
 }
 export function registerCombat(on) {
     const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource, xiangziSummonDamageSource]
@@ -491,7 +491,7 @@ export function registerCombat(on) {
             if (!id || id === '0') return undefined
             if (battle.npcDuel?.actors[id]) return entity(id)?.sp
             return (
-                c.state.player.heros_info.battle_infos.find((hero) => hero.hero_id === id)?.sp ??
+                energy.heroInfo(id)?.sp ??
                 battle.petSp?.[id] ??
                 entity(id)?.sp ??
                 c.sharedBattle?.spawned(id)?.vitals?.sp
@@ -616,7 +616,7 @@ export function registerCombat(on) {
                 )
                     return
             }
-            const saved = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
+            const saved = energy.heroInfo(id)
             if (saved) {
                 const previousHp = saved.hp
                 // Ordinary hits cannot revive a fallen hero, even later in the
@@ -819,7 +819,7 @@ export function registerCombat(on) {
                 if (h.tar_id !== '0') actor(c, h.tar_id)
                 if (h.from_id !== '0') actor(c, h.from_id)
                 if (!friendlyTargets.has(h.tar_id)) friendlyTargets.set(h.tar_id, friendlyPetTarget(c, h.tar_id))
-                const targetHero = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === h.tar_id),
+                const targetHero = energy.heroInfo(h.tar_id),
                     targetFriendlyPet = friendlyTargets.get(h.tar_id),
                     targetAbyssPet = abyssPetVitals(c, h.tar_id),
                     targetTransform = currentServerTransform(c.tables, c.state, h.tar_id),
@@ -879,9 +879,7 @@ export function registerCombat(on) {
                     c.state.world.map_id === 104 &&
                     [1n, 5n].includes(BigInt(h.tar_id) >> 56n) &&
                     c.state.tasks.some((t) => t.task_id === 106002 && t.nodes.some((n) => n.node_id === 59))
-                const heroBefore = storyBattle
-                        ? c.state.player.heros_info.battle_infos.find((x) => x.hero_id === h.tar_id)?.hp
-                        : undefined,
+                const heroBefore = storyBattle ? targetHero?.hp : undefined,
                     boss = entity(h.from_id),
                     prior = entity(h.tar_id)?.hp
                 const damageRecord = arenaDamageRecord(c, h)
@@ -941,8 +939,7 @@ export function registerCombat(on) {
                         hero_before: heroBefore,
                         hp_change: h.hp_change ?? null,
                         client_hp: h.cur_hp ?? null,
-                        server_hp:
-                            c.state.player.heros_info.battle_infos.find((x) => x.hero_id === h.tar_id)?.hp ?? null,
+                        server_hp: energy.heroInfo(h.tar_id)?.hp ?? null,
                         hp_locked: !!h.hpLocked,
                         cur_phase: h.cur_phase ?? null,
                         time: c.now,
@@ -1147,7 +1144,7 @@ export function registerCombat(on) {
                 return enemyHpView(definition, value).hp
             }
             if (current !== undefined) return current
-            const hero = c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)
+            const hero = energy.heroInfo(id)
             if (hero) return hero.hp
             const pet = energy.specs.get(id)
             if (pet?.kind === 'pet') {
