@@ -9,12 +9,64 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { addItems } from '../src/inventory.js'
-import { compileHeroFoodDefinition } from '../src/hero-food.js'
+import { compileHeroFoodDefinition, hasActiveHeroFood, heroFoodDue, settleHeroFood } from '../src/hero-food.js'
+import { queryDraft } from '../src/query-draft.js'
+import { freezeData } from '../src/plain-data.js'
+import { createHash } from 'node:crypto'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
 
+test('expired food identities stay borrowed and only immutable validation is reused, not the current clock', () => {
+    const key = 'food-observe-active',
+        now = 1800000000
+    const source = {
+        guid: 11,
+        itemId: 306000,
+        buffId: 9401,
+        element: 600902810,
+        group: 14000,
+        acceptedAt: now - 300,
+        duration: 300,
+        remaining: 0,
+        status: 'expired',
+    }
+    const clock = { at: now, paused: false, online: true, session: createHash('sha256').update(key).digest('hex') }
+    let reads = 0
+    const issued = new Proxy(Object.freeze({ 11: Object.freeze(source) }), {
+        ownKeys(rows) {
+            reads++
+            return Reflect.ownKeys(rows)
+        },
+    })
+    const base = {
+        heroFood: Object.freeze({ version: 1, active: Object.freeze({}), clock: Object.freeze(clock), issued }),
+    }
+    const draft = queryDraft(base)
+    assert.equal(hasActiveHeroFood(draft.state), false)
+    const initial = reads
+    assert(initial > 0)
+    assert.equal(heroFoodDue(draft.state, now + 10, key), false)
+    assert.equal(settleHeroFood({ state: draft.state, now: now + 10, combatSessionId: key }), false)
+    assert(draft.borrowed('heroFood'))
+    assert.equal(reads, initial)
+    const active = freezeData({
+        heroFood: {
+            version: 1,
+            clock,
+            active: { 14000: 11 },
+            issued: { 11: { ...source, acceptedAt: now - 298, remaining: 2, status: 'active' } },
+        },
+    })
+    assert(hasActiveHeroFood(active))
+    assert(!heroFoodDue(active, now + 1, key))
+    assert(heroFoodDue(active, now + 2, key))
+    const changed = structuredClone(active)
+    assert(hasActiveHeroFood(changed))
+    changed.heroFood.issued[11].remaining = 301
+    assert.throws(() => heroFoodDue(changed, now + 2, key), { code: ErrorCode.GameConfig })
+})
 test('current hero food6030 commits global9131 with local replacement, accepted pause, offline recovery and real expiry', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),

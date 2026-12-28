@@ -6,6 +6,8 @@ import { spend } from './inventory.js'
 import { allocateWorldBuffGuid } from './world-buff-identities.js'
 import { personalBuffFrames } from './medicine-state.js'
 import { recordManualFoodUse } from './manual-food-progress.js'
+import { readDraftField } from './dirty-rows.js'
+import { immutableObservation } from './immutable-observation.js'
 
 const object = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
@@ -22,9 +24,19 @@ function requirePolicy() {
         ErrorCode.FunctionClosed,
     )
 }
+// A closed meal still reserves its GUID. Only reuse the result of
+// validating a deeply immutable ledger, never a time or expiry decision.
+const validatedFood = immutableObservation()
 function ledger(state) {
-    const value = state.heroFood
+    const value = readDraftField(state, 'heroFood')
     if (value === undefined) return null
+    return validatedFood(value, [value], () => validateLedger(value))
+}
+export function hasActiveHeroFood(state) {
+    const value = ledger(state)
+    return !!value && Object.keys(value.active).length > 0
+}
+function validateLedger(value) {
     ensure(
         object(value) && value.version === 1 && object(value.issued) && object(value.active) && object(value.clock),
         'Malformed hero food ledger',
@@ -71,8 +83,7 @@ function ledger(state) {
         )
     return value
 }
-function draft(state, now, key) {
-    const previous = ledger(state)
+function draft(state, now, key, previous = ledger(state)) {
     state.heroFood = previous
         ? { ...previous, clock: { ...previous.clock }, active: { ...previous.active }, issued: { ...previous.issued } }
         : {
@@ -158,7 +169,7 @@ function info(row) {
 // Aiming queries cannot advance the food clock or clone its whole history.
 // Inspect only currently active sources, projecting elapsed accepted time.
 export function activeHeroFoodElements(c) {
-    const value = c.state.heroFood,
+    const value = readDraftField(c.state, 'heroFood'),
         result = new Set()
     if (!value) return result
     ensure(
@@ -203,7 +214,7 @@ export function settleHeroFood(c) {
         return false
     ensure(uint(c.now) && c.now >= previous.clock.at, 'Hero food server clock regressed', ErrorCode.GameConfig)
     if (c.now === previous.clock.at) return false
-    const value = draft(c.state, c.now, c.combatSessionId),
+    const value = draft(c.state, c.now, c.combatSessionId, previous),
         elapsed = value.clock.paused ? 0 : c.now - value.clock.at,
         deletes = []
     value.clock.at = c.now
@@ -233,10 +244,11 @@ export function heroFoodDue(state, now, key) {
 }
 export function enterHeroFoodSession(state, now, key) {
     delete state.heroFoodPause
-    if (!ledger(state)) return
+    const previous = ledger(state)
+    if (!previous) return
     // Resume only the last committed remaining duration. Never charge offline
     // time or retain an old session's pause flag after reconnect/restart.
-    const value = draft(state, now, key)
+    const value = draft(state, now, key, previous)
     value.clock = { at: now, paused: false, online: true, session: scope(key) }
 }
 export function leaveHeroFoodSession(c) {
@@ -307,7 +319,7 @@ export function useHeroFood(c, request, store) {
     if (old) protectExternal(c.state, old.element)
     const guid = allocateWorldBuffGuid(store, c.id, c.state, c.tables)
     spend(c.state, new Map([[request.itemid, 1]]), 0, c.now)
-    const value = draft(c.state, c.now, c.combatSessionId)
+    const value = draft(c.state, c.now, c.combatSessionId, previous)
     value.clock.at = c.now
     if (old) value.issued[old.guid] = { ...old, status: 'replaced' }
     const row = {
