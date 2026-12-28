@@ -14,6 +14,12 @@ import {
 import { getEntrustCatalog, ensureEntrustSceneObjects } from '../src/entrust.js'
 import { crisisBlueprintPlan } from '../src/crisis-blueprint-stages.js'
 import { grantRewards } from '../src/rewards.js'
+import {
+    recordCrisisVictory,
+    requireCrisisPolicy,
+    crisisDefinition,
+    crisisChallengeRewards,
+} from '../src/crisis-dungeons.js'
 
 function qualify(f) {
     f.store.transact(f.session.id, 0, (s) => {
@@ -65,6 +71,31 @@ test('imported surprise retains only the remaining time and does not confuse a s
         assert.deepEqual([row.status, row.star, row.score, row.enable_end_time], [0, 1, 649, at + 28800])
         assert.deepEqual(crisisHistoryRow(state, 3024, 30401, 639, null, at - 10), row)
         assert.equal(state.crisisDungeons, undefined)
+        assert.equal(requireCrisisPolicy().importedStatusZeroStars, 'display-only')
+        const local = { ...structuredClone(f.state()), crisisSurprise: saved }
+        const run = {
+            kind: 'crisis',
+            instance_id: 1,
+            entrust_id: 30401,
+            dungeon_id: 3024,
+            map_id: 639,
+            battle_start_time: now,
+            battle_complete: true,
+            end_time: now + 10,
+            clearance_time_ms: 10000,
+        }
+        const balance = () => BigInt(local.player.attr_infos.attrs.find((a) => a.attr_id === 413)?.attr_val ?? 0)
+        const before = balance(),
+            reward = crisisChallengeRewards(f.tables, crisisDefinition(f.tables, 30401), 1)[0]
+        assert.equal(recordCrisisVictory(f.tables, local, run, 1, now + 10, true), true)
+        assert.deepEqual(
+            local.crisisDungeons.victories[1].over_stars.map((r) => r.star),
+            [1],
+        )
+        assert.equal(recordCrisisVictory(f.tables, local, run, 1, now + 10, true), false)
+        assert.equal(recordCrisisVictory(f.tables, local, { ...run, instance_id: 2 }, 1, now + 20, true), true)
+        assert.deepEqual(local.crisisDungeons.victories[2].over_stars, [])
+        assert.equal(balance(), before + BigInt(reward.rewards[0].itemnum))
     } finally {
         f.close()
     }

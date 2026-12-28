@@ -13,8 +13,10 @@
         "missingBossTrigger": "automatic-after-two-waves"
     },
     "score": "zero-until-authoritative-formula",
+    "importedStatusZeroStars": "display-only",
     "approval": "用户于2026-12-03选择胜利时每条件首次星奖，基础宝箱按本次倍数，每run仅一次成功开箱；评分暂为0",
     "TODO": [
+        "LOCAL：导入的 9512 状态 0 星位只展示，不视为已发星奖。首次本地胜利按本服记录结算，可能与官服历史重复。待核对实际奖励回执。",
         "LOCAL approved 2026-12-03: routes with no boss trigger and exactly two serial waves automatically use the configured boss transfer and story after both waves die; official backend transition remains unverified.",
         "LOCAL: challenge rewards are paid once per first achieved condition at victory, independently of paid chest shares.",
         "LOCAL: one successful chest claim per run may choose multiple shares; transport/new-request repeats never spend or grant again.",

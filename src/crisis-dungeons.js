@@ -305,6 +305,8 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
             old.records[run.entrust_id] === undefined
                 ? undefined
                 : validateRecord(old.records[run.entrust_id], run.entrust_id),
+        // LOCAL importedStatusZeroStars: crisisSurprise.history is display
+        // data. Only settled records establish previously awarded stars.
         achieved = previous?.achieved_mask ?? 0,
         count = (previous?.clear_count ?? 0) + 1,
         revision = old.revision + 1,
