@@ -88,6 +88,19 @@ export function prepareBattlePass(tables, state, now) {
     ensure(validLedger(season, ledger), 'Invalid saved battle pass progression', ErrorCode.GameConfig)
     return { season, ledger, key }
 }
+export function battlePassExpCurve(tables, season) {
+    const curve = Number(
+        battlePassModel(tables).constants.get(
+            season.row.shorttermTip === 1 ? 'BATTLE_PASS_LEVEL_UP_SHORTTERM_EXP' : 'BATTLE_PASS_LEVEL_UP_EXP',
+        ),
+    )
+    ensure(
+        Number.isSafeInteger(curve) && curve > 0,
+        'Invalid battle pass XP configuration',
+        ErrorCode.BattlePassConfInvalid,
+    )
+    return curve
+}
 // The prepared ledger for callers that only read it, or null when preparing
 // would have to write.
 export function readBattlePass(tables, state, now) {

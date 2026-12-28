@@ -26,6 +26,9 @@ const state = {
     petAppearanceLoading: false,
     assetKind: 'items',
     assetSelection: null,
+    assetVersion: '',
+    bulkKeys: new Set(),
+    group: new Map(),
     saveView: 'profile',
     taskSelection: null,
 }
@@ -296,6 +299,15 @@ function playerRow(player, onSelect) {
     if (selected) row.append(svgIcon('ui-check', 'icon selected-icon'))
     return row
 }
+// Save categories that list something other than owned items, with their names.
+const editorKinds = {
+    activities: '活动',
+    limits: '次数限制',
+    gacha: '卡池保底',
+    technology: '家园科技',
+    progress: '等级进度',
+    dungeons: '副本进度',
+}
 // Editors keep their edits while other pages are open, so all of them are checked by default.
 // These drafts do not belong to a player, so only leaving the page counts for them.
 const serverEditors = ['gift', 'opening']
@@ -308,7 +320,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         account: account && `基础资料：${account} 项`,
         asset:
             asset &&
-            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', ...editorKinds }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailEditor.input()),
         gift: giftChanged() && giftLabel(giftInput().code),
@@ -448,9 +460,10 @@ async function restoreDraft(draft) {
                     item.values,
                     (field) =>
                         !item.canEdit ||
-                        (state.player.online &&
-                            (state.page === 'pet-editor' ||
-                                !!item.fields.find((row) => row.key === field)?.onlineReason)),
+                        !!lockedReason(
+                            item.fields.find((row) => row.key === field),
+                            state.player.online,
+                        ),
                 ).map((text) => `${name} · ${text}`),
             )
         }
@@ -832,9 +845,7 @@ function renderPlayer() {
     $('#save-empty').hidden = !!player
     $('#save-workspace').hidden = !player
     if (!player && !$('#save-empty').childElementCount) needPlayer($('#save-empty'))
-    $('#grant-target').textContent = player
-        ? `发放给 ${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
-        : '尚未选择目标玩家。'
+    renderGrantTarget()
     renderMailTarget()
     renderCommandHint()
     if (commandPick?.perPlayer && commandPick.player !== player?.id) commandPick.reload().catch(showError)
@@ -859,6 +870,7 @@ function renderPlayer() {
         $('#backup-file').value = ''
         $('#account-error').textContent = ''
         $('#asset-search').reset()
+        clearBulk()
         resetAssetEditor()
         resetTaskEditor()
         $('#asset-error').textContent = ''
@@ -867,6 +879,7 @@ function renderPlayer() {
     $('#edit-player').disabled = !player || state.accountBusy
     $('#import-backup').disabled = !player || player.online || state.accountBusy
     $('#export-backup').disabled = !player || state.accountBusy
+    $('#copy-save').disabled = !player || state.accountBusy
     for (const node of document.querySelectorAll('#account-editor input,#account-editor textarea')) {
         const profile = state.accountProfile
         const reason =
@@ -893,22 +906,14 @@ function renderPlayer() {
     $('#pet-refresh').disabled = !player || state.accountBusy
     for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select')) {
         const field = state.assetSelection?.item.fields.find((field) => field.key === node.name)
-        const reason = player?.online
-            ? state.page === 'pet-editor'
-                ? '奇波属性调整要求玩家离线，请先退出游戏'
-                : field?.onlineReason
-            : ''
+        const reason = lockedReason(field, player?.online)
         node.disabled = !player || state.accountBusy || !state.assetSelection?.item.canEdit || !!reason
         node.title = reason || ''
     }
     const palette = $('#asset-editor').elements.namedItem('colorful')
     if (palette) {
         const field = state.assetSelection?.item.fields.find((field) => field.key === 'colorful')
-        const reason = player?.online
-            ? state.page === 'pet-editor'
-                ? '奇波属性调整要求玩家离线，请先退出游戏'
-                : field?.onlineReason
-            : ''
+        const reason = lockedReason(field, player?.online)
         palette.disabled =
             !player ||
             state.accountBusy ||
@@ -921,6 +926,7 @@ function renderPlayer() {
         ? '玩家在线，支持资料和资产属性修改；任务编辑限普通世界已接任务，删除与恢复需离线。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
     renderChanges()
+    renderBulk()
     const petQuickBlocked = !player || state.accountBusy || player.online || !state.assetSelection?.item.canEdit
     for (const node of document.querySelectorAll('#pet-quick button')) node.disabled = petQuickBlocked
     if (!player) return
@@ -958,10 +964,15 @@ function accountChanges() {
     }
     return changes
 }
+// Why a field cannot be edited, at all or only while its player is online.
+function lockedReason(field, online) {
+    if (online && state.page === 'pet-editor') return '奇波属性调整要求玩家离线，请先退出游戏'
+    return field?.reason || (online && field?.onlineReason) || ''
+}
 function assetChanges() {
     const changes = {}
     for (const field of state.assetSelection?.item.fields ?? []) {
-        if (state.player?.online && state.page !== 'pet-editor' && field.onlineReason) continue
+        if (lockedReason(field, state.player?.online)) continue
         const node = $('#asset-editor').elements.namedItem(field.key)
         const value =
             field.type === 'boolean'
@@ -1043,6 +1054,12 @@ function previewRows(rows) {
 async function accountPreview(id, kind, input) {
     const result = await api(`players/${id}/${kind}-preview`, input)
     if (state.player?.id !== id) return
+    showAccountPreview(id, kind, state.player.name, result, input)
+}
+function showAccountPreview(id, kind, name, result, input) {
+    const overwrites = ['restore', 'copy'].includes(kind),
+        source = { task: '影响', copy: '覆盖警告', asset: '未包含' }[kind] ?? '来源提示',
+        warnings = result.warnings.map((text) => [source, text, 'warning'])
     state.draft = {
         account: true,
         accountKind: kind,
@@ -1053,7 +1070,7 @@ async function accountPreview(id, kind, input) {
     }
     state.rollbackBackup = result.rollbackBackup ?? null
     previewRows([
-        ['目标玩家', `${state.player.name || '未命名玩家'} · UID ${id}`],
+        ['目标玩家', `${name || '未命名玩家'} · UID ${id}`],
         [
             '操作',
             result.actionLabel ||
@@ -1065,19 +1082,19 @@ async function accountPreview(id, kind, input) {
                           : '修改资产属性'
                       : '恢复个人存档'),
         ],
-        ...result.summary,
-        ...result.warnings.map((text) => [kind === 'task' ? '影响' : '来源提示', text, 'warning']),
+        // What gets overwritten must be visible without scrolling.
+        ...(kind === 'copy' ? [...warnings, ...result.summary] : [...result.summary, ...warnings]),
         ['生效方式', result.online ? '保存后向在线客户端推送；预览5分钟有效' : '保存后，下次登录同步；预览5分钟有效'],
     ])
     $('#download-rollback').hidden = !state.rollbackBackup
-    $('#download-rollback').textContent = kind === 'restore' ? '先下载覆盖前备份' : '先下载修改前备份'
+    $('#download-rollback').textContent = overwrites ? '先下载覆盖前备份' : '先下载修改前备份'
     $('#download-rollback').classList.remove('done')
     $('#risk-row').hidden = false
     $('#risk-check').checked = false
     $('#risk-check').required = true
     $('#risk-check').disabled = !!state.rollbackBackup
     $('#risk-label').textContent = state.rollbackBackup
-        ? kind !== 'restore'
+        ? !overwrites
             ? '我已保存修改前备份，确认目标玩家与本次修改'
             : '我已保存覆盖前备份，确认覆盖该玩家的个人存档'
         : '确认目标玩家与修改内容'
@@ -1085,6 +1102,40 @@ async function accountPreview(id, kind, input) {
     $('#execute-button').textContent = '确认执行'
     $('#execute-button').disabled = !!state.rollbackBackup
     showPreviewDialog()
+}
+// Heroes and pets ticked in the list, kept while turning pages.
+const bulkKinds = ['heroes', 'pets']
+function clearBulk() {
+    state.bulkKeys.clear()
+    for (const box of document.querySelectorAll('.asset-check input')) box.checked = false
+    renderBulk()
+}
+function renderBulk() {
+    const form = $('#bulk-form'),
+        heroes = state.assetKind === 'heroes',
+        count = state.bulkKeys.size
+    form.hidden = !bulkKinds.includes(state.assetKind)
+    form.elements.grade.closest('label').hidden = !heroes
+    $('#bulk-count').textContent = count ? `已选 ${count} 个` : '在下方勾选，可跨页'
+    $('#bulk-clear').hidden = !count
+    $('#bulk-note').textContent = heroes
+        ? '等级、突破、技能和星赐拉到玩家等级允许的上限，不消耗材料。'
+        : '等级、资质和技能拉到玩家等级允许的上限，不消耗材料。'
+    $('#bulk-save').disabled = !count || state.accountBusy
+    $('#bulk-all').disabled = state.accountBusy
+}
+async function previewBulk(keys) {
+    if (!(await confirmDiscard('保存本次操作'))) return
+    const { favor, grade } = $('#bulk-form').elements
+    const options = { favor: favor.checked, ...(state.assetKind === 'heroes' ? { grade: grade.checked } : {}) }
+    await accountTask(
+        (id) =>
+            accountPreview(id, 'asset', {
+                version: state.assetVersion,
+                operation: { kind: state.assetKind, action: 'full', keys, options },
+            }),
+        '#asset-error',
+    )
 }
 let assetListSerial = 0,
     assetDetailSerial = 0
@@ -1116,6 +1167,16 @@ function renderSaveView() {
             : assets && node.dataset.assetKind === state.assetKind
         node.setAttribute('aria-pressed', String(active))
     }
+    for (const tabs of document.querySelectorAll('[data-save-tabs]')) {
+        const open = tabs.querySelector('[aria-pressed="true"]')
+        tabs.hidden = !open
+        saveGroup(tabs).setAttribute('aria-pressed', String(!!open))
+        // Returning to a group opens the tab last used in it.
+        if (open) tabs.dataset.last = open.dataset.assetKind
+    }
+}
+function saveGroup(tabs) {
+    return $(`[data-save-group="${tabs.dataset.saveTabs}"]`)
 }
 async function readAccountProfile() {
     const serial = ++accountDetailSerial
@@ -1151,6 +1212,7 @@ async function selectSaveView(view, kind = state.assetKind, force = false) {
     ++assetListSerial
     state.saveView = view
     state.assetKind = kind
+    clearBulk()
     state.assetPage = 1
     $('#asset-list').replaceChildren()
     $('#asset-pages').replaceChildren()
@@ -1183,6 +1245,7 @@ async function loadAssets(page = 1) {
     )
         return
     state.player.online = result.online
+    state.assetVersion = result.version
     $('#asset-list').replaceChildren(
         ...result.items.map((item) => {
             const row = button('', () => chooseAsset(id, kind, item.key).catch(assetError), 'list-row asset-row')
@@ -1190,15 +1253,40 @@ async function loadAssets(page = 1) {
             row.setAttribute('aria-pressed', String(state.assetSelection?.item.key === item.key))
             row.append(
                 el('strong', '', item.name),
-                el('small', '', `${item.detail} · ID ${item.configId}`),
-                ...(kind === 'activities' ? [] : [el('small', '', `实例 ${item.key}`)]),
+                el(
+                    'small',
+                    '',
+                    ['limits', 'technology', 'progress', 'dungeons'].includes(kind)
+                        ? item.detail
+                        : `${item.detail} · ID ${item.configId}`,
+                ),
+                ...(Object.hasOwn(editorKinds, kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
             )
-            return row
+            return bulkKinds.includes(kind) ? checkedRow(row, item) : row
         }),
     )
     if (!result.items.length) empty($('#asset-list'), '没有匹配的已有实例。新增资源请使用资源发放。')
     paginate($('#asset-pages'), result, 20, (page) => loadAssets(page).catch(assetError))
     renderPlayer()
+}
+function tickedRow(row, name, checked, onChange) {
+    const line = el('div', 'asset-line'),
+        label = el('label', 'asset-check'),
+        box = el('input')
+    box.type = 'checkbox'
+    box.checked = checked
+    box.setAttribute('aria-label', `勾选${name}`)
+    box.addEventListener('change', () => onChange(box.checked))
+    label.append(box)
+    line.append(label, row)
+    return line
+}
+function checkedRow(row, { key, name }) {
+    return tickedRow(row, name, state.bulkKeys.has(key), (on) => {
+        if (on) state.bulkKeys.add(key)
+        else state.bulkKeys.delete(key)
+        renderBulk()
+    })
 }
 async function chooseAsset(id, kind, key) {
     if (state.assetSelection?.item.key === key && unsavedChanges(['asset']).length) return
@@ -1225,10 +1313,16 @@ async function loadAsset(id, kind, key) {
     const item = result.item,
         form = $('#asset-editor')
     $('#asset-title').textContent = item.name
-    const activity = kind === 'activities'
-    $('#asset-identity').textContent = activity
-        ? `活动 ID ${item.configId}`
-        : `配置ID ${item.configId} · 实例 ${item.key}`
+    $('#asset-identity').textContent =
+        kind === 'activities'
+            ? `活动 ID ${item.configId}`
+            : kind === 'gacha'
+              ? `卡池 ID ${item.configId} · ${item.detail}`
+              : Object.hasOwn(editorKinds, kind)
+                ? item.detail
+                : `配置ID ${item.configId} · 实例 ${item.key}`
+    // Nothing to edit one by one: the entry only offers its reset.
+    $('#asset-save').hidden = $('#asset-revert').hidden = !item.fields.length
     $('#asset-delete').textContent = item.deleteLabel ?? '删除该实例'
     $('#asset-note').textContent =
         item.note +
@@ -1273,13 +1367,8 @@ async function loadAsset(id, kind, key) {
             input.value = String(item.values[field.key])
             input.required = true
         }
-        const onlineReason = result.online
-            ? petEditor
-                ? '奇波属性调整要求玩家离线，请先退出游戏'
-                : field.onlineReason || ''
-            : ''
-        input.disabled = !item.canEdit || !!onlineReason
-        input.title = onlineReason
+        input.title = lockedReason(field, result.online)
+        input.disabled = !item.canEdit || !!input.title
         if (field.type === 'boolean') label.prepend(input)
         else label.append(input)
         if (petEditor && field.type === 'number' && field.max < 10000)
@@ -1289,8 +1378,9 @@ async function loadAsset(id, kind, key) {
                 const details = el('details', 'asset-field-group'),
                     body = el('div', 'account-fields')
                 details.append(el('summary', '', field.group), body)
-                // These groups are the editor itself, except the long list of daily targets.
-                details.open = activity && !/^第 \d+ 天$/.test(field.group)
+                // These groups are the editor itself, except the long lists of daily targets and stages.
+                details.open =
+                    Object.hasOwn(editorKinds, kind) && kind !== 'dungeons' && !/^第 \d+ 天$/.test(field.group)
                 groups.set(field.group, { details, body })
             }
             groups.get(field.group).body.append(label)
@@ -1865,6 +1955,64 @@ async function loadPetAppearance(resource) {
         if (version === petAppearanceVersion) state.petAppearanceLoading = false
     }
 }
+// Players ticked in the list for one operation on all of them, kept while
+// turning pages and searching.
+function groupText() {
+    const names = [...state.group.values()]
+    return `${names.length} 位玩家：${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}`
+}
+function groupRows() {
+    return ['目标玩家', `勾选的 ${groupText()}`, 'warning']
+}
+function toGroup(form) {
+    return $(form).elements.recipients.value === 'group'
+}
+function renderGroup() {
+    const { size } = state.group
+    $('#group-count').textContent = size ? `已选 ${size} 位` : '在下方勾选，可跨页'
+    $('#group-clear').hidden = !size
+    for (const id of ['#group-grant', '#group-mail', '#group-kick']) $(id).disabled = !size
+    $('#grant-recipients').hidden = $('#mail-group').hidden = !size
+    for (const node of document.querySelectorAll('.group-label')) node.textContent = `所选 ${size} 位玩家`
+    if (!size)
+        for (const form of ['#grant-form', '#mail-form']) if (toGroup(form)) $(form).elements.recipients.value = 'one'
+    renderGrantTarget()
+    renderMailTarget()
+}
+function clearGroup() {
+    state.group.clear()
+    for (const box of document.querySelectorAll('#player-list .asset-check input')) box.checked = false
+    renderGroup()
+}
+function targetText() {
+    const { player } = state
+    return player && `${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
+}
+function renderGrantTarget() {
+    const target = toGroup('#grant-form') ? `勾选的 ${groupText()}` : targetText()
+    $('#grant-target').textContent = target ? `发放给 ${target}` : '尚未选择目标玩家。'
+}
+async function previewGroupGrant(args, label) {
+    await loadResourceMeta()
+    const warning = resourceTypeInfo(Number(args[0]))?.warning
+    state.draft = { path: 'give-many', playerIds: [...state.group.keys()], args, requestId: requestId() }
+    previewRows([
+        groupRows(),
+        ['操作', `每位${label}`],
+        ['生效方式', '在线玩家立即收到，其他人下次登录同步'],
+        ...(warning ? [['提醒', warning, 'warning']] : []),
+    ])
+    openSimplePreview(true)
+}
+function previewGroupKick() {
+    state.draft = { path: 'kick-many', playerIds: [...state.group.keys()], requestId: requestId() }
+    previewRows([
+        groupRows(),
+        ['操作', '踢下线'],
+        ['生效方式', '在线的立即断开并显示提示，进度会保存，可以马上重新登录；不在线的不受影响'],
+    ])
+    openSimplePreview(true)
+}
 async function loadPlayers(page = 1) {
     state.playerPage = page
     const version = ++playerSearchVersion
@@ -1873,8 +2021,15 @@ async function loadPlayers(page = 1) {
         api(`players?page=${page}&q=${encodeURIComponent(query)}`),
     )
     if (version !== playerSearchVersion) return
-    const rows = result.items.map((player) => playerRow(player, selectPlayer))
+    const rows = result.items.map((player) =>
+        tickedRow(playerRow(player, selectPlayer), player.name || '未命名玩家', state.group.has(player.id), (on) => {
+            if (on) state.group.set(player.id, player.name || '未命名玩家')
+            else state.group.delete(player.id)
+            renderGroup()
+        }),
+    )
     $('#player-list').replaceChildren(...rows)
+    renderGroup()
     if (!rows.length) empty($('#player-list'), '没有找到玩家，试试其他 UID 或昵称。')
     paginate($('#player-pages'), result, 20, loadPlayers)
 }
@@ -2011,6 +2166,7 @@ const commandGroups = [
     ['发放资源', ['item', 'give', 'gold', 'diamond', 'monthcard']],
     ['一键补齐', ['giveall', 'giveallgifts', 'giveallheroes', 'giveallpets', 'unlockallsaddles']],
     ['角色与战斗', ['level', 'statboost', 'catchalways', 'heal', 'duelsp']],
+    ['家园', ['finishwait']],
     ['任务与地图', ['tp', 'acceptall', 'cleardevtasks', 'taskgoal', 'unlockmaps', 'unlockpoints']],
 ]
 function commandUsage(definition) {
@@ -2181,6 +2337,12 @@ function selectCommand(name, focus = false) {
                     ['', '仅正式任务'],
                     ['dev', '包含开发测试任务'],
                 ],
+                'all|hatch|production|farm': [
+                    ['all', '孵化、生产和种植'],
+                    ['hatch', '仅孵化'],
+                    ['production', '仅生产'],
+                    ['farm', '仅种植'],
+                ],
             }[title]
             const label = el('label'),
                 input = el(choices ? 'select' : 'input')
@@ -2188,7 +2350,7 @@ function selectCommand(name, focus = false) {
                 el(
                     'span',
                     '',
-                    ({ id: 'ID', 'on|off': '状态', dev: '范围' }[title] ?? title) +
+                    ({ id: 'ID', 'on|off': '状态', dev: '范围', 'all|hatch|production|farm': '范围' }[title] ?? title) +
                         (optional && !choices ? '（可选）' : ''),
                 ),
                 input,
@@ -2407,9 +2569,12 @@ function mailToAll() {
     return $('#mail-form').elements.recipients.value === 'all'
 }
 function renderMailTarget() {
+    const target = toGroup('#mail-form') ? `勾选的 ${groupText()}` : targetText()
     $('#mail-target').textContent = mailToAll()
         ? '发送给服务器上的全部玩家，在线玩家立即收到，其他人下次登录后收到。'
-        : $('#grant-target').textContent.replace(/^发放给/, '发送给')
+        : target
+          ? `发送给 ${target}`
+          : '尚未选择目标玩家。'
 }
 function mailLabel(input) {
     return `邮件「${input.title.trim() || '未填写标题'}」`
@@ -2786,8 +2951,9 @@ async function previewMail() {
     const mail = mailEditor.input()
     if (!mail.content.trim() && !mail.attachments.length) throw new Error('正文和附件不能同时为空。')
     checkMailText(mail.content)
-    const all = mailToAll()
-    if (!all && !state.player) {
+    const all = mailToAll(),
+        group = toGroup('#mail-form')
+    if (!all && !group && !state.player) {
         await openPicker('请先选择目标玩家。')
         return
     }
@@ -2797,6 +2963,14 @@ async function previewMail() {
         if (!players) throw new Error('服务器上还没有玩家。')
         target = `全部玩家（共 ${players} 位，${online} 位在线）`
         state.draft = { mailRequest: 'mail-all', mail, requestId: requestId() }
+    } else if (group) {
+        target = `勾选的 ${groupText()}`
+        state.draft = {
+            mailRequest: 'mail-all',
+            playerIds: [...state.group.keys()],
+            mail,
+            requestId: requestId(),
+        }
     } else {
         state.player = await api(`players/${state.player.id}`)
         renderPlayer()
@@ -2810,7 +2984,7 @@ async function previewMail() {
         }
     }
     previewRows([
-        ['目标玩家', target, all ? 'warning' : ''],
+        ['目标玩家', target, all || group ? 'warning' : ''],
         ['操作', '发送自定义邮件'],
         ['标题', mail.title],
         ['发件人', mail.sender],
@@ -2820,14 +2994,15 @@ async function previewMail() {
         ...(mailEditor.warning() ? [['提醒', mailEditor.warning(), 'warning']] : []),
         [
             '生效方式',
-            all
+            all || group
                 ? '在线玩家立即收到，其他人下次登录后收到；发出后无法撤回'
                 : state.player.online
                   ? '立即送达在线玩家的邮箱'
                   : '下次登录后在邮箱中显示',
         ],
     ])
-    openSimplePreview(all || !!mailEditor.warning())
+    openSimplePreview(all || group || !!mailEditor.warning())
+    if (group) $('#risk-label').textContent = '确认向所选玩家发送这封邮件及其附件'
     if (all) $('#risk-label').textContent = '确认向全部玩家发送这封邮件及其附件'
 }
 // The activity or pool being edited, with the values it started from.
@@ -3086,7 +3261,7 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest,
             giftSaved = state.draft.path === 'gift-code',
-            serverWide = ['maintenance', 'activity-reset-all'].includes(state.draft.path),
+            serverWide = ['maintenance', 'activity-reset-all', 'give-many', 'kick-many'].includes(state.draft.path),
             openingSaved = state.draft.path === 'opening' && `${state.draft.kind}:${state.draft.id}`,
             giftEdited = !!state.draft.giftCode
         const result = await api(
@@ -3106,7 +3281,7 @@ async function execute(event) {
                 ['failed', 'pending', 'unknown'].includes(result.sync),
             )
         const banned = !!state.draft.ban,
-            kicked = state.draft.path === 'kick'
+            kicked = ['kick', 'kick-many'].includes(state.draft.path)
         if (banned) closeBanForm()
         state.draft = null
         if (mail) {
@@ -3123,6 +3298,7 @@ async function execute(event) {
             state.accountProfile = null
             $('#account-editor').hidden = true
             $('#account-editor').reset()
+            clearBulk()
             resetAssetEditor()
             resetTaskEditor()
         }
@@ -3157,11 +3333,16 @@ async function execute(event) {
 const recordLabels = {
     'account-edit': '修改玩家资料',
     'account-restore': '恢复个人存档',
+    'account-copy': '复制存档',
+    'account-import': '导入官服抓包',
     'account-asset': '修改存档资产',
     'account-task': '修改任务流程',
     ban: '封禁账号',
     unban: '解除封禁',
     kick: '踢下线',
+    'kick-many': '批量踢下线',
+    'give-many': '批量发放资源',
+    'mail-many': '批量发送邮件',
     'maintenance-start': '开始维护',
     'maintenance-edit': '修改维护结束时间',
     'maintenance-end': '结束维护',
@@ -3180,8 +3361,8 @@ function recordRow(record) {
         head = el('div', 'record-head'),
         account = recordLabels[record.command],
         { persisted, sync, message, failed } = record.result,
-        // Neither names one player.
-        scope = { all: '全部玩家', server: '全服' }[record.mode]
+        // None of these names one player.
+        scope = { all: '全部玩家', server: '全服', many: `${record.result.total} 位玩家` }[record.mode]
     const trouble = !persisted || failed > 0 || ['failed', 'pending', 'unknown'].includes(sync)
     head.append(
         el(
@@ -3394,9 +3575,194 @@ $('#backup-file').addEventListener('change', async () => {
         await accountPreview(id, 'restore', { version: profile.version, backup })
     })
 })
+$('#copy-form').elements.mode.addEventListener('change', () => {
+    const { mode, target } = $('#copy-form').elements,
+        uid = mode.value === 'targetId'
+    $('#copy-label').textContent = uid ? 'UID' : 'openid'
+    target.inputMode = uid ? 'numeric' : 'text'
+    target.pattern = uid ? '[1-9][0-9]*' : '.*'
+    target.value = ''
+})
+$('#copy-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    const { mode, target } = $('#copy-form').elements,
+        uid = mode.value === 'targetId'
+    void accountTask(async (id) => {
+        const input = { [mode.value]: uid ? Number(target.value) : target.value },
+            result = await api(`players/${id}/copy-preview`, input)
+        // Nothing is overwritten by a new account, so it needs no confirmation.
+        if (result.created) {
+            const made = await api(`players/${id}/account-commit`, {
+                token: result.token,
+                requestId: requestId(),
+                confirmed: true,
+            })
+            target.value = ''
+            notice(`复制完成 · UID ${made.playerId}\n${made.message}`)
+            await refresh()
+            return
+        }
+        if (state.player?.id !== id || !(await confirmDiscard('复制存档'))) return
+        showAccountPreview(result.playerId, 'copy', result.target.name, result, input)
+    })
+})
+// Keeps the last complete login and what follows from it. A capture may be far
+// larger than that, and what the player sent stays on this computer.
+async function trimCapture(file, progress) {
+    const id = (line) => Number(/"msgId":\s*(\d+)/.exec(line)?.[1])
+    let current = null,
+        complete = null,
+        sample = [],
+        tail = '',
+        read = 0,
+        seen = 0
+    const take = (line) => {
+        const message = id(line)
+        if (!message) return
+        if (sample.length < 3) sample.push(line.slice(0, 1e6))
+        const sent = /"direction":\s*"send"/.test(line)
+        if (sent) {
+            if (message !== 5001 || /"reconnect":\s*true/.test(line)) return
+            if (current?.entered) complete = current
+            current = { lines: ['{"direction":"send","msg":{"msgId":5001}}'], entered: false }
+            seen = 0
+            return
+        }
+        if (!current) {
+            if (message !== 5001) return
+            current = { lines: [], entered: false }
+        }
+        if (current.entered) {
+            // Mails come whenever the mailbox is opened, the rest right away.
+            const mail = message >= 5900 && message <= 5909
+            if (!mail && !([6102, 9103].includes(message) && ++seen <= 60)) return
+        }
+        // The text already holds what the raw bytes say.
+        current.lines.push(line.replace(/"bytes":\s*"[^"]*"/, '"bytes":null'))
+        if (message === 9100 && !/"errorId":\s*[1-9]/.test(line)) current.entered = true
+    }
+    const reader = file.stream().getReader(),
+        decoder = new TextDecoder()
+    for (;;) {
+        const { done, value } = await reader.read()
+        const lines = (tail + decoder.decode(value, { stream: !done })).split('\n')
+        tail = lines.pop()
+        lines.forEach(take)
+        if (done) break
+        read += value.length
+        progress(Math.floor((read / file.size) * 100))
+    }
+    take(tail)
+    const result = current?.entered ? current : (complete ?? current)
+    return (result?.lines ?? sample).join('\n')
+}
+function captureStep(step) {
+    state.captureStep = step
+    $('#capture-input').hidden = step !== 'input'
+    $('#capture-back').hidden = step === 'input' || step === 'done'
+    $('#capture-submit').hidden = step === 'missing'
+    $('#capture-submit').textContent = { ready: '导入为新玩家', done: '查看玩家' }[step] ?? '检查抓包'
+    $('#capture-cancel').textContent = step === 'done' ? '关闭' : '取消'
+    $('#capture-error').textContent = ''
+    if (step === 'input') $('#capture-result').replaceChildren()
+}
+function captureList(title, rows, tone) {
+    const node = el('section', `capture-list${tone ? ' ' + tone : ''}`),
+        list = el('ul')
+    list.append(...rows.map((text) => el('li', '', text)))
+    node.append(el('h3', '', title), list)
+    return node
+}
+function showMissing(rows) {
+    const groups = new Map()
+    for (const { data, action } of rows) groups.set(action, [...(groups.get(action) ?? []), data])
+    $('#capture-result').replaceChildren(
+        el('p', 'capture-verdict', '抓包数据不完整，没有导入。'),
+        ...[...groups].map(([action, items]) => {
+            const node = captureList('缺少的数据', items, 'missing')
+            node.append(el('p', '', `需要的操作：${action}，然后重新选择新的抓包文件。`))
+            return node
+        }),
+    )
+    captureStep('missing')
+}
+function showCapture(result) {
+    const rows = el('div', 'capture-summary')
+    rows.append(
+        ...[...result.summary, ['新玩家的 openid', result.openId]].map(([title, value]) => {
+            const row = el('div', 'preview-row')
+            row.append(el('span', '', title), el('strong', '', value))
+            return row
+        }),
+    )
+    $('#capture-result').replaceChildren(
+        // What gets left out must be visible without scrolling.
+        ...(result.skipped.length ? [captureList('这次没能导入的内容', result.skipped, 'missing')] : []),
+        rows,
+        captureList('不会导入的内容', result.notImported),
+    )
+    captureStep('ready')
+}
+$('#capture-open').addEventListener('click', () => {
+    $('#capture-form').reset()
+    captureStep('input')
+    $('#capture-dialog').showModal()
+})
+$('#capture-cancel').addEventListener('click', () => $('#capture-dialog').close())
+$('#capture-back').addEventListener('click', () => {
+    $('#capture-form').elements.file.value = ''
+    captureStep('input')
+})
+$('#capture-dialog').addEventListener('cancel', (event) => {
+    if ($('#capture-submit').disabled) event.preventDefault()
+})
+$('#capture-form').addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const { file, openId } = $('#capture-form').elements,
+        submit = $('#capture-submit'),
+        step = state.captureStep
+    if (step === 'done') {
+        $('#capture-dialog').close()
+        selectPlayer(state.captured).catch(showError)
+        return
+    }
+    if (submit.disabled || step === 'missing') return
+    $('#capture-error').textContent = ''
+    submit.disabled = $('#capture-cancel').disabled = $('#capture-back').disabled = true
+    try {
+        if (step === 'ready') {
+            submit.textContent = '正在导入…'
+            const result = await api('capture-commit', state.captureCommit)
+            state.captured = result.playerId
+            $('#capture-result').replaceChildren(el('p', 'capture-verdict done', result.message + '。'))
+            captureStep('done')
+            loadPlayers().catch(showError)
+        } else {
+            const capture = await trimCapture(file.files[0], (percent) => {
+                submit.textContent = `正在读取 ${percent}%`
+            })
+            submit.textContent = '正在检查…'
+            const result = await api('capture-preview', { openId: openId.value, capture })
+            if (result.missing.length) showMissing(result.missing)
+            else {
+                state.captureCommit = { token: result.token, requestId: requestId(), confirmed: true }
+                showCapture(result)
+            }
+        }
+    } catch (error) {
+        captureStep(step)
+        $('#capture-error').textContent = error.message
+        if (error.status === 401) $('#capture-dialog').close()
+    } finally {
+        submit.disabled = $('#capture-cancel').disabled = $('#capture-back').disabled = false
+    }
+})
 $('#download-rollback').addEventListener('click', () => {
     if (!state.rollbackBackup) return
-    downloadBackup(state.rollbackBackup, state.draft?.accountKind === 'restore' ? 'before-restore' : 'before-change')
+    downloadBackup(
+        state.rollbackBackup,
+        { restore: 'before-restore', copy: 'before-copy' }[state.draft?.accountKind] ?? 'before-change',
+    )
     $('#download-rollback').textContent = '已下载备份，可再次下载'
     $('#download-rollback').classList.add('done')
     $('#risk-check').disabled = false
@@ -3405,6 +3771,13 @@ $('#download-rollback').addEventListener('click', () => {
 for (const node of document.querySelectorAll('[data-asset-kind]'))
     node.addEventListener('click', () => {
         selectSaveView('assets', node.dataset.assetKind).catch(assetError)
+    })
+for (const tabs of document.querySelectorAll('[data-save-tabs]'))
+    saveGroup(tabs).addEventListener('click', () => {
+        // The group is already open: its tabs are in view.
+        if (!tabs.hidden) return
+        const kind = tabs.dataset.last ?? tabs.querySelector('[data-asset-kind]').dataset.assetKind
+        selectSaveView('assets', kind).catch(assetError)
     })
 for (const node of document.querySelectorAll('[data-save-view]'))
     node.addEventListener('click', () => selectSaveView(node.dataset.saveView).catch(showError))
@@ -3453,6 +3826,12 @@ $('#pet-refresh').addEventListener('click', async () => {
         assetError(error)
     }
 })
+$('#bulk-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    void previewBulk([...state.bulkKeys])
+})
+$('#bulk-all').addEventListener('click', () => void previewBulk('all'))
+$('#bulk-clear').addEventListener('click', clearBulk)
 $('#task-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadTasks().catch(showError)
@@ -3515,8 +3894,24 @@ $('#grant-form').addEventListener('submit', (event) => {
         if (type !== '0') args.push(type)
         specialLabel = ` · ${$('#pet-special').selectedOptions[0].textContent}`
     }
-    preview('give', args, `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`).catch(showError)
+    const label = `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`
+    ;(toGroup('#grant-form') ? previewGroupGrant(args, label) : preview('give', args, label)).catch(showError)
 })
+for (const node of $('#grant-form').elements.recipients) node.addEventListener('change', renderGrantTarget)
+$('#group-page').addEventListener('click', () => {
+    for (const box of document.querySelectorAll('#player-list .asset-check input')) if (!box.checked) box.click()
+})
+$('#group-clear').addEventListener('click', clearGroup)
+$('#group-kick').addEventListener('click', previewGroupKick)
+for (const [id, form, page] of [
+    ['#group-grant', '#grant-form', 'resources'],
+    ['#group-mail', '#mail-form', 'mail'],
+])
+    $(id).addEventListener('click', () => {
+        $(form).elements.recipients.value = 'group'
+        renderGroup()
+        navigate(page).catch(showError)
+    })
 $('#mail-form').addEventListener('submit', (event) => {
     event.preventDefault()
     previewMail().catch((error) => {
@@ -3526,6 +3921,7 @@ $('#mail-form').addEventListener('submit', (event) => {
 for (const node of $('#mail-form').elements.recipients) node.addEventListener('change', renderMailTarget)
 $('#mail-clear').addEventListener('click', clearMail)
 clearMail()
+renderGroup()
 $('#opening-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadOpenings().catch(showError)

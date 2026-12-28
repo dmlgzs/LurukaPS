@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { readDraftField } from './dirty-rows.js'
+import { isTemporaryPet } from './pet-guid.js'
 
 const curves = new WeakMap()
 
@@ -36,5 +37,6 @@ export function petAbilityDecay(tables, state, pet) {
 }
 
 export function requirePetFeedable(tables, state, pet) {
+    ensure(!isTemporaryPet(pet), 'Temporary pet cannot be fed', ErrorCode.InvalidArgument)
     ensure(petAbilityDecay(tables, state, pet) === 0, 'Suppressed pet cannot be fed', ErrorCode.PetNotReachSuppressLv)
 }

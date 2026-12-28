@@ -59,7 +59,8 @@ function fields(bytes, start = 0, end = bytes.length, group = 0) {
 // Current and historical PetDuelGroupInfo: tag2=TrialPet; its guid1,
 // is_trial2 and id3 are unchanged. Patch only owned scalar varints. Every
 // other byte (including unknown fields, order and duplicates) survives.
-export function migratePetPresetWire(protocol, text, mapping) {
+// Copying a save also renames trial pets, which belong to the player too.
+export function migratePetPresetWire(protocol, text, mapping, { trials = false } = {}) {
     ensure(
         typeof text === 'string' && text.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(text),
         'Invalid encoded arena preset',
@@ -85,7 +86,7 @@ export function migratePetPresetWire(protocol, text, mapping) {
         const pets = fields(bytes, row.bodyStart, row.bodyEnd).rows
         const flag = pets.filter((pet) => pet.number === 2).at(-1)
         ensure(!flag || flag.wire === 0, 'Invalid arena preset trial flag', ErrorCode.GameConfig)
-        if (flag?.value) return bytes.subarray(row.begin, row.end)
+        if (flag?.value && !trials) return bytes.subarray(row.begin, row.end)
         let patched = false
         const body = Buffer.concat(
             pets.map((pet) => {

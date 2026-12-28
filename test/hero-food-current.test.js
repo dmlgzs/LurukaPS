@@ -9,12 +9,113 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { addItems } from '../src/inventory.js'
-import { compileHeroFoodDefinition } from '../src/hero-food.js'
+import { compileHeroFoodDefinition, hasActiveHeroFood, heroFoodDue, settleHeroFood } from '../src/hero-food.js'
+import { queryDraft } from '../src/query-draft.js'
+import { freezeData } from '../src/plain-data.js'
+import { createHash } from 'node:crypto'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
+import { petModelFixture } from './pet-model-fixture.js'
+import { registerPersonalBuffSource } from '../src/medicine-state.js'
 
+test('empty 9131 clears world state on login and full solo entry without clearing live personal effects', () => {
+    const f = petModelFixture('world-buff-empty')
+    const resets = (packets) =>
+        packets
+            .filter((p) => p.id === 9131)
+            .map((p) => f.protocol.decode('CSWordBuffSync', p.payload))
+            .filter((p) => p.forece_refresh)
+    try {
+        const initial = resets(f.entryPackets)
+        assert.equal(initial.length, 1)
+        assert.deepEqual(initial[0].update_buffs, [])
+        assert(!initial[0].del_buffs?.length)
+        const enter = () => f.call('EnterWorldMap', { map_id: f.state().world.map_id, point_id: 0 })
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, data, ...args) {
+                if (type === f.protocol.byId.get(9131).rsp && data.forece_refresh)
+                    throw Error('empty-world-buff-encode')
+                return encode.call(this, type, data, ...args)
+            }
+            assert.throws(enter, /empty-world-buff-encode/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const frames = enter()
+        assert.equal(resets(frames).length, 1)
+        const entry = frames.findIndex(
+            (p) => p.id === 9103 && f.protocol.decode('WorldMapNotify', p.payload).cmd === 256,
+        )
+        assert(entry >= 0 && entry < frames.findIndex((p) => p.id === 9131))
+        assert(!resets(f.call('WorldTimeSync', { world_time: 1201 })).length)
+        f.store.transact(f.session.id, 0, (s) =>
+            registerPersonalBuffSource(
+                s,
+                f.tables,
+                { guid: 111111, buff_id: 9401, target_id: s.player.heros_info.heros[0].guid },
+                'existing',
+            ),
+        )
+        assert.equal(resets(enter()).length, 0)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('expired food identities stay borrowed and only immutable validation is reused, not the current clock', () => {
+    const key = 'food-observe-active',
+        now = 1800000000
+    const source = {
+        guid: 11,
+        itemId: 306000,
+        buffId: 9401,
+        element: 600902810,
+        group: 14000,
+        acceptedAt: now - 300,
+        duration: 300,
+        remaining: 0,
+        status: 'expired',
+    }
+    const clock = { at: now, paused: false, online: true, session: createHash('sha256').update(key).digest('hex') }
+    let reads = 0
+    const issued = new Proxy(Object.freeze({ 11: Object.freeze(source) }), {
+        ownKeys(rows) {
+            reads++
+            return Reflect.ownKeys(rows)
+        },
+    })
+    const base = {
+        heroFood: Object.freeze({ version: 1, active: Object.freeze({}), clock: Object.freeze(clock), issued }),
+    }
+    const draft = queryDraft(base)
+    assert.equal(hasActiveHeroFood(draft.state), false)
+    const initial = reads
+    assert(initial > 0)
+    assert.equal(heroFoodDue(draft.state, now + 10, key), false)
+    assert.equal(settleHeroFood({ state: draft.state, now: now + 10, combatSessionId: key }), false)
+    assert(draft.borrowed('heroFood'))
+    assert.equal(reads, initial)
+    const active = freezeData({
+        heroFood: {
+            version: 1,
+            clock,
+            active: { 14000: 11 },
+            issued: { 11: { ...source, acceptedAt: now - 298, remaining: 2, status: 'active' } },
+        },
+    })
+    assert(hasActiveHeroFood(active))
+    assert(!heroFoodDue(active, now + 1, key))
+    assert(heroFoodDue(active, now + 2, key))
+    const changed = structuredClone(active)
+    assert(hasActiveHeroFood(changed))
+    changed.heroFood.issued[11].remaining = 301
+    assert.throws(() => heroFoodDue(changed, now + 2, key), { code: ErrorCode.GameConfig })
+})
 test('current hero food6030 commits global9131 with local replacement, accepted pause, offline recovery and real expiry', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
@@ -172,6 +273,10 @@ test('current hero food6030 commits global9131 with local replacement, accepted 
             'offline hour does not consume duration',
         )
         assert.equal(after.clock.paused, false)
+        assert(
+            !login.some((p) => p.forece_refresh),
+            'live food uses explicit replay without clearing unrelated effects',
+        )
         assert.equal(after.clock.online, true)
         const activeIds = Object.values(after.active),
             deletion = login.findIndex((r) => activeIds.some((id) => r.del_buffs?.includes(id))),

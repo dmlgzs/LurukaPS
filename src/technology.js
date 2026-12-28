@@ -63,6 +63,38 @@ export function reconcileAutomaticTechnology(tables, state) {
     if (changed) state.homeRevision = (state.homeRevision || 0) + 1
     return changed
 }
+const manual = new WeakMap()
+// Every technology studied by hand, in tree order. Each has a single level in
+// the current tables; one with more would need its own level choice.
+export function manualTechnologies(tables) {
+    if (manual.has(tables)) return manual.get(tables)
+    const nodes = [...technologyCatalog(tables).byId.values()]
+        .filter(({ tree, upgrades, maxSubLevel }) => tree.isAutoUnlock !== 1 && upgrades[1] && maxSubLevel === 1)
+        .map(({ tree, upgrades: [, row] }) => ({
+            id: tree.id,
+            category: tree.category,
+            name: tree.name || row.objName || `科技 ${tree.id}`,
+            effect: String(row.effectDescription ?? '').replace(/<[^>]*>/g, ''),
+            point: row.point,
+            buffId: row.buffId,
+            needLevel: Number(/^2004#(\d+)$/.exec(row.unlockCondi1)?.[1] ?? 0),
+            parents: String(tree.pretechnologyTypeId || '')
+                .split('|')
+                .filter(Boolean)
+                .map(Number),
+        }))
+        .sort((a, b) => a.needLevel - b.needLevel || a.id - b.id)
+    manual.set(tables, nodes)
+    return nodes
+}
+// Administrative write of one node. Callers keep its prerequisites and points.
+export function setTechnology(tables, state, id, level, now) {
+    technologyState(tables, state)
+    const levels = editStatePath(state, ['home', 'technology', 'levels'])
+    if (level) levels[id] = { level, lastTime: now }
+    else delete levels[id]
+    state.homeRevision = (state.homeRevision || 0) + 1
+}
 export function technologyPoints(tables, state) {
     technologyState(tables, state)
     return reconcileTechnologyPoints(tables, state)

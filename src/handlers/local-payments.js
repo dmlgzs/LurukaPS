@@ -7,6 +7,7 @@ import { monthlyPayload, purchaseMonthly } from '../monthly-card.js'
 export const LOCAL_CALLBACK_NOTICE = LocalErrorCode.OfflinePaymentCallback
 import { ensure, syncPlayer } from './common.js'
 import { grantRewards } from '../rewards.js'
+import { queueGrantedHeroes } from '../hero-change-sources.js'
 import { MallCatalog } from '../mall.js'
 import { payGoodsPlan } from '../mall-pay-goods.js'
 import { notifyRechargePopup } from '../mall-popup.js'
@@ -180,13 +181,11 @@ export function registerLocalPayments(on, tables, store, { enabled = true } = {}
                         { pay_shop_id: shops[0].shopId, pay_goods_id: goods.goodsId, buy_count: count },
                         catalog,
                     ),
-                { shop, wire } = plan,
+                { shop, purchase } = plan,
                 rewards = grantRewards(c.tables, c.state, plan.output)
+            queueGrantedHeroes(c, rewards)
             mall.purchases ??= {}
-            mall.purchases[`pay:${goods.goodsId}`] = {
-                period: catalog.window(goods, c.now).start,
-                count: wire.curr_purchase_num + count,
-            }
+            mall.purchases[`pay:${goods.goodsId}`] = purchase
             order.gift = {
                 pay_shop_id: shop.shopId,
                 pay_goods_id: goods.goodsId,
@@ -200,7 +199,9 @@ export function registerLocalPayments(on, tables, store, { enabled = true } = {}
         orders[nonce] = order
         mall.popupQueue ??= []
         mall.popupQueue.push(popup)
-        syncPlayer({ ...c, push: c.pushBefore })
+        // Ordinary gifts and recharge already publish their asset deltas before
+        // the order notifications. Keep subscription-specific synchronization.
+        if (order.monthly || order.battlepass) syncPlayer({ ...c, push: c.pushBefore })
         notify(order)
         notifyRechargePopup(c)
         return {}

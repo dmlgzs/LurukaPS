@@ -6,7 +6,7 @@ import { grantRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 
 const models = new WeakMap()
-function model(tables) {
+export function bossFirstChestCatalogue(tables) {
     if (models.has(tables)) return models.get(tables)
     const world = new WorldObjectCatalog(tables),
         byId = new Map(),
@@ -64,7 +64,7 @@ export function bossFirstChestInfo(tables, state) {
     return {
         chest_infos: Object.entries(ledger(state))
             .map(([id, entry]) => {
-                const rule = model(tables).byId.get(Number(id))
+                const rule = bossFirstChestCatalogue(tables).byId.get(Number(id))
                 ensure(rule, 'Saved boss chest configuration is unavailable', ErrorCode.WorldBossChestConfInvalid)
                 return { chest_id: rule.id, state: checkedEntry(rule, entry).received }
             })
@@ -75,7 +75,7 @@ export function recordBossFirstClear(c, uuid, { recovered = false } = {}) {
     const number = BigInt(uuid)
     // Task, playable and arena clones must not unlock a static-world reward.
     if (number >> 56n !== 3n) return false
-    const data = model(c.tables),
+    const data = bossFirstChestCatalogue(c.tables),
         objectId = Number(number & 0xffffffffn)
     const rule = data.byObject.get(c.state.world.map_id + ':' + objectId)
     if (!rule) return false
@@ -137,7 +137,7 @@ export function recoverBossFirstClears(tables, state, now) {
     for (const uuid of roots) recordBossFirstClear({ tables, state, now, push: () => {} }, uuid, { recovered: true })
 }
 export function claimBossFirstChest(c, request) {
-    const data = model(c.tables),
+    const data = bossFirstChestCatalogue(c.tables),
         rule = data.byId.get(request.u32)
     ensure(rule, 'World boss chest configuration is unavailable', ErrorCode.WorldBossChestConfInvalid)
     const entry = ledger(c.state)[rule.id]

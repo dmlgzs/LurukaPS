@@ -21,13 +21,14 @@ const sections = [
         '/duelsp <奇波配置ID或GUID>：充满当前对决中己方存活手牌的技能能量，供预览测试；仅本场生效。',
     ].join('\n'),
     [
-        'GM 指令说明（3/4）：任务与地图',
+        'GM 指令说明（3/4）：任务、地图与家园',
         '/acceptall [dev]：接取当前可接的未完成非主线任务；dev额外包含开发测试任务。',
         '/cleardevtasks：移除当前活动中的开发测试任务。',
         '/taskgoal：完成当前任务流程的第一个未完成目标，不是完成整条任务。',
         '/tp <出生点id>（/teleport）：传送至world_borthpos中的配置点。',
         '/unlockpoints（/allpoints）：解锁当前可用传送点。',
         '/unlockmaps：标记解锁全部世界地图，并解锁当前可用传送点。',
+        '/finishwait [all|hatch|production|farm]：立即完成家园的孵化、生产、种植等待，默认全部；未浇水的作物除外。',
     ].join('\n'),
     [
         'GM 指令说明（4/4）：参数与示例',

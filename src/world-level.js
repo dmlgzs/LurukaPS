@@ -116,6 +116,17 @@ export function publishWorldLevelUnlock(c, completed) {
     c.pushBefore('CSProtoWorldMapLevelSync', payload(next))
 }
 
+// Administrative choice: no task, allowance or cooldown applies or is used.
+export function forceWorldLevel(c, target) {
+    const { levels } = model(c.tables)
+    ensure(levels.has(target), 'World level does not exist', ErrorCode.WorldDifficultyLevelNotExist)
+    worldLevelLogin(c.tables, c.state)
+    const saved = readDraftField(c.state, 'globalWorldLevel')
+    ensure(valid(saved, levels), 'Global world level ledger unavailable', ErrorCode.GameConfig)
+    c.state.globalWorldLevel = { ...saved, cur_level: target }
+    c.pushBefore('CSProtoWorldMapLevelSync', payload(c.state.globalWorldLevel))
+}
+
 export function setWorldLevel(c, target) {
     const index = model(c.tables)
     const { levels } = index

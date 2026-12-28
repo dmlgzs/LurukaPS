@@ -29,7 +29,7 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
             new SystemUnlocks(f.tables).prepare(s)
         })
         const heroes = [101010, 107002].map((id) => f.state().player.heros_info.heros.find((h) => h.conf_id === id))
-        f.call('AbyssChallenge', {
+        const entry = f.call('AbyssChallenge', {
             mode: level.mode,
             abyss_level: level.id,
             challenge_list: level.dungeonId.split('|').map((id, index) => ({
@@ -78,6 +78,26 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
                 assert.equal(value.battle_info[0].hurt_info.dmg_inc_id, index)
                 assert.equal(value.battle_info[0].hurt_info.cur_hp, hp)
             }
+        const snapshot = (frames) =>
+            frames
+                .filter((p) => p.id === life.id)
+                .flatMap((p) => f.protocol.decode(life.rsp, p.payload).infos)
+                .find((r) => r.uuid === target)
+        const checkLife = (frames, hp) => {
+            const value = snapshot(frames)
+            assert(value)
+            assert.equal(value.hp, hp)
+            assert.equal(value.alive_state, hp > 0 ? 0 : 1)
+        }
+        const attributes = (frames) =>
+            frames
+                .filter((p) => p.id === 10006)
+                .flatMap((p) =>
+                    f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).heros.map((h) => h.hero_guid),
+                )
+        assert.equal(run.challenges.length, 2)
+        assert.deepEqual(attributes(entry).sort(), [...run.heroes, ...run.pets].map((actor) => actor.guid).sort())
+        checkLife(entry, maxHp)
         assert.equal(run.phase, 'running')
         assert(maxHp > 30)
         assert.equal(f.state().petDefeatProgress, undefined)
@@ -93,6 +113,7 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
         hit(3)
         hit(2)
         assert.equal(f.state().abyssRun.pet_hp[target], maxHp - 21, 'First-seen out-of-order indices still count')
+        checkLife(f.call('EnterWorldMap', { map_id: run.map_id, point_id: 0 }), maxHp - 21)
         const before = structuredClone(f.state()),
             sql = () => f.store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(f.session.id),
             sequences = () => f.store.db.prepare('SELECT * FROM sequences ORDER BY name').all(),
@@ -123,6 +144,16 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
         assert.equal(f.state().petDefeatProgress.count, '1')
         assert.deepEqual(f.state().abyssRun.dead_hero_ids, [], 'Pet defeat is not a hero fall')
         assert.equal(f.state().pets.find((p) => p.guid === pet.guid).guid, pet.guid)
+        const reconnected = f.call('EnterGame', { open_id: f.name }, {})
+        assert.equal(f.state().world.map_id, run.map_id)
+        assert.equal(f.state().abyssRun.instance_id, run.instance_id)
+        checkLife(reconnected, 0)
+        const loginActors = attributes(reconnected)
+        assert(
+            loginActors.includes(pet.guid) && loginActors.includes(target),
+            'login still sends both the permanent roster and its copies',
+        )
+        assert.equal(f.state().petDefeatProgress.count, '1')
     } finally {
         f.protocol.encode = encode
         f.store.close()

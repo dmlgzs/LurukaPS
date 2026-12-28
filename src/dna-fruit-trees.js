@@ -376,6 +376,24 @@ export function advanceDnaTree(tables, state, build, now, rng = randomInt) {
         false,
     )
 }
+// Moves the current round back in time. The fruit itself is rolled by the
+// normal refresh, in the same order as for trees that ripen on their own.
+export function ripenDnaTree(state, build, now) {
+    const r = marker(state, build),
+        crop = build.crop_info,
+        early = r.ready - now
+    if (!r.ready || early <= 0) return false
+    ledger(state).roots[build.guid] = { ...r, ready: now, water_at: 0 }
+    for (const key of [
+        'state_start_time',
+        'state_finish_time',
+        'fruit_grow_start_water_time',
+        'fruit_grow_finish_water_time',
+    ])
+        if (crop[key]) crop[key] -= early
+    schedule(state)
+    return true
+}
 export function clearDnaTree(state, guid) {
     if (state.home?.dnaTrees?.version !== 1) return
     const root = ledger(state)

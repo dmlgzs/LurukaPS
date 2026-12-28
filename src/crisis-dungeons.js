@@ -1,6 +1,7 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { chestsFor } from './stamina-chest-rules.js'
-import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { dropRowsFor } from './world-objects.js'
+import { soloDungeonHistory, soloTimeFields } from './solo-dungeon-history.js'
 import { campaignElapsedMillis } from './solo-campaign-time.js'
 import policy from '../configs/crisis-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
@@ -231,12 +232,16 @@ function validateClaim(row, run, boxId) {
 // granting: the combat result fork only needs a private player attribute branch.
 export function crisisChallengeRewards(tables, config, mask, shares = 1) {
     ensure(uint(mask) && mask <= 7 && positive(shares), 'Invalid crisis challenge reward mask', ErrorCode.GameConfig)
-    const output = []
+    if (!mask) return []
+    const output = [],
+        source = tables.get('drop')
     for (let index = 0; index < 3; index++) {
         if (!((mask >>> index) & 1)) continue
-        const rows = tables.get('drop').filter((row) => row.dropId === config.challenges[index])
+        const dropId = config.challenges[index]
+        const rows = dropRowsFor(source, dropId)
         ensure(
             rows.length === 1 &&
+                rows[0].dropId === dropId &&
                 rows[0].dropGroupId === 1 &&
                 rows[0].type === 10 &&
                 rows[0].itemId === 413 &&
@@ -338,6 +343,7 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         score: 0,
         clearance_time: String(elapsed),
         success_time: now,
+        ...soloTimeFields(previous, run, mask, singlePlayer && !state.sharedTeamRun),
     }
     value.victories[key] = {
         instance_id: run.instance_id,
@@ -360,6 +366,35 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
         over_star_notified: false,
     }
     return true
+}
+// Administrative clear. `mask` turns the stars met so far into the wanted ones;
+// without it the record goes. Victory receipts stay: they are facts of real runs.
+export function setCrisisRecord(tables, state, id, mask, now) {
+    const { dungeon } = crisisDefinition(tables, id),
+        saved = ledger(state).records[id],
+        old = saved && validateRecord(saved, id),
+        value = draft(state)
+    value.revision++
+    ensure(positive(value.revision), 'Crisis revision overflow', ErrorCode.GameConfig)
+    if (!mask) {
+        delete value.records[id]
+        return
+    }
+    const achieved_mask = mask(old?.achieved_mask ?? 0),
+        { bestSoloTime, ...rest } = old ?? {}
+    const stars = (n) => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1)
+    value.records[id] = {
+        clear_count: 1,
+        clearance_time: '0',
+        success_time: now,
+        ...rest,
+        ...(bestSoloTime?.stars <= stars(achieved_mask) ? { bestSoloTime } : {}),
+        entry_id: id,
+        dungeon_id: dungeon.id,
+        achieved_mask,
+        last_star_mask: (old?.last_star_mask ?? achieved_mask) & achieved_mask,
+        score: 0,
+    }
 }
 export function crisisDungeonSnapshot(tables, state) {
     return {

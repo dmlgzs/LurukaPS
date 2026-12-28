@@ -31,6 +31,15 @@ function genes(tables) {
         ])
     return catalogs.get(tables)
 }
+const skillLevels = new WeakMap()
+export function skillLevelRows(tables, skillId) {
+    if (!skillLevels.has(tables))
+        skillLevels.set(
+            tables,
+            Map.groupBy(tables.get('skill_level'), (row) => row.skillId),
+        )
+    return skillLevels.get(tables).get(skillId) ?? []
+}
 export function petEditFields(tables, pet, add, state) {
     const select = (key, label, group, choices, value) => {
         const options = choices.some((r) => r.id === value)
@@ -99,7 +108,7 @@ export function petEditFields(tables, pet, add, state) {
         )
     }
     for (const skill of pet.inherent_skills ?? []) {
-        const levels = tables.get('skill_level').filter((r) => r.skillId === skill.skill_id)
+        const levels = skillLevelRows(tables, skill.skill_id)
         if (!levels.length) continue
         number(
             `petSkill${skill.skill_slot}`,
@@ -188,7 +197,7 @@ export function applyPetEdits(tables, state, pet, changes, fields, rng) {
         const key = `petSkill${skill.skill_slot}`
         if (!owns(changes, key)) continue
         check(
-            tables.get('skill_level').some((r) => r.skillId === skill.skill_id && r.level === changes[key]),
+            skillLevelRows(tables, skill.skill_id).some((r) => r.level === changes[key]),
             '技能等级配置不存在',
         )
         skill.skill_lv = changes[key]

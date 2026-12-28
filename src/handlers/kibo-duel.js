@@ -1,4 +1,5 @@
-import { petView } from '../roster-draft.js'
+import { heroView, petView } from '../roster-draft.js'
+import { actorReader, findActor } from '../roster-index.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.js'
 import { startCultTrialBattle } from '../cult-trial.js'
@@ -138,6 +139,15 @@ function leaveSavedNpcArena(state, now, tables) {
     delete state.kiboDuelFirstConfirmedAt
     return true
 }
+// The corpse timer already withdrew retired pets. Never delete the
+// trainer's control or emit removals for a scene that was not loaded.
+function withdrawNpcArena(run, push) {
+    if (!run.entities_sent) return
+    const pets = []
+    for (const agent_uid of Object.keys(run.actors)) if (!run.aoi_retired?.[agent_uid]) pets.push({ agent_uid })
+    if (pets.length) push('SCProtoBatchControlOwnerChangeNtf', { del_data: pets })
+    push('SCProtoBatchObjDisappearNtf', { obj: [{ agent_uid: npcTrainerGuid(run) }, ...pets] })
+}
 export function ensureArenaFormationManager(state) {
     const managers = (state.player.group_mgrs ??= [])
     let arena = managers.find((m) => m.type === 6)
@@ -221,6 +231,7 @@ export function arenaAttributePayload(tables, state) {
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
     const hero = arenaTrainer(tables, state, duel, group)
     const infos = []
+    const owned = actorReader(petView(state))
     for (const entry of group.pet_guids) {
         if (entry.id === '0') continue
         let profile
@@ -231,7 +242,7 @@ export function arenaAttributePayload(tables, state) {
             // The arena roster carries its species/level and intrinsic skills;
             // permanent DNA, aptitude and appearance never leak into it.
             profile = { guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel }
-        } else profile = petView(state).find((p) => p.guid === entry.id)
+        } else profile = owned(entry.id)
         ensure(profile, 'Arena pet unavailable')
         const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv, entry.is_trial ? null : profile)
         infos.push({
@@ -250,11 +261,19 @@ export function arenaAttributePayload(tables, state) {
         hero_info: arenaTrainerInfo(tables, state, hero, group.hero_skills ?? []),
     }
 }
-function saveArenaGroup(arena, protocol, group) {
-    const serialized = protocol.encode('cs.PetDuelGroupInfo', group).toString('base64')
+function saveArenaGroup(arena, protocol, group, state) {
+    // Formation.Populate reads the trainer and main control independently
+    // of the duel blob. A trial trainer's config ID is not an owned GUID.
+    const trainer = findActor(heroView(state), group.hero)
+    const control = trainer?.guid ?? '0'
     const saved = arena.groups.find((g) => g.id === group.slot)
-    if (saved) saved.pet_duel_group_info = serialized
-    else arena.groups.push({ id: group.slot, heros: [], control: '0', pet_duel_group_info: serialized })
+    const fields = {
+        pet_duel_group_info: protocol.encode('cs.PetDuelGroupInfo', group).toString('base64'),
+        control,
+        heros: trainer ? [{ hero_id: control, pet_id: '0' }] : [],
+    }
+    if (saved) Object.assign(saved, fields)
+    else arena.groups.push({ id: group.slot, ...fields })
 }
 export function registerKiboDuel(on, tables, protocol) {
     registerDuelPresetEditing(on, tables, kiboDuelSnapshot)
@@ -304,8 +323,8 @@ export function registerKiboDuel(on, tables, protocol) {
             )
         )
             c.state.kiboDuelSlot = 1
-        saveArenaGroup(arena, protocol, arenaGroup)
-        saveArenaGroup(arena, protocol, group)
+        saveArenaGroup(arena, protocol, arenaGroup, c.state)
+        saveArenaGroup(arena, protocol, group, c.state)
         // Arena (type 6) lives in PlayerData; 10740 only populates KiBoDuelStore.
         c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [arena] })
         c.pushBefore('CSProtoKiboDuelGroupInfoSync', kiboDuelSnapshot(c.state, tables))
@@ -322,14 +341,11 @@ export function registerKiboDuel(on, tables, protocol) {
         ensure(Array.isArray(r.group.pet_guids) && r.group.pet_guids.length === 8, 'Invalid arena pet slots')
         const row = tables.find('kibo_duel', r.group.duel_id)
         ensure(row, 'Unknown Kibo duel')
+        const owned = actorReader(petView(c.state))
         const pet_guids = r.group.pet_guids.map((p) => {
             const id = String(p.id ?? '0'),
                 is_trial = !!p.is_trial
-            if (id !== '0')
-                ensure(
-                    is_trial ? !!tables.find('trial_pet', Number(id)) : petView(c.state).some((pet) => pet.guid === id),
-                    'Invalid arena pet',
-                )
+            if (id !== '0') ensure(is_trial ? !!tables.find('trial_pet', Number(id)) : !!owned(id), 'Invalid arena pet')
             return { is_trial, id }
         })
         const existing = c.state.kiboDuelGroups?.[slot],
@@ -368,7 +384,7 @@ export function registerKiboDuel(on, tables, protocol) {
             index: prepared ? existing.index : Number(r.group.index ?? existing?.index ?? 0),
         }
         const arena = ensureArenaFormationManager(c.state)
-        saveArenaGroup(arena, protocol, group)
+        saveArenaGroup(arena, protocol, group, c.state)
         ;(c.state.kiboDuelGroups ??= {})[slot] = group
         c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [arena] })
         return {}
@@ -565,9 +581,7 @@ export function registerKiboDuel(on, tables, protocol) {
         publishDungeonMapQuit({ ...c, push: c.pushBefore })
         cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
-        const ids = [npcTrainerGuid(run), ...Object.keys(run.actors)]
-        for (const agent_uid of Object.keys(run.actors)) c.pushBefore('SCProtoControlChangeByDelNtf', { agent_uid })
-        c.pushBefore('SCProtoBatchObjDisappearNtf', { obj: ids.map((agent_uid) => ({ agent_uid })) })
+        withdrawNpcArena(run, c.pushBefore)
         const dungeon = campaign.dungeon_id
         delete c.state.multiCampaign
         delete c.state.combat
@@ -681,7 +695,10 @@ export function registerKiboDuel(on, tables, protocol) {
         ensure(previous, 'Dungeon return position unavailable')
         // 9511 returns first. Then retire the old proxy before priming the
         // permanent actors, keeping the arena's copy state out of the world.
-        if (soloNpc) publishDungeonMapQuit(c)
+        if (soloNpc) {
+            publishDungeonMapQuit(c)
+            withdrawNpcArena(run, c.push)
+        }
         Object.assign(c.state.world, previous)
         retireNpcArenaActors(c.state)
         delete c.state.combat

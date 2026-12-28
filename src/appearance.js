@@ -132,3 +132,30 @@ export function heroSkinsSnapshot(tables, state) {
         })),
     }
 }
+
+// 11901 replaces the complete list for each included hero. Only 11902
+// marks a costume as new, even if the hero is not in the roster yet.
+export function appearanceRewardPackets(game, state, previousClothes, previousSkins) {
+    const packets = []
+    // grantAppearanceReward only appends. An editable draft may wrap an
+    // unchanged array in a different object on first access.
+    if ((state.unlockedClothes?.length ?? 0) > (previousClothes?.length ?? 0))
+        packets.push(game.packet('SCProtoClothesInfoSync', clothesSnapshot(game.tables, state)))
+    if (state.unlockedHeroSkins === previousSkins) return packets
+    const { hero_skin_info } = heroSkinsSnapshot(game.tables, state)
+    const changed = [],
+        unlocks = new Set()
+    for (const row of hero_skin_info) {
+        const owned = previousSkins?.[row.hero_id]
+        let added = false
+        for (const id of row.skin_id) {
+            if (owned?.includes(id)) continue
+            added = true
+            if (id !== Number(row.hero_id)) unlocks.add(id)
+        }
+        if (added) changed.push(row)
+    }
+    if (changed.length) packets.push(game.packet('SCProtoHeroSkinMessageSync', { hero_skin_info: changed }))
+    for (const skin_id of unlocks) packets.push(game.packet('SCProtoHeroSkinUnLockSync', { skin_id }))
+    return packets
+}

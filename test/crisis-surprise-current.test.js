@@ -3,7 +3,14 @@ import assert from 'node:assert/strict'
 import { npcArenaFixture } from './npc-arena-501-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
-import { recordCrisisTrigger, surpriseCatalogue } from '../src/crisis-surprise.js'
+import {
+    recordCrisisTrigger,
+    surpriseCatalogue,
+    captureCrisisOpenings,
+    withCrisisOpenings,
+    crisisHistoryRow,
+    requireCrisisOpening,
+} from '../src/crisis-surprise.js'
 import { getEntrustCatalog, ensureEntrustSceneObjects } from '../src/entrust.js'
 import { crisisBlueprintPlan } from '../src/crisis-blueprint-stages.js'
 import { grantRewards } from '../src/rewards.js'
@@ -30,6 +37,38 @@ function qualify(f) {
         }
     })
 }
+
+test('imported surprise retains only the remaining time and does not confuse a score with a clear', () => {
+    const f = npcArenaFixture('crisis-import-window')
+    try {
+        const at = 1800000000,
+            now = at + 60
+        const saved = captureCrisisOpenings(
+            f.tables,
+            [
+                { dungeon_id: 3024, enable_end_time: at + 28800, star: 1, score: 649, status: 0 },
+                { dungeon_id: 3204, enable_end_time: at - 20, star: 1, score: 649, status: 0 },
+                { dungeon_id: 3022, enable_end_time: at + 28801, status: 0 },
+                { dungeon_id: 3001, enable_end_time: at + 500, status: 0 },
+            ],
+            at,
+            now,
+        )
+        assert.deepEqual(saved.open, { 3024: at + 28800 })
+        const state = { crisisSurprise: saved }
+        const config = { dungeon: f.tables.find('dungeon', 3024) }
+        assert.equal(requireCrisisOpening({ state, now }, config), at + 28800)
+        assert.throws(() => requireCrisisOpening({ state, now: at + 28800 }, config), {
+            code: ErrorCode.InstanceIdOutTime,
+        })
+        const row = withCrisisOpenings(f.tables, state, [], now).find((r) => r.dungeon_id === 3024)
+        assert.deepEqual([row.status, row.star, row.score, row.enable_end_time], [0, 1, 649, at + 28800])
+        assert.deepEqual(crisisHistoryRow(state, 3024, 30401, 639, null, at - 10), row)
+        assert.equal(state.crisisDungeons, undefined)
+    } finally {
+        f.close()
+    }
+})
 
 test('NPC settlement publishes 9555 and 9512 once, admitting the timed solo crisis after reconnect', () => {
     const f = npcArenaFixture('crisis-surprise-current', 1003, { layoutVersion: 5 })

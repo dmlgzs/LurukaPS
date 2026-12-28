@@ -10,12 +10,47 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { crisisBlueprintPlan } from '../src/crisis-blueprint-stages.js'
-import { crisisRevision, crisisClearCount } from '../src/crisis-dungeons.js'
+import { crisisRevision, crisisClearCount, crisisDefinition, crisisChallengeRewards } from '../src/crisis-dungeons.js'
 import { crisisClearRule, crisisClearValue } from '../src/crisis-clear-progress.js'
 import { journeyModel } from '../src/journey.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
+
+test('crisis star settlement shares one drop index and checks only newly earned rows on repeat', () => {
+    const tables = new Tables(configuration().tables)
+    const config = crisisDefinition(tables, 30201)
+    let reads = 0
+    const rows = tables.get('drop').map((row) => ({
+        ...row,
+        get dropId() {
+            reads++
+            return row.dropId
+        },
+    }))
+    const source = {
+        get(name) {
+            assert.equal(name, 'drop')
+            return rows
+        },
+    }
+    const reward = (mask) =>
+        crisisChallengeRewards(source, config, mask).map((row) => [row.star, row.rewards[0].itemnum])
+    assert.deepEqual(reward(7), [
+        [1, 12],
+        [2, 20],
+        [3, 24],
+    ])
+    assert.equal(reads, rows.length + 3)
+    reads = 0
+    assert.deepEqual(reward(6), [
+        [2, 20],
+        [3, 24],
+    ])
+    assert.equal(reads, 2)
+    rows.push(rows.find((row) => row.dropId === config.challenges[1]))
+    assert.throws(() => reward(2), { code: ErrorCode.FunctionClosed })
+})
 
 test('current solo crisis9510 follows serial waves and mid-run story, settles once and atomically claims a paid multi-share chest', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crisis-solo-current-')),
@@ -164,6 +199,14 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.strictEqual(store.pending.get(session.id), pending)
         assert.deepEqual(pending.state, borrowed, 'failed settlement does not mutate borrowed pending receipts')
         const victory = hurt(plan.story.boss_id)
+        const firstHistory = decode(victory.find((p) => p.id === 9512)).camp[0]
+        assert.deepEqual(decode(victory.find((p) => p.id === 9004)).u32s, [firstHistory.dungeon_id])
+        assert(
+            decode(victory.find((p) => p.id === 9001)).infos.some(
+                (i) => i.ins_id === firstHistory.dungeon_id && i.auto_afk_unlocked,
+            ),
+        )
+        assert.equal(firstHistory.end_time, String(run().battle_end_ms))
         assert(run().battle_complete)
         assert(crisisRevision(state()) > 0)
         assert.equal(crisisClearCount(state()), 1)
@@ -252,6 +295,9 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             'failed11880 does not write through a borrowed journey or victory receipt',
         )
         const slower = hurt(plan.story.boss_id)
+        assert(!slower.some((p) => p.id === 9004 || p.id === 9001))
+        assert.deepEqual(decode(slower.find((p) => p.id === 9512)).camp[0], firstHistory)
+        assert(BigInt(decode(slower.find((p) => p.id === 9513)).clearance_time) > BigInt(firstHistory.clearance_time))
         assert(run().battle_complete)
         assert.equal(crisisClearCount(state()), 2)
         assert.equal(state().journey.targets[1320205].complete, true)

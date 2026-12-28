@@ -1,9 +1,41 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { naturalPointFixture, pointSource } from './world-point-activation-current-fixture.js'
-import { observeWorldPointExploration } from '../src/world-point-exploration.js'
+import { observeWorldPointExploration, restoreCapturedWorldPoints } from '../src/world-point-exploration.js'
+import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
+
+test('capture needs both point unlock and per-object mission credit, then publishes active scene objects without rewards', () => {
+    const tables = new Tables(configuration().tables)
+    const state = {
+        world: { map_id: 100, points: [10050, 1001453, 10051] },
+        exploration: {
+            map_info: [{ map_id: 100, lv: 1, exp: 355, time: 0, rewards: [1] }],
+            mission_info: [100004101, 100004601, 100003101].map((exploration_id) => ({
+                exploration_id,
+                num: 1,
+                complete: false,
+            })),
+        },
+    }
+    const original = structuredClone(state.exploration)
+    restoreCapturedWorldPoints(tables, state)
+    const snapshot = savedWorldObjectSnapshot(tables, state, 100)
+    assert.deepEqual(
+        snapshot.map((o) => o.obj_id).sort((a, b) => a - b),
+        [200128, 201037],
+    )
+    assert(snapshot.every((o) => o.active && o.complete && !o.claims))
+    assert.equal(state.worldObjects['100:200129'], undefined, '9105 alone cannot activate a scene object')
+    assert.equal(state.worldObjects['100:200131'], undefined, '9125 alone cannot grant a point')
+    assert.equal(observeWorldPointExploration(tables, state, 1800000000), null)
+    assert.deepEqual(state.exploration, original)
+    assert.deepEqual(state.world.points, [10050, 1001453, 10051])
+    state.worldObjects['100:200128'].active = false
+    restoreCapturedWorldPoints(tables, state)
+    assert.equal(state.worldObjects['100:200128'].active, false)
+})
 
 test('9125 already credited transfer counts with complete=false do not award exploration twice', () => {
     // Long UID sample 20261215214826 line 93, limited to its four primary

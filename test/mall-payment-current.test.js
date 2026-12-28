@@ -116,9 +116,9 @@ class MallConsumer {
 
 let identity = 0
 const balance = (state, id) => BigInt(state.player.attr_infos.attrs.find((r) => r.attr_id === id)?.attr_val ?? 0)
-function fixture(file = ':memory:', key = 'normal-pay-' + ++identity) {
+function fixture(file = ':memory:', key = 'normal-pay-' + ++identity, syncOptimization = true) {
     const store = new Store(file),
-        game = new Game(protocol, store, tables, { clock: () => 1800000000, offlinePayments: true })
+        game = new Game(protocol, store, tables, { clock: () => 1800000000, offlinePayments: true, syncOptimization })
     let session = {},
         client = new MallConsumer(true),
         seq = 1
@@ -169,6 +169,37 @@ const decoded = (packets, id) =>
     packets.filter((p) => p.id === id).map((p) => protocol.decode(protocol.byId.get(id).rsp, p.payload))
 const orderCount = (state) => Object.keys(state.mall?.localOrders ?? {}).length
 const deepState = (f) => structuredClone(f.store.load(f.id()))
+
+test('offline recharge and skin purchase publish one wallet delta before display without relying on packet merging', () => {
+    const f = fixture(':memory:', 'mall-wallet-deltas', false)
+    try {
+        const check = (packets, id) => {
+            const changes = decoded(packets, 5008)
+            assert.equal(changes.length, 1)
+            assert(changes[0].attr_infos?.attrs.length)
+            assert(!changes[0].heros_info && !changes[0].basic_info && !changes[0].settings)
+            assert(packets.findIndex((p) => p.id === 5008) < packets.findIndex((p) => p.id === id))
+        }
+        const order = rechargeOrder(2006, 1, 'wallet-deltas-001')
+        const paid = f.call('NonMallCreatePayOrder', order)
+        check(paid, 18048)
+        const view = f.client().presentations.at(-1)
+        assert.deepEqual([view.paid, view.bonus], [6480n, 6480n])
+        f.drain()
+        const request = { pay_shop_id: shopFor(30202), pay_goods_id: 30202, buy_count: 1 }
+        const bought = f.call('PlayerMallBuyPayGoods', request)
+        check(bought, 18033)
+        assert.equal(decoded(bought, 18033)[0].pay_goods.curr_purchase_num, 1)
+        assert.equal(f.client().presentations.at(-1).bonus, 6100n)
+        assert(f.client().petSkins.has(200002))
+        assert(bought.some((p) => p.id === 5104))
+        assert.equal(f.state().mall.purchases['pay:30202'].count, 1)
+        assert.throws(() => f.call('PlayerMallBuyPayGoods', request), { code: ErrorCode.MallGoodsStaticCondInvalid })
+        assert.equal(balance(f.state(), 902), 6100n)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('normal zero-paid-assets profile immediately consumes every current recharge tier, first and repeated bonuses, without SDK or relog', () => {
     const f = fixture()

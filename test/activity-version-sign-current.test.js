@@ -114,6 +114,74 @@ function checkAttendanceSync(f, packets, id, activityId, itemId) {
     assert(!assets[0].heros_info?.heros.length)
 }
 
+test('10400 retires receipt cards only on fresh entry and stops 10772 after every target, page and total was claimed', () => {
+    const f = fixture()
+    try {
+        const sync = ({ packets }) =>
+            f.protocol.decode(f.protocol.byId.get(10400).rsp, packets.find((p) => p.id === 10400).payload)
+        const catalog = f.game.activities
+        const targets = catalog.ndayModel(catalog.receiptCards.get(70001)).targets
+        const last = targets.find((row) => row.isTop && row.day === 7)
+        const rewards = catalog.rewardsByGroup.get(4001).map((row) => row.id)
+        const claim = () => f.call('ActivityReward', { activity_id: 4001, reward_id_list: [rewards.at(-1)] })
+        f.edit((s) => {
+            s.player.basic_info.lv = 50
+            s.activities[4001].claims = [...rewards.slice(0, -1), rewards[0]]
+            Object.assign(s.activities[70001], {
+                opened: f.game.clock() - 7 * 86400,
+                nday_finished: targets.map((x) => x.id),
+                nday_claims: targets.filter((r) => r.id !== last.id).map((r) => r.id),
+                nday_totals: [1],
+            })
+        })
+        const partial = sync(f.login())
+        assert(partial.activitys.some((r) => r.id === 4001))
+        assert(partial.activitys.some((r) => r.id === 70001))
+        const paid = claim()
+        assert(paid.data.rewards.length)
+        assert(sync(paid).activitys.some((r) => r.id === 4001))
+        const day = () => f.call('GetNDayReward', { reward_type: 0, reward_param: 7 })
+        const lastPage = day()
+        assert(lastPage.data.rewards.length)
+        assert(lastPage.packets.some((p) => p.id === 10772))
+        const reconnect = f.login(true)
+        assert(reconnect.packets.some((p) => p.id === 10772))
+        assert([4001, 70001].every((id) => sync(reconnect).activitys.some((r) => r.id === id)))
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === this.byId.get(10400).rsp) throw Error('reward-close-rollback')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.login(), /reward-close-rollback/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.equal(f.state().activities[4001].rewardCardClosed, undefined)
+        assert.equal(f.state().activities[70001].rewardCardClosed, undefined)
+        const login = f.login()
+        const view = sync(login)
+        for (const id of [4001, 70001]) {
+            assert(view.confs.some((r) => r.activity_id === id))
+            assert(view.del_activitys.includes(id))
+            assert(!view.activitys.some((r) => r.id === id))
+        }
+        assert(!login.packets.some((p) => p.id === 10772))
+        assert.deepEqual(claim().data.rewards, [])
+        const replay = day()
+        assert.deepEqual(replay.data.rewards, [])
+        assert(!replay.packets.some((p) => p.id === 10772))
+        assert(sync(f.login(true)).del_activitys.includes(70001))
+        // A missing cumulative receipt must make the page available again.
+        f.edit((s) => {
+            s.activities[70001].nday_totals = []
+        })
+        assert(sync(f.login()).activitys.some((r) => r.id === 70001))
+    } finally {
+        f.close()
+    }
+})
+
 test('10400 retires fully claimed daily attendance on the next login, not on day seven, reconnect or version sign', () => {
     const f = fixture()
     try {

@@ -64,7 +64,9 @@ test('current finite cultivation status sends elapsed days without rewriting sto
         assert.equal(data().cur_growup_stage, 2)
         assert.equal(status().cur_duration_time, 1)
         assert.equal(wireStatus(nextDay).cur_duration_time, 1)
-        assert.equal(nextDay.day_start_snapshot.statuses.find((row) => row.status_id === 10044).cur_duration_time, 0)
+        // 10400 starts the new day after aging, 10425 will reuse this same baseline.
+        assert.equal(nextDay.day_start_snapshot.statuses.find((row) => row.status_id === 10044).cur_duration_time, 1)
+        assert.deepEqual(nextDay.day_start_snapshot.statuses, nextDay.growup_status)
         const resumed = view(f.call('ActivityGrowUpEnterReq', rest))
         assert.equal(wireStatus(resumed).cur_duration_time, 1)
         assert.equal(status().cur_duration_time, 1, 'sending another snapshot must not invert saved data')
@@ -80,7 +82,9 @@ test('current finite cultivation status sends elapsed days without rewriting sto
             dayChange = decode(
                 expiryPackets.find((p) => p.id === f.protocol.byName.get('CSProtoActivityGrowUpDayChangeSync').id),
             )
-        assert.equal(dayChange.snapshot.statuses.find((row) => row.status_id === 10044).cur_duration_time, 0)
+        assert.equal(dayChange.snapshot.statuses.find((row) => row.status_id === 10044).cur_duration_time, 1)
+        assert.deepEqual(dayChange.snapshot.statuses, nextDay.day_start_snapshot.statuses)
+        assert(!expired.day_start_snapshot.statuses.some((row) => row.status_id === 10044))
         assert.equal(data().cur_growup_stage, 3)
         assert.equal(status(), undefined)
         assert.equal(wireStatus(expired), undefined)

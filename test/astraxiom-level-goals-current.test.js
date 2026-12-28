@@ -55,20 +55,36 @@ test('current9149 advances the regional collection level goals, publishes before
             false,
             'region selector is not the altar table primary key',
         )
-        assert.equal(level(), 1)
-        assert.deepEqual(goal(), { value: 1, complete: false, claimed: false })
+        assert.equal(level(), 0)
+        assert.deepEqual(goal(), { value: 0, complete: false, claimed: false })
+        const stages = tables
+            .get('explore_oculus')
+            .filter((r) => r.regionid === 100)
+            .sort((a, b) => a.lv - b.lv)
+        assert.equal(journeyAstraxiomLevelRule(tables, [16042, 100, stages.length + 1]), false)
+        const total = stages.slice(0, 3).reduce((sum, r) => sum + r.oculusnum, 0)
         store.transact(session.id, 0, (s) => {
             // Trusted completed intro Journey checkpoint, not a replay of it.
             s.journey.tasks[20000] = { complete: true, claimed: true }
-            addItems(s, [{ itemid: 100013, itemnum: 6 }])
+            addItems(s, [{ itemid: 100013, itemnum: total }])
         })
-        assert.equal(level(), 1, 'owned/picked-up material does not raise the submitted regional level')
-        const first = call('OculusSubmit', { area_id: 100, count: 3 })
-        assert.equal(level(), 2)
-        assert.deepEqual(state().astraxiom.regions[100], { submitted_count: 3, claimed_stage: 1 })
-        assert.equal(goal().value, 2)
+        assert.equal(level(), 0, 'owned/picked-up material does not raise the submitted regional level')
+        // Official 20261215214826: 4 submitted, 1 completed, 1/3 on Journey.
+        const first = call('OculusSubmit', { area_id: 100, count: 4 })
+        assert.equal(level(), 1)
+        assert.deepEqual(state().astraxiom.regions[100], { submitted_count: 4, claimed_stage: 1 })
+        assert.equal(goal().value, 1)
         assert.equal(goal().complete, false)
-        assert.equal(state().journey.targets[3070317].value, 1, 'other region keeps its own current level')
+        assert.equal(
+            decode(first.find((p) => p.id === 11880)).journey_target.find((r) => r.target_id === 3070316)
+                .target_progress[0].condition_val,
+            1,
+        )
+        assert.equal(state().journey.targets[3070317].value, 0, 'other region keeps its own current level')
+        call('OculusSubmit', { area_id: 100, count: 2 })
+        assert.equal(level(), 2)
+        assert.deepEqual(goal(), { value: 2, complete: false, claimed: false })
+        const remaining = total - 6
         const before = state(),
             beforeDisk = disk(),
             cache = session.syncCache,
@@ -79,7 +95,7 @@ test('current9149 advances the regional collection level goals, publishes before
                 if (name === 'SCProtoJourneySync') throw Error('astraxiom-level-publication')
                 return packet.call(this, name, data, ...args)
             }
-            assert.throws(() => call('OculusSubmit', { area_id: 100, count: 3 }), /astraxiom-level-publication/)
+            assert.throws(() => call('OculusSubmit', { area_id: 100, count: remaining }), /astraxiom-level-publication/)
         } finally {
             game.packet = packet
         }
@@ -87,7 +103,7 @@ test('current9149 advances the regional collection level goals, publishes before
         assert.deepEqual(disk(), beforeDisk)
         assert.strictEqual(session.syncCache, cache)
         assert.deepEqual(session.syncCache, cacheImage)
-        const completed = call('OculusSubmit', { area_id: 100, count: 3 })
+        const completed = call('OculusSubmit', { area_id: 100, count: remaining })
         const inventory = completed.findIndex((p) => p.id === protocol.byName.get('CSProtoSyncPlayerData').id)
         const sync = completed.findIndex((p) => p.id === protocol.byName.get('SCProtoJourneySync').id)
         const response = completed.findIndex((p) => p.id === protocol.byName.get('CSProtoOculusSubmit').id)
@@ -95,8 +111,8 @@ test('current9149 advances the regional collection level goals, publishes before
             inventory >= 0 && sync > inventory && response > sync,
             'inventory and goal must be ready before the submit response callback',
         )
-        assert.deepEqual(decode(completed[response]).area, { area_id: 100, submitted_count: 6, claimed_stage: 2 })
-        assert.equal(level(), 3, 'claimedStage2 is current collection level3')
+        assert.deepEqual(decode(completed[response]).area, { area_id: 100, submitted_count: total, claimed_stage: 3 })
+        assert.equal(level(), 3, 'the third completed stage satisfies the journey goal')
         assert.deepEqual(goal(), { value: 3, complete: true, claimed: false })
         assert.equal(
             decode(completed[sync]).journey_target.find((r) => r.target_id === 3070316).target_reward_status,
@@ -123,7 +139,7 @@ test('current9149 advances the regional collection level goals, publishes before
         const area = decode(reloaded.find((p) => p.id === protocol.byName.get('SCProtoOculusSync').id)).areas.find(
             (a) => a.area_id === 100,
         )
-        assert.deepEqual(area, { area_id: 100, submitted_count: 6, claimed_stage: 2 })
+        assert.deepEqual(area, { area_id: 100, submitted_count: total, claimed_stage: 3 })
         assert.equal(level(), 3)
         assert.deepEqual(goal(), { value: 3, complete: true, claimed: true })
         assert.equal(state().player.basic_info.gold, claimed)

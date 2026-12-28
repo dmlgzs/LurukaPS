@@ -351,14 +351,22 @@ export function settleEntrustVictory(
         return true
     }
     if (run.kind === 'material') {
-        recordMaterialVictory(tables, state, run, mask, now, freshMaterialVictory)
+        recordMaterialVictory(
+            tables,
+            state,
+            run,
+            mask,
+            now,
+            freshMaterialVictory,
+            !sharedVictory && !state.sharedTeamRun,
+        )
         return true
     }
     if (run.kind === 'weekly') {
         const previous = state.weeklyDungeonRecords?.[run.entrust_id]?.star ?? 0
-        recordWeeklyVictory(tables, state, run, mask)
-        if (freshActiveDungeonVictory && !sharedVictory && !state.sharedTeamRun)
-            grantDungeonStars(tables, state, run, entrust, mask & ~previous)
+        const freshSolo = freshActiveDungeonVictory && !sharedVictory && !state.sharedTeamRun
+        recordWeeklyVictory(tables, state, run, mask, freshSolo)
+        if (freshSolo) grantDungeonStars(tables, state, run, entrust, mask & ~previous)
         return true
     }
     if (run.kind === 'crisis') {
@@ -516,7 +524,11 @@ export function firstEntrustChestFree(state, run, chest) {
 }
 
 const firstRewardCatalogs = new WeakMap()
-export function entrustInstanceSnapshot(tables, state, onlyId) {
+export function autoBattleInstance(dungeonId) {
+    return { ins_id: dungeonId, ins_star: 7, auto_afk_unlocked: true }
+}
+
+export function entrustInstanceSnapshot(tables, state, onlyId, camp) {
     let rows = firstRewardCatalogs.get(tables)
     if (!rows) {
         const freeDungeons = new Set(
@@ -528,11 +540,19 @@ export function entrustInstanceSnapshot(tables, state, onlyId) {
         rows = tables.get('dungeon_entrust').filter((row) => freeDungeons.has(row.dungeonId))
         firstRewardCatalogs.set(tables, rows)
     }
-    return {
-        infos: rows
-            .filter((row) => onlyId === undefined || row.id === onlyId)
-            .map((row) => ({ ins_id: row.dungeonId, first_reward: firstEntrustRewardClaimed(state, row.id) })),
+    const infos = []
+    for (const row of rows) {
+        if (onlyId !== undefined && row.id !== onlyId) continue
+        const record = state.entrust?.records?.[row.id]
+        const data = record?.entrust_star === 3 ? autoBattleInstance(row.dungeonId) : { ins_id: row.dungeonId }
+        data.first_reward = firstEntrustRewardClaimed(state, row.id)
+        infos.push(data)
     }
+    // Login reuses the validated 9512 rows. An opening alone is not a victory.
+    if (camp)
+        for (const entry of camp)
+            if (entry.status === 4 && entry.star === 7) infos.push(autoBattleInstance(entry.dungeon_id))
+    return { infos }
 }
 
 export function entrustStarRewardSnapshot(state) {

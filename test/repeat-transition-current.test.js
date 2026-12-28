@@ -33,6 +33,13 @@ test('first victory sends 10508 before settlement without requiring chest, exit 
     const reward = frames.findIndex((p) => p.id === 10508)
     const victory = frames.findIndex((p) => p.id === 9505 && decode(p).status === 3)
     assert(reward >= 0 && reward < victory)
+    assert.deepEqual(
+        frames
+            .slice(0, victory)
+            .filter((p) => p.id === 9004)
+            .flatMap((p) => decode(p).u32s),
+        [f.run().dungeon_id],
+    )
     const paid = decode(frames[reward])
     assert.deepEqual([paid.event_id, paid.level_id], [10001, 10101])
     assert.deepEqual(

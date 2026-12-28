@@ -146,6 +146,52 @@ test('group deltas keep complete slots and src signals without treating src alon
     assert.equal(change.cur_group, 2)
     assert.equal(change.groups[0].id, 2)
 })
+test('6102 sends only changed collection and crop rows when other modules match the delivered snapshot', () => {
+    const session = { id: 1 },
+        collect = { guid: 1560, build_id: 130011, build_type: 24, collect_build_data: { guid: 1560, start_time: 50 } },
+        field = { guid: 6, build_id: 20161, build_type: 15, crop_info: { water_num: 40 } },
+        home = {
+            home_lv: 1,
+            home_hub: { station_pets: [] },
+            home_builds: [collect, field],
+            shortcut_bars: [{ type: 1, item_id: [1, 0, 0] }],
+            home_level_new_base: { level: 5, exp: 20 },
+        }
+    const send = (name) => optimize(session, [packet('CSProtoHomeSync', home)], name)
+    const login = data(send('CSProtoEnterGame')[0])
+    assert.equal(login.home_builds.length, 2)
+    assert.equal(login.home_level_new_base.level, 5)
+    assert(login.home_hub)
+    collect.collect_build_data.start_time++
+    const first = data(send('CSProtoWorldTimeSync')[0])
+    assert.deepEqual(
+        first.home_builds.map((x) => x.guid),
+        [1560],
+    )
+    assert.equal(first.home_builds[0].collect_build_data.start_time, 51)
+    assert.equal(first.home_hub, undefined)
+    assert.equal(first.home_lv, undefined)
+    assert.equal(first.home_level_new_base, undefined)
+    assert.deepEqual(first.shortcut_bars, [])
+    assert.deepEqual(send('tick'), [])
+    field.crop_info.water_num--
+    const second = data(send('tick')[0])
+    assert.deepEqual(
+        second.home_builds.map((x) => x.guid),
+        [6],
+    )
+    assert.equal(second.home_builds[0].crop_info.water_num, 39)
+    assert.equal(second.home_hub, undefined)
+    field.crop_info.water_num--
+    home.home_level_new_base.exp++
+    const mixed = data(send('tick')[0])
+    assert.equal(mixed.home_level_new_base.exp, 21)
+    assert.equal(mixed.home_builds[0].crop_info.water_num, 38)
+    assert(mixed.home_hub)
+    const enter = data(send('CSProtoEnterHome')[0])
+    assert.equal(enter.home_builds.length, 2)
+    assert.equal(enter.home_level_new_base.exp, 21)
+})
 test('building updates/deletes use GUIDs while home-hub guards and other subsystems stay intact', () => {
     const session = { id: 1 },
         house = {

@@ -148,6 +148,7 @@ export function claimHatch(c, job) {
         pets = createPets(c.tables, c.state, petId, 1, builderRuleId, rng, {
             aptitudeRange: job.aptitude_version === 1,
             talentRng: hatchRandom(seed + ':home-talent'),
+            hobbyRng: hatchRandom(seed + ':hobby'),
         })
     } catch (error) {
         ensure(error.code !== ErrorCode.BagPetFullForAdd, error.message, ErrorCode.BagPetFullForHatch)

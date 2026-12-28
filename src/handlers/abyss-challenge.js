@@ -5,13 +5,12 @@ import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from '../abyss-data.
 import { prepareAbyssRotation, rememberRotationWin } from '../abyss-rotation-carry.js'
 import { rotationTeam } from '../abyss-roster.js'
 import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
-import { syncBattle } from '../battle.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { startAbyssBattle, advanceAbyssCombat, abyssTaskTags, requireAbyssRun } from '../abyss-battle.js'
 import { publishAbyssClock } from '../abyss-clock.js'
 import { clearAbyssEnemyPresence } from '../abyss-presence.js'
-import { nextAbyssRoom, clearAbyssRuntime, retryAbyssRoom } from '../abyss-flow.js'
+import { nextAbyssRoom, clearAbyssRuntime, retryAbyssRoom, syncAbyssParty } from '../abyss-flow.js'
 import { abyssLevelRecord, abyssModeRecord } from '../abyss-run.js'
 import { finishAbyssIntro, publishAbyssIntro } from '../abyss-intro.js'
 import { publishAbyssMonsterBuffs, publishAbyssHeroMapElements } from '../abyss-buffs.js'
@@ -35,7 +34,7 @@ export function publishAbyssEntry(c) {
     // populate separate client cache entries and keep real inventory intact.
     c.pushBefore('CSProtoAbyssHeroInfoSync', abyssActorInfo(c.state))
     c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [c.state.player.group_mgrs.find((x) => x.type === 7)] })
-    syncBattle({ ...c, push: c.pushBefore })
+    syncAbyssParty({ ...c, push: c.pushBefore })
     c.pushBefore('SCProtoAbyssDungeonInfoSync', abyssDungeonInfo(c.state))
     publishAbyssMonsterBuffs(c)
     c.pushBefore('SCProtoAbyssLevelInfoUpdate', {

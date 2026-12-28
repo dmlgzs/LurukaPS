@@ -1,6 +1,6 @@
 import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-campaign-clock.js'
 import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
-import { requireCrisisOpening } from '../crisis-surprise.js'
+import { requireCrisisOpening, crisisHistoryRow } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
@@ -12,6 +12,7 @@ import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
 import { settleDungeonPetFavor } from '../dungeon-pet-favor.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
 import { claimRepeatChest, claimRepeatFirstPass } from '../repeat-event-rewards.js'
+import { repeatStarTrustedCount } from '../repeat-star-progress.js'
 import { isNextRepeatLevel, repeatEntryPlan, repeatSnapshot, repeatTaskSnapshot } from '../repeat-event.js'
 import { readDraftField } from '../dirty-rows.js'
 import {
@@ -67,6 +68,7 @@ import {
     entrustChestSnapshot,
     firstEntrustChestFree,
     entrustInstanceSnapshot,
+    autoBattleInstance,
     entrustChestGivenUp,
     entrustDamageSnapshot,
     entrustCorpseSnapshot,
@@ -200,6 +202,33 @@ function stageContext(c) {
     return { run, catalog, stages: catalog.stages(run.entrust_id, run.kind) }
 }
 
+function multiRecord(state, run) {
+    const id = run.entrust_id
+    if (run.kind === 'material') return state.materialDungeonRecords?.[id]
+    if (run.kind === 'weekly') return state.weeklyDungeonRecords?.[id]
+    if (run.kind === 'crisis') return state.crisisDungeons?.records?.[id]
+    return null
+}
+
+// ManagedBattleManger.CheckStarRequirement reads three different stores.
+// An unversioned repeat result does not prove a first unlock.
+function autoBattleReady(state) {
+    const run = state.entrust.run
+    if (run.kind === 'repeat') {
+        const data = run.repeat_event
+        if (data?.mode !== 1) return null
+        const mode = state.repeatEvent?.levels?.[data.activity + ':' + data.level]?.mode_save_data?.find(
+            (row) => row.mode === data.mode,
+        )
+        if (!mode) return false
+        const count = repeatStarTrustedCount(mode)
+        return count === null ? null : count === 3
+    }
+    if ((run.kind ?? 'entrust') === 'entrust') return state.entrust.records?.[run.entrust_id]?.entrust_star === 3
+    const record = multiRecord(state, run)
+    return (record?.material_star ?? record?.star ?? record?.achieved_mask) === 7
+}
+
 export function syncEntrustStage(
     c,
     previousEnemyObjectId,
@@ -211,6 +240,11 @@ export function syncEntrustStage(
     } = {},
 ) {
     const repeatActivityBefore = freshRepeatVictory && readDraftField(c.state, 'repeatActivityClearProgress')
+    const checkUnlock =
+        (freshMaterialVictory || freshMainVictory || freshRepeatVictory || freshActiveDungeonVictory) &&
+        !c.state.sharedTeamRun &&
+        !c.state.entrust.run.battle_complete &&
+        autoBattleReady(c.state) === false
     ensureEntrustSceneObjects(c.tables, c.state, c.now, {
         freshMaterialVictory,
         freshMainVictory,
@@ -229,7 +263,9 @@ export function syncEntrustStage(
     // request. Populate its first-pass reward store before the victory sync.
     const output = { ...c, pushBefore: c.push }
     if (freshRepeatVictory && !c.state.sharedTeamRun) claimRepeatFirstPass(output)
-    syncEntrust(output, c.state.entrust.run)
+    const run = c.state.entrust.run
+    const unlocked = checkUnlock && run.battle_complete && autoBattleReady(c.state) === true
+    syncEntrust(output, run, false, unlocked)
     if (c.state.sharedTeamRun) {
         c.sharedTeamRuns.publishPersonalScene(c)
         return
@@ -506,12 +542,14 @@ function pushStarRewards(c, stars) {
     c.pushBefore('CSProtoEntrustOverStarRewardSync', { data })
 }
 
-export function syncEntrust(c, run, entering = false) {
+export function syncEntrust(c, run, entering = false, unlocked = false) {
     ensure(
         !(c.state.sharedTeamRun && run.map_id === c.state.world.map_id) || c.sharedTeamRuns,
         'Shared dungeon snapshot authority is unavailable',
         ErrorCode.GameConfig,
     )
+    // 9004 queues a one-shot notification consumed when the settlement opens.
+    if (unlocked) c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
     const stars = run.over_star_rewards
     if (stars?.length) pushStarRewards(c, stars)
     if (run.kind === 'crisis') {
@@ -533,8 +571,11 @@ export function syncEntrust(c, run, entering = false) {
                 : entrustMultiSnapshot(run, participants)
     const active = [2, 3, 4].includes(run.status) && run.map_id === c.state.world.map_id
     if (active) publishMaterialCampaignClock(c)
-    if (isSingleEntrust(c)) c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
-    else {
+    if (isSingleEntrust(c)) {
+        if (unlocked && run.kind !== 'repeat')
+            c.pushBefore('CSProtoInstanceInfoSync', entrustInstanceSnapshot(c.tables, c.state, run.entrust_id))
+        c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
+    } else {
         if (active) {
             const base = entrustMultiBaseSnapshot(c.tables, c.state, c.id, {
                 sharedRuns: c.sharedTeamRuns,
@@ -546,20 +587,14 @@ export function syncEntrust(c, run, entering = false) {
             c.pushBefore('CSProtoMultiCampaignBaseInfoSync', base)
             if (soloEntry) c.pushBefore('CSProtoMultiCampaignMemberAttrSync', base.player_attr_list[0])
         }
-        const record =
-            run.kind === 'material'
-                ? c.state.materialDungeonRecords?.[run.entrust_id]
-                : run.kind === 'weekly'
-                  ? c.state.weeklyDungeonRecords?.[run.entrust_id]
-                  : run.kind === 'crisis'
-                    ? c.state.crisisDungeons?.records?.[run.entrust_id]
-                    : null
+        const record = multiRecord(c.state, run)
         const history = c.state.sharedTeamRun
             ? { ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }
-            : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
+            : run.kind === 'crisis'
+              ? crisisHistoryRow(c.state, run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
+              : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
         if (history) c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [history] })
-        if (run.kind === 'material' && stars?.length && record?.material_star === 7)
-            c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
+        if (unlocked) c.pushBefore('CSProtoInstanceInfoSync', { infos: [autoBattleInstance(run.dungeon_id)] })
         c.pushBefore(
             'CSProtoCurMultiCampaignInfoSync',
             currentEntrustMultiSnapshot(

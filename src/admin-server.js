@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import { once } from 'node:events'
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { AdminGM, AdminError, adminCommands } from './admin-gm.js'
+import { CAPTURE_LIMIT } from './capture-file.js'
 import { AdminAccounts, ACCOUNT_BACKUP_LIMIT } from './admin-accounts.js'
 import { adminResourceTypes } from './admin-resources.js'
 import { petGeneration } from './pet-generation-settings.js'
@@ -167,7 +168,7 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 return
             }
             const accountRoute =
-                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|pet-backup|pet-save|pet-rollback|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
+                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|pet-backup|pet-save|pet-rollback|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|copy-preview|account-commit)$/.exec(
                     url.pathname,
                 )
             if (accountRoute) {
@@ -228,6 +229,10 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     json(200, backup)
                     return
                 }
+                if (req.method === 'POST' && action === 'copy-preview') {
+                    json(200, accounts.previewCopy(id, await jsonBody(req, 4096), token))
+                    return
+                }
                 if (
                     req.method === 'POST' &&
                     ['task-preview', 'asset-preview', 'edit-preview', 'restore-preview', 'account-commit'].includes(
@@ -240,7 +245,9 @@ export async function startAdminServer(config, dependencies, logger = console) {
                             ? ACCOUNT_BACKUP_LIMIT + 4096
                             : action === 'task-preview'
                               ? 128 * 1024
-                              : 8192,
+                              : action === 'asset-preview'
+                                ? 64 * 1024
+                                : 8192,
                     )
                     json(
                         200,
@@ -363,8 +370,26 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(200, await write(() => gm.saveGiftCode(body)))
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/capture-preview') {
+                json(200, accounts.previewCapture(await jsonBody(req, CAPTURE_LIMIT), token))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/capture-commit') {
+                const body = await jsonBody(req)
+                json(200, await write(() => accounts.commit(0, body, token)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/mail-all') {
                 json(200, await gm.sendMailToAll(await jsonBody(req, 64 * 1024)))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/give-many') {
+                json(200, await gm.giveToMany(await jsonBody(req, 16 * 1024)))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/kick-many') {
+                const body = await jsonBody(req, 16 * 1024)
+                json(200, await write(() => gm.kickMany(body)))
                 return
             }
             if (req.method === 'POST' && url.pathname === '/api/admin/activity-reset-all') {

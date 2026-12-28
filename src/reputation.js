@@ -86,6 +86,22 @@ export function grantReputation(tables, state, id, amount) {
     // through currency. Keep the group ID in the11250 progression snapshot.
     return { itemtype: 29, itemid: tables.find('groups', groupId).reputation, itemnum: amount }
 }
+// What each level needs to reach the next one; the last needs nothing.
+export function reputationLevels(tables, id) {
+    return catalogue(tables)
+        .get(id)
+        .map((row) => row.reputationNeed)
+}
+// Administrative write of a level the caller has checked against the curve.
+export function setReputation(tables, state, id, level, value) {
+    ensureReputations(tables, state)
+    const passed = reputationLevels(tables, id).slice(0, level - 1)
+    state.reputations = {
+        ...state.reputations,
+        [id]: { rep_id: id, value, level, total: passed.reduce((sum, need) => sum + need, value) },
+    }
+    state.reputationRevision = (state.reputationRevision ?? 0) + 1
+}
 export function reputationSnapshot(tables, state) {
     return {
         infos: [...catalogue(tables).keys()].map((id) => {

@@ -404,8 +404,9 @@ export function breakLevelPressure(c, attacker, target) {
     return F(c.tables.find('template_levelpressure', 1000 + target.level - attacker.level)?.break_levelpressure ?? 1)
 }
 
-export function observeServerBreakHurt(c, hurt) {
-    if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return
+export function observeServerBreakHurt(c, hurt, lethal = false) {
+    if (c.state.sharedTeamRun || c.state.combat?.npcDuel || !hurt.element_uniqueId || hurt.element_uniqueId === '0')
+        return
     // Compute native WeaknessPointChange inputs; HP loss is not a Break amount.
     const battle = c.state.combat,
         id = hurt.tar_id,
@@ -470,6 +471,11 @@ export function observeServerBreakHurt(c, hurt) {
     const oneBreak = !!config.useOneBreak,
         enemy = oneBreak && c.tables.find('enemy', defender.enemy.config_id),
         force = oneBreak && points.value < F(points.max * F((enemy?.breakPoint ?? 0) / 10000)) && canBreakTarget(c, id)
+    const delta = force ? -points.max : -roundEven(amount)
+    // A killing hit still carries its point loss in 10706. Compute against
+    // the live bar before retirement, without starting a downed enemy's
+    // recovery timer or counting a new Break on an already lethal event.
+    if (lethal) return { change: Math.trunc(nextPoints(c, id, points, delta, force)) - Math.trunc(points.value) }
     // Different damage ticks of a DOT share an element UID. Native damage
     // indices or verify battle indices distinguish those ticks from retries.
     const index = hurt.dmg_inc_id || hurt.verify_info?.battle_index,
@@ -480,22 +486,15 @@ export function observeServerBreakHurt(c, hurt) {
         if (battle.serverBreakHurtReceipts?.[key]) return
         saveJournalEntry(c, 'serverBreakHurtReceipts', key, true)
     }
-    changePoints(
-        c,
-        id,
-        points,
-        force ? -points.max : -roundEven(amount),
-        force,
-        record.attacker,
-        oneBreak,
-        enemy?.kinsHitTime,
-    )
-    const next = battle.serverBreaks[id]
+    changePoints(c, id, points, delta, force, record.attacker, oneBreak, enemy?.kinsHitTime)
+    const next = battle.serverBreaks[id],
+        change = Math.trunc(next.value) - Math.trunc(points.value)
     if (points.value > 0 && ![1, 2].includes(points.weak_state) && next?.weak_state === 1 && next.value === 0) {
         const edge = Object.freeze({ id, previous: points, next, hurt, damage: record })
         acceptedHurtBreakEdges.add(edge)
-        return edge
+        return { change, edge }
     }
+    return { change }
 }
 function breakRecord(c, id) {
     const battle = c.state.combat,
@@ -559,13 +558,17 @@ function lockPercent(c, id) {
         generation = c.state.combat.enemyActivations?.[combatEnemyRoot(id)]?.generation
     return entry?.generation === generation ? entry.percent : 0
 }
+function nextPoints(c, id, previous, delta, force) {
+    const before = previous.value ?? 0,
+        requested = Math.max(0, Math.min(previous.max, F(before + delta))),
+        floor = F(previous.max * F(lockPercent(c, id) / 10000))
+    if (!force && delta < 0 && floor > 0) return before > floor ? Math.max(requested, floor) : before
+    return requested
+}
 function changePoints(c, id, previous, delta, force, attacker, oneBreak = false, littleMs = 0) {
     const ms = c.arena_now_ms,
         before = previous.value ?? 0,
-        requested = Math.max(0, Math.min(previous.max, F(before + delta))),
-        floor = F(previous.max * F(lockPercent(c, id) / 10000))
-    let value = requested
-    if (!force && delta < 0 && floor > 0) value = before > floor ? Math.max(value, floor) : before
+        value = nextPoints(c, id, previous, delta, force)
     let record = { ...previous, value, attacker, last_tick_ms: ms }
     if (delta < 0) record.last_damage_ms = ms
     if (value <= 0 && ![1, 2].includes(record.weak_state)) record = enterBreaking(c, id, record, ms, oneBreak)

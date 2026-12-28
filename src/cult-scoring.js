@@ -6,6 +6,30 @@ export const CULT_SCORE_MODEL = 'hp-percent-v1'
 export const CULT_SCORE_TAG = 2900
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 
+// RuntimeData.GetSubRank accepts equality, while GetDataByTotalAttr
+// advances the point multiplier only above the threshold. Both use
+// the current activity's rows and the attributes before trial rewards.
+export function cultAttributeRank(tables, systemId, attributes) {
+    const total = attributes.reduce((sum, attr) => sum + attr.attr_value, 0)
+    let rank = 1,
+        rateRow
+    for (const row of tables.get('game_events_cul_rank')) {
+        if (row.systemid !== systemId || row.needTotalAttr > total) continue
+        rank = Math.max(rank, row.rank)
+        if (
+            (row.needTotalAttr === 0 || row.needTotalAttr < total) &&
+            (!rateRow || row.needTotalAttr > rateRow.needTotalAttr)
+        )
+            rateRow = row
+    }
+    ensure(
+        uint(total) && uint(rank) && uint(rateRow?.coefficient) && rateRow.coefficient > 0,
+        'Cultivation score rank configuration unavailable',
+        ErrorCode.ActivityInvalidGrowUpConf,
+    )
+    return { rank, coefficient: rateRow.coefficient }
+}
+
 export function cultMemberScore(tables, member, wave) {
     if (member.captured) return 0
     const type = tables.find('enemy', member.config_id)?.enemyType,

@@ -128,6 +128,21 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
                     (p) => p.id === 9513 && f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 4,
                 ),
         )
+        const order = [9004, 9518, 9512, 9001, 9513]
+        assert.deepEqual(
+            victory
+                .filter(
+                    (p) =>
+                        order.includes(p.id) &&
+                        (p.id !== 9513 || f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 4),
+                )
+                .map((p) => p.id),
+            order,
+        )
+        assert.deepEqual(f.packet(victory, 'CSProtoAutoFKSync').u32s, [35751])
+        const auto = f.packet(victory, 'CSProtoInstanceInfoSync').infos.find((i) => i.ins_id === 35751)
+        assert.equal(auto.ins_star, 7)
+        assert.equal(auto.auto_afk_unlocked, true)
         const stars = f.packet(victory, 'CSProtoEntrustOverStarRewardSync')
         assert.deepEqual(
             stars.data.map(({ star, rewards }) => [
@@ -183,6 +198,9 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(current.status, 4, 'claiming keeps the current native settlement; idle would enter Exit')
         assert.equal(current.stage_id, 102)
         assert.equal(history.stage_id, 102)
+        assert.equal(history.start_time, String(epoch))
+        assert.equal(history.end_time, String(f.run().battle_end_ms))
+        assert.equal(history.clearance_time, String(elapsed))
         assert.deepEqual(
             claimed.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
             [9609, 9606, 9974],
@@ -231,6 +249,10 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.deepEqual(f.reply('StaminaBoxGet', retry).reward.rewards, [])
         assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
         const reconnect = [...f.login(), ...f.ready()]
+        assert(![...claimed, ...reconnect].some((p) => p.id === 9004))
+        assert(
+            f.packet(reconnect, 'CSProtoInstanceInfoSync').infos.some((i) => i.ins_id === 35751 && i.auto_afk_unlocked),
+        )
         const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
         const priorClear = f
             .decode(reconnect)

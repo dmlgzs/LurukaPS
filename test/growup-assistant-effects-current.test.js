@@ -3,6 +3,39 @@ import assert from 'node:assert/strict'
 import { permanentFixture } from './growup-permanent-fixture.js'
 import { changeGrowupAssistantBond } from '../src/growup-assistant-bond.js'
 import { applyPermanentJoin } from '../src/growup-initial-perks.js'
+import { assistantLevel } from '../src/growup-cycle.js'
+import { growupActiveEffects, growupStatus } from '../src/growup-definition-index.js'
+import { growupDayStartPresentation } from '../src/growup-status-presentation.js'
+
+test('cultivation status and bond reads reuse static rows while current charges and bond stay live', () => {
+    const f = permanentFixture('growup-lookup')
+    try {
+        const reads = new Map()
+        const tables = {
+            get(name) {
+                reads.set(name, (reads.get(name) ?? 0) + 1)
+                return f.tables.get(name)
+            },
+        }
+        const assistant = { assist_char_id: 101, bond: 24 }
+        assert.equal(assistantLevel({ tables }, assistant).bondLevel, 0)
+        assistant.bond++
+        assert.equal(assistantLevel({ tables }, assistant).bondLevel, 1)
+        const row = growupStatus(tables, 20045, 60002)
+        assert(row)
+        assert.equal(growupStatus(tables, 20045, 60001), undefined)
+        const status = { status_id: row.statusID, cur_duration_time: 1, cur_enable_time: 0 }
+        const g = { growup_status: [status] }
+        assert(growupActiveEffects(tables, g, 60002).length > 0)
+        growupDayStartPresentation(tables, { statuses: [status] })
+        status.cur_duration_time = 0
+        status.cur_enable_time = row.charge
+        assert.deepEqual(growupActiveEffects(tables, g, 60002), [])
+        for (const kind of ['status', 'assistlevel', 'effect']) assert.equal(reads.get('game_events_cul_' + kind), 1)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('assistant bond gains share milestone effects and recover missing whole-run traits without refreshing existing ones', () => {
     const f = permanentFixture('growup-assistant-effects')

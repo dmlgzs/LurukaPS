@@ -88,3 +88,16 @@ export function spendTechnologyPoints(tables, state, amount) {
     view.available -= amount
     return write(state, view)
 }
+// An administrative unlock spends the points at hand and adds what is missing;
+// a negative amount returns points.
+export function settleTechnologyCost(tables, state, amount) {
+    const view = read(tables, state)
+    view.spent = Math.max(0, view.spent + amount)
+    uint(view.spent, 'spent points')
+    if (amount > 0 && view.spent > view.total) {
+        view.extraTotal = uint(view.extraTotal + view.spent - view.total, 'extra total')
+        view.total = view.spent
+    }
+    view.available = Math.max(0, view.total - view.spent)
+    return write(state, view)
+}

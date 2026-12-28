@@ -247,6 +247,31 @@ test('retiming leaves completed batches and an unchanged ordinary hatch untouche
     assert.deepEqual(state, before)
 })
 
+test('production refresh ignores key order but publishes timing, queue order and stale state changes', () => {
+    const build = { guid: 1, status: 4 }
+    const job = { guid: 1, productId: 304003, count: 2, claimed: 0, seconds: 12, start: 100 }
+    const jobs = [job, { ...job, guid: 2, start: 124 }]
+    const state = { home: { builds: [build], productionJobs: { 1: jobs } } }
+    assert.equal(refreshProduction(state, 100), true)
+    const rows = build.product
+    rows[0] = Object.fromEntries(Object.entries(rows[0]).reverse())
+    assert.equal(refreshProduction(state, 101), false)
+    assert.equal(state.homeRevision, 1)
+    assert.equal(build.product, rows)
+    rows[0].state = 3
+    assert.equal(refreshProduction(state, 101), true)
+    assert.equal(Object.hasOwn(build.product[0], 'state'), false)
+    jobs[1].seconds = 10
+    assert.equal(refreshProduction(state, 101), true)
+    assert.equal(build.product[1].total_finish_time, 144)
+    build.product.reverse()
+    assert.equal(refreshProduction(state, 101), true)
+    assert.deepEqual(
+        build.product.map((row) => row.product_guid),
+        [1, 2],
+    )
+})
+
 test('empty production queues clear the last hatch without reading an unassigned roster', () => {
     const build = {
         guid: 15,

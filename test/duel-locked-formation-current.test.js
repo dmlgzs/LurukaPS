@@ -15,15 +15,19 @@ test('10751 projects the actual fixed prefix and active trainer slots for 501 an
                 ids.map((itemid) => ({ itemtype: 5, itemid, itemnum: 1 })),
             ).map((p) => p.guid),
         )
+        const decode = (packets, code) =>
+            f.protocol.decode(f.protocol.byId.get(code).rsp, packets.find((p) => p.id === code).payload)
+        const arenaOf = (packets) => decode(packets, 5008).group_mgrs.find((m) => m.type === 6)
         const prepare = (id) => {
             const packets = f.call('KiboDuelGetGroup', { u32: id })
-            const decode = (code) =>
-                f.protocol.decode(f.protocol.byId.get(code).rsp, packets.find((p) => p.id === code).payload)
-            const arena = decode(5008).group_mgrs.find((m) => m.type === 6)
-            const data = arena.groups.find((g) => g.id === 0).pet_duel_group_info
-            const group = f.protocol.decode('cs.PetDuelGroupInfo', Buffer.from(data, 'base64'))
+            const arena = arenaOf(packets)
+            const saved = arena.groups.find((g) => g.id === 0)
+            const group = f.protocol.decode('cs.PetDuelGroupInfo', Buffer.from(saved.pet_duel_group_info, 'base64'))
+            assert.notEqual(group.hero, '0')
+            assert.equal(saved.control, group.hero)
+            assert.deepEqual(saved.heros, [{ hero_id: group.hero, pet_id: '0' }])
             assert.deepEqual(
-                decode(10740).groups.find((g) => g.slot === 0),
+                decode(packets, 10740).groups.find((g) => g.slot === 0),
                 group,
             )
             return group
@@ -59,13 +63,27 @@ test('10751 projects the actual fixed prefix and active trainer slots for 501 an
             code: ErrorCode.InvalidArgument,
         })
         mixed.hero_skills = []
-        f.call('KiboDuelGroupChange', { type: 6, group: mixed })
+        f.store.transact(f.session.id, 0, (s) =>
+            grantRewards(f.tables, s, [{ itemtype: 1, itemid: 107002, itemnum: 1 }]),
+        )
+        const alternate = f.state().player.heros_info.heros.find((hero) => hero.conf_id === 107002 && !hero.trail)
+        assert(alternate)
+        mixed.hero = alternate.guid
+        const edited = f.call('KiboDuelGroupChange', { type: 6, group: mixed })
+        const updated = arenaOf(edited).groups.find((g) => g.id === 0)
+        assert.deepEqual(updated.heros, [{ hero_id: alternate.guid, pet_id: '0' }])
+        assert.equal(updated.control, alternate.guid)
+        assert.equal(
+            f.protocol.decode('cs.PetDuelGroupInfo', Buffer.from(updated.pet_duel_group_info, 'base64')).hero,
+            alternate.guid,
+        )
         assert.equal(f.state().kiboDuelGroups[0].index, 4)
         assert.deepEqual(
             f.state().kiboDuelGroups[0].pet_guids.map((p) => p.id),
             mixed.pet_guids.map((p) => p.id),
         )
-        f.call('KiboDuelGroupChange', { type: 6, group: { ...mixed, slot: 1, index: 0 } })
+        const preset = f.call('KiboDuelGroupChange', { type: 6, group: { ...mixed, slot: 1, index: 0 } })
+        assert.equal(arenaOf(preset).groups.find((g) => g.id === 1).control, alternate.guid)
         const ordinary = f.state().kiboDuelGroups[1]
         // Also cover the previous local save with kiboLock=1 copied to index.
         f.store.transact(f.session.id, 0, (s) => {
@@ -77,6 +95,15 @@ test('10751 projects the actual fixed prefix and active trainer slots for 501 an
         assert.equal(groups[0].index, 4)
         assert.equal(groups[98].index, 4)
         assert.deepEqual(groups[1], ordinary)
+        const trial = f.call('KiboDuelGetGroup', { u32: 502 })
+        const manager = arenaOf(trial)
+        const lesson = manager.groups.find((g) => g.id === 0)
+        assert.equal(lesson.control, '0')
+        assert.deepEqual(lesson.heros, [])
+        // 5008 merges group rows by id. An unchanged preset stays in the client cache.
+        assert(!manager.groups.some((g) => g.id === 1))
+        const saved = f.state().player.group_mgrs.find((m) => m.type === 6)
+        assert.equal(saved.groups.find((g) => g.id === 1).control, alternate.guid)
     } finally {
         f.store.close()
     }

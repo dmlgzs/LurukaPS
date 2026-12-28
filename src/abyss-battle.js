@@ -8,7 +8,8 @@ import { abyssModeRecord, abyssDungeonInfo } from './abyss-run.js'
 import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from './abyss-data.js'
 import { rememberRotationWin } from './abyss-rotation-carry.js'
 import { completedEnemyGroup } from './enemy-group-completion.js'
-import { heroBattleLimits } from './battle.js'
+import { abyssPetHealth } from './battle.js'
+export { abyssPetVitals } from './battle.js'
 import { friendlyPetSp } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -182,19 +183,6 @@ export function startAbyssBattle(c) {
     syncAbyssBattleScene(c)
     publishAbyssIntro(c)
     return {}
-}
-function abyssPetHealth(c, id) {
-    const run = c.state.abyssRun
-    if (!run || run.map_id !== c.state.world.map_id || !run.petAttrs[id]) return null
-    const max = heroBattleLimits(run.petAttrs[id]).hp,
-        hp = run.pet_hp?.[id] ?? max
-    return { run, max, hp }
-}
-export function abyssPetVitals(c, id) {
-    const saved = abyssPetHealth(c, id)
-    if (!saved) return null
-    const hp = saved.hp
-    return { uuid: id, hp, sp: friendlyPetSp(c.state, id), alive_state: hp > 0 ? 0 : 1, reason: 0 }
 }
 export function updateAbyssPetHealth(c, id, delta, hurt) {
     const previous = abyssPetHealth(c, id)

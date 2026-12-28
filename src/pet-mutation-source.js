@@ -10,6 +10,7 @@ import {
     applyMutationCreditResult,
     findMutationSourceReceipt,
     recordMutationSourceReceipt,
+    isTemporaryMutationPet,
     MutationSourceSkipTag,
 } from './pet-mutation-state.js'
 
@@ -50,7 +51,7 @@ export function captureMutationClaimPets(state, now) {
     ensure(
         Array.isArray(state.player?.group_mgrs) &&
             Array.isArray(state.player?.heros_info?.heros) &&
-            Array.isArray(state.pets) &&
+            Array.isArray(petView(state)) &&
             uint(state.player?.basic_info?.id) &&
             state.player.basic_info.id > 0,
         'Mutation source formation state unavailable',
@@ -131,7 +132,10 @@ export function captureMutationClaimPets(state, now) {
         }
         const pet = owned[0]
         existing.audit = rawPetAudit(pet)
-        if (pet.trial === true || pet.trail === true || pet.type === 2) {
+        const validFlags =
+            (pet.trial === undefined || typeof pet.trial === 'boolean') &&
+            (pet.trail === undefined || typeof pet.trail === 'boolean')
+        if (validFlags && isTemporaryMutationPet(pet)) {
             members.delete(petId)
             excluded.push({ pet_guid: petId, binding, reason: 'temporary-instance-no-owned-remap' })
             continue
@@ -142,17 +146,14 @@ export function captureMutationClaimPets(state, now) {
             existing.invalid_bindings.push({ ...binding, detail: 'non-owned-permanent-guid' })
             continue
         }
-        const flagsValid =
-            (pet.trial === undefined || typeof pet.trial === 'boolean') &&
-            (pet.trail === undefined || typeof pet.trail === 'boolean') &&
-            (pet.type === undefined || pet.type === 1)
         const bindingValid =
             heroId &&
             hero &&
             ownedHeroes.length <= 1 &&
             currentTemporary.length <= 1 &&
             pet.guid === petId &&
-            flagsValid &&
+            validFlags &&
+            (pet.type === undefined || pet.type === 1) &&
             identity(pet.hero_id ?? '0') === heroId &&
             (!normal || identity(hero.pet_id ?? '0') === petId)
         if (!bindingValid) {

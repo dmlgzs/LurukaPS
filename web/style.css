@@ -663,6 +663,67 @@ main:focus {
 .list-row + .list-row {
     margin-top: 2px;
 }
+.asset-line {
+    display: flex;
+    align-items: center;
+}
+.asset-line + .asset-line {
+    margin-top: 2px;
+}
+/* The whole left edge toggles the box, not only the small square. */
+.asset-check {
+    display: grid;
+    flex: 0 0 38px;
+    align-self: stretch;
+    place-items: center;
+    cursor: pointer;
+}
+.asset-check input {
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+.bulk-bar {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.bulk-bar p {
+    margin: 0;
+    font-size: 13px;
+}
+.bulk-options .check-row {
+    min-height: 32px;
+}
+.bulk-head,
+.bulk-options,
+.bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 1rem;
+}
+.bulk-head .text-button {
+    margin-left: auto;
+}
+.bulk-head .text-button + .text-button {
+    margin-left: 0;
+}
+.bulk-actions {
+    gap: 0.6rem;
+}
+.bulk-actions button {
+    flex: 1;
+}
+/* Leaves room for the bulk upgrade below the list. */
+#asset-tools:has(#bulk-form:not([hidden])) .pane-scroll {
+    max-height: max(280px, calc(100dvh - var(--topbar) - 460px));
+}
 .pagination {
     display: flex;
     align-items: center;
@@ -951,6 +1012,31 @@ main:focus {
     flex: 1;
     min-width: 240px;
 }
+.save-tabs {
+    display: flex;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.save-tabs > button {
+    min-height: 34px;
+    padding: 0.3rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 24px;
+}
+.save-tabs > button:hover {
+    color: var(--accent-dark);
+}
+.save-tabs > button[aria-pressed='true'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-weight: 600;
+}
 .editor-head {
     margin-bottom: 1rem;
 }
@@ -1108,6 +1194,20 @@ main:focus {
 }
 .backup-action button {
     margin-top: auto;
+}
+.backup-action.wide {
+    grid-column: 1 / -1;
+}
+.copy-target {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.8rem;
+    width: 100%;
+}
+.copy-target label {
+    flex: 1 1 180px;
+    max-width: 320px;
 }
 
 /* Tasks */
@@ -1319,6 +1419,9 @@ main:focus {
 /* Mail */
 .mail-recipients {
     margin-bottom: 1rem;
+}
+#grant-recipients {
+    margin: 1rem 0 0;
 }
 .mail-fields {
     display: grid;
@@ -1706,6 +1809,50 @@ dialog[data-state='closing'] {
 dialog h2 {
     margin-bottom: 0.9rem;
     font-size: 20px;
+}
+.capture-dialog {
+    width: min(620px, calc(100% - 2rem));
+}
+.capture-dialog::backdrop {
+    background: #25374a60;
+}
+.capture-steps {
+    margin: 0.8rem 0 1.1rem;
+    padding-left: 1.4rem;
+    font-size: 14px;
+    line-height: 1.8;
+}
+.capture-fields {
+    display: grid;
+    gap: 0.8rem;
+}
+.capture-result {
+    max-height: 55dvh;
+    overflow-y: auto;
+}
+.capture-summary .preview-row {
+    grid-template-columns: 11em minmax(0, 1fr);
+}
+.capture-verdict {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.capture-list {
+    margin-top: 0.9rem;
+    font-size: 14px;
+    line-height: 1.7;
+}
+.capture-list h3 {
+    font-size: 14px;
+}
+.capture-list ul {
+    margin: 0.3rem 0;
+    padding-left: 1.3rem;
+}
+.capture-list.missing {
+    padding: 0.8rem 1rem;
+    border-radius: 8px;
+    background: #fff5e6;
 }
 .discard-dialog::backdrop {
     background: #25374a60;
@@ -2161,6 +2308,9 @@ dialog h2 {
     }
     .preview-row {
         grid-template-columns: 5em minmax(0, 1fr);
+    }
+    .capture-summary .preview-row {
+        grid-template-columns: 7.5em minmax(0, 1fr);
     }
     .resource-list {
         grid-template-columns: 1fr;

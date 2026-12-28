@@ -1,6 +1,6 @@
 import { markAchievementSource } from './dirty-rows.js'
 import { chestsFor } from './stamina-chest-rules.js'
-import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { soloDungeonHistory, soloTimeFields } from './solo-dungeon-history.js'
 import { campaignElapsedMillis } from './material-campaign-clock.js'
 import { preparedSystemAccess } from './system-access.js'
 import policy from '../configs/weekly-dungeon-policy.json' with { type: 'json' }
@@ -252,7 +252,7 @@ export function weeklyDungeonUnlocked(rule, state) {
             return count >= target
         })
 }
-export function recordWeeklyVictory(tables, state, run, mask) {
+export function recordWeeklyVictory(tables, state, run, mask, freshSolo = false) {
     const row = tables.find('dungeon_weekly', run.entrust_id)
     ensure(row?.dungeonId === run.dungeon_id, 'Weekly victory configuration unavailable', ErrorCode.DungeonConfNotExist)
     ensure(uint(mask) && mask <= 7, 'Invalid weekly victory star mask', ErrorCode.GameConfig)
@@ -273,6 +273,7 @@ export function recordWeeklyVictory(tables, state, run, mask) {
             success_count: count,
             success_time: String(run.end_time),
             clearance_time: String(campaignElapsedMillis(run)),
+            ...soloTimeFields(old, run, mask, freshSolo),
         },
     }
 }

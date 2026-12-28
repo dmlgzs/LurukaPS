@@ -9,11 +9,11 @@ export function mallTableRow(name, original) {
     return { ...original }
 }
 
-export function mallSchedule(tables, id, configured = policy) {
+export function mallSchedule(tables, id, configured = policy, batch) {
     if (!id) return { start: 0, end: 0 }
     const row = staticTimeRow(tables, id)
     if (!row) {
-        const local = mallLocalSchedule(tables, id, configured)
+        const local = mallLocalSchedule(tables, id, configured, batch)
         ensure(local, 'Missing mall schedule configuration', ErrorCode.MallConfigError)
         return local
     }

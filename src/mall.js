@@ -57,11 +57,11 @@ export class MallCatalog {
         const record = state.mall?.purchases?.[`${isPay ? 'pay' : 'diamond'}:${row.goodsId}`]
         return record && ([1, 6].includes(row.refreshType) || record.period === period.start) ? record.count : 0
     }
-    goods(isPay, id, state, now) {
+    goods(isPay, id, state, now, { period: purchasePeriod, batch } = {}) {
         const row = (isPay ? this.pay : this.diamond).get(id)
         ensure(row, 'Unknown mall goods', ErrorCode.MallGoodsNotExist)
-        const { start, end } = mallSchedule(this.tables, row.timelimit)
-        const period = this.window(row, now)
+        const { start, end } = mallSchedule(this.tables, row.timelimit, undefined, batch)
+        const period = purchasePeriod ?? this.window(row, now, batch)
         const condition = mallConditions(this.tables, state, row.commonCondition)
         return {
             is_pay_goods: isPay,
@@ -77,20 +77,24 @@ export class MallCatalog {
             is_all_cond_done: !!row.commonCondition && condition.processPassed,
         }
     }
-    window(row, now) {
-        if (row.refreshType === 6) return mallBeginTimeRefreshWindow(this.tables, row)
+    window(row, now, batch) {
+        if (row.refreshType === 6) return mallBeginTimeRefreshWindow(this.tables, row, undefined, batch)
+        if (row.refreshType === 0 || row.refreshType === 1) return { start: 0, end: 0 }
+        const key = batch && JSON.stringify([row.refreshType, row.refreshTypeParam])
+        if (batch?.periods.has(key)) return batch.periods.get(key)
         let refreshTypeParam = row.refreshTypeParam
         if (row.refreshType === 4 && String(refreshTypeParam).includes('|')) {
             const parts = String(refreshTypeParam).split('|').map(Number)
             ensure(parts.length === 3 && parts.every(Number.isInteger), 'Invalid mall refresh time')
             refreshTypeParam = parts[0] * 10000 + parts[1] * 100 + parts[2]
         }
-        if (row.refreshType === 0) return { start: 0, end: 0 }
         const hour = [3, 5].includes(row.refreshType)
             ? Number(this.tables.get('game').find((entry) => entry.title === 'DAILY_REFRESH_TIME')?.value)
             : 4
         ensure(Number.isInteger(hour) && hour >= 0 && hour < 24, 'Invalid mall reset hour', ErrorCode.GameConfig)
-        return refreshWindow({ ...row, refreshTypeParam }, now, hour)
+        const period = refreshWindow({ ...row, refreshTypeParam }, now, hour)
+        batch?.periods.set(key, period)
+        return period
     }
     list(isPay, shopId, goodsId, state, now) {
         const catalog = isPay ? this.pay : this.diamond
@@ -107,6 +111,7 @@ export class MallCatalog {
             ensure(ids.includes(goodsId), 'Mall goods do not belong to shop', ErrorCode.MallGoodsNotExist)
             ids = [goodsId]
         }
-        return ids.map((id) => this.goods(isPay, id, state, now))
+        const options = { batch: { periods: new Map() } }
+        return ids.map((id) => this.goods(isPay, id, state, now, options))
     }
 }

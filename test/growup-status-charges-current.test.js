@@ -49,7 +49,14 @@ test('current cultivation two-use food status survives rest across days and expi
             f.call('ActivityGrowUpEventSelectReq', { activity_id: activity, event_id: 1003, optional_id })
         assert.equal(data().cur_event_data, undefined)
         assert.equal(status().cur_enable_time, 0, 'current UI displays charge minus used count, not acquisition day')
-        f.call('ActivityGrowUpRestReq', { activity_id: activity })
+        const frames = f.call('ActivityGrowUpRestReq', { activity_id: activity })
+        const sync = f.protocol.byId.get(10400)
+        const view = f.protocol
+            .decode(sync.rsp, frames.find((x) => x.id === 10400).payload)
+            .activitys.find((x) => x.id === activity).data.grow_up
+        assert.equal(view.growup_status.find((x) => x.status_id === 10004).cur_duration_time, 1)
+        assert.deepEqual(view.day_start_snapshot.statuses, view.growup_status)
+        assert.equal(data().growup_status.find((x) => x.status_id === 10004).cur_duration_time, 998)
         assert.equal(data().cur_growup_stage, 2)
         assert.equal(status().cur_enable_time, 0, 'rest and a day rollover are not training uses')
         assert(!data().growup_status.some((row) => row.status_id === 10037), 'do not backfill ambiguous old uses')

@@ -4,6 +4,7 @@ import { battlePassTaskModel } from './battle-pass-tasks.js'
 import { staminaSyncDue } from './stamina.js'
 import { workCompare, workSerialize } from './production-work-fractions.js'
 import { stableEcology } from './handlers/ecology.js'
+import { hasActiveHeroFood } from './hero-food.js'
 
 // One observation window per live client. Its key is published with a
 // successful player generation, never as part of the persistent save.
@@ -109,7 +110,7 @@ function quiet(game, session, state, from, now, ms, workPlan) {
         !Number.isSafeInteger(now) ||
         now < from ||
         !Number.isSafeInteger(ms) ||
-        state.heroFood ||
+        hasActiveHeroFood(state) ||
         state.mountNoFoodRuntime ||
         (!workPlan.handlesShortcuts && state.itemShortcuts?.length) ||
         Object.keys(state.medicine?.tracked ?? {}).length ||

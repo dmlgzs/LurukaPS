@@ -37,19 +37,31 @@ test('current travel and examination rewards apply only their active source bonu
                 data.cur_cost_expedition_count = 2
             }),
         event = (eventId, entrance, option) => {
+            const changes = []
             f.call('ActivityGrowUpEventSelectReq', { activity_id: activity, event_id: eventId, optional_id: entrance })
             for (let n = 0; g().cur_event_data && n < 16; n++) {
                 const step = f.tables
                         .get('game_events_cul_eventstep')
                         .find((r) => r.systemId === eventId && r.step === g().cur_event_data.cur_step),
                     selected = String(step.option).split('|').map(Number).includes(option) ? option : 0
-                f.call('ActivityGrowUpEventSelectReq', {
+                const frames = f.call('ActivityGrowUpEventSelectReq', {
                     activity_id: activity,
                     event_id: eventId,
                     optional_id: selected,
                 })
+                const notification = frames.find((row) => row.id === 10417)
+                if (notification) {
+                    assert.deepEqual(
+                        frames.map((p) => p.id).filter((id) => [10400, 10411, 10417].includes(id)),
+                        [10400, 10411, 10417],
+                    )
+                    const delta = f.protocol.decode(f.protocol.byId.get(10417).rsp, notification.payload)
+                    assert.equal(delta.change_type, 2)
+                    changes.push(...delta.growup_attr_change)
+                }
             }
             assert(!g().cur_event_data)
+            return changes
         }
     try {
         f.store.transact(f.session.id, 0, (s) => {
@@ -74,7 +86,7 @@ test('current travel and examination rewards apply only their active source bonu
         })
         offer(2001)
         const first = attr(104)
-        event(2001, 200100, 200101)
+        assert.equal(event(2001, 200100, 200101).find((row) => row.attr_id === 104).attr_value, 60)
         assert.equal(
             attr(104) - first,
             60,

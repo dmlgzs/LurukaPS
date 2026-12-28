@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
-import { ensure, syncPlayer } from './handlers/common.js'
+import { ensure } from './handlers/common.js'
+import { queueGrantedHeroes } from './hero-change-sources.js'
 import { mallConditions } from './mall-conditions.js'
 import { parseRewards, grantRewards } from './rewards.js'
 import { spendPaidCurrency } from './paid-currency.js'
@@ -36,21 +37,20 @@ export function payGoodsPlan(c, r, catalog) {
         ErrorCode.MallGoodsDynamicCondInvalid,
     )
     ensure(goodsCondition.staticPassed, 'Pay goods static condition is not met', ErrorCode.MallGoodsStaticCondInvalid)
-    const wire = catalog.goods(true, goods.goodsId, c.state, c.now)
+    // Use this request's reset boundary for admission, the receipt and the reply.
+    const period = catalog.window(goods, c.now)
+    const current = catalog.purchaseCount(true, goods, c.state, period)
     ensure(
-        Number.isSafeInteger(wire.curr_purchase_num) &&
-            wire.curr_purchase_num >= 0 &&
-            Number.isSafeInteger(goods.goodsNum) &&
-            goods.goodsNum >= 0,
+        Number.isSafeInteger(current) && current >= 0 && Number.isSafeInteger(goods.goodsNum) && goods.goodsNum >= 0,
         'Invalid mall quota',
         ErrorCode.MallConfigError,
     )
     ensure(
-        !goods.goodsNum || wire.curr_purchase_num + count <= goods.goodsNum,
+        !goods.goodsNum || current + count <= goods.goodsNum,
         'Mall purchase limit reached',
         ErrorCode.MallGoodsNumLimit,
     )
-    ensure(wire.curr_purchase_num + count <= 0xffffffff, 'Mall purchase counter overflow', ErrorCode.MallConfigError)
+    ensure(current + count <= 0xffffffff, 'Mall purchase counter overflow', ErrorCode.MallConfigError)
     const output = parseRewards(goods.item).map((reward) => ({ ...reward, itemnum: reward.itemnum * count }))
     ensure(
         output.length > 0 &&
@@ -63,13 +63,13 @@ export function payGoodsPlan(c, r, catalog) {
         'Automatic pay gift opening requires a separate verified contract',
         ErrorCode.FunctionClosed,
     )
-    return { shop, goods, count, wire, output }
+    return { shop, goods, count, period, purchase: { period: period.start, count: current + count }, output }
 }
 
 export function registerPayGoods(on, catalog) {
     on('PlayerMallBuyPayGoods', (c, r) => {
         const plan = payGoodsPlan(c, r, catalog),
-            { shop, goods, count, wire, output } = plan
+            { shop, goods, count, period, purchase, output } = plan
         // Native PageFashionShopBuyTip uses this exact configured diamond cost.
         // A zero-cost cash-only product is not a free diamond purchase.
         ensure(
@@ -92,14 +92,12 @@ export function registerPayGoods(on, catalog) {
         const rewards = grantRewards(c.tables, c.state, output),
             mall = (c.state.mall ??= {})
         mall.purchases ??= {}
-        mall.purchases[`pay:${goods.goodsId}`] = {
-            period: catalog.window(goods, c.now).start,
-            count: wire.curr_purchase_num + count,
-        }
-        syncPlayer({ ...c, push: c.pushBefore })
+        mall.purchases[`pay:${goods.goodsId}`] = purchase
+        // Game publishes wallet, cosmetics and cards before the purchase reply.
+        queueGrantedHeroes(c, rewards)
         return {
             pay_shop_id: shop.shopId,
-            pay_goods: catalog.goods(true, goods.goodsId, c.state, c.now),
+            pay_goods: catalog.goods(true, goods.goodsId, c.state, c.now, { period }),
             pay_rewards: { rewards },
         }
     })

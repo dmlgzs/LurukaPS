@@ -131,7 +131,7 @@ See [src/config.js](src/config.js) for the rest.
 
 ## GM panel
 
-Open <http://127.0.0.1:20003/gm/> and sign in with the key printed at startup. The panel can edit player saves, grant items, send mail, manage redeem codes, schedule events and banners, ban players, and put the server into maintenance.
+Open <http://127.0.0.1:20003/gm/> and sign in with the key printed at startup. The panel can edit player saves, import a login captured from the official server as a new player, grant items, send mail, manage redeem codes, schedule events and banners, ban players, and put the server into maintenance.
 
 The panel also includes two dedicated pet tools. **奇波生成** edits and persists the global new-pet generation settings in `configs/pet-generation.json` for wild captures and newly started hatches. **奇波属性调整** edits an offline player's owned pets (including satiety and home labor grades), automatically writes a full pre-edit save backup, and can roll back to the latest edit backup; it never edits a pet while that player is online.
 
@@ -163,6 +163,7 @@ Type these in world chat. `<>` is required, `[]` is optional.
 | `/catchalways [on\|off]` | Pet captures always succeed until you disconnect |
 | `/heal` | Restore HP and SP and revive heroes |
 | `/duelsp <pet>` | Charge a pet's SP in the current duel |
+| `/finishwait [all\|hatch\|production\|farm]` | Finish hatching, production and crop growth now; unwatered crops are skipped |
 | `/tp <id>` | Teleport to a `world_borthpos` ID |
 | `/acceptall [dev]` | Accept available side tasks; `dev` includes test tasks |
 | `/cleardevtasks` | Remove active test tasks |

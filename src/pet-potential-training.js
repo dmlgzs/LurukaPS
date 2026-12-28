@@ -6,6 +6,7 @@ import { petAbilityDecay } from './pet-ability-decay.js'
 import { parseRewards } from './rewards.js'
 import { requirePlayerOutOfBattle } from './player-battle-state.js'
 import { temporaryPets } from './trial-actors.js'
+import { isTemporaryPet } from './pet-guid.js'
 import { taskResourcePlan } from './task-resource-consumption.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 
@@ -220,7 +221,7 @@ export function petPotentialTrainingPlan(c, rawRequest) {
         partner = c.state.pets.find((pet) => pet.guid === request.partner_train_pet)
     ensure(target && partner, 'Potential training pet is not owned', ErrorCode.PetNotExist)
     ensure(
-        !target.trial && !target.trail && !temporaryPets(c.state).some((pet) => pet.guid === target.guid),
+        !isTemporaryPet(target) && !temporaryPets(c.state).some((pet) => pet.guid === target.guid),
         'Temporary pet cannot receive potential training',
         ErrorCode.PetPetTrainCantTrainId,
     )

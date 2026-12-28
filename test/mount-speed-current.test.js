@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mountLifecycleFixture, mountProtocol as protocol } from './mount-lifecycle-fixture.js'
+import { mountLifecycleFixture, mountProtocol as protocol, mountTables as tables } from './mount-lifecycle-fixture.js'
+import { seedPlayer } from '../src/player.js'
+import { petModules } from '../src/battle.js'
 import { productionWorkGameFixture } from './production-work-game-fixture.js'
 import { createPets } from '../src/pets.js'
 import { grantRewards } from '../src/rewards.js'
@@ -22,6 +24,39 @@ function speed(packets, guid) {
         heros[0].modules[0].sub_modules[0].attrs.attrs.map((a) => [a.attr_id, Number(a.attr_val)]),
     )
 }
+
+test('10006 keeps fractional move costs separate from speed and the 9120 satiety ledger', () => {
+    const state = seedPlayer(tables, 1, 'mount-move-cost')
+    const pets = [500072, 500297, 500068].map((id) => createPets(tables, state, id, 1, 1001, () => 0)[0])
+    const before = pets.map((p) => p.satiety_val)
+    const packet = protocol.byId.get(10006).rsp
+    const project = () => {
+        const heros = pets.map((p) => petModules(tables, state, p, []))
+        const data = protocol.decode(packet, protocol.encode(packet, { heros }))
+        return data.heros.map((actor) => {
+            const attrs = actor.modules.find((m) => m.module_type === 4).sub_modules[0].attrs.attrs
+            assert(!attrs.some((a) => a.attr_id === 35 || a.attr_id === 36))
+            return attrs
+                .filter((a) => a.attr_id >= 601 && a.attr_id <= 604 && Number(a.attr_val))
+                .map((a) => [a.attr_id, Number(a.attr_val)])
+        })
+    }
+    // 星鳐 has independent flight and swimming costs in the same template.
+    const expected = [
+        [[601, 800]],
+        [[602, 700]],
+        [
+            [602, 900],
+            [603, 700],
+        ],
+    ]
+    assert.deepEqual(project(), expected)
+    assert.deepEqual(project(), expected, 'do not scale a cached template twice')
+    assert.deepEqual(
+        pets.map((p) => p.satiety_val),
+        before,
+    )
+})
 
 test('9117 publishes only the current mount speed before each fresh ride, including an identical remount', () => {
     const f = mountLifecycleFixture('speed-module-remount')

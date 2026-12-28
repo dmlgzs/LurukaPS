@@ -6,7 +6,7 @@ import { abyssTables, abyssRoute } from './abyss-catalog.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { heroBattleLimits, syncBattle } from './battle.js'
-import { retireTrialActors } from './trial-actors.js'
+import { readFormationManager, retireTrialActors } from './trial-actors.js'
 import { abyssModeRecord } from './abyss-run.js'
 import { publishAbyssHeroMapElements } from './abyss-buffs.js'
 import { clearAbyssEnemyPresence } from './abyss-presence.js'
@@ -121,12 +121,29 @@ export function clearAbyssRuntime(c, { checkpoint = true } = {}) {
     c.push('SCProtoAbyssDungeonMonsterBuffSync', { buff_ids: [] })
     return { restoredManager: structuredClone(restored), party: run.return_party }
 }
+// 10006 and 10009 merge by actor GUID. Entry primes both sets of
+// copies, while departure only restores the selected world formation.
+// A full login still populates the entire roster independently.
+export function syncAbyssParty(c) {
+    const manager = readFormationManager(c.state)
+    if (!manager || c.state.battleHpUnitsVersion !== 1) return syncBattle(c)
+    const actorIds = new Set()
+    for (const group of manager.groups) {
+        if (manager.type !== 7 && group.id !== manager.cur_group) continue
+        for (const { hero_id, pet_id } of group.heros) {
+            if (hero_id && hero_id !== '0') actorIds.add(hero_id)
+            if (pet_id && pet_id !== '0') actorIds.add(pet_id)
+        }
+    }
+    if (!actorIds.size) return syncBattle(c)
+    syncBattle(c, { actorIds, refreshActorIds: actorIds })
+}
 export function publishAbyssExit(c, exit) {
     if (!exit) return false
     c.push('CSProtoSyncPlayerData', { group_mgrs: [exit.restoredManager] })
     pushSceneMode(c)
     restoreDungeonParty(c, exit.party)
-    syncBattle(c)
+    syncAbyssParty(c)
     return true
 }
 export function retryAbyssRoom(c) {

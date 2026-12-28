@@ -1,4 +1,4 @@
-import { markAchievementSource, readDraftField } from './dirty-rows.js'
+import { markAchievementSource, readDraftField, recordRowEdit } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -37,9 +37,33 @@ function catalog(tables) {
     return catalogs.get(tables)
 }
 
+// Several producers observe the same mission list on entry. Cache only
+// positions from fully immutable rows; a mutable draft must be revalidated.
+const missionIndexes = new WeakMap()
+function missionIndex(rows) {
+    const known = missionIndexes.get(rows)
+    if (known) return known
+    const index = new Map()
+    let immutable = Object.isFrozen(rows)
+    for (const row of rows) {
+        valid(
+            uint(row.exploration_id) &&
+                row.exploration_id > 0 &&
+                !index.has(row.exploration_id) &&
+                uint(row.num ?? 0) &&
+                typeof (row.complete ?? false) === 'boolean',
+            'Invalid saved exploration mission',
+        )
+        index.set(row.exploration_id, index.size)
+        immutable &&= Object.isFrozen(row)
+    }
+    if (immutable) missionIndexes.set(rows, index)
+    return index
+}
+
 // Qualified producers supply facts, never experience amounts. Native one-off
 // and type7 count-based rows have different credit/terminal semantics.
-function applyExplorationProgress(tables, state, now, completed, cumulative) {
+function applyExplorationProgress(tables, state, now, completed, cumulative, onUnbound) {
     valid(uint(now) && Array.isArray(completed), 'Invalid exploration completion input')
     const source = catalog(tables),
         previous = readDraftField(state, 'exploration') ?? { map_info: [], mission_info: [] }
@@ -48,7 +72,7 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
     // unchanged families in succession without opening a writable draft.
     let exploration
     const maps = new Map(),
-        missions = new Map(),
+        missions = missionIndex(previous.mission_info),
         changedMaps = new Map(),
         changedMissions = [],
         observed = new Set()
@@ -65,17 +89,6 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
         )
         maps.set(row.map_id, maps.size)
     }
-    for (const row of previous.mission_info) {
-        valid(
-            uint(row.exploration_id) &&
-                row.exploration_id > 0 &&
-                !missions.has(row.exploration_id) &&
-                uint(row.num ?? 0) &&
-                typeof (row.complete ?? false) === 'boolean',
-            'Invalid saved exploration mission',
-        )
-        missions.set(row.exploration_id, missions.size)
-    }
     for (const { id, num, total } of completed) {
         const goal = source.missions.get(id)
         const summary = goal?.exploreType === 7 && goal?.filler === 101
@@ -90,6 +103,7 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
             previousNum = old?.num ?? 0,
             nextNum = cumulative ? Math.max(previousNum, num) : num,
             complete = cumulative ? nextNum >= total : true
+        if (previousNum > num) onUnbound?.(id)
         // MapExplorationProgressUtil counts a one-off row with positive NUM
         // even if its complete flag is false (notably 9125 transfer points).
         // Photo goals use the table count instead of the one-off predicate.
@@ -101,7 +115,12 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
             continue
         const curve = source.curves.get(goal.regionid)
         valid(curve?.length, 'Exploration map curve is unavailable')
-        exploration ??= structuredClone(previous)
+        if (!exploration) {
+            if (missionIndexes.has(previous.mission_info)) {
+                const { mission_info, ...header } = previous
+                exploration = { ...structuredClone(header), mission_info: mission_info.slice() }
+            } else exploration = structuredClone(previous)
+        }
         const mapIndex = maps.get(goal.regionid)
         let map = mapIndex === undefined ? undefined : exploration.map_info[mapIndex]
         if (!map) {
@@ -119,9 +138,11 @@ function applyExplorationProgress(tables, state, now, completed, cumulative) {
         map.time = now
         // Duplicate facts are rejected above, so a new mission cannot be
         // referenced again by this batch.
-        const mission = index === undefined ? { exploration_id: id } : exploration.mission_info[index]
-        if (index === undefined) exploration.mission_info.push(mission)
-        Object.assign(mission, { num: nextNum, complete })
+        const slot = index ?? exploration.mission_info.length
+        const mission = { ...exploration.mission_info[slot], exploration_id: id, num: nextNum, complete }
+        exploration.mission_info[slot] = mission
+        if (missionIndexes.has(previous.mission_info))
+            recordRowEdit(previous.mission_info, exploration.mission_info, slot)
         changedMissions.push(mission)
         changedMaps.set(goal.regionid, map)
     }
@@ -138,6 +159,6 @@ export function completeExplorationMissions(tables, state, now, completed) {
 
 // Type7/filler101 UI multiplies the accumulated NUM by exploreexp. Its
 // completed flag must not freeze further distinct-object progress.
-export function updateExplorationCounts(tables, state, now, counts) {
-    return applyExplorationProgress(tables, state, now, counts, true)
+export function updateExplorationCounts(tables, state, now, counts, onUnbound) {
+    return applyExplorationProgress(tables, state, now, counts, true, onUnbound)
 }

@@ -1,0 +1,357 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { configuration } from '../src/config.js'
+import { startServer } from '../src/server.js'
+import { seedPlayer } from '../src/player.js'
+import { grantRewards } from '../src/rewards.js'
+import { parsePetGuid } from '../src/pet-guid.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { connectObtClient } from './helpers/obt-tcp-client.js'
+import { officialCapture } from './helpers/official-capture.js'
+
+const key = 'admin-capture-test-only-administrator-key'
+async function fixture(t, { trained = false } = {}) {
+    const server = await startServer(
+        {
+            ...configuration(),
+            host: '127.0.0.1',
+            publicHost: '127.0.0.1',
+            gamePort: 0,
+            httpPort: 0,
+            adminEnabled: true,
+            adminHost: '127.0.0.1',
+            adminPort: 0,
+            adminKey: key,
+            database: ':memory:',
+            diagnosticsFile: '',
+            entryWorldChatNoticeDelayMs: 3600000,
+        },
+        { info() {}, warn() {} },
+    )
+    const clients = []
+    t.after(async () => {
+        for (const client of clients) await client.close()
+        await server.close()
+    })
+    const { store } = server,
+        { tables } = server.game,
+        origin = 'http://127.0.0.1:' + server.admin.server.address().port,
+        headers = { origin, 'content-type': 'application/json', connection: 'close' }
+    const login = await fetch(origin + '/api/admin/login', { method: 'POST', headers, body: JSON.stringify({ key }) })
+    headers.cookie = login.headers.get('set-cookie').split(';')[0]
+    headers['x-csrf-token'] = (await login.json()).csrf
+    const request = async (route, body) => {
+        const response = await fetch(origin + '/api/admin/' + route, {
+            headers,
+            ...(body && { method: 'POST', body: JSON.stringify(body) }),
+        })
+        return { status: response.status, data: await response.json() }
+    }
+    const play = async (openId) => {
+        const client = await connectObtClient(server)
+        clients.push(client)
+        assert(await client.login(openId))
+        return client
+    }
+    // A player with something in every list that has identities of its own.
+    const { id: from } = store.login('official', (id, open) => seedPlayer(tables, id, open, { mode: 'normal' }))
+    store.transact(from, 0, (state) => {
+        state.player.basic_info.lv = 38
+        state.player.basic_info.name = Buffer.from('官服玩家').toString('base64')
+        state.characterCustomized = true
+        delete state.normalStarterAvatar
+        grantRewards(tables, state, [
+            { itemtype: 10, itemid: 2, itemnum: 4321 },
+            { itemtype: 5, itemid: 500023, itemnum: 1 },
+            { itemtype: 3, itemid: 300000, itemnum: 7 },
+            { itemtype: 9, itemid: 10001, itemnum: 2 },
+            { itemtype: 1, itemid: 101010, itemnum: 1 },
+            { itemtype: 41, itemid: 500930, itemnum: 1 },
+            { itemtype: 41, itemid: 500945, itemnum: 1 },
+        ])
+        const hero = state.player.heros_info.heros[1],
+            pet = state.pets[0],
+            soul = state.player.soulessence_infos.soulessences[1]
+        if (trained)
+            Object.assign(
+                state.player.heros_info.heros.find((h) => h.conf_id === 101010),
+                {
+                    hero_lv: 30,
+                    hero_rank: 3,
+                    rune_ids: [11, 0, 0, 16, 0],
+                    system_skill_levels: [2, 1, 1, 1, 1, 1],
+                },
+            )
+        state.vehicles[0].roulette_pos = 1
+        state.vehicles[1].roulette_pos = 2
+        state.mountRideId = state.vehicles[1].guid
+        state.mountLastRideId = state.vehicles[0].guid
+        hero.pet_id = pet.guid
+        pet.hero_id = hero.guid
+        hero.wguid = soul.guid
+        soul.wear_hero = hero.guid
+        state.storyIds = [100001, 100101]
+    })
+    const client = await play('official')
+    const capture = (options) => officialCapture(server.protocol, client.trace, options)
+    return {
+        from,
+        store,
+        protocol: server.protocol,
+        request,
+        play,
+        capture,
+        state: (id) => store.load(id).state,
+        accounts: () => store.db.prepare('SELECT id,open_id FROM accounts ORDER BY id').all(),
+        preview: (openId, lines) => request('capture-preview', { openId, capture: lines.join('\n') }),
+        commit: (token, requestId = randomUUID()) => request('capture-commit', { token, requestId, confirmed: true }),
+    }
+}
+const summary = ({ player, pets, storyIds }) => {
+    const wearer = (guid) => player.heros_info.heros.find((hero) => hero.guid === guid)?.conf_id ?? 0
+    return {
+        name: player.basic_info.name,
+        level: player.basic_info.lv,
+        gold: player.basic_info.gold,
+        heroes: player.heros_info.heros.map((hero) => [hero.conf_id, hero.wguid]).sort(),
+        pets: pets.map((pet) => [pet.config_id, pet.lv, wearer(pet.hero_id)]).sort(),
+        items: player.sbag_infos.items.map((item) => [item.itemid, item.itemnum]).sort(),
+        souls: player.soulessence_infos.soulessences.map((soul) => [soul.guid, soul.id, wearer(soul.wear_hero)]),
+        storyIds,
+    }
+}
+
+test('a captured login becomes a new player that can log in', async (t) => {
+    const f = await fixture(t, { trained: true }),
+        source = f.state(f.from)
+    // The recorder may stop in the middle of a line.
+    const { status, data } = await f.preview('imported', [...f.capture(), '{"timestamp":"2026'])
+    assert.equal(status, 200, JSON.stringify(data))
+    assert.deepEqual(data.missing, [])
+    assert.deepEqual(data.skipped, [])
+    assert.equal(f.accounts().length, 1, 'a preview creates nothing')
+
+    const requestId = randomUUID(),
+        made = await f.commit(data.token, requestId)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    const id = made.data.playerId
+    assert.deepEqual(f.accounts().at(-1), { id, open_id: 'imported' })
+    assert.equal((await f.commit(data.token, requestId)).data.repeated, true)
+    assert.equal(f.accounts().length, 2)
+
+    const state = f.state(id)
+    assert.deepEqual(summary(state), summary(source))
+    assert(state.pets.every((pet) => parsePetGuid(pet.guid).ownerId === id))
+    assert(
+        state.pets.every((pet) => pet.type === 1),
+        'wire PT_NORMAL must restore the internal permanent marker',
+    )
+    assert(state.player.heros_info.heros.every((hero) => Number(BigInt(hero.guid) & 0xffffffffn) === id))
+    assert.equal(Buffer.from(state.player.basic_info.account, 'base64').toString(), 'imported')
+
+    const imported = await f.play('imported')
+    const vehicles = f.state(id).vehicles
+    assert.equal(vehicles.length, 2)
+    assert(vehicles.every((row) => (BigInt(row.guid) & 0xffffffffn) === BigInt(id)))
+    assert.equal(f.state(id).mountRideId, vehicles.find((v) => v.roulette_pos === 2).guid)
+    assert.equal(f.state(id).mountLastRideId, vehicles.find((v) => v.roulette_pos === 1).guid)
+    const saved = f.state(id).player.heros_info.heros.find((h) => h.conf_id === 101010)
+    assert.deepEqual(saved.system_skill_levels, [2, 1, 1, 1, 1, 1])
+    const projected = f.protocol.decode(
+        f.protocol.byId.get(5001).rsp,
+        imported.trace.find((p) => p.id === 5001).payload,
+    )
+    const shown = projected.data.heros_info.heros.find((h) => h.conf_id === 101010)
+    assert.deepEqual(shown.system_skill_levels, [4, 3, 1, 2, 1, 1])
+    assert.equal(f.accounts().length, 2, 'the login finds the imported account')
+    assert.deepEqual(summary(f.state(id)), summary(source))
+    const { data: given } = await f.request('execute', {
+        playerId: id,
+        expectedOnline: true,
+        requestId: randomUUID(),
+        command: 'give',
+        args: ['5', '500023', '1'],
+    })
+    assert.equal(given.persisted, true, JSON.stringify(given))
+    const pets = f.state(id).pets.map((pet) => pet.guid)
+    assert.equal(pets.length, source.pets.length + 1)
+    assert.equal(new Set(pets).size, pets.length)
+    assert.equal(
+        (await f.request('operations')).data.items.some((row) => row.command === 'account-import'),
+        true,
+    )
+})
+
+test('9512 import matches stage, dungeon and scene without converting historical times or scores to local claims', async (t) => {
+    const f = await fixture(t)
+    const history = (stageId, dungeonId, dungeonSceneId, clearanceTime, score = 0) => ({
+        stageId,
+        dungeonId,
+        dungeonSceneId,
+        status: 4,
+        star: 7,
+        score,
+        startTime: 1796407434597,
+        endTime: 1796407434597 + clearanceTime + 5219,
+        clearanceTime,
+    })
+    const rows = [
+        history(10201, 3680, 656, 87124),
+        history(10201, 3001, 620, 173619, 850),
+        history(102, 35751, 6904, 106816),
+        history(10203, 31270, 99999, 77456),
+        { ...history(10102, 3030, 630, 999, 649), status: 0 },
+        { dungeonId: 3022, status: 0, star: 1, score: 649, enableEndTime: 0 },
+        { dungeonId: 3203, status: 0, star: 1, score: 649, enableEndTime: 1796767983 },
+    ]
+    const lines = f.capture().map((line) => {
+        const { msg } = JSON.parse(line)
+        if (msg.msgId === 9512) msg.protoData = { camps: rows }
+        else if (msg.msgId === 11600)
+            msg.protoData = {
+                infos: [10201, 10203].map((materialId) => ({ materialId, materialStar: 7, successCount: 3 })),
+            }
+        else return line
+        return JSON.stringify({ direction: 'receive', msg })
+    })
+    const preview = await f.preview('history-import', lines)
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const client = await f.play('history-import')
+    const state = f.state(made.data.playerId)
+    const camp = f.protocol.decode(
+        f.protocol.byId.get(9512).rsp,
+        client.trace.find((row) => row.id === 9512).payload,
+    ).camp
+    for (const r of rows.slice(0, 3)) {
+        const saved = camp.find((row) => row.dungeon_id === r.dungeonId)
+        assert.deepEqual(
+            [saved.start_time, saved.end_time, saved.clearance_time, saved.score],
+            [String(r.startTime), String(r.endTime), String(r.clearanceTime), r.score],
+        )
+    }
+    assert.equal(camp.find((row) => row.dungeon_id === 31270).clearance_time, '0')
+    assert(!camp.some((row) => row.dungeon_id === 3030 && row.status === 4))
+    for (const saved of rows.slice(-2)) {
+        const archived = camp.find((row) => row.dungeon_id === saved.dungeonId)
+        assert.deepEqual(
+            [archived.status, archived.star, archived.score, archived.enable_end_time],
+            [0, 1, 649, saved.enableEndTime],
+        )
+    }
+    assert.deepEqual(Object.keys(state.crisisDungeons.records), ['10201'])
+    assert.deepEqual(state.crisisSurprise.open, {})
+    assert.equal(state.materialDungeonRecords[10201].success_count, 3)
+    assert.equal(state.materialDungeonRecords[10201].bestSoloTime, undefined)
+    assert.equal(state.crisisDungeons.records[10201].score, 0)
+    assert.deepEqual(state.crisisDungeons.victories, {})
+    assert.deepEqual(state.crisisDungeons.claims, {})
+})
+
+test('10400 captured deletion keeps completed attendance closed without inventing sign receipts', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture().map((line) => {
+        const { msg } = JSON.parse(line)
+        if (msg.msgId !== 10400) return line
+        msg.protoData.activitys = msg.protoData.activitys?.filter((row) => row.id !== 2001)
+        msg.protoData.delActivitys = [2001, 2002, 70001]
+        return JSON.stringify({ direction: 'receive', msg })
+    })
+    const preview = await f.preview('closed-cards', lines)
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const id = made.data.playerId
+    f.store.transact(id, 0, (s) => {
+        s.taskRecords = [{ task_id: 106010, count: 1 }]
+        s.tasks = []
+    })
+    const client = await f.play('closed-cards')
+    const frames = client.trace
+        .filter((p) => p.id === 10400)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(10400).rsp, p.payload))
+    const removed = frames.flatMap((m) => m.del_activitys)
+    assert(removed.includes(2001) && removed.includes(70001))
+    assert(!removed.includes(2002))
+    assert(!frames.some((m) => m.activitys.some((r) => r.id === 2001 || r.id === 70001)))
+    assert(!client.trace.some((p) => p.id === 10772))
+    const before = structuredClone(f.state(id).activities[2001])
+    assert.equal(before.sign.reward_count, 0)
+    assert.equal(before.sign.count, 0)
+    const result = await client.call('ActivityDailySign', { u32: 2001 })
+    assert.equal(result.frame.error, ErrorCode.ActivityNotOpen)
+    assert.deepEqual(f.state(id).activities[2001], before)
+})
+
+test('nothing is imported while a part of the login is missing', async (t) => {
+    const f = await fixture(t),
+        lines = f.capture(),
+        missing = async (rows) => {
+            const { status, data } = await f.preview('imported', rows)
+            assert.equal(status, 200, JSON.stringify(data))
+            assert.equal(data.token, undefined)
+            assert(data.missing.length && data.missing.every((row) => row.data && row.action))
+            return data.missing.map((row) => row.data).join()
+        },
+        without = (id) => lines.filter((line) => JSON.parse(line).msg.msgId !== id)
+    const enter = lines.findIndex((line) => {
+        const { direction, msg } = JSON.parse(line)
+        return direction === 'receive' && msg.msgId === 5001
+    })
+    assert.match(await missing(lines.slice(enter + 1)), /登录时下发的玩家数据/)
+    assert.match(await missing(lines.slice(1)), /登录开头/)
+    assert.match(await missing(f.capture({ entered: false })), /大世界/)
+    assert.match(await missing(without(6517)), /漏录.*奇波列表/)
+    assert.match(await missing(without(5900)), /邮箱概况/)
+    assert.match(await missing(f.capture({ unclaimed: 2 })), /2 封附件未领取的邮件/)
+    assert.equal((await f.preview('imported', ['hello'])).status, 400)
+    assert.equal(f.accounts().length, 1)
+})
+
+test('unclaimed mails come along once the mailbox was opened', async (t) => {
+    const f = await fixture(t),
+        now = Math.floor(Date.now() / 1000)
+    const mail = {
+        mail_id: '1931000000000000001',
+        create_time: now - 60,
+        title: Buffer.from('补偿').toString('base64'),
+        reward: { rewards: [{ itemtype: 10, itemid: 2, itemnum: 99 }] },
+        visible_time: now - 60,
+        expire_time: now + 86400,
+        read: false,
+        claimed: false,
+    }
+    const { data } = await f.preview('imported', f.capture({ unclaimed: 1, mails: [mail] }))
+    assert.deepEqual(data.missing, [])
+    const { playerId } = (await f.commit(data.token)).data
+    const client = await f.play('imported'),
+        before = f.state(playerId).player.basic_info.gold
+    const list = await client.call('ListMails', { list_type: 1, limit: 20 })
+    assert(list.data.mails.some((row) => row.mail_id === mail.mail_id && !row.claimed))
+    const claim = await client.call('MailClaim', {
+        selector: 1,
+        mails: [{ mail_id: mail.mail_id }],
+        request_id: Buffer.alloc(16, 5).toString('base64'),
+    })
+    assert.equal(claim.data.code, 0)
+    assert.equal(f.state(playerId).player.basic_info.gold, before + 99)
+})
+
+test('an openid that has an account is never overwritten', async (t) => {
+    const f = await fixture(t),
+        lines = f.capture(),
+        before = summary(f.state(f.from))
+    const taken = await f.preview('official', lines)
+    assert.equal(taken.status, 409)
+    assert.match(taken.data.message, /已有账号/)
+    const { data } = await f.preview('imported', lines)
+    await f.play('imported')
+    const late = await f.commit(data.token)
+    assert.equal(late.status, 409)
+    assert.equal(f.accounts().length, 2)
+    assert.deepEqual(summary(f.state(f.from)), before)
+})

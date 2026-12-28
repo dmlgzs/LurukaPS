@@ -22,6 +22,7 @@ import { customizedPetAppearanceDefinition, customizedPetAppearance } from './cu
 import { initialPetGenes } from './pet-birth-genes.js'
 import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
 import { provenHatchAptitudePets } from './hatch-aptitude.js'
+import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 export { initialPetGenes } from './pet-birth-genes.js'
 
 const oldGradeTables = new WeakMap()
@@ -167,6 +168,17 @@ export function repairPetProfiles(tables, state, now) {
     for (const pet of state.pets) {
         const config = tables.find('pet', pet.config_id)
         if (!config) continue
+        // Earlier capture imports saved the wire type on boxed permanent pets.
+        // Reuse the existing login pass; never touch an active proposal's proof.
+        if (
+            pet.type === 0 &&
+            pet.box_id > 0 &&
+            !state.petMutation?.pets?.[pet.guid]?.pending &&
+            ownedWirePet(pet, state.player?.basic_info?.id)
+        ) {
+            restoreWirePet(tables, pet)
+            changed = true
+        }
         if (ensurePetName(tables, pet, config)) changed = true
         if (now !== undefined && refreshPetCaressPeriod(tables, state, pet, now)) changed = true
         // PetDuelStore.getPetName indexes by PetItem:isSpecialPet(), which returns
@@ -237,6 +249,26 @@ export function ensurePetName(tables, pet, config = tables.find('pet', pet.confi
     pet.pet_name = Buffer.from(config.name, 'utf8').toString('base64')
     return true
 }
+// 6517.feature indexes pet_hobby (sparse IDs), not the species feature
+// tags or the builder's nine aptitude weights. Roll only at construction.
+const hobbyPools = new WeakMap()
+function birthHobby(tables, draw) {
+    let pool = hobbyPools.get(tables)
+    if (!pool) {
+        pool = tables.get('pet_hobby').map((row) => row.id)
+        ensure(
+            acquisition.permanentHobby === 'uniform-current-rows' &&
+                pool.length > 0 &&
+                pool.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff) &&
+                new Set(pool).size === pool.length,
+            'Invalid pet hobby configuration',
+            ErrorCode.GameConfig,
+        )
+        hobbyPools.set(tables, pool)
+    }
+    return pool[draw(pool.length)]
+}
+
 export function petData(tables, configId, guid, box, builderRuleId = 1001, rng = randomInt, context = {}) {
     const config = tables.find('pet', configId)
     ensure(config && tables.find('template_value', configId), 'Missing pet configuration', ErrorCode.PetConfNotExist)
@@ -244,7 +276,7 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
         guid: String(guid),
         pet_name: Buffer.from(config.name, 'utf8').toString('base64'),
         config_id: configId,
-        feature: 1,
+        feature: context.temporary ? 1 : birthHobby(tables, context.hobbyRng ?? randomInt),
         color: 0,
         comprehension: initialPetComprehension(tables, builderRuleId, rng, {
             enforceRange: context.aptitudeRange === true,

@@ -66,7 +66,7 @@ import { recordArenaDamageElement, arenaDamageRecord, arenaDamageElement } from 
 import { arenaNumericalConfig } from '../npc-kibo-damage-amounts.js'
 import { arenaHurtIsDuplicate } from '../npc-kibo-hurt-receipts.js'
 import { combatHurtIsDuplicate } from '../combat-hurt-receipts.js'
-import { acceptedHurtNotification } from '../combat-hurt-notifications.js'
+import { acceptedHurtNotification, hurtDictionary } from '../combat-hurt-notifications.js'
 import { syncShield, removeShields, applyShieldDamage } from '../combat-shields.js'
 import { friendlyPetTarget, changeFriendlyPetHealth } from '../friendly-pet-life.js'
 import { friendlyPetBattleInfo, friendlyPetSp } from '../friendly-pet-state.js'
@@ -109,7 +109,7 @@ import { observeBreakProperties } from '../combat-break-properties.js'
 import { registerBreakCombine, recordBreakCombineDamage, observeBreakCombineCast } from '../combat-break-combine.js'
 import { beginJointStrike, endJointStrike } from '../combat-joint-strike.js'
 import { ErrorCode } from '../error-codes.js'
-import { heroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
+import { sharedHeroModules, heroBattleLimits, heroBattleConfig, petModules, pairs } from '../battle.js'
 import { u64, expandBattleReport, combatState, boundedSet } from '../combat-state.js'
 import { effectRecord, writeEffect } from '../damage-journal.js'
 import { refreshHeroGradeElements } from '../hero-grade-elements.js'
@@ -225,8 +225,8 @@ function skillActorKey(c, request, skillId, stopping = false) {
     return passive ? `local-passive:${skillId}:${index}` : `local-item:${index}`
 }
 function limits(c, id) {
-    const hero = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].find((h) => h.guid === id)
-    return hero ? heroBattleLimits(heroModules(c.tables, c.state, hero)) : null
+    const hero = findActor(heroView(c.state), id) ?? temporaryHeroes(c.state).find((h) => h.guid === id)
+    return hero ? heroBattleLimits(sharedHeroModules(c.tables, c.state, hero)) : null
 }
 export function registerCombat(on) {
     const characterDamagePrograms = [characterSummonDamageSource, lumiDamageSource, xiangziSummonDamageSource]
@@ -491,7 +491,7 @@ export function registerCombat(on) {
             if (!id || id === '0') return undefined
             if (battle.npcDuel?.actors[id]) return entity(id)?.sp
             return (
-                c.state.player.heros_info.battle_infos.find((hero) => hero.hero_id === id)?.sp ??
+                energy.heroInfo(id)?.sp ??
                 battle.petSp?.[id] ??
                 entity(id)?.sp ??
                 c.sharedBattle?.spawned(id)?.vitals?.sp
@@ -616,15 +616,15 @@ export function registerCombat(on) {
                 )
                     return
             }
-            const saved = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
+            const saved = energy.heroInfo(id)
             if (saved) {
                 const previousHp = saved.hp
-                if (!maximums.has(id)) maximums.set(id, limits(c, id))
-                const max = maximums.get(id)
-                // Shared zero-HP heroes need an actual rescue/revival channel;
-                // a late ordinary heal must not bypass the downed contract.
-                if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
-                    saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                // Ordinary hits cannot revive a fallen hero, even later in the
+                // same batch. Keep the receipt and 10706 for the pending hit.
+                if (values.delta !== undefined && previousHp > 0) {
+                    if (!maximums.has(id)) maximums.set(id, limits(c, id))
+                    saved.hp = Math.max(0, Math.min(maximums.get(id).hp, previousHp + values.delta))
+                }
                 if (applyHp && previousHp !== saved.hp)
                     stats?.friendly(id, source, saved.hp - previousHp, sourceDefinition)
                 if (applyHp) observeNoDamageHeroLoss(id, previousHp, saved.hp)
@@ -678,6 +678,10 @@ export function registerCombat(on) {
                         updated_at: c.now,
                     }
                     const died = (previous.hp ?? definition.max_hp) > 0 && hp === 0
+                    // Arena pets have their own kill ledger and corpse timer.
+                    // They have no world group root or capture relations.
+                    const enemyDied = died && !definition.npc_duel
+                    const lethalBreak = enemyDied ? observeServerBreakHurt(c, hurt, true) : undefined
                     if (
                         !cultScoreDirty &&
                         hp !== (previous.hp ?? definition.max_hp) &&
@@ -686,33 +690,20 @@ export function registerCombat(on) {
                         [1, 2].includes(c.tables.find('enemy', definition.config_id)?.enemyType)
                     )
                         cultScoreDirty = true
-                    // NPC duel actors use kind20 identities and have no world enemy
-                    // group. Their deaths are settled by the arena statistics path;
-                    // adding them here makes the ordinary world cleanup treat the
-                    // non-world UUID as an enemy root (null) and throw.
-                    if (died && !definition.npc_duel) deadGroups.add(id)
-                    if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) {
-                        ;(ownedDeaths ??= new Set()).add(id)
-                        recordWildDefeat(c, value)
-                    }
-                    if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
                     if (died && source && source !== '0') value.final_blow_guid = source
-                    if (died)
-                        recordBossBreakKill(c, {
-                            definition,
-                            hurt,
-                            previousHp: previous.hp ?? definition.max_hp,
-                            hp,
-                            ownedSource: ownedDamageSource(source),
-                        })
-                    if (died && !definition.npc_duel) recordCombatEnemyDeath(c.state, id, value)
-                    if (died)
-                        recordAcceptedHeroSkillKill(c, {
-                            definition,
-                            hurt,
-                            previousHp: previous.hp ?? definition.max_hp,
-                            hp,
-                        })
+                    if (enemyDied) {
+                        deadGroups.add(id)
+                        const ownedSource = ownedDamageSource(source)
+                        if (hurt?.hp_change < 0 && ownedSource) {
+                            ;(ownedDeaths ??= new Set()).add(id)
+                            recordWildDefeat(c, value)
+                        }
+                        recordTrackingDeath(c.tables, c.state, value, c.now)
+                        const kill = { definition, hurt, previousHp: previous.hp ?? definition.max_hp, hp }
+                        recordBossBreakKill(c, { ...kill, ownedSource })
+                        recordCombatEnemyDeath(c.state, id, value)
+                        recordAcceptedHeroSkillKill(c, kill)
+                    }
                     const lost = Math.max(0, (previous.hp ?? definition.max_hp) - hp)
                     const ownedDamage = lost > 0 && ownedDamageSource(source)
                     if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
@@ -769,11 +760,7 @@ export function registerCombat(on) {
                         })
                         if (notice) (arenaKillNotices ??= []).push(notice)
                     }
-                    if (
-                        died &&
-                        !definition.npc_duel &&
-                        recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map()))
-                    )
+                    if (enemyDied && recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map())))
                         notifyActive(c)
                     changed.set(id, {
                         uuid: id,
@@ -783,6 +770,7 @@ export function registerCombat(on) {
                         reason: 0,
                         ...(value.final_blow_guid ? { final_blow_guid: value.final_blow_guid } : {}),
                     })
+                    return lethalBreak
                 } else boundedSet(battle.entities, id, { ...previous, ...values, updated_at: c.now }, 512)
             }
         }
@@ -821,7 +809,7 @@ export function registerCombat(on) {
                 if (h.tar_id !== '0') actor(c, h.tar_id)
                 if (h.from_id !== '0') actor(c, h.from_id)
                 if (!friendlyTargets.has(h.tar_id)) friendlyTargets.set(h.tar_id, friendlyPetTarget(c, h.tar_id))
-                const targetHero = c.state.player.heros_info.battle_infos.find((value) => value.hero_id === h.tar_id),
+                const targetHero = energy.heroInfo(h.tar_id),
                     targetFriendlyPet = friendlyTargets.get(h.tar_id),
                     targetAbyssPet = abyssPetVitals(c, h.tar_id),
                     targetTransform = currentServerTransform(c.tables, c.state, h.tar_id),
@@ -881,9 +869,7 @@ export function registerCombat(on) {
                     c.state.world.map_id === 104 &&
                     [1n, 5n].includes(BigInt(h.tar_id) >> 56n) &&
                     c.state.tasks.some((t) => t.task_id === 106002 && t.nodes.some((n) => n.node_id === 59))
-                const heroBefore = storyBattle
-                        ? c.state.player.heros_info.battle_infos.find((x) => x.hero_id === h.tar_id)?.hp
-                        : undefined,
+                const heroBefore = storyBattle ? targetHero?.hp : undefined,
                     boss = entity(h.from_id),
                     prior = entity(h.tar_id)?.hp
                 const damageRecord = arenaDamageRecord(c, h)
@@ -899,7 +885,7 @@ export function registerCombat(on) {
                     damageRecord &&
                     arenaDamageElement(damageRecord.config_id)?.damageType ===
                         arenaNumericalConfig.constants.DamageType_Dummy
-                update(
+                const lethalBreak = update(
                     h.tar_id,
                     {
                         ...(h.hp_change !== undefined ? { delta: dummy ? 0 : h.hp_change } : {}),
@@ -922,7 +908,8 @@ export function registerCombat(on) {
                 )
                     shieldDraft = applyShieldDamage(battle, h, shieldDraft)
                 reportSp(h.from_id, h.from_sp)
-                const breakEdge = observeServerBreakHurt(c, h)
+                const breakResult = lethalBreak ?? observeServerBreakHurt(c, h),
+                    breakEdge = breakResult?.edge
                 if (breakEdge) {
                     characterBreaks ??= nonoBreakObserver(c)
                     characterBreaks.edge(breakEdge)
@@ -942,8 +929,7 @@ export function registerCombat(on) {
                         hero_before: heroBefore,
                         hp_change: h.hp_change ?? null,
                         client_hp: h.cur_hp ?? null,
-                        server_hp:
-                            c.state.player.heros_info.battle_infos.find((x) => x.hero_id === h.tar_id)?.hp ?? null,
+                        server_hp: energy.heroInfo(h.tar_id)?.hp ?? null,
                         hp_locked: !!h.hpLocked,
                         cur_phase: h.cur_phase ?? null,
                         time: c.now,
@@ -983,6 +969,7 @@ export function registerCombat(on) {
                     enemyHurts.push({
                         source: sourceIndex,
                         hp: acceptedHp,
+                        breakChange: breakResult?.change,
                         definition: c.sharedBattle ? null : targetDefinition,
                         sourceDefinition,
                         transition:
@@ -1147,7 +1134,7 @@ export function registerCombat(on) {
                 return enemyHpView(definition, value).hp
             }
             if (current !== undefined) return current
-            const hero = c.state.player.heros_info.battle_infos.find((info) => info.hero_id === id)
+            const hero = energy.heroInfo(id)
             if (hero) return hero.hp
             const pet = energy.specs.get(id)
             if (pet?.kind === 'pet') {
@@ -1167,13 +1154,21 @@ export function registerCombat(on) {
         const flush = () => {
             if (!notifications.length) return
             c.push('SCProtoBattleInfoReduceNtf', {
-                uint64_dic: r.uint64_dic ?? [],
+                uint64_dic: solo ? hurtDictionary(r.uint64_dic, notifications) : (r.uint64_dic ?? []),
                 base_time: r.base_time ?? '0',
                 battle_info: notifications,
             })
             notifications = []
         }
-        for (const { source, hp: rowHp, definition, sourceDefinition, transition, duplicate } of enemyHurts) {
+        for (const {
+            source,
+            hp: rowHp,
+            definition,
+            sourceDefinition,
+            transition,
+            duplicate,
+            breakChange,
+        } of enemyHurts) {
             const hurt = rows[source].hurt_info,
                 hp = definition?.npc_duel
                     ? (entity(hurt.tar_id)?.hp ?? rowHp)
@@ -1183,6 +1178,10 @@ export function registerCombat(on) {
                 view = enemyHpView(definition, hp),
                 accepted = acceptedHurtNotification(r.battle_info[source].hurt_info, hurt, view.hp, currentSp)
             if (solo) {
+                // One server-computed delta per accepted hit, never the
+                // client's estimate or a second delta for a retry.
+                if (breakChange) accepted.change_break_val = breakChange
+                else delete accepted.change_break_val
                 const fromHp = hurt.from_id === hurt.tar_id ? view.hp : sourceHealth(hurt.from_id, sourceDefinition)
                 // from_hp is signed and optional. Never echo a client estimate.
                 if (Number.isSafeInteger(fromHp) && fromHp >= 0 && fromHp <= 0x7fffffff) accepted.from_hp = fromHp

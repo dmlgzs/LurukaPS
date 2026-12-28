@@ -149,10 +149,17 @@ test('6506 grade 45 incubation reaches 6111 on the exact second shown by the cli
         const buildGuid = f.build().guid
         const building = packets.find((p) => p.id === 6102).data.home_builds.find((b) => b.guid === buildGuid)
         const slot = building.hatch.hatch_infos[0]
+        assert.equal(building.product[0].state, 2)
+        assert.equal(building.product[0].state, slot.state)
         const request = { guid: building.guid, product_guids: [f.jobs()[0].guid] }
         f.advance(expected.seconds - 1)
         assert.throws(() => f.call('ProductFinish', request), /No finished production available/)
-        f.advance(1)
+        const finished = f.advance(1).find((packet) => packet.id === 6102)
+        const ready = f.protocol
+            .decode(f.protocol.byId.get(6102).rsp, finished.payload)
+            .home_builds.find((row) => row.guid === buildGuid)
+        assert.equal(ready.product[0].state, 3)
+        assert.equal(ready.product[0].state, ready.hatch.hatch_infos[0].state)
         const result = f.call('ProductFinish', request).find((p) => p.id === 6111).data
         assert.equal(result.reward.rewards.filter((row) => row.itemtype === 5).length, 1)
         assert.equal(slot.finish_time, f.now())
@@ -185,6 +192,10 @@ test('unchanged incubation skips production reviews but wakes for the next egg a
         f.station()
         f.start()
         f.start(f.eggIds[1])
+        assert.deepEqual(
+            f.build().product.map((row) => row.state),
+            [2, 1],
+        )
         const seconds = f.jobs()[0].seconds
         // The first fraction spent changes the displayed integer. Measure
         // the next genuinely unchanged second after that required update.
@@ -210,6 +221,10 @@ test('unchanged incubation skips production reviews but wakes for the next egg a
         const packets = f.advance(seconds - 2)
         assert(packets.some((p) => p.id === 6518))
         assert.equal(worker().satiety_val, initial - 50)
+        assert.deepEqual(
+            f.build().product.map((row) => row.state),
+            [3, 2],
+        )
         assert.deepEqual(
             f.build().hatch.hatch_infos.map((slot) => slot.state),
             [3, 2],

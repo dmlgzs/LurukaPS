@@ -10,6 +10,7 @@ import {
     recordObservedLedger,
 } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
+import { captureAdjustment } from './achievement-capture-progress.js'
 import { compileCurrentFinishCondition, currentFinishEvaluator } from './finish-condition-service.js'
 import {
     ordinaryAchievementSources,
@@ -287,21 +288,29 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
                 rule.terminalMessage,
                 ErrorCode.GameConfig,
             )
-        const conjunction = rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null
-        if (conjunction) {
+        const adjust =
+            saved?.capture && rule.supported && !saved.finishTime
+                ? captureAdjustment(row, rule.conditionProgram, saved, state)
+                : undefined
+        const projection = rule.conditionProgram?.projection
+        const alternatives = projection === 'any-count-vector'
+        if (alternatives || projection === 'all-one-vector') {
             if (saved?.leafCounts !== undefined)
                 ensure(
                     Array.isArray(saved.leafCounts) &&
-                        saved.leafCounts.length === conjunction.leaves.length &&
-                        saved.leafCounts.every((n) => n === 0 || n === 1),
+                        saved.leafCounts.length === rule.conditionProgram.leaves.length &&
+                        saved.leafCounts.every(
+                            (n) => Number.isSafeInteger(n) && n >= 0 && n <= (alternatives ? row.param : 1),
+                        ),
                     'Invalid verified achievement leaf progress shape',
                     ErrorCode.GameConfig,
                 )
-            if (!rule.supported) continue
-            const evaluated = evaluate(rule.conditionProgram)
+            // The first winning OR branch freezes its siblings' progress.
+            if (!rule.supported || (saved?.finishTime && (alternatives || saved.capture))) continue
+            const evaluated = evaluate(rule.conditionProgram, adjust)
             const leafCounts = evaluated.counts
-            if (!leafCounts) continue
-            const sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
+            if (!leafCounts && !(alternatives && evaluated.complete === true)) continue
+            const sameCounts = leafCounts && saved?.leafCounts?.every((v, i) => v === leafCounts[i])
             if (saved?.finishTime) {
                 // Preserve an existing terminal/import receipt, but never turn
                 // its scalar value into invented leaves or source records.
@@ -311,14 +320,15 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
                 }
                 continue
             }
-            const value = leafCounts.reduce((n, count) => n + count, 0),
+            const value = evaluated.value,
                 complete = evaluated.complete === true
             // A legacy unfinished receipt can already have the same full
             // progress. Real owned leaves must still create its terminal time.
             if ((!value && !saved) || (value === saved?.value && sameCounts && !complete)) continue
             writableRows(ledger, 'entries')[row.id] = {
                 value,
-                leafCounts,
+                ...(leafCounts && { leafCounts }),
+                ...(adjust && (!complete || !alternatives) && { capture: saved.capture }),
                 finishTime: complete ? Math.floor(now) : 0,
                 claimed: false,
             }
@@ -327,7 +337,7 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
             continue
         }
         if (saved?.finishTime || !rule.supported) continue
-        const evaluated = evaluate(rule.conditionProgram)
+        const evaluated = evaluate(rule.conditionProgram, adjust)
         const raw = evaluated.value
         if (raw === null) continue
         ensure(Number.isSafeInteger(raw) && raw >= 0, 'Invalid achievement progress', ErrorCode.GameConfig)
@@ -335,8 +345,17 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
             ? Math.min(row.param, raw)
             : Math.max(saved?.value ?? 0, Math.min(row.param, raw))
         if ((!value && !saved) || (value === saved?.value && evaluated.complete !== true)) continue
+        // The completing combo can overshoot the threshold. Keep the
+        // visible result without changing the capped qualification value.
+        const completedPeak =
+            rule.sourceKey === 'player-combo' &&
+            evaluated.complete === true &&
+            evaluated.rawValue > value &&
+            evaluated.rawValue <= 0x7fffffff
         writableRows(ledger, 'entries')[row.id] = {
             value,
+            ...(completedPeak && { leafCounts: [evaluated.rawValue] }),
+            ...(adjust && !evaluated.complete && { capture: saved.capture }),
             finishTime: evaluated.complete === true ? Math.floor(now) : 0,
             claimed: false,
         }
@@ -349,22 +368,45 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
     return changed
 }
 
+// Display evidence only. The client converts the unsigned protocol
+// counts to Int32. Never infer ownership, rewards or source events here.
+export function completedAchievementCounts(rule, counts) {
+    if (!Array.isArray(counts) || rule.chain) return false
+    const program = rule.conditionProgram
+    if (program.ast?.type === 'leaf')
+        return counts.length === 1 && Number.isInteger(counts[0]) && counts[0] >= 0 && counts[0] <= 0x7fffffff
+    return (
+        program.projection === 'any-count-vector' &&
+        counts.length === program.leaves.length &&
+        counts.every((n) => Number.isInteger(n) && n >= 0 && n <= program.target) &&
+        counts.includes(program.target)
+    )
+}
+
 function wireAchievement(model, ledger, id) {
     const saved = readDraftField(ledger, 'entries')[id]
     const rule = model.rules.get(id)
-    const conjunction = rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null
+    const program = rule.conditionProgram
+    let count = []
+    if (saved?.finishTime && completedAchievementCounts(rule, saved.leafCounts)) count = saved.leafCounts
+    else if (rule.supported) {
+        // Legacy completed OR receipts know the aggregate but not which
+        // alternative won. Keep their scalar until genuine leaf data exists.
+        const vector =
+            program.projection === 'all-one-vector' ||
+            (program.projection === 'any-count-vector' && (!saved?.value || saved.leafCounts))
+        count = vector ? (saved?.leafCounts ?? program.leaves.map(() => 0)) : [saved?.value ?? 0]
+    }
+    const finish = String(saved?.finishTime ?? 0)
+    const standalone = !!saved?.finishTime && !rule.chain
     return {
         id,
         achievement_id: id,
-        count: rule.supported
-            ? conjunction
-                ? (saved?.leafCounts ?? conjunction.leaves.map(() => 0))
-                : [saved?.value ?? 0]
-            : [],
-        finish_time: String(saved?.finishTime ?? 0),
-        is_reward: saved?.claimed ?? false,
-        sub_ach_id: [],
-        sub_ach_fini_time: [],
+        count,
+        finish_time: finish,
+        is_reward: !!saved?.claimed || (standalone && model.byId.get(id).reward === ''),
+        sub_ach_id: standalone ? [id] : [],
+        sub_ach_fini_time: standalone ? [finish] : [],
     }
 }
 
@@ -386,9 +428,10 @@ function publishAchievementChanges(c, selection, newlyFinished) {
     for (const id of new Set(newlyFinished)) c.pushBefore('CSProtoAchievementFinishNotice', { id })
 }
 
-export function notifyAchievementSnapshot(c, newlyFinished = []) {
-    observeAchievements(c.tables, c.state, c.now, undefined, undefined, newlyFinished)
-    publishAchievementChanges(c, undefined, newlyFinished)
+// The client merges 9900 by ID, but reads the claimed point threshold
+// even when no achievement changed. Keep full snapshots for login.
+export function notifyAchievementPointClaim(c, changed, newlyFinished) {
+    if (!notifyAchievements(c, changed, false, newlyFinished)) publishAchievementChanges(c, [], [])
 }
 
 export function achievementSnapshot(tables, state, now, selection, entry = false) {
@@ -596,7 +639,7 @@ export function notifyAchievements(c, selection = [], combatNotice = false, newl
         ensure(Number.isFinite(c.now) && c.now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
         checkedLedger(readDraftField(c.state, 'achievements'))
         acceptAchievementSources(c.state, c.tables, c.now, deadlines)
-        return
+        return false
     }
     const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines, newlyFinished)
     const ids = trackedRows(readDraftField(c.state, 'achievements')?.entries)
@@ -605,6 +648,7 @@ export function notifyAchievements(c, selection = [], combatNotice = false, newl
     const changed = new Set([...selection, ...ids, ...newlyFinished])
     if (changed.size) publishAchievementChanges(c, [...changed], newlyFinished)
     if (incremental) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
+    return changed.size > 0
 }
 
 export function notifyWorldBossAchievements(c) {

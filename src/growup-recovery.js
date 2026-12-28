@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { growupStaminaLimit } from './growup-definition-index.js'
+import { growupStaminaLimit, growupEffects, growupStatus } from './growup-definition-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -36,14 +36,12 @@ export function recoverGrowupStamina(tables, g, id, base) {
         )
         for (const status of statuses) {
             if (status.cur_duration_time === 0) continue
-            const source = tables
-                .get('game_events_cul_status')
-                .find((row) => row.statusID === status.status_id && row.activityid === id)
+            const source = growupStatus(tables, status.status_id, id)
             ensure(source, 'Cultivation recovery status configuration is missing', ErrorCode.GameConfig)
             for (const text of String(source.effect ?? '')
                 .split('|')
                 .filter(Boolean)) {
-                const effect = tables.get('game_events_cul_effect').find((row) => row.Id === Number(text))
+                const effect = growupEffects(tables).get(Number(text))
                 ensure(effect, 'Cultivation recovery effect configuration is missing', ErrorCode.GameConfig)
                 if (effect.type !== 27) continue
                 const rate = Number(effect.param)
