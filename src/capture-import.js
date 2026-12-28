@@ -8,6 +8,7 @@ import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
 import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
 import { restoreCapturedProgress } from './achievement-capture-progress.js'
+import { restoreCapturedRegionalPuzzles } from './regional-puzzle-exploration.js'
 import { importGrowupBook } from './growup-permanent.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
@@ -47,7 +48,7 @@ const encoded = (text) => Buffer.from(text).toString('base64')
 export const NOT_IMPORTED = [
     '好友、聊天和组队',
     '家园里正在进行的生产、种植、孵化，以及驻守和进食中的奇波（建筑和科技会导入，奇波回到盒子）',
-    '大世界里开过的宝箱和采过的采集物',
+    '大世界宝箱和采集物（仅恢复首次进场能与区域探索记录核对的已完成解谜、乌咪和星律）',
     '商店限购次数、商城购买记录、贸易订单和抽卡历史（抽卡保底会导入）',
     '养成玩法的进行中存档、局外培养与货币（仅导入可核对的结局图鉴和通关摘要），每日、每周任务做到一半的进度',
     '奇波对决的预设队伍',
@@ -197,6 +198,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     })
     state.world.points = [...new Set(messages('CSProtoWorldMapPointSync').flatMap((data) => data.u32s ?? []))]
     place(tables, state, capture, uid)
+    restoreCapturedRegionalPuzzles(tables, state, capture, uid, entry.time)
 
     // Assigns top-level parts and keeps them only if the server can read them.
     const part = (label, build, check) => {

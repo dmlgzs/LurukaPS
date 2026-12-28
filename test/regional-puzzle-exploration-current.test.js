@@ -2,7 +2,97 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
-import { observeRegionalPuzzleExploration } from '../src/regional-puzzle-exploration.js'
+import { observeRegionalPuzzleExploration, restoreCapturedRegionalPuzzles } from '../src/regional-puzzle-exploration.js'
+import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
+
+test('captured regional roots preserve prior rewards, reject replays and credit the next distinct puzzle', () => {
+    const f = petModelFixture('captured-puzzle-roots')
+    try {
+        const at = 1797342616,
+            uid = f.session.id,
+            mission = 100004701
+        const root = (obj_id) => ({
+            obj_id,
+            active: false,
+            complete: true,
+            across_day: true,
+            time: at - 120,
+            next_time: 0,
+        })
+        const packet = (cmd, objs) => ({
+            name: 'CSProtoWorldMapSync',
+            data: {
+                creator_id: uid,
+                player_id: uid,
+                cmd,
+                map_id: 100,
+                map_info: { players: [{ player_id: uid }], objs },
+            },
+        })
+        const capture = {
+            login: [],
+            later: [
+                packet(256, [
+                    root(400257),
+                    root(400251),
+                    { ...root(300408), complete: false, state_data: { complete: true } },
+                ]),
+                packet(1, [root(400257), root(2610121), { ...root(300408), time: at + 1 }]),
+            ],
+        }
+        const objects = new WorldObjectCatalog(f.tables)
+        const original = {
+            map_info: [{ map_id: 100, lv: 1, exp: 355, rewards: [1], time: 0 }],
+            mission_info: [
+                { exploration_id: mission, num: 2, complete: false },
+                { exploration_id: 100002706, num: 1, complete: false },
+            ],
+        }
+        const conflict = { exploration: structuredClone(original) }
+        conflict.exploration.mission_info[0].num = 1
+        restoreCapturedRegionalPuzzles(f.tables, conflict, capture, uid, at)
+        assert.deepEqual(Object.keys(conflict.worldObjects), ['100:2610121'])
+        const foreign = { exploration: structuredClone(original) }
+        restoreCapturedRegionalPuzzles(f.tables, foreign, capture, uid + 1, at)
+        assert.equal(foreign.worldObjects, undefined)
+        f.store.transact(uid, 0, (s) => {
+            s.tasks = []
+            Object.assign(s.world, { map_id: 100, area_id: 0, pos: objects.object(100, 400257).pos })
+            s.exploration = structuredClone(original)
+            restoreCapturedRegionalPuzzles(f.tables, s, capture, uid, at)
+            assert.equal(observeRegionalPuzzleExploration(f.tables, s, at), null)
+        })
+        assert.deepEqual(f.state().exploration, original)
+        assert.equal(Object.keys(f.state().regionalPuzzleExploration.entries).length, 3)
+        const published = savedWorldObjectSnapshot(f.tables, f.state(), 100).find((o) => o.obj_id === 400257)
+        assert(published.complete && !published.active && !published.claims)
+        const collect = (id) => {
+            const pos = objects.object(100, id).pos
+            return f.call('WorldObjInteract', {
+                objs: [
+                    { obj: { obj_id: id, complete: true, pos, state_data: {} }, pos, interact_type: 0, interact_id: 0 },
+                ],
+            })
+        }
+        const inventory = structuredClone(f.state().player.sbag_infos)
+        const retry = collect(400257)
+        assert(!retry.some((p) => p.id === 9125))
+        assert.deepEqual(f.state().player.sbag_infos, inventory)
+        f.store.transact(uid, 0, (s) => {
+            s.world.pos = objects.object(100, 300408).pos
+        })
+        const progress = collect(300408).find((p) => p.id === 9125)
+        const update = f.protocol.decode(f.protocol.byId.get(9125).rsp, progress.payload)
+        assert.deepEqual(update.mission_info, [{ exploration_id: mission, num: 3, complete: false }])
+        assert.equal(update.map_info[0].exp, 365)
+        assert.deepEqual(update.map_info[0].rewards, [1])
+        f.call('EnterGame', { open_id: f.name }, {})
+        assert.equal(f.state().exploration.mission_info.find((m) => m.exploration_id === mission).num, 3)
+        assert.equal(f.state().exploration.map_info.find((r) => r.map_id === 100).exp, 365)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('accepted current puzzle roots accumulate regional NUM after full pickup, retain identities and recover only qualified1.0 claims', () => {
     const f = petModelFixture('regional-puzzle-exploration-current'),
