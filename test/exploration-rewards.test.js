@@ -20,6 +20,10 @@ test('9124 claims achieved map tiers with inventory sync before reward, persists
     }
     try {
         call('EnterGame', { open_id: 'explore-reward' })
+        // A normal starter now earns each region independently.
+        s.transact(session.id, 0, (state) => {
+            state.exploration.map_info = [100, 101].map((map_id) => ({ map_id, lv: 2, exp: 0, rewards: [] }))
+        })
         const before = s.load(session.id).state.player.basic_info.gold
         const packets = call('WorldMapExploreReward', { u32: 100 })
         assert.equal(packets.at(-1).id, 9124)
@@ -30,6 +34,12 @@ test('9124 claims achieved map tiers with inventory sync before reward, persists
             2000,
         )
         assert.ok(packets.some((x) => x.id === 9125))
+        const assets = packets.filter((x) => x.id === 5008)
+        assert.equal(assets.length, 1)
+        const update = p.decode(p.byId.get(5008).rsp, assets[0].payload)
+        assert.equal(update.basic_info.gold, before + 2000)
+        assert(update.sbag_infos.items.some((row) => row.itemid === 400001))
+        assert(packets.indexOf(assets[0]) < packets.findIndex((x) => x.id === 9125))
         assert.equal(s.load(session.id).state.player.basic_info.gold, before + 2000)
         assert.deepEqual(s.load(session.id).state.exploration.map_info.find((x) => x.map_id === 100).rewards, [1, 2])
         assert.deepEqual(p.decode('Rewards', call('WorldMapExploreReward', { u32: 100 }).at(-1).payload).rewards, [])
@@ -44,6 +54,24 @@ test('9124 claims achieved map tiers with inventory sync before reward, persists
         const tier3 = call('WorldMapExploreReward', { u32: 100 })
         assert.ok(p.decode('Rewards', tier3.at(-1).payload).rewards.some((x) => x.itemtype === 9 && x.itemid === 10253))
         assert.deepEqual(s.load(session.id).state.exploration.map_info.find((x) => x.map_id === 100).rewards, [1, 2, 3])
+        s.transact(session.id, 0, (state) => {
+            state.exploration.map_info.find((row) => row.map_id === 100).lv = 10
+        })
+        const remaining = call('WorldMapExploreReward', { u32: 100 })
+        const vehicles = remaining.find((row) => row.id === 6592)
+        assert.deepEqual(
+            p.decode(p.byId.get(6592).rsp, vehicles.payload).owned_vehicles.map((v) => v.conf_id),
+            [500943, 500961],
+        )
+        assert(remaining.indexOf(vehicles) < remaining.findIndex((row) => row.id === 9124))
+        assert.equal(remaining.filter((row) => row.id === 5008).length, 1)
+        const delta = p.decode(p.byId.get(5008).rsp, remaining.find((row) => row.id === 5008).payload)
+        assert(delta.soulessence_infos.soulessences.some((row) => row.id === 10253))
+        assert.equal(
+            s.load(session.id).state.player.soulessence_infos.soulessences.filter((row) => row.id === 10253).length,
+            2,
+        )
+        assert.deepEqual(p.decode('Rewards', call('WorldMapExploreReward', { u32: 100 }).at(-1).payload).rewards, [])
     } finally {
         s.close()
     }
@@ -68,7 +96,7 @@ test('exploration claims respect achieved levels, distinguish absent progress an
     try {
         call('EnterGame', { open_id: 'explore-claim-validation' })
         store.transact(session.id, 0, (s) => {
-            map(s).lv = 0
+            s.exploration.map_info = [{ map_id: 100, lv: 0, exp: 0, rewards: [] }]
         })
         const initialGold = state().player.basic_info.gold
         assert.deepEqual(protocol.decode('Rewards', claim().at(-1).payload).rewards, [])
