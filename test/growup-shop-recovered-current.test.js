@@ -169,7 +169,14 @@ test('10435 grants captured story statuses and training multiplies reductions, c
             train = { activity_id: 60002, train_option_id: 1 },
             stamina = () => f.entry().growup.growup_stamina.stamina,
             attribute = () => f.entry().growup.growup_train_attr.find((row) => row.attr_id === 201).attr_value
-        f.call('ActivityGrowUpTrainReq', train)
+        const frames = f.call('ActivityGrowUpTrainReq', train)
+        assert.deepEqual(
+            frames.map((p) => p.id).filter((id) => [10400, 10413, 10417].includes(id)),
+            [10400, 10413, 10417],
+        )
+        const delta = f.protocol.decode(f.protocol.byId.get(10417).rsp, frames.find((row) => row.id === 10417).payload)
+        assert.equal(delta.change_type, 1)
+        assert.equal(delta.growup_attr_change.find((row) => row.attr_id === 201).attr_value, 19)
         assert.equal(before.growup_stamina.stamina - stamina(), 8, '20 cost ×50% ×85%, truncated toward zero')
         assert.equal(attribute() - before.growup_train_attr.find((row) => row.attr_id === 201).attr_value, 19)
         assert(

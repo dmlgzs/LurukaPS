@@ -98,7 +98,17 @@ test('official203 shop pays25 stamina and applies observed EVENT attributes with
         assert.equal(f.entry().growupFinance.data.cur_money, 1050)
         const attribute = sample.shopObservations.find((row) => row.goodId === 32)
         checkpoint(attribute)
-        f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: 32 })
+        const purchase = f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: 32 })
+        assert.deepEqual(
+            purchase.map((p) => p.id).filter((id) => [10400, 10435, 10417].includes(id)),
+            [10400, 10435, 10417],
+        )
+        const delta = f.protocol.decode(f.protocol.byId.get(10417).rsp, purchase.find((p) => p.id === 10417).payload)
+        assert.equal(delta.change_type, 4)
+        const heart = (data) => data.growup_train_attr.find((row) => row.attr_id === 201).attr_value
+        assert.deepEqual(delta.growup_attr_change, [
+            { attr_id: 201, attr_value: heart(attribute.after) - heart(attribute.before) },
+        ])
         assert.equal(
             f.entry().growup.growup_train_attr.find((row) => row.attr_id === 201).attr_value,
             attribute.after.growup_train_attr.find((row) => row.attr_id === 201).attr_value,

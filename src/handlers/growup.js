@@ -69,7 +69,8 @@ export function registerGrowup(on, catalog) {
             before = entry.growup.day_start_snapshot
         const result = system.train(entry, row.systemId, r.train_option_id, c.randomInt)
         result.daySnapshot = before
-        c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
+        // The snapshot precedes the action reply. Training and event deltas follow it.
+        c.push('CSProtoActivityGrowUpAttrChangeSync', {
             activity_id: row.id,
             change_type: 1,
             growup_attr_change: result.changes,
@@ -147,7 +148,7 @@ export function registerGrowup(on, catalog) {
             .map((x) => ({ attr_id: x.attr_id, attr_value: x.attr_value - before.get(x.attr_id) }))
             .filter((x) => x.attr_value !== 0)
         if (changes.length)
-            c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
+            c.push('CSProtoActivityGrowUpAttrChangeSync', {
                 activity_id: row.id,
                 change_type: 2,
                 growup_attr_change: changes,

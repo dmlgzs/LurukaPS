@@ -305,7 +305,8 @@ export function buyGrowupShop(c, catalog, request) {
     spendGrowupMoney(system, g, row.systemId, price, 3, good.goodstype)
     if (shop.iscredit && good.debt) addGrowupShopDebt(system, g, row.systemId, good)
     const before = new Map(g.growup_train_attr.map((attr) => [attr.attr_id, attr.attr_value]))
-    applyGrowupShopBenefits(system, entry, row.systemId, growupShopBenefit(c.tables, good), c.randomInt)
+    const benefits = growupShopBenefit(c.tables, good)
+    applyGrowupShopBenefits(system, entry, row.systemId, benefits, c.randomInt)
     item.is_sold = true
     item.sold_day = g.cur_growup_stage
     count.cur_day_buy_times++
@@ -315,12 +316,13 @@ export function buyGrowupShop(c, catalog, request) {
         .map((attr) => ({ attr_id: attr.attr_id, attr_value: attr.attr_value - before.get(attr.attr_id) }))
         .filter((attr) => attr.attr_value)
     if (changes.length)
-        c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
+        // RuntimeData keeps the shop and travel change lists in separate caches.
+        c.push('CSProtoActivityGrowUpAttrChangeSync', {
             activity_id: row.id,
-            change_type: 2,
+            change_type: 4,
             growup_attr_change: changes,
         })
-    if (growupShopBenefit(c.tables, good).some((command) => command.kind === 'train-experience'))
+    if (benefits.some((command) => command.kind === 'train-experience'))
         c.pushBefore('CSProtoSyncGrowUpTrainOptionData', { data: g.train_options })
     catalog.notifyOne(c, row, true)
     return {}
