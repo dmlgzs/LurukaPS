@@ -163,6 +163,10 @@ test('real ranch floor pickup multiplies material drops', () => {
         f.tick()
         const drops = f.state().home.ranches[201].drops
         assert(drops.length > 0)
+        for (const drop of drops) {
+            const config = f.tables.find('home_drop', drop.drop_id)
+            assert(drop.item.itemnum >= config.minValue && drop.item.itemnum <= config.maxValue)
+        }
         const selected = drops[0],
             before = stock(f.state(), selected.item.itemid)
         f.call('RanchPlayerGetReward', { block_id: 201, reward_guids: [selected.guid] })
@@ -304,6 +308,13 @@ test('auto-received farm seeds multiply when they enter the seed box and are not
             .auto_info.seeds.filter((row) => row.itemid === 310901)
             .reduce((sum, row) => sum + row.itemnum, 0)
         assert.equal(afterSeed, seedCount)
+        const beforeWithdraw = stock(after, 310901)
+        f.call('OperateSeedStorehouse', {
+            build_guid: 20,
+            operate_type: 2,
+            seed: { itemtype: 3, itemid: 310901, itemnum: 1 },
+        })
+        assert.equal(stock(f.state(), 310901), beforeWithdraw + 1)
     } finally {
         setMaterialMultiplier(false, 10)
         f.close()

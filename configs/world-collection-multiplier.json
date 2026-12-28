@@ -1,5 +1,5 @@
 {
-    "dungeonChestEnabled": false,
+    "dungeonChestEnabled": true,
     "dungeonChestMultiplier": 10,
     "revision": 7,
     "enabled": false,
