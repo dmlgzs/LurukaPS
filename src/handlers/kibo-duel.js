@@ -1,4 +1,5 @@
 import { petView } from '../roster-draft.js'
+import { actorReader } from '../roster-index.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.js'
 import { startCultTrialBattle } from '../cult-trial.js'
@@ -230,6 +231,7 @@ export function arenaAttributePayload(tables, state) {
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
     const hero = arenaTrainer(tables, state, duel, group)
     const infos = []
+    const owned = actorReader(petView(state))
     for (const entry of group.pet_guids) {
         if (entry.id === '0') continue
         let profile
@@ -240,7 +242,7 @@ export function arenaAttributePayload(tables, state) {
             // The arena roster carries its species/level and intrinsic skills;
             // permanent DNA, aptitude and appearance never leak into it.
             profile = { guid: entry.guid, config_id: trial.trialPet, lv: trial.trialPetLevel }
-        } else profile = petView(state).find((p) => p.guid === entry.id)
+        } else profile = owned(entry.id)
         ensure(profile, 'Arena pet unavailable')
         const attributes = arenaPetAttributes(tables, profile.config_id, profile.lv, entry.is_trial ? null : profile)
         infos.push({
@@ -331,14 +333,11 @@ export function registerKiboDuel(on, tables, protocol) {
         ensure(Array.isArray(r.group.pet_guids) && r.group.pet_guids.length === 8, 'Invalid arena pet slots')
         const row = tables.find('kibo_duel', r.group.duel_id)
         ensure(row, 'Unknown Kibo duel')
+        const owned = actorReader(petView(c.state))
         const pet_guids = r.group.pet_guids.map((p) => {
             const id = String(p.id ?? '0'),
                 is_trial = !!p.is_trial
-            if (id !== '0')
-                ensure(
-                    is_trial ? !!tables.find('trial_pet', Number(id)) : petView(c.state).some((pet) => pet.guid === id),
-                    'Invalid arena pet',
-                )
+            if (id !== '0') ensure(is_trial ? !!tables.find('trial_pet', Number(id)) : !!owned(id), 'Invalid arena pet')
             return { is_trial, id }
         })
         const existing = c.state.kiboDuelGroups?.[slot],
