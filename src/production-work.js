@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
 import { productionSeconds, usesWorkLedger } from './production-time.js'
 import { hatchSeconds } from './hatching-time.js'
+import { activeHatchSpeedMultiplier } from './world-collection-multiplier-settings.js'
 import { planProductionFeeding, applyProductionFeeding, planFullMeal } from './production-work-food.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
@@ -516,8 +517,9 @@ function activeRows(state, ledger, at) {
         )
     })
 }
-function prepare(tables, state, ledger, rows, at, meals) {
+function prepare(tables, state, ledger, rows, at, meals, freezeHatchSpeed) {
     const occupied = new Set()
+    const hatchSpeed = activeHatchSpeedMultiplier()
     for (const row of rows) {
         if (!row.entry) continue
         const { build, job, entry } = row
@@ -533,7 +535,11 @@ function prepare(tables, state, ledger, rows, at, meals) {
         if (id === '0' || entry.budget === null) {
             const legacyPet = id === '0' ? null : petView(state).find((pet) => pet.guid === id)
             row.pet = legacyPet
-            entry.seconds = secondsFor(tables, state, build, job, legacyPet, null, entry.seconds)
+            const speedChanged = (job.hatchSpeedMultiplier ?? 1) !== hatchSpeed
+            if (job.kind !== 'hatch' || !freezeHatchSpeed || !speedChanged) {
+                entry.seconds = secondsFor(tables, state, build, job, legacyPet, null, entry.seconds)
+                if (job.kind === 'hatch') job.hatchSpeedMultiplier = hatchSpeed
+            }
             if (legacyPet?.canteen_id || legacyPet?.work_pause) {
                 stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 entry.paused = true
@@ -580,7 +586,12 @@ function prepare(tables, state, ledger, rows, at, meals) {
                     stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
                 }
             }
-            entry.seconds = secondsFor(tables, state, build, job, pet, record.balance, entry.seconds)
+            const speedChanged = (job.hatchSpeedMultiplier ?? 1) !== hatchSpeed
+            // Settle elapsed history at the old rate before applying a new GM rate.
+            if (!freezeHatchSpeed || !speedChanged) {
+                entry.seconds = secondsFor(tables, state, build, job, pet, record.balance, entry.seconds)
+                job.hatchSpeedMultiplier = hatchSpeed
+            }
             continue
         }
         const unit = number(F(floor(entry.progress)))
@@ -747,6 +758,7 @@ function project(tables, state, ledger, at, rows) {
                 if (job.kind === 'hatch') {
                     job.start = job.workProjection.start_time
                     job.seconds = entry.seconds
+                    job.hatchSpeedMultiplier = activeHatchSpeedMultiplier()
                 }
                 queuedAt = total
             }
@@ -842,7 +854,15 @@ function run(tables, state, now, policy, reconcile, meals) {
         cursor = F(now)
         ledger.settledAt = serial(cursor)
     }
-    let rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor, meals)
+    let rows = prepare(
+        tables,
+        draft,
+        ledger,
+        activeRows(draft, ledger, cursor),
+        cursor,
+        meals,
+        !reconcile && cmp(cursor, now) < 0,
+    )
     while (!first && !reconcile && cmp(cursor, now) < 0) {
         let duration = sub(now, cursor),
             moving = false
@@ -859,7 +879,15 @@ function run(tables, state, now, policy, reconcile, meals) {
         advance(ledger, rows, duration, end)
         cursor = end
         ledger.settledAt = serial(cursor)
-        rows = prepare(tables, draft, ledger, activeRows(draft, ledger, cursor), cursor, meals)
+        rows = prepare(
+            tables,
+            draft,
+            ledger,
+            activeRows(draft, ledger, cursor),
+            cursor,
+            meals,
+            !reconcile && cmp(cursor, now) < 0,
+        )
     }
     project(tables, draft, ledger, cursor, rows)
     ledger.nextAt = nextEvent(tables, rows, cursor)

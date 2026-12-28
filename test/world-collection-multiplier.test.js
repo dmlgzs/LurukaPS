@@ -40,7 +40,14 @@ const [
     },
     { materialServerFixture },
     { hatchSeconds },
-    { setup: setupHatch, jobs: hatchJobs, start: startHatch, cfg: hatchCfg, tables: hatchTables },
+    {
+        setup: setupHatch,
+        station: stationHatch,
+        jobs: hatchJobs,
+        start: startHatch,
+        cfg: hatchCfg,
+        tables: hatchTables,
+    },
     { grantRewards },
 ] = await Promise.all([
     import('../src/config.js'),
@@ -401,13 +408,54 @@ test('turning hatch speed off restores the original rate for an in-progress egg 
         const job = hatchJobs(f)[0],
             entry = () => f.state().home.productionWork.jobs[job.workEpoch]
         assert.equal(job.seconds, Math.ceil(normal / 20))
+        assert.equal(job.hatchSpeedMultiplier, 20)
+        assert.equal(entry().seconds, Math.ceil(normal / 20))
         f.advance(7)
+        assert.equal(job.hatchSpeedMultiplier, 20)
+        assert.equal(entry().seconds, Math.ceil(normal / 20))
         setHatchSpeed(false, 20)
         f.advance(0)
         assert.equal(hatchJobs(f)[0].seconds, normal)
         assert.equal(entry().seconds, normal)
-        assert(Math.abs(Number(entry().progress.n) / Number(entry().progress.d) - 7 / normal) < 1e-9)
+        const applied = Number(entry().progress.n) / Number(entry().progress.d),
+            expected = 7 / Math.ceil(normal / 20)
+        assert(Math.abs(applied - expected) < 1e-9, JSON.stringify({ applied, expected }))
         assert.equal(hatchJobs(f)[0].workCompleted, 0)
+    } finally {
+        setHatchSpeed(false, 10)
+        f.close()
+    }
+})
+
+test('turning hatch speed off preserves applied progress with a stationed worker', () => {
+    const f = setupHatch()
+    try {
+        f.game.productionWorkPolicy = hatchCfg.productionWorkPolicy
+        setHatchSpeed(false, 10)
+        f.store.transact(f.session.id, 0, (state) =>
+            grantRewards(hatchTables, state, [{ itemtype: 3, itemid: 1000001, itemnum: 2 }]),
+        )
+        stationHatch(f)
+        const state = f.state(),
+            build = state.home.builds.find((row) => row.guid === 18),
+            egg = hatchTables.find('pet_egg', 40003007),
+            normal = hatchSeconds(hatchTables, state, build, egg)
+        assert(normal > 1)
+        setHatchSpeed(true, 20)
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        startHatch(f)
+        const job = hatchJobs(f)[0],
+            entry = () => f.state().home.productionWork.jobs[job.workEpoch],
+            fast = Math.ceil(normal / 20)
+        assert.equal(job.seconds, fast)
+        assert.equal(job.hatchSpeedMultiplier, 20)
+        f.advance(7)
+        setHatchSpeed(false, 20)
+        f.advance(0)
+        assert.equal(entry().seconds, normal)
+        assert.equal(hatchJobs(f)[0].hatchSpeedMultiplier, 1)
+        const applied = Number(entry().progress.n) / Number(entry().progress.d)
+        assert(Math.abs(applied - 7 / fast) < 1e-9, JSON.stringify({ applied, expected: 7 / fast }))
     } finally {
         setHatchSpeed(false, 10)
         f.close()

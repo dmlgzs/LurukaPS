@@ -26,6 +26,7 @@ import {
 } from './hatch-aptitude.js'
 import { hatchAptitudeEnabled } from './hatch-aptitude-rule.js'
 import { hatchSeconds } from './hatching-time.js'
+import { activeHatchSpeedMultiplier } from './world-collection-multiplier-settings.js'
 import { removePetEggs } from './eggs.js'
 import { observePermanentPetAcquisition, PetAcquisitionSource } from './pet-acquisition-context.js'
 export function hatchBuilding(state, guid) {
@@ -86,6 +87,7 @@ export function startHatch(c, buildGuid, eggGuid) {
     home.nextProductGuid = guid + 1
     jobs.push({
         kind: 'hatch',
+        hatchSpeedMultiplier: activeHatchSpeedMultiplier(),
         ...(settings.hatch ? { pet_generation: structuredClone(settings) } : {}),
         hatchConfigId: egg.configid,
         ...(hatchAptitudeEnabled() ? { aptitude_version: 1 } : {}),
