@@ -12,6 +12,22 @@ import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 
+export function prepareMutationTestGenes(tables, pet, genes, count) {
+    pet.gene_infos = pet.gene_infos.slice(0, genes)
+    // Birth rolls may now yield fewer slots than the requested trained layout.
+    for (const fruit of tables.get('pet_feed_item')) {
+        if (pet.gene_infos.length >= genes) break
+        if (fruit.type !== 3 || pet.gene_infos.some((g) => g.gene_id === fruit.dnaParam)) continue
+        const dna = tables.find('pet_dna', fruit.dnaParam)
+        if (dna && dna.nestCoopTag !== 1 && dna.talentDnaType !== 1)
+            pet.gene_infos.push({ pos: pet.gene_infos.length + 1, gene_id: fruit.dnaParam, gene_lv: 1 })
+    }
+    if (pet.gene_infos.length !== genes) throw Error('Incomplete mutation fixture genome')
+    pet.gene_state = Math.ceil(genes / 2)
+    pet.mutation_times = count
+    pet.grade = petGrade(tables, pet)
+}
+
 // Each isolated fixture creates the first account. Keep a non-starter index.
 export const mutationTestGuid = permanentPetGuid(1, 99)
 export function mutationFixture(name, { count = 3, genes = 1, initialize = true, file = ':memory:' } = {}) {
@@ -63,19 +79,7 @@ export function mutationFixture(name, { count = 3, genes = 1, initialize = true,
     if (initialize)
         store.transact(session.id, 0, (s) => {
             const pet = petData(tables, 500001, mutationTestGuid, 2001, 1001, () => 0)
-            pet.gene_infos = pet.gene_infos.slice(0, genes)
-            // Birth rolls may now yield fewer slots than the requested trained layout.
-            for (const fruit of tables.get('pet_feed_item')) {
-                if (pet.gene_infos.length >= genes) break
-                if (fruit.type !== 3 || pet.gene_infos.some((g) => g.gene_id === fruit.dnaParam)) continue
-                const dna = tables.find('pet_dna', fruit.dnaParam)
-                if (dna && dna.nestCoopTag !== 1 && dna.talentDnaType !== 1)
-                    pet.gene_infos.push({ pos: pet.gene_infos.length + 1, gene_id: fruit.dnaParam, gene_lv: 1 })
-            }
-            if (pet.gene_infos.length !== genes) throw Error('Incomplete mutation fixture genome')
-            pet.gene_state = Math.ceil(genes / 2)
-            pet.mutation_times = count
-            pet.grade = petGrade(tables, pet)
+            prepareMutationTestGenes(tables, pet, genes, count)
             pet.is_lock = false
             s.pets = [...s.pets.filter((p) => p.guid !== mutationTestGuid), pet]
         })

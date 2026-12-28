@@ -11,6 +11,7 @@ import { withDuelComprehension } from './pet-duel-comprehension.js'
 import { captureTalentTier } from './capture-talent-progress.js'
 import { presentLaborInfo } from './pet-labor.js'
 import { presentGeneSlots } from './pet-gene-slots.js'
+import { presentWireGenes } from './pet-wire-profile.js'
 import { initialPetSatiety } from './pet-initial-satiety.js'
 import { petProfileSkills } from './pet-world-skills.js'
 import { presentPetFavor } from './pet-favor.js'
@@ -153,7 +154,10 @@ function presentProfile(tables, pet) {
     if ((!row.soul_link_level || row.soul_link_level === '0') && tables.find('pet', row.config_id)?.starsoulId)
         row.soul_link_level = ((1n << 32n) | 1n).toString()
     row.talent_grade = captureTalentTier(tables, pet)
-    if (Array.isArray(pet.gene_infos)) row.gene_state = presentGeneSlots(tables, pet)
+    if (Array.isArray(pet.gene_infos)) {
+        row.gene_state = presentGeneSlots(tables, pet)
+        row.gene_infos = presentWireGenes(tables, pet)
+    }
     // Hunger is independent of assignment and of the pause flag.
     if (pet.satiety_val !== undefined) row.work_hungry = pet.satiety_val === 0
     if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)

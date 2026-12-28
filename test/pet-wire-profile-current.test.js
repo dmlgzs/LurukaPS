@@ -110,6 +110,14 @@ test('boxed wire pet becomes permanent on login, restores usable DNA slots and k
     assert.equal(pet.rank, 1)
     assert.equal(pet.type, 1)
     assert.equal(profile.mutation_times, 18)
+    assert.deepEqual(
+        profile.gene_infos,
+        before.gene_infos.toSorted((a, b) => a.pos - b.pos),
+    )
+    assert.deepEqual(pet.gene_infos, imported.gene_infos)
+    const roundTrip = structuredClone(profile)
+    restoreWirePet(tables, roundTrip)
+    assert.deepEqual(roundTrip.gene_infos, pet.gene_infos)
     const mixed = {
         ...wire,
         gene_infos: [

@@ -232,6 +232,8 @@ test('6523 equipped replacement publishes the same gene module twice before prof
         )
         const state = f.state()
         const saved = state.pets.find((p) => p.guid === guid)
+        assert.ok(rows[0].gene_infos.every((g) => g.gene_lv === 0))
+        assert.ok(saved.gene_infos.every((g) => g.gene_lv === 1))
         assert.equal(saved.grade, 10806)
         assert.equal(saved.speed, 10000)
         assert.equal(saved.hero_id, prior.pets.find((p) => p.guid === guid).hero_id)
