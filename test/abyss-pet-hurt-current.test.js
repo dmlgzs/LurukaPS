@@ -89,6 +89,14 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
             assert.equal(value.hp, hp)
             assert.equal(value.alive_state, hp > 0 ? 0 : 1)
         }
+        const attributes = (frames) =>
+            frames
+                .filter((p) => p.id === 10006)
+                .flatMap((p) =>
+                    f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).heros.map((h) => h.hero_guid),
+                )
+        assert.equal(run.challenges.length, 2)
+        assert.deepEqual(attributes(entry).sort(), [...run.heroes, ...run.pets].map((actor) => actor.guid).sort())
         checkLife(entry, maxHp)
         assert.equal(run.phase, 'running')
         assert(maxHp > 30)
@@ -140,6 +148,11 @@ test('current abyss pet hurts acknowledge predicted damage and apply each damage
         assert.equal(f.state().world.map_id, run.map_id)
         assert.equal(f.state().abyssRun.instance_id, run.instance_id)
         checkLife(reconnected, 0)
+        const loginActors = attributes(reconnected)
+        assert(
+            loginActors.includes(pet.guid) && loginActors.includes(target),
+            'login still sends both the permanent roster and its copies',
+        )
         assert.equal(f.state().petDefeatProgress.count, '1')
     } finally {
         f.protocol.encode = encode

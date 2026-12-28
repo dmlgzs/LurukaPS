@@ -548,7 +548,7 @@ export function syncBattle(
         unchangedBoxedPets = null,
     } = {},
 ) {
-    // Current10006 updates actors by GUID (BattleParser06014003), not by
+    // Current10006 updates actors by GUID (BattleParser06014062), not by
     // replacing the whole roster. Local formation changes can publish only
     // their actors; omitted options retain complete login/recovery snapshots.
     const selected = (id) => actorIds === null || actorIds.has(id)
