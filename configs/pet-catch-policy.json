@@ -15,10 +15,11 @@
     },
     "birthBands": {
         "origin": "LOCAL",
-        "world": false,
-        "door": false,
-        "todo": "待确认 worldStarlinkDna 和 holeStarlinkDna 是否按实际敌人等级选择已定义的生成规则。两项关闭时沿用既有抽样，不重抽历史预览。"
+        "world": true,
+        "door": true,
+        "todo": "LOCAL 按当前怪物类型和实际等级查 world_difficulty_drop。野外使用 worldStarlinkDna，门内使用 holeStarlinkDna。保留定制模板和已封存预览。后台选取公式待官服样本核实。"
     },
+    "explorationBonusTodo": "当前探索奖励表仅给出闪光、星彩及星结成功率提升等级，尚缺高探索等级官服样本。保留原概率和每日配额。",
     "currentModel": {
         "approved": true,
         "roll": "integer-basis-points",

@@ -23,7 +23,7 @@ export function catchBirthSource(tables, state, { id, enemy }, customized, bands
     const row = worldDifficultyCatalogue(tables).maps.get(map)?.get(difficulty)
     let wildBuilder = !customized && row ? acquisition.wildBuilders[row.difficultLv - 1] : undefined
     let band
-    // LOCAL candidate. Only current overworld spawns and authenticated
+    // LOCAL level bands. Only current overworld spawns and authenticated
     // portal occupants qualify. Never use an unverified client-supplied level.
     if (useBand && row) {
         const monster = tables.find('enemy', enemy.config_id)

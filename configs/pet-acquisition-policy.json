@@ -4,5 +4,5 @@
     "talents": "uniform-group-then-level",
     "lockRare": "PET_LOCK_RARE",
     "lockStage": "PET_LOCK_STARSOUL_STAGE",
-    "TODO": "Verify wild difficulty mapping, ordinary home talent weights and initial lock criteria. Never migrate existing locks or reroll sealed previews."
+    "TODO": "wildBuilders applies when level bands are disabled or not applicable. See pet-catch-policy.json for world and portal catches. Verify talent weights and initial locks. Never reroll sealed previews."
 }
