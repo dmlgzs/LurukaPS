@@ -1,5 +1,6 @@
 import { invalidateTrackedHeroes, observeAcceptedHeroVitals } from './medicine-state.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
+import inheritancePolicy from '../configs/pet-hero-inheritance-local.json' with { type: 'json' }
 import { equalData } from './plain-data.js'
 import { petView } from './roster-draft.js'
 import { findActor, linkedPets } from './roster-index.js'
@@ -917,7 +918,10 @@ export function petModules(tables, state, pet, heroes, slot) {
             // AttributeManager.GetHeroAttSplitValue uses float for the
             // unscaled base and floors the combined percentage + flat bonus.
             // PetHeroInheritProvider then floors each contribution separately.
-            const base = Math.fround((heroAttrs.get(id) ?? 0) / scale)
+            const rawBase = Math.fround((heroAttrs.get(id) ?? 0) / scale)
+            // LOCAL: for inherited attack only, the server observations
+            // match a whole base before applying the favor multiplier.
+            const base = id === 1 && inheritancePolicy.floorAttackBase ? Math.floor(rawBase) : rawBase
             let value = Math.floor(Math.fround(base + row.adjustment) * coefficient)
             if (extraId) {
                 const percent = Math.fround(Math.fround(base * (heroAttrs.get(percentId) ?? 0)) / 10000)

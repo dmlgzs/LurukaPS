@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables, heroData, seedPlayer } from '../src/player.js'
-import { heroModules, heroBattleLimits } from '../src/battle.js'
+import { heroModules, heroBattleLimits, petModules } from '../src/battle.js'
+import { petData } from '../src/pets.js'
 import { grantRewards } from '../src/rewards.js'
 import { dormTopics } from '../src/home-dorm.js'
 import { achievementFixture } from './achievement-fixture.js'
@@ -19,6 +20,41 @@ const actors = (f, frames) =>
     frames
         .filter((p) => p.id === 10006)
         .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).heros)
+
+test('10006 inherited attack uses the whole base for the level-nine 500258 observation', () => {
+    const tables = new Tables(configuration().tables),
+        state = seedPlayer(tables, 1, 'inherit-attack')
+    const pet = petData(tables, 500258, '144115192370823169', 0, 1001, () => 0)
+    Object.assign(pet, { favor_lv: 9, hero_id: '1' })
+    const owner = {
+        hero_guid: '1',
+        modules: [
+            {
+                module_type: 0,
+                sub_modules: [
+                    {
+                        sub_module_id: 0,
+                        attrs: {
+                            attrs: [
+                                { attr_id: 1, attr_val: '3026444' },
+                                { attr_id: 1, attr_val: '450000' },
+                                { attr_id: 2001, attr_val: '36' },
+                            ],
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    const atk = (heroes) =>
+        Number(
+            petModules(tables, state, pet, heroes)
+                .modules.find((m) => m.module_type === 4)
+                .sub_modules[0].attrs.attrs.find((a) => a.attr_id === 2001)?.attr_val ?? 0,
+        )
+    // 20261215214826:108. Of 80 extra ATK, the other 16 come from the handbook.
+    assert.equal(atk([owner]) - atk([]), 64)
+})
 
 test('official level-six favor adds 12 ATK and 55 HP exactly once to hero module 0', () => {
     const tables = new Tables(configuration().tables),
