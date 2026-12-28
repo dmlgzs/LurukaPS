@@ -93,12 +93,14 @@ export function accelerateHatchSeconds(seconds, multiplier = activeHatchSpeedMul
     return multiplier === 1 ? seconds : Math.max(1, Math.ceil(seconds / multiplier))
 }
 
-// Only the material quantity changes. Drop selection, item identity, other reward types,
-// collection counters and the returned drop IDs remain untouched.
-export function scaleWorldCollectionRewards(rewards, multiplier = activeWorldCollectionMultiplier()) {
+// Only granted quantities change. Home experience shares itemtype 10 with currencies
+// but is intentionally excluded. Drop selection, counters and source rows stay untouched.
+export function scaleMaterialRewards(rewards, multiplier = activeWorldCollectionMultiplier()) {
     if (!Array.isArray(rewards) || multiplier === 1) return rewards
     return rewards.map((reward) => {
-        if (reward?.itemtype !== 3) return reward
+        const scales =
+            reward?.itemtype === 3 || (reward?.itemtype === 10 && reward.itemid !== 1003)
+        if (!scales) return reward
         const amount = reward.itemnum * multiplier
         return { ...reward, itemnum: Math.min(0xffffffff, amount) }
     })

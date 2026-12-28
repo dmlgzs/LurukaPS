@@ -30,7 +30,7 @@ import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
 import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
 import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
 import { recordWorldMaterialCollection } from '../world-material-count.js'
-import { scaleWorldCollectionRewards, scaleDungeonChestRewards } from '../world-collection-multiplier-settings.js'
+import { scaleMaterialRewards, scaleDungeonChestRewards } from '../world-collection-multiplier-settings.js'
 import { collectingSpawners } from '../world-collecting-catalogue.js'
 import harvest from '../../configs/world-collection-harvest.json' with { type: 'json' }
 const finalHarvest = new Map(harvest.finalOnly.map((rule) => [rule.collectionId, rule]))
@@ -432,7 +432,7 @@ export function registerWorldObjects(on, tables) {
                     // bag delta precedes it;9133 must not create another drop.
                     astraxiomPresentation = true
                 }
-                if (collectionMode || elemental) rewards = scaleWorldCollectionRewards(rewards)
+                if (collectionMode || elemental) rewards = scaleMaterialRewards(rewards)
                 else if (isDungeonChest(c.tables, c.state.world.map_id, spawner))
                     rewards = scaleDungeonChestRewards(rewards)
                 if (rewards.length) {

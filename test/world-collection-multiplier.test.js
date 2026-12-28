@@ -32,7 +32,7 @@ const [
     {
         worldCollectionMultiplier,
         checkedWorldCollectionMultiplier,
-        scaleWorldCollectionRewards,
+        scaleMaterialRewards,
         scaleDungeonChestRewards,
         activeDungeonChestRewardMultiplier,
         activeHatchSpeedMultiplier,
@@ -251,18 +251,26 @@ test('settings API validates values, persists revisions atomically and respects 
     }
 })
 
-test('reward scaling only changes item-type 3 quantities and leaves other kinds and the source array untouched', () => {
+test('reward scaling multiplies materials, seeds and currencies but not home experience or other kinds', () => {
     const rewards = [
             { itemtype: 3, itemid: 306000, itemnum: 2 },
+            { itemtype: 3, itemid: 310901, itemnum: 1 },
             { itemtype: 10, itemid: 2, itemnum: 5 },
+            { itemtype: 10, itemid: 103, itemnum: 3 },
+            { itemtype: 10, itemid: 1003, itemnum: 6 },
             { itemtype: 5, itemid: 500023, itemnum: 1 },
+            { itemtype: 14, itemid: 20101001, itemnum: 1 },
         ],
         original = structuredClone(rewards)
-    assert.equal(scaleWorldCollectionRewards(rewards, 1), rewards)
-    assert.deepEqual(scaleWorldCollectionRewards(rewards, 10), [
+    assert.equal(scaleMaterialRewards(rewards, 1), rewards)
+    assert.deepEqual(scaleMaterialRewards(rewards, 10), [
         { itemtype: 3, itemid: 306000, itemnum: 20 },
-        { itemtype: 10, itemid: 2, itemnum: 5 },
+        { itemtype: 3, itemid: 310901, itemnum: 10 },
+        { itemtype: 10, itemid: 2, itemnum: 50 },
+        { itemtype: 10, itemid: 103, itemnum: 30 },
+        { itemtype: 10, itemid: 1003, itemnum: 6 },
         { itemtype: 5, itemid: 500023, itemnum: 1 },
+        { itemtype: 14, itemid: 20101001, itemnum: 1 },
     ])
     assert.deepEqual(rewards, original)
 })
