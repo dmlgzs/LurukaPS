@@ -678,7 +678,10 @@ export function registerCombat(on) {
                         updated_at: c.now,
                     }
                     const died = (previous.hp ?? definition.max_hp) > 0 && hp === 0
-                    const lethalBreak = died && !definition.npc_duel ? observeServerBreakHurt(c, hurt, true) : undefined
+                    // Arena pets have their own kill ledger and corpse timer.
+                    // They have no world group root or capture relations.
+                    const enemyDied = died && !definition.npc_duel
+                    const lethalBreak = enemyDied ? observeServerBreakHurt(c, hurt, true) : undefined
                     if (
                         !cultScoreDirty &&
                         hp !== (previous.hp ?? definition.max_hp) &&
@@ -687,29 +690,20 @@ export function registerCombat(on) {
                         [1, 2].includes(c.tables.find('enemy', definition.config_id)?.enemyType)
                     )
                         cultScoreDirty = true
-                    if (died) deadGroups.add(id)
-                    if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) {
-                        ;(ownedDeaths ??= new Set()).add(id)
-                        recordWildDefeat(c, value)
-                    }
-                    if (died) recordTrackingDeath(c.tables, c.state, value, c.now)
                     if (died && source && source !== '0') value.final_blow_guid = source
-                    if (died)
-                        recordBossBreakKill(c, {
-                            definition,
-                            hurt,
-                            previousHp: previous.hp ?? definition.max_hp,
-                            hp,
-                            ownedSource: ownedDamageSource(source),
-                        })
-                    if (died && !definition.npc_duel) recordCombatEnemyDeath(c.state, id, value)
-                    if (died)
-                        recordAcceptedHeroSkillKill(c, {
-                            definition,
-                            hurt,
-                            previousHp: previous.hp ?? definition.max_hp,
-                            hp,
-                        })
+                    if (enemyDied) {
+                        deadGroups.add(id)
+                        const ownedSource = ownedDamageSource(source)
+                        if (hurt?.hp_change < 0 && ownedSource) {
+                            ;(ownedDeaths ??= new Set()).add(id)
+                            recordWildDefeat(c, value)
+                        }
+                        recordTrackingDeath(c.tables, c.state, value, c.now)
+                        const kill = { definition, hurt, previousHp: previous.hp ?? definition.max_hp, hp }
+                        recordBossBreakKill(c, { ...kill, ownedSource })
+                        recordCombatEnemyDeath(c.state, id, value)
+                        recordAcceptedHeroSkillKill(c, kill)
+                    }
                     const lost = Math.max(0, (previous.hp ?? definition.max_hp) - hp)
                     const ownedDamage = lost > 0 && ownedDamageSource(source)
                     if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
@@ -766,11 +760,7 @@ export function registerCombat(on) {
                         })
                         if (notice) (arenaKillNotices ??= []).push(notice)
                     }
-                    if (
-                        died &&
-                        !definition.npc_duel &&
-                        recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map()))
-                    )
+                    if (enemyDied && recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map())))
                         notifyActive(c)
                     changed.set(id, {
                         uuid: id,
