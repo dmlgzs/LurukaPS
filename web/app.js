@@ -36,7 +36,7 @@ const titles = {
     resources: '资源发放',
     generation: '奇波生成',
     'pet-editor': '奇波属性调整',
-    'world-collection': '野外采集倍数',
+    'world-collection': '采集与产出倍数',
     mail: '邮件发送',
     gifts: '兑换管理',
     openings: '活动卡池',
@@ -747,7 +747,7 @@ function checkWorldCollectionMultiplier() {
         unchanged = JSON.stringify(draft) === JSON.stringify(worldCollectionSaved)
     $('#wc-preview').textContent = collectionValid
         ? draft.enabled
-            ? `已启用：材料数量 × ${draft.multiplier}`
+            ? `已启用：产出 × ${draft.multiplier}`
             : '当前关闭：保持原倍率 1 倍'
         : '倍率无效'
     $('#dc-preview').textContent = dungeonChestValid
@@ -763,14 +763,14 @@ function checkWorldCollectionMultiplier() {
     $('#wc-save').disabled = !valid || unchanged
     worldCollectionMessage(
         !collectionValid
-            ? '野外采集倍率必须为 1 至 20 的整数。'
+            ? '采集与产出倍率必须为 1 至 20 的整数。'
             : !dungeonChestValid
               ? '副本宝箱奖励倍率只能为 10 或 20。'
               : !hatchSpeedValid
                 ? '孵化加速倍率只能为 10 或 20。'
                 : unchanged
                   ? '当前显示的是已保存的设置。'
-                  : '有未保存的修改，保存后对所有玩家后续野外采集、副本宝箱领取和孵化生效。',
+                  : '有未保存的修改，保存后对所有玩家后续采集、牧场与农田领取和孵化生效。',
         !valid,
     )
 }
@@ -798,7 +798,7 @@ async function loadWorldCollectionMultiplier(body) {
         worldCollectionSaved = readWorldCollectionMultiplier()
         worldCollectionMessage(
             body
-                ? `已保存：野外采集${value.enabled ? `材料产出 × ${value.multiplier}` : '已关闭'}；副本宝箱奖励${value.dungeonChestEnabled ? ` × ${value.dungeonChestMultiplier}` : '已关闭'}；孵化加速${value.hatchSpeedEnabled ? ` × ${value.hatchSpeedMultiplier}` : '已关闭'}。`
+                ? `已保存：采集与产出${value.enabled ? ` × ${value.multiplier}` : '已关闭'}；副本宝箱奖励${value.dungeonChestEnabled ? ` × ${value.dungeonChestMultiplier}` : '已关闭'}；孵化加速${value.hatchSpeedEnabled ? ` × ${value.hatchSpeedMultiplier}` : '已关闭'}。`
                 : '当前显示的是已保存的设置。',
         )
     } catch (error) {

@@ -32,12 +32,12 @@ const [
     { farmHarvestFixture },
     { storeFarmHarvest },
 ] = await Promise.all([
-        import('../src/world-collection-multiplier-settings.js'),
-        import('./home-collection-fixture.js'),
-        import('./ranch-fixture.js'),
-        import('./farm-harvest-fixture.js'),
-        import('../src/farm-storage.js'),
-    ])
+    import('../src/world-collection-multiplier-settings.js'),
+    import('./home-collection-fixture.js'),
+    import('./ranch-fixture.js'),
+    import('./farm-harvest-fixture.js'),
+    import('../src/farm-storage.js'),
+])
 
 function setMaterialMultiplier(enabled, multiplier) {
     return worldCollectionMultiplier.save({ ...worldCollectionMultiplier.get(), enabled, multiplier })
@@ -45,8 +45,7 @@ function setMaterialMultiplier(enabled, multiplier) {
 
 const stock = (state, id) =>
     state.player.sbag_infos.items.filter((item) => item.itemid === id).reduce((sum, item) => sum + item.itemnum, 0)
-const currency = (state, id) =>
-    Number(state.player.attr_infos.attrs.find((item) => item.attr_id === id)?.attr_val ?? 0)
+const currency = (state, id) => Number(state.player.attr_infos.attrs.find((item) => item.attr_id === id)?.attr_val ?? 0)
 
 function seedHome(f, entries, guid = 100) {
     f.edit((state) => {
@@ -258,10 +257,7 @@ test('pet-assigned farm harvest keeps base storage then multiplies crops and see
                 `scaled stored farm item ${row.itemid}`,
             )
         for (const row of stored.filter((entry) => entry.itemtype === 10 && entry.itemid === 1003))
-            assert.equal(
-                BigInt(after.home.experienceTotal) - BigInt(before.home.experienceTotal),
-                BigInt(row.itemnum),
-            )
+            assert.equal(BigInt(after.home.experienceTotal) - BigInt(before.home.experienceTotal), BigInt(row.itemnum))
     } finally {
         setMaterialMultiplier(false, 10)
         f.close()
@@ -312,4 +308,23 @@ test('auto-received farm seeds multiply when they enter the seed box and are not
         setMaterialMultiplier(false, 10)
         f.close()
     }
+})
+
+test('GM page exposes the shared collection and production multiplier wording', () => {
+    const html = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'),
+        app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+    for (const token of [
+        '<h2>采集与产出倍数</h2>',
+        '家园/世界采集建筑',
+        '牧场和农田',
+        '家园经验',
+        '材料、种子与货币产出倍率',
+    ])
+        assert(html.includes(token), `index.html includes ${token}`)
+    for (const token of [
+        "'world-collection': '采集与产出倍数'",
+        '采集与产出倍率必须为 1 至 20 的整数。',
+        '已保存：采集与产出',
+    ])
+        assert(app.includes(token), `app.js includes ${token}`)
 })
