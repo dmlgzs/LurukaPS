@@ -43,25 +43,25 @@ test('current9149 completes only its regional level5 achievement with atomic9900
                 .reduce((n, r) => n + r.itemnum, 0)
     try {
         build()
-        call('EnterGame', { open_id: account })
+        const login = call('EnterGame', { open_id: account })
+        const initial = protocol.decode(protocol.byId.get(9900).rsp, login.find((p) => p.id === 9900).payload)
         const model = achievementCatalogue(tables),
             row = model.byId.get(id),
             stages = tables
                 .get('explore_oculus')
                 .filter((r) => r.regionid === 100)
                 .sort((a, b) => a.lv - b.lv),
-            submitted = stages.slice(0, 3).reduce((n, r) => n + r.oculusnum, 0),
-            required = stages[3].oculusnum
+            submitted = stages.slice(0, 4).reduce((n, r) => n + r.oculusnum, 0),
+            required = stages[4].oculusnum
         assert.equal(row.finishCondition, '16042#100#5')
         assert.equal(model.byId.get(other).finishCondition, '16042#101#5')
         assert.equal(model.rules.get(id).supported, true)
         assert.equal(model.rules.get(other).supported, true)
-        assert.equal(saved().value, 1)
-        assert.equal(saved(other).value, 1)
+        for (const key of [id, other]) assert.deepEqual(initial.achievements.find((r) => r.id === key).count, [0])
         store.transact(session.id, 0, (s) => {
             // Trusted prior submitted-stage checkpoint, not a four-stage
             // replay or a claim that inventory alone proves collection level.
-            s.astraxiom = { version: 1, regions: { 100: { submitted_count: submitted, claimed_stage: 3 } } }
+            s.astraxiom = { version: 1, regions: { 100: { submitted_count: submitted, claimed_stage: 4 } } }
             addItems(s, [{ itemid: 100013, itemnum: required }])
             s.achievements.entries[id] = { value: 5, finishTime: 0, claimed: false }
         })
@@ -100,9 +100,9 @@ test('current9149 completes only its regional level5 achievement with atomic9900
         assert.equal(result.count[0], 5)
         assert.equal(result.finish_time, String(clock))
         assert.equal(saved().finishTime, clock)
-        assert.equal(saved(other).value, 1, 'another region is not credited')
+        assert.equal(saved(other), undefined, 'another region is not credited')
         assert.equal(count(), 0)
-        assert.deepEqual(state().astraxiom.regions[100], { submitted_count: submitted + required, claimed_stage: 4 })
+        assert.deepEqual(state().astraxiom.regions[100], { submitted_count: submitted + required, claimed_stage: 5 })
         call('AchievementReward', { u32: id })
         assert.equal(saved().claimed, true)
         const claimed = structuredClone(state()),
@@ -116,7 +116,7 @@ test('current9149 completes only its regional level5 achievement with atomic9900
         build()
         call('EnterGame', { open_id: account })
         assert.deepEqual(saved(), claimed.achievements.entries[id])
-        assert.equal(saved(other).finishTime, 0)
+        assert.equal(saved(other), undefined)
         assert.equal(JSON.parse(claimedDisk.state).achievements.entries[id].claimed, true)
     } finally {
         store?.close()
