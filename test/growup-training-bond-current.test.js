@@ -6,11 +6,8 @@ test('10413 LOCAL Kibo draws are independent and only the specified assistant ge
     const f = qualifiedGrowupFixture('growup-bond-local')
     try {
         const system = f.game.activities.growup
-        system.trainingBondPolicy = {
-            ...system.trainingBondPolicy,
-            uniformKiboRange: true,
-            targetedBondModifiers: true,
-        }
+        assert.equal(system.trainingBondPolicy.uniformKiboRange, true)
+        assert.equal(system.trainingBondPolicy.targetedBondModifiers, true)
         f.store.transact(f.session.id, 0, (s) => {
             const g = s.activities[60002].growup
             const option = g.train_options.find((row) => row.train_option_id === 1)
