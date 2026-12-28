@@ -81,20 +81,17 @@ function shopLedger(entry, id) {
     )
     return ledger
 }
-function discountRates(effects) {
-    const rates = new Map()
+export function growupShopPrice(tables, g, id, good, effects = growupActiveEffects(tables, g, id)) {
+    let rate = 10000n
     for (const { effect } of effects) {
         if (effect.type !== 36) continue
         for (const tuple of effect.param.split('|')) {
             const [subtype, multiplier] = tuple.split('#').map(Number)
             ensure(uint(subtype) && uint(multiplier), 'Cultivation shop discount is malformed', ErrorCode.GameConfig)
-            rates.set(subtype, ((rates.get(subtype) ?? 10000n) * BigInt(multiplier)) / 10000n)
+            if (subtype === good.goodstype) rate = (rate * BigInt(multiplier)) / 10000n
         }
     }
-    return rates
-}
-export function growupShopPrice(tables, g, id, good, rates = discountRates(growupActiveEffects(tables, g, id))) {
-    const price = Number((BigInt(good.cost) * (rates.get(good.goodstype) ?? 10000n)) / 10000n)
+    const price = Number((BigInt(good.cost) * rate) / 10000n)
     ensure(uint(price), 'Cultivation shop price overflow', ErrorCode.GameConfig)
     return price
 }
@@ -222,19 +219,21 @@ export function growupShopSnapshot(tables, entry, id, activityId) {
     const { ledger, states } = view,
         def = definitions(tables, id),
         g = entry.growup,
-        effects = growupActiveEffects(tables, g, id),
-        rates = discountRates(effects)
+        effects = growupActiveEffects(tables, g, id)
     const shops = new Map(def.shops.map((shop) => [shop.id, { type: shop.id, max_good_num: shop.maxcount, data: [] }]))
     for (const item of ledger.goods) {
         const good = def.byId.get(item.id)
         const shop = shops.get(good?.type)
         if (!shop) continue
+        ensure(uint(good.cost), 'Invalid cultivation shop base price', ErrorCode.GameConfig)
         shop.data.push({
             id: good.id,
             start_sell_day: item.start_sell_day,
             state: states.get(item.id),
             is_sold: item.is_sold,
-            cost: growupShopPrice(tables, g, id, good, rates),
+            // 10434 carries the base price. ScenarioEffect and 10435 each
+            // compute the current price from the table and active statuses.
+            cost: good.cost,
         })
     }
     return {
@@ -306,7 +305,7 @@ export function buyGrowupShop(c, catalog, request) {
         'Cultivation shop total purchase limit reached',
         ErrorCode.ActivityGrowUpShopBuyTotalTimesMax,
     )
-    const price = growupShopPrice(c.tables, g, row.systemId, good, discountRates(effects)),
+    const price = growupShopPrice(c.tables, g, row.systemId, good, effects),
         wallet = growupFinanceState(system, g, row.systemId)
     ensure(wallet.cur_money >= price, 'Insufficient cultivation shop money', ErrorCode.ActivityGrowUpShopCostError)
     spendGrowupMoney(system, g, row.systemId, price, 3, good.goodstype)

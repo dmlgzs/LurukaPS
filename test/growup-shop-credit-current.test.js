@@ -120,6 +120,10 @@ test('10435 credit pays the discounted deposit now, grants equipment once and re
         const packets = f.game.dispatch(f.session, frame),
             price = Math.floor((good.cost * 9000) / 10000),
             loan = wallet(f).card_base.find((bill) => bill.type === type)
+        const shop = f.protocol.decode(f.protocol.byId.get(10434).rsp, packets.find((p) => p.id === 10434).payload)
+        const receipt = shop.datas.flatMap((row) => row.data ?? []).find((item) => item.id === good.id)
+        assert.equal(receipt.cost, good.cost, 'stock keeps the full deposit before discounts')
+        assert.notEqual(price, receipt.cost)
         assert.equal(wallet(f).cur_money, 10000 - price)
         assert.equal(wallet(f).cur_liability, 0)
         assert.equal(wallet(f).total_loan_money, 60000 + terms.total)
