@@ -5828,10 +5828,25 @@
                     "kind": "attributes",
                     "values": {
                         "201": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 201,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "a9e2690aa4f5dfa781dcac8c582c492a8f03b6f8578bf75f6ea003930c4a8c50",
+                                "requestLine": 769,
+                                "syncLine": 775
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },

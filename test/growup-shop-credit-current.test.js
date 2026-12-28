@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import oil from './fixtures/growup-shop-oil-201-current.json' with { type: 'json' }
 import { qualifiedGrowupFixture } from './growup-shared-fixture.js'
 import { growupShopSnapshot } from '../src/growup-shop.js'
 import { growupShopDebtTerms } from '../src/growup-finance.js'
@@ -241,6 +242,56 @@ test('credit debt is also due after a legal final examination sweep and insuffic
         const closed = structuredClone(f.entry())
         f.call('SweepCultTrial', { activity_id: 60002, trial_id: 311 })
         assert.deepEqual(f.entry(), closed)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('10435 observed oil can be bought twice the same day but replay cannot charge or grant twice', () => {
+    const f = qualifiedGrowupFixture('growup-oil-repeat')
+    const [sample] = oil.shopObservations
+    try {
+        creditCheckpoint(f)
+        f.store.transact(f.session.id, 0, (s) => {
+            const entry = s.activities[60002],
+                g = entry.growup
+            entry.growupFinance.data.cur_money = sample.before.money
+            g.cur_growup_stage = sample.day
+            g.growup_train_attr.find((a) => a.attr_id === sample.attrId).attr_value = sample.before.value
+            const training = g.train_options.find((o) => o.train_option_id === 1)
+            Object.assign(training, { train_lv: sample.level, train_exp: 12 })
+            grantGrowupStatus(
+                g,
+                f.tables.get('game_events_cul_status').find((row) => row.statusID === sample.status),
+                entry,
+            )
+            entry.growupShop.goods = [{ id: sample.goodId, start_sell_day: sample.day, is_sold: false }]
+        })
+        const schema = f.protocol.byId.get(10435)
+        const frame = {
+            id: 10435,
+            seq: 74000,
+            payload: f.protocol.encode(schema.req, { activity_id: 60002, good_id: sample.goodId }),
+        }
+        const buy = (expected) => {
+            const frames = f.game.dispatch(f.session, frame)
+            const shop = f.protocol.decode(f.protocol.byId.get(10434).rsp, frames.find((p) => p.id === 10434).payload)
+            const item = shop.datas.flatMap((row) => row.data ?? []).find((row) => row.id === sample.goodId)
+            assert.equal(item.state, expected.state)
+            assert.equal(item.is_sold, expected.isSold)
+            assert.equal(item.start_sell_day, sample.day)
+            const e = f.entry()
+            assert.equal(e.growupFinance.data.cur_money, expected.money)
+            assert.equal(e.growup.growup_train_attr.find((a) => a.attr_id === sample.attrId).attr_value, expected.value)
+        }
+        buy(sample.after)
+        const first = structuredClone(f.entry())
+        assert(!f.game.dispatch(f.session, frame).some((p) => p.id === 10417))
+        assert.deepEqual(f.entry(), first)
+        frame.seq++
+        buy(sample.repeat)
+        assert.equal(f.entry().growupShop.counts.find((c) => c.sub_type === 5).cur_day_buy_times, 2)
+        assert.deepEqual(wallet(f).card_base, first.growupFinance.data.card_base)
     } finally {
         f.store.close()
     }

@@ -105,6 +105,10 @@ test('official203 shop pays25 stamina and applies observed EVENT attributes with
         )
         const delta = f.protocol.decode(f.protocol.byId.get(10417).rsp, purchase.find((p) => p.id === 10417).payload)
         assert.equal(delta.change_type, 4)
+        const shop = f.protocol.decode(f.protocol.byId.get(10434).rsp, purchase.find((p) => p.id === 10434).payload)
+        const oil = shop.datas.flatMap((row) => row.data ?? []).find((item) => item.id === 32)
+        assert.equal(oil.state, 1)
+        assert.equal(oil.is_sold, true)
         const heart = (data) => data.growup_train_attr.find((row) => row.attr_id === 201).attr_value
         assert.deepEqual(delta.growup_attr_change, [
             { attr_id: 201, attr_value: heart(attribute.after) - heart(attribute.before) },

@@ -139,6 +139,21 @@ function allowed(tables, entry, id, good) {
         growupShopBenefitAvailable(g, growupShopBenefit(tables, good))
     )
 }
+// The client checks state for availability. A sale can leave is_sold true
+// while the same listing remains buyable, without resetting start_sell_day.
+function immediateRestock(g, good) {
+    return (
+        good.duration === 0 &&
+        !good.debt &&
+        policy.sameDayRestock.some(
+            (row) =>
+                row.systemId === good.systemId &&
+                row.goodId === good.id &&
+                row.startingId === g.cur_starting_id &&
+                row.difficulty === (g.cur_starting_difficult_lv ?? 0),
+        )
+    )
+}
 function stockState(tables, entry, id, good, item) {
     const day = entry.growup.cur_growup_stage
     if (
@@ -147,7 +162,8 @@ function stockState(tables, entry, id, good, item) {
         (good.duration > 0 && day >= item.start_sell_day + good.duration)
     )
         return 3
-    if (item.is_sold && (good.duration > 0 || item.sold_day === day)) return 2
+    if (item.is_sold && (good.duration > 0 || (item.sold_day === day && !immediateRestock(entry.growup, good))))
+        return 2
     return 1
 }
 function displayedStockState(tables, entry, id, good, item) {
@@ -170,7 +186,13 @@ export function prepareGrowupShop(tables, entry, id) {
         ledger.day = day
         for (const item of ledger.goods) {
             const good = def.goods.find((row) => row.id === item.id)
-            if (good?.duration === 0 && item.is_sold && item.sold_day < day && item.start_sell_day <= item.sold_day)
+            if (
+                good?.duration === 0 &&
+                item.is_sold &&
+                item.sold_day < day &&
+                item.start_sell_day <= item.sold_day &&
+                !immediateRestock(g, good)
+            )
                 item.start_sell_day = day
         }
     }
