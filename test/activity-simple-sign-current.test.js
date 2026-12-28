@@ -88,6 +88,14 @@ test('simple-sign current rewards count only new accepted entry days inside thei
         assert.deepEqual(f.state(), beforeClaim)
         assert.deepEqual(sql(), diskClaim)
         f.protocol.encode = encode
+        f.protocol.encode = function (type, ...args) {
+            if (type === f.protocol.byId.get(11902).rsp) throw Error('skin-unlock-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => claim([rewardIds[0]]), /skin-unlock-codec/)
+        assert.deepEqual(f.state(), beforeClaim)
+        assert.deepEqual(sql(), diskClaim)
+        f.protocol.encode = encode
         const paid = claim([rewardIds[0]])
         assert.deepEqual(
             ack(paid, 'ActivityReward').rewards.map(({ itemtype, itemid, itemnum }) => ({ itemtype, itemid, itemnum })),
@@ -96,11 +104,23 @@ test('simple-sign current rewards count only new accepted entry days inside thei
         const skin = f.tables.get('hero_clothing').find((r) => r.clothingid === 1070011)
         assert(skin)
         assert(Object.values(f.state().unlockedHeroSkins).some((ids) => ids.includes(skin.clothingid)))
+        const rewardId = f.protocol.byName.get('CSProtoActivityReward').id
+        assert.deepEqual(
+            paid.map((p) => p.id).filter((id) => [9790, 11901, 11902, rewardId].includes(id)),
+            [11901, 11902, rewardId],
+        )
+        const ownership = decode(paid.find((p) => p.id === 11901))
+        assert.deepEqual(ownership.hero_skin_info, [
+            { hero_id: String(skin.hero), skin_id: f.state().unlockedHeroSkins[skin.hero] },
+        ])
+        assert.equal(decode(paid.find((p) => p.id === 11902)).skin_id, skin.clothingid)
         assert.deepEqual(
             decode(paid.find((p) => p.id === sync.id)).activitys.map((r) => r.id),
             [activityId],
         )
-        assert.deepEqual(ack(claim([rewardIds[0]]), 'ActivityReward').rewards, [])
+        const repeated = claim([rewardIds[0]])
+        assert.deepEqual(ack(repeated, 'ActivityReward').rewards, [])
+        assert(!repeated.some((p) => p.id === 11902))
 
         f.time(start + 20)
         assert.deepEqual(currentStates(), [2, 0, 0], 'online rollover alone does not create a login')
@@ -142,6 +162,10 @@ test('simple-sign current rewards count only new accepted entry days inside thei
             [{ itemtype: 34, itemid: 50002 }],
         )
         assert(f.state().unlockedClothes.includes(50002))
+        assert.deepEqual(
+            second.map((p) => p.id).filter((id) => [9790, 11901, 11902].includes(id)),
+            [9790],
+        )
         const denied = f.state()
         assert.throws(
             () => claim([rewardIds[2]]),
@@ -179,6 +203,12 @@ test('simple-sign current rewards count only new accepted entry days inside thei
             [{ itemtype: 34, itemid: 40001, itemnum: 1 }],
         )
         assert(f.state().unlockedClothes.includes(40001))
+        // The last claim keeps its card until the next normal login (15102).
+        assert.deepEqual(states(third), [2, 2, 2])
+        assert.deepEqual(
+            row(third).rewards.map((r) => r.val),
+            [1, 2, 3],
+        )
         const saved = structuredClone(f.state().activityLoginDays),
             claims = [...f.state().activities[activityId].claims]
         f.store.close()
@@ -192,11 +222,16 @@ test('simple-sign current rewards count only new accepted entry days inside thei
             seq: 1,
             payload: f.protocol.encode(entry.req, { open_id: name }),
         })
-        assert.deepEqual(states(packets), [2, 2, 2])
-        assert.deepEqual(
-            row(packets).rewards.map((r) => r.val),
-            [1, 2, 3],
+        assert.equal(parent.eventClosed, '15102#350001')
+        assert.equal(row(packets), undefined)
+        assert(decode(packets.find((p) => p.id === sync.id)).del_activitys.includes(activityId))
+        assert(!packets.some((p) => p.id === 11902))
+        assert(
+            decode(packets.find((p) => p.id === 11901)).hero_skin_info.some((row) =>
+                row.skin_id.includes(skin.clothingid),
+            ),
         )
+        assert.equal(cold.load(session.id).state.activities[activityId].rewardCardClosed, true)
         assert.deepEqual(cold.load(session.id).state.activityLoginDays, saved)
         assert.deepEqual(cold.load(session.id).state.activities[activityId].claims, claims)
         for (const packet of [...first, ...paid, ...second, ...third, ...packets]) decode(packet)

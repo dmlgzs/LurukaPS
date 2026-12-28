@@ -487,7 +487,7 @@ import { registerClientSettings } from './client-settings.js'
 import { registerPhotoTextCheck } from './photo-text-check.js'
 import { registerAIHeroes } from './handlers/ai-heroes.js'
 import { repairSavedWorldRepairs } from './world-repairs.js'
-import { ensureAppearance, clothesSnapshot, heroSkinsSnapshot } from './appearance.js'
+import { ensureAppearance, clothesSnapshot, heroSkinsSnapshot, appearanceRewardPackets } from './appearance.js'
 import { registerCollection } from './handlers/collection.js'
 import { registerWorld, reconcileSceneMountState } from './handlers/world.js'
 import { registerMail } from './handlers/mail.js'
@@ -2874,6 +2874,9 @@ export class Game {
                 const memberBefore = soloMemberBefore(state)
                 const eliteBefore = readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures
                 const appearanceRevision = state.appearanceRevision ?? 0
+                // Awarding cosmetics replaces these roots. Borrow without cloning or scanning.
+                const previousClothes = readDraftField(state, 'unlockedClothes')
+                const previousSkins = readDraftField(state, 'unlockedHeroSkins')
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
                 // Combat producers replace the pass root only when recording
                 // progress. Leave unrelated damage reports off the task path.
@@ -3640,10 +3643,7 @@ export class Game {
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
-                        ? [
-                              this.packet('SCProtoClothesInfoSync', clothesSnapshot(this.tables, state)),
-                              this.packet('SCProtoHeroSkinMessageSync', heroSkinsSnapshot(this.tables, state)),
-                          ]
+                        ? appearanceRewardPackets(this, state, previousClothes, previousSkins)
                         : []),
                     ...((state.petSkinRevision ?? 0) !== petSkinRevision
                         ? [this.packet('CSProtoPetSkinInfoSync', petSkinsSnapshot(this.tables, state))]
