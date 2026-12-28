@@ -25,12 +25,18 @@ fs.writeFileSync(
 process.env.LURUKAPS_WORLD_COLLECTION_MULTIPLIER_FILE = settingsFile
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jsonl')
 
-const [{ worldCollectionMultiplier }, { fixture: homeFixture, tables: homeTables }, { ranchFixture }, { farmHarvestFixture }] =
-    await Promise.all([
+const [
+    { worldCollectionMultiplier },
+    { fixture: homeFixture, tables: homeTables },
+    { ranchFixture },
+    { farmHarvestFixture },
+    { storeFarmHarvest },
+] = await Promise.all([
         import('../src/world-collection-multiplier-settings.js'),
         import('./home-collection-fixture.js'),
         import('./ranch-fixture.js'),
         import('./farm-harvest-fixture.js'),
+        import('../src/farm-storage.js'),
     ])
 
 function setMaterialMultiplier(enabled, multiplier) {
@@ -191,6 +197,117 @@ test('ranch warehouse claims multiply materials and coins but leave home experie
         assert.equal(currency(after, 103), currency(before, 103) + 30)
         assert.equal(BigInt(after.home.experienceTotal), BigInt(before.home.experienceTotal) + 5n)
         assert.deepEqual(after.home.ranches[201].stores, [])
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})
+
+test('manual farm harvest multiplies crops and returned seeds but not home experience', () => {
+    const f = farmHarvestFixture('material-multiplier-farm-manual')
+    try {
+        setMaterialMultiplier(true, 10)
+        const plan = f.grow(31, 100, { seedReturn: true })
+        const seedRow = plan.rewards.find((row) => row.itemtype === 3 && row.itemid === 310901)
+        assert(seedRow)
+        const before = f.state()
+        f.harvest()
+        const after = f.state()
+        for (const row of plan.rewards.filter((entry) => entry.itemtype === 3))
+            assert.equal(
+                stock(after, row.itemid) - stock(before, row.itemid),
+                row.itemnum * 10,
+                `scaled farm item ${row.itemid}`,
+            )
+        const xpPlan = f.grow(1)
+        const xpRow = xpPlan.rewards.find((row) => row.itemtype === 10 && row.itemid === 1003)
+        assert(xpRow)
+        const beforeXp = f.state()
+        f.harvest()
+        const afterXp = f.state()
+        assert.equal(
+            BigInt(afterXp.home.experienceTotal) - BigInt(beforeXp.home.experienceTotal),
+            BigInt(xpRow.itemnum),
+        )
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})
+
+test('pet-assigned farm harvest keeps base storage then multiplies crops and seeds on warehouse claim', () => {
+    const f = farmHarvestFixture('material-multiplier-farm-store')
+    try {
+        setMaterialMultiplier(true, 10)
+        const plan = f.grow(31, 100, { seedReturn: true })
+        const before = f.state()
+        f.edit((state) => {
+            const farmHouse = state.home.builds.find((row) => row.guid === 20)
+            storeFarmHarvest(f.tables, state, farmHouse, structuredClone(plan.rewards))
+        })
+        const house = f.state().home.builds.find((row) => row.guid === 20)
+        const stored = structuredClone(house.auto_info.crops)
+        assert(stored.some((row) => row.itemtype === 3 && row.itemid === 310901))
+        assert(stored.some((row) => row.itemtype === 10 && row.itemid === 1003))
+        f.call('GetAutoWorkCropReward', { u32: 20 })
+        const after = f.state()
+        for (const row of stored.filter((entry) => entry.itemtype === 3))
+            assert.equal(
+                stock(after, row.itemid) - stock(before, row.itemid),
+                row.itemnum * 10,
+                `scaled stored farm item ${row.itemid}`,
+            )
+        for (const row of stored.filter((entry) => entry.itemtype === 10 && entry.itemid === 1003))
+            assert.equal(
+                BigInt(after.home.experienceTotal) - BigInt(before.home.experienceTotal),
+                BigInt(row.itemnum),
+            )
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})
+
+test('auto-received farm seeds multiply when they enter the seed box and are not scaled again on claim', () => {
+    const f = farmHarvestFixture('material-multiplier-farm-seeds')
+    try {
+        setMaterialMultiplier(true, 10)
+        f.edit((state) => {
+            state.home.cropOptions = 2
+        })
+        const plan = f.grow(31, 100, { seedReturn: true })
+        const seedRow = plan.rewards.find((row) => row.itemtype === 3 && row.itemid === 310901)
+        assert(seedRow)
+        const beforeSeed = f
+            .state()
+            .home.builds.find((row) => row.guid === 20)
+            .auto_info.seeds.filter((row) => row.itemid === 310901)
+            .reduce((sum, row) => sum + row.itemnum, 0)
+        f.edit((state) => {
+            const farmHouse = state.home.builds.find((row) => row.guid === 20)
+            storeFarmHarvest(f.tables, state, farmHouse, structuredClone(plan.rewards))
+        })
+        const harvested = f.state()
+        const house = harvested.home.builds.find((row) => row.guid === 20)
+        const seedCount = house.auto_info.seeds
+            .filter((row) => row.itemid === 310901)
+            .reduce((sum, row) => sum + row.itemnum, 0)
+        assert.equal(seedCount - beforeSeed, seedRow.itemnum * 10)
+        assert(!house.auto_info.crops.some((row) => row.itemtype === 3 && row.itemid === 310901))
+        const stored = structuredClone(house.auto_info.crops)
+        f.call('GetAutoWorkCropReward', { u32: 20 })
+        const after = f.state()
+        for (const row of stored.filter((entry) => entry.itemtype === 3))
+            assert.equal(
+                stock(after, row.itemid) - stock(harvested, row.itemid),
+                row.itemnum * 10,
+                `scaled warehouse item ${row.itemid}`,
+            )
+        const afterSeed = after.home.builds
+            .find((row) => row.guid === 20)
+            .auto_info.seeds.filter((row) => row.itemid === 310901)
+            .reduce((sum, row) => sum + row.itemnum, 0)
+        assert.equal(afterSeed, seedCount)
     } finally {
         setMaterialMultiplier(false, 10)
         f.close()

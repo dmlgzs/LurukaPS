@@ -1,6 +1,7 @@
 import { perennialDefinition } from './perennial-crops.js'
 import { dnaTreeDefinition } from './dna-fruit-trees.js'
 import { ErrorCode } from './error-codes.js'
+import { scaleMaterialRewards } from './world-collection-multiplier-settings.js'
 import { ensure } from './handlers/common.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { farmWorkCandidates, findFarmWork } from './farm-work-context.js'
@@ -93,6 +94,7 @@ export function storeFarmHarvest(tables, state, house, rewards, allocate) {
         const seeds = house.auto_info.seeds
         stored = rewards.filter((item) => {
             if (!isSeed(tables, item)) return true
+            const moved = scaleMaterialRewards([item])[0]
             let target = seeds.find((entry) => entry.itemid === item.itemid)
             if (!target) {
                 if (seeds.length >= seedSlots) return true
@@ -100,8 +102,8 @@ export function storeFarmHarvest(tables, state, house, rewards, allocate) {
                 target = { itemtype: 3, itemid: item.itemid, itemnum: 0, guid: allocate() }
                 seeds.push(target)
             }
-            if (target.itemnum + item.itemnum > 0xffffffff) return true
-            target.itemnum += item.itemnum
+            if (target.itemnum + moved.itemnum > 0xffffffff) return true
+            target.itemnum += moved.itemnum
             return false
         })
     }
@@ -144,7 +146,7 @@ export function claimFarmStorage(c, guid) {
     const exp = items
         .filter((item) => item.itemtype === 10 && item.itemid === 1003)
         .reduce((n, item) => n + item.itemnum, 0)
-    const granted = items.length ? grantRewards(c.tables, c.state, items) : []
+    const granted = items.length ? grantRewards(c.tables, c.state, scaleMaterialRewards(items)) : []
     if (items.length) recordWorkerFarmClaim(c.tables, c.state, house, items)
     house.auto_info.crops = []
     if (items.length) c.state.homeRevision = (c.state.homeRevision || 0) + 1

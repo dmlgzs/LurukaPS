@@ -40,6 +40,7 @@ import {
 import { cropFootprint, linkedCropFields } from '../crop-footprint.js'
 import { transplantCrop } from '../crop-transplant.js'
 import { recordManualFarmHarvest } from '../farm-harvest-progress.js'
+import { scaleMaterialRewards } from '../world-collection-multiplier-settings.js'
 import { recordFieldReclamation } from '../field-reclamation-progress.js'
 import { TaskGraphs } from '../tasks.js'
 import { recordTaskCultivation } from '../task-cultivated-land.js'
@@ -135,7 +136,7 @@ export function harvestField(tables, c, home, build, isPet = false, worker = nul
                 : []
         storeFarmHarvest(tables, c.state, house, [...plan.rewards, ...extra])
     } else {
-        granted = grantRewards(tables, c.state, plan.rewards)
+        granted = grantRewards(tables, c.state, scaleMaterialRewards(plan.rewards))
         recordManualFarmHarvest(tables, c.state, build, plan.rewards)
     }
     if (dna) advanceDnaTree(tables, c.state, build, c.now, c.randomInt)
