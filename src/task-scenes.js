@@ -63,6 +63,18 @@ export function moveTaskScene(tables, state, point, remember = true) {
 // Server-side TeamChange has no network request in CBT3. Apply once per node
 // before the client starts its story queue. Legacy wrong-scene saves recover here.
 export function prepareTaskScenes(tables, state, { login = false, beforeTransfer } = {}) {
+    // Standalone solo challenges restore their own room and formation on
+    // login. Defer unrelated main-story moves without consuming the node.
+    // Story campaigns still own their configured task transfers.
+    const map = state.world?.map_id
+    if (
+        map &&
+        !state.sharedTeamRun &&
+        (state.abyssRun?.map_id === map ||
+            state.cultTrial?.map_id === map ||
+            readDraftField(state, 'entrust')?.run?.map_id === map)
+    )
+        return false
     const graphs = catalog(tables)
     let receipts = readDraftField(state, 'taskSceneReceipts') ?? (state.taskSceneReceipts = {})
     function acknowledge(key) {

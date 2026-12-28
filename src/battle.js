@@ -449,6 +449,20 @@ export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
         throw Error(`Invalid battle limits for ${info.hero_conf_id}`)
     return { hp, sp }
 }
+// FO31 copies keep their own HP across reconnects. Their permanent
+// counterparts' world recovery records must never supply these vitals.
+export function abyssPetHealth(c, id) {
+    const run = c.state.abyssRun
+    if (!run || run.map_id !== c.state.world.map_id || !run.petAttrs[id]) return null
+    const max = heroBattleLimits(run.petAttrs[id]).hp
+    return { run, max, hp: run.pet_hp?.[id] ?? max }
+}
+export function abyssPetVitals(c, id, reason = 0) {
+    const saved = abyssPetHealth(c, id)
+    if (!saved) return null
+    const hp = saved.hp
+    return { uuid: id, hp, sp: friendlyPetSp(c.state, id), alive_state: hp > 0 ? 0 : 1, reason }
+}
 export function refreshBattleState(tables, state, readOnlyBase = false, actorIds = null) {
     const roster = heroRoster(state),
         oldInfos = readDraftField(readDraftBranch(state.player, 'heros_info'), 'battle_infos') || []
@@ -620,7 +634,9 @@ export function syncBattle(
             )
             .map(
                 (pet) =>
-                    friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason) ?? {
+                    (pet.abyss
+                        ? abyssPetVitals(c, pet.guid, petSyncReason)
+                        : friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason)) ?? {
                         uuid: pet.guid,
                         sp: friendlyPetSp(c.state, pet.guid),
                         reason: petSyncReason,
