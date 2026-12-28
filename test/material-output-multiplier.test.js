@@ -148,3 +148,51 @@ test('real world collection building claims share material scaling and keep home
         f.close()
     }
 })
+
+test('real ranch floor pickup multiplies material drops', () => {
+    const f = ranchFixture('material-multiplier-ranch-pickup')
+    try {
+        setMaterialMultiplier(true, 10)
+        f.assign()
+        f.elapse(f.productionPeriod())
+        f.tick()
+        const drops = f.state().home.ranches[201].drops
+        assert(drops.length > 0)
+        const selected = drops[0],
+            before = stock(f.state(), selected.item.itemid)
+        f.call('RanchPlayerGetReward', { block_id: 201, reward_guids: [selected.guid] })
+        assert.equal(stock(f.state(), selected.item.itemid), before + selected.item.itemnum * 10)
+        assert(!f.state().home.ranches[201].drops.some((drop) => drop.guid === selected.guid))
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})
+
+test('ranch warehouse claims multiply materials and coins but leave home experience unchanged', () => {
+    const f = ranchFixture('material-multiplier-ranch-store')
+    try {
+        setMaterialMultiplier(true, 10)
+        f.store.transact(f.session.id, 0, (state) => {
+            state.home.ranches[201].stores = [
+                { itemtype: 3, itemid: 302011, itemnum: 2 },
+                { itemtype: 10, itemid: 103, itemnum: 3 },
+                { itemtype: 10, itemid: 1003, itemnum: 5 },
+            ]
+        })
+        const before = f.state()
+        const out = f.call('RanchGetStoreReward', { u32: 201 })
+        const reply = f.protocol.decode('Rewards', out.find((packet) => packet.id === 6163).payload),
+            after = f.state()
+        assert.equal(reply.rewards.find((row) => row.itemtype === 3 && row.itemid === 302011)?.itemnum, 20)
+        assert.equal(reply.rewards.find((row) => row.itemtype === 10 && row.itemid === 103)?.itemnum, 30)
+        assert.equal(reply.rewards.find((row) => row.itemtype === 10 && row.itemid === 1003)?.itemnum, 5)
+        assert.equal(stock(after, 302011), stock(before, 302011) + 20)
+        assert.equal(currency(after, 103), currency(before, 103) + 30)
+        assert.equal(BigInt(after.home.experienceTotal), BigInt(before.home.experienceTotal) + 5n)
+        assert.deepEqual(after.home.ranches[201].stores, [])
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})

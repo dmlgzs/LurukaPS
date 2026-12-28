@@ -30,6 +30,7 @@ import { isPreciseStationLocked } from '../home-station-lock.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { preparedSystemAccess } from '../system-access.js'
 import { requireHomeManagement } from '../farm-storage.js'
+import { scaleMaterialRewards } from '../world-collection-multiplier-settings.js'
 
 export function ranchContext(c, block) {
     const map = ranchCatalog(c.tables).constants.get('HOME_ID')
@@ -106,7 +107,7 @@ export function registerRanch(on, tables) {
         ensureHome(tables, c.state)
         const ranch = ranchAt(tables, c.state, request.u32)
         ensure(ranch.stores.length > 0, 'Ranch storage is empty', ErrorCode.HomeRanchStoreIsNull)
-        const rewards = grantRewards(tables, c.state, ranchStoreItems(tables, ranch.stores))
+        const rewards = grantRewards(tables, c.state, scaleMaterialRewards(ranchStoreItems(tables, ranch.stores)))
         ranch.stores = []
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return { rewards, src: rewardSource(tables, 'ranchStoreHarvest') }

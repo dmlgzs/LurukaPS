@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
 import { drainRanchPending, harvestPaused, ranchCatalog, writableRanch } from './ranch.js'
 import { ranchItem, ranchStoreItems, ranchItemSlots } from './ranch-items.js'
+import { scaleMaterialRewards } from './world-collection-multiplier-settings.js'
 
 export function ranchStoredSlots(stores, tables) {
     return ranchStoreItems(tables, stores).reduce((count, item) => count + ranchItemSlots(item), 0)
@@ -173,7 +174,7 @@ export function pickRanchDrops(tables, state, ranch, request) {
     const rewards = grantRewards(
         tables,
         state,
-        drops.map((drop) => drop.item),
+        scaleMaterialRewards(drops.map((drop) => drop.item)),
     )
     transferEggs(tables, state, eggs)
     for (const drop of drops) rememberRanchClaim(ranch, 'reward', drop.guid)
