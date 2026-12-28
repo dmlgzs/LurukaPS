@@ -10,7 +10,6 @@ import { localGrowupShopTypes } from './growup-shop-availability.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const ids = (text) => String(text).split('|').filter(Boolean).map(Number)
 const caches = new WeakMap()
-const displayedStock = new WeakMap()
 function definitions(tables, id) {
     let cache = caches.get(tables)
     if (!cache) caches.set(tables, (cache = new Map()))
@@ -29,7 +28,9 @@ function definitions(tables, id) {
         cache.set(id, {
             shops,
             subtypes,
-            goods,
+            byId: new Map(goods.map((good) => [good.id, good])),
+            byShop: new Map(shops.map((shop) => [shop.id, goods.filter((good) => good.type === shop.id)])),
+            starts: new Map(goods.map((good) => [good.id, ids(good.staringId)])),
             defaults: subtypes.filter((row) => !locked.has(row.id)).map((row) => row.id),
             shopUnlocks: new Map(
                 shops.map((shop) => [
@@ -80,27 +81,29 @@ function shopLedger(entry, id) {
     )
     return ledger
 }
-export function growupShopPrice(tables, g, id, good) {
-    let rate = 10000n
-    for (const { effect } of growupActiveEffects(tables, g, id)) {
+function discountRates(effects) {
+    const rates = new Map()
+    for (const { effect } of effects) {
         if (effect.type !== 36) continue
         for (const tuple of effect.param.split('|')) {
             const [subtype, multiplier] = tuple.split('#').map(Number)
             ensure(uint(subtype) && uint(multiplier), 'Cultivation shop discount is malformed', ErrorCode.GameConfig)
-            if (subtype === good.goodstype) rate = (rate * BigInt(multiplier)) / 10000n
+            rates.set(subtype, ((rates.get(subtype) ?? 10000n) * BigInt(multiplier)) / 10000n)
         }
     }
-    const price = Number((BigInt(good.cost) * rate) / 10000n)
+    return rates
+}
+export function growupShopPrice(tables, g, id, good, rates = discountRates(growupActiveEffects(tables, g, id))) {
+    const price = Number((BigInt(good.cost) * (rates.get(good.goodstype) ?? 10000n)) / 10000n)
     ensure(uint(price), 'Cultivation shop price overflow', ErrorCode.GameConfig)
     return price
 }
-function limits(tables, entry, id, subtype) {
-    const g = entry.growup,
-        base = definitions(tables, id).subtypes.find((row) => row.id === subtype)
+function limits(def, entry, subtype, effects) {
+    const base = def.subtypes.find((row) => row.id === subtype)
     ensure(base, 'Cultivation shop subtype is unavailable', ErrorCode.GameConfig)
     let daily = base.limitbyday,
         total = base.limitbyall
-    for (const { effect } of growupActiveEffects(tables, g, id)) {
+    for (const { effect } of effects) {
         if (effect.type !== 47 && effect.type !== 48) continue
         const [key, amount] = effect.param.split('#').map(Number)
         if (key === subtype) {
@@ -114,16 +117,8 @@ function limits(tables, entry, id, subtype) {
     ensure(uint(daily) && uint(total), 'Cultivation shop purchase limit overflow', ErrorCode.GameConfig)
     return { daily, total }
 }
-function allowed(tables, entry, id, good) {
-    const g = entry.growup,
-        def = definitions(tables, id),
-        shop = def.shops.find((row) => row.id === good.type),
-        unlocked = new Set([
-            ...def.defaults,
-            ...(entry.growupRuntime.shopUnlockedTypes ?? []),
-            ...localGrowupShopTypes(tables, g, id),
-        ]),
-        shopUnlocks = def.shopUnlocks.get(good.type) ?? []
+function allowed(tables, g, def, unlocked, shop, good) {
+    const shopUnlocks = def.shopUnlocks.get(good.type) ?? []
     // Introduction14201 and the current click handler require the deposit.
     // Unresolved benefit/debt references remain unavailable without payment.
     return (
@@ -132,9 +127,9 @@ function allowed(tables, entry, id, good) {
         (!good.debt ||
             (shop.iscredit &&
                 policy.creditPurchase === 'deposit-now-balance-after-next-examination' &&
-                growupShopDebtTerms(tables, id, good))) &&
+                growupShopDebtTerms(tables, good.systemId, good))) &&
         unlocked.has(good.goodstype) &&
-        ids(good.staringId).includes(g.cur_starting_id) &&
+        def.starts.get(good.id).includes(g.cur_starting_id) &&
         g.cur_growup_stage <= good.latesttime &&
         growupShopBenefitAvailable(g, growupShopBenefit(tables, good))
     )
@@ -154,23 +149,9 @@ function immediateRestock(g, good) {
         )
     )
 }
-function stockState(tables, entry, id, good, item) {
-    const day = entry.growup.cur_growup_stage
-    if (
-        !allowed(tables, entry, id, good) ||
-        day > good.latesttime ||
-        (good.duration > 0 && day >= item.start_sell_day + good.duration)
-    )
-        return 3
-    if (item.is_sold && (good.duration > 0 || (item.sold_day === day && !immediateRestock(entry.growup, good))))
-        return 2
-    return 1
-}
-function displayedStockState(tables, entry, id, good, item) {
-    const state = stockState(tables, entry, id, good, item)
-    return state === 1 && !displayedStock.get(entry.growupShop)?.has(good.id) ? 3 : state
-}
-export function prepareGrowupShop(tables, entry, id) {
+// The sale state belongs to this operation. Recheck it on each purchase
+// and after applying the benefit, which can change training levels.
+function stockView(tables, entry, id) {
     if (!entry.growup?.cur_starting_id || !hasGrowupShop(tables, id)) return null
     const ledger = shopLedger(entry, id),
         g = entry.growup,
@@ -185,7 +166,7 @@ export function prepareGrowupShop(tables, entry, id) {
         for (const row of ledger.counts) row.cur_day_buy_times = 0
         ledger.day = day
         for (const item of ledger.goods) {
-            const good = def.goods.find((row) => row.id === item.id)
+            const good = def.byId.get(item.id)
             if (
                 good?.duration === 0 &&
                 item.is_sold &&
@@ -196,70 +177,72 @@ export function prepareGrowupShop(tables, entry, id) {
                 item.start_sell_day = day
         }
     }
-    const live = (item) => {
-        const row = def.goods.find((good) => good.id === item.id)
-        return row && stockState(tables, entry, id, row, item) === 1
-    }
-    for (const shop of def.shops) {
-        let occupied = ledger.goods.filter(
-            (item) => def.goods.find((row) => row.id === item.id)?.type === shop.id && live(item),
-        ).length
-        for (const good of def.goods) {
-            if (occupied >= shop.maxcount) break
-            if (good.type !== shop.id || !allowed(tables, entry, id, good)) continue
-            const old = ledger.goods.find((row) => row.id === good.id)
-            if (old) continue
-            const item = { id: good.id, start_sell_day: day, is_sold: false }
-            ledger.goods.push(item)
-            occupied++
-        }
-    }
-    // Daily reusable goods can return alongside stock added after yesterday's
-    // purchases. Retain all history but publish/sell at most the table capacity.
-    const selected = new Set()
+    const unlocked = new Set([
+        ...def.defaults,
+        ...(entry.growupRuntime.shopUnlockedTypes ?? []),
+        ...localGrowupShopTypes(tables, g, id),
+    ])
+    const states = new Map()
     for (const shop of def.shops) {
         let remaining = shop.maxcount
+        // Retain the original ledger order, including excess stock after a day reset.
         for (const item of ledger.goods) {
-            const good = def.goods.find((row) => row.id === item.id)
-            if (good?.type === shop.id && live(item) && remaining > 0) {
-                selected.add(good.id)
-                remaining--
+            const good = def.byId.get(item.id)
+            if (good?.type !== shop.id) continue
+            let state = 3
+            if (
+                (!good.duration || day < item.start_sell_day + good.duration) &&
+                allowed(tables, g, def, unlocked, shop, good)
+            ) {
+                if (item.is_sold && (good.duration > 0 || (item.sold_day === day && !immediateRestock(g, good))))
+                    state = 2
+                else if (remaining > 0) {
+                    state = 1
+                    remaining--
+                }
             }
+            states.set(item.id, state)
+        }
+        for (const good of def.byShop.get(shop.id)) {
+            if (!remaining) break
+            if (states.has(good.id) || !allowed(tables, g, def, unlocked, shop, good)) continue
+            ledger.goods.push({ id: good.id, start_sell_day: day, is_sold: false })
+            states.set(good.id, 1)
+            remaining--
         }
     }
-    displayedStock.set(ledger, selected)
-    return ledger
+    return { ledger, states, unlocked }
+}
+export function prepareGrowupShop(tables, entry, id) {
+    return stockView(tables, entry, id)?.ledger ?? null
 }
 export function growupShopSnapshot(tables, entry, id, activityId) {
-    const ledger = prepareGrowupShop(tables, entry, id),
+    const view = stockView(tables, entry, id)
+    if (!view) return { activity_id: activityId, datas: [], sub_type_datas: [] }
+    const { ledger, states } = view,
         def = definitions(tables, id),
-        g = entry.growup
-    if (!ledger) return { activity_id: activityId, datas: [], sub_type_datas: [] }
+        g = entry.growup,
+        effects = growupActiveEffects(tables, g, id),
+        rates = discountRates(effects)
+    const shops = new Map(def.shops.map((shop) => [shop.id, { type: shop.id, max_good_num: shop.maxcount, data: [] }]))
+    for (const item of ledger.goods) {
+        const good = def.byId.get(item.id)
+        const shop = shops.get(good?.type)
+        if (!shop) continue
+        shop.data.push({
+            id: good.id,
+            start_sell_day: item.start_sell_day,
+            state: states.get(item.id),
+            is_sold: item.is_sold,
+            cost: growupShopPrice(tables, g, id, good, rates),
+        })
+    }
     return {
         activity_id: activityId,
-        datas: def.shops.map((shop) => ({
-            type: shop.id,
-            max_good_num: shop.maxcount,
-            data: ledger.goods
-                .filter((item) => {
-                    const good = def.goods.find((row) => row.id === item.id)
-                    return good?.type === shop.id
-                })
-                .map((item) => {
-                    const good = def.goods.find((row) => row.id === item.id),
-                        state = displayedStockState(tables, entry, id, good, item)
-                    return {
-                        id: good.id,
-                        start_sell_day: item.start_sell_day,
-                        state,
-                        is_sold: item.is_sold,
-                        cost: growupShopPrice(tables, g, id, good),
-                    }
-                }),
-        })),
+        datas: [...shops.values()],
         sub_type_datas: def.subtypes.map((row) => {
             const count = ledger.counts.find((item) => item.sub_type === row.id),
-                limit = limits(tables, entry, id, row.id)
+                limit = limits(def, entry, row.id, effects)
             return {
                 sub_type: row.id,
                 day_buy_max_times: limit.daily,
@@ -274,7 +257,8 @@ export function buyGrowupShop(c, catalog, request) {
     const { row, entry } = catalog.require(c.state, c.now, request.activity_id, [60]),
         system = catalog.growup,
         g = entry.growup,
-        ledger = prepareGrowupShop(c.tables, entry, row.systemId)
+        view = stockView(c.tables, entry, row.systemId),
+        ledger = view?.ledger
     ensure(ledger, 'Cultivation shop run is unavailable', ErrorCode.ActivityGrowUpInvalidStage)
     const saved = c.requestKey && ledger.replies[c.requestKey]
     if (saved !== undefined) {
@@ -295,19 +279,21 @@ export function buyGrowupShop(c, catalog, request) {
         ErrorCode.ActivityGrowUpInvalidStage,
     )
     const def = definitions(c.tables, row.systemId),
-        good = def.goods.find((item) => item.id === request.good_id),
+        good = def.byId.get(request.good_id),
+        shop = def.shops.find((s) => s.id === good?.type),
         item = ledger.goods.find((item) => item.id === request.good_id)
     ensure(
-        good && allowed(c.tables, entry, row.systemId, good),
+        good && allowed(c.tables, g, def, view.unlocked, shop, good),
         'Cultivation shop benefit is unavailable; no payment taken',
         ErrorCode.FunctionClosed,
     )
     ensure(
-        item && displayedStockState(c.tables, entry, row.systemId, good, item) === 1,
+        item && view.states.get(good.id) === 1,
         'Cultivation shop good is not on sale',
         ErrorCode.ActivityGrowUpInvalidParam,
     )
-    const limit = limits(c.tables, entry, row.systemId, good.goodstype)
+    const effects = growupActiveEffects(c.tables, g, row.systemId),
+        limit = limits(def, entry, good.goodstype, effects)
     let count = ledger.counts.find((row) => row.sub_type === good.goodstype)
     if (!count) ledger.counts.push((count = { sub_type: good.goodstype, cur_day_buy_times: 0, cur_buy_times: 0 }))
     ensure(
@@ -320,8 +306,7 @@ export function buyGrowupShop(c, catalog, request) {
         'Cultivation shop total purchase limit reached',
         ErrorCode.ActivityGrowUpShopBuyTotalTimesMax,
     )
-    const price = growupShopPrice(c.tables, g, row.systemId, good),
-        shop = def.shops.find((s) => s.id === good.type),
+    const price = growupShopPrice(c.tables, g, row.systemId, good, discountRates(effects)),
         wallet = growupFinanceState(system, g, row.systemId)
     ensure(wallet.cur_money >= price, 'Insufficient cultivation shop money', ErrorCode.ActivityGrowUpShopCostError)
     spendGrowupMoney(system, g, row.systemId, price, 3, good.goodstype)
