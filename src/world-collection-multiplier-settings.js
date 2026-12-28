@@ -31,8 +31,7 @@ function check(condition, message, status = 400) {
 
 // multiplier is the quantity applied to itemtype 3 rewards from wild collection objects.
 export function checkedWorldCollectionMultiplier(value) {
-    const normalized =
-        value && typeof value === 'object' && !Array.isArray(value) ? { ...defaults, ...value } : value
+    const normalized = value && typeof value === 'object' && !Array.isArray(value) ? { ...defaults, ...value } : value
     check(
         normalized &&
             typeof normalized === 'object' &&
