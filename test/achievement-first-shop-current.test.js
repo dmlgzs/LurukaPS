@@ -77,7 +77,12 @@ test('one accepted current-shop purchase completes the configured OR goal withou
             ack = packets.find((p) => p.id === protocol.byName.get('CSProtoShopBuyItems').id),
             entry = decode(sync).achievements.find((a) => a.id === achievement)
         assert(packets.indexOf(sync) < packets.indexOf(ack))
-        assert.deepEqual(entry.count, [1])
+        // 200011 is the second configured alternative. The client displays the maximum.
+        assert.deepEqual(entry.count, [0, 1])
+        assert.equal(Math.max(...entry.count), 1)
+        assert.equal(entry.is_reward, true)
+        assert.deepEqual(entry.sub_ach_id, [achievement])
+        assert.deepEqual(entry.sub_ach_fini_time, [String(now)])
         assert.equal(entry.finish_time, String(now))
         assert.equal(amount(state()), amount(before.state) + 1)
         assert.equal(balance(state()), balance(before.state) - 2n)

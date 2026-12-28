@@ -29,13 +29,15 @@ export function compileFinishCondition(text, { target, scope, resolve }) {
         scope,
         target: total,
         unavailable,
-        projection: conditionProjection(program, total) ?? 'truth-only',
+        projection: conditionProjection(program, total, scope) ?? 'truth-only',
     }
 }
 
 export function evaluateFinishCondition(program, read) {
     if (!program?.supported) return { complete: null, value: null, rawValue: null, counts: null }
-    const result = evaluateConditionExpression(program, read, { readAll: program.projection === 'all-one-vector' })
+    const result = evaluateConditionExpression(program, read, {
+        readAll: program.projection === 'all-one-vector' || program.projection === 'any-count-vector',
+    })
     if (result.complete === null) return { ...result, value: null, rawValue: null, counts: null }
     const projected =
         program.projection === 'truth-only'

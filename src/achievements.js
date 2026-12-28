@@ -287,21 +287,25 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
                 rule.terminalMessage,
                 ErrorCode.GameConfig,
             )
-        const conjunction = rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null
-        if (conjunction) {
+        const projection = rule.conditionProgram?.projection
+        const alternatives = projection === 'any-count-vector'
+        if (alternatives || projection === 'all-one-vector') {
             if (saved?.leafCounts !== undefined)
                 ensure(
                     Array.isArray(saved.leafCounts) &&
-                        saved.leafCounts.length === conjunction.leaves.length &&
-                        saved.leafCounts.every((n) => n === 0 || n === 1),
+                        saved.leafCounts.length === rule.conditionProgram.leaves.length &&
+                        saved.leafCounts.every(
+                            (n) => Number.isSafeInteger(n) && n >= 0 && n <= (alternatives ? row.param : 1),
+                        ),
                     'Invalid verified achievement leaf progress shape',
                     ErrorCode.GameConfig,
                 )
-            if (!rule.supported) continue
+            // The first winning OR branch freezes its siblings' progress.
+            if (!rule.supported || (alternatives && saved?.finishTime)) continue
             const evaluated = evaluate(rule.conditionProgram)
             const leafCounts = evaluated.counts
-            if (!leafCounts) continue
-            const sameCounts = JSON.stringify(saved?.leafCounts) === JSON.stringify(leafCounts)
+            if (!leafCounts && !(alternatives && evaluated.complete === true)) continue
+            const sameCounts = leafCounts && saved?.leafCounts?.every((v, i) => v === leafCounts[i])
             if (saved?.finishTime) {
                 // Preserve an existing terminal/import receipt, but never turn
                 // its scalar value into invented leaves or source records.
@@ -311,14 +315,14 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
                 }
                 continue
             }
-            const value = leafCounts.reduce((n, count) => n + count, 0),
+            const value = evaluated.value,
                 complete = evaluated.complete === true
             // A legacy unfinished receipt can already have the same full
             // progress. Real owned leaves must still create its terminal time.
             if ((!value && !saved) || (value === saved?.value && sameCounts && !complete)) continue
             writableRows(ledger, 'entries')[row.id] = {
                 value,
-                leafCounts,
+                ...(leafCounts && { leafCounts }),
                 finishTime: complete ? Math.floor(now) : 0,
                 claimed: false,
             }
@@ -352,19 +356,26 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
 function wireAchievement(model, ledger, id) {
     const saved = readDraftField(ledger, 'entries')[id]
     const rule = model.rules.get(id)
-    const conjunction = rule.conditionProgram?.projection === 'all-one-vector' ? rule.conditionProgram : null
+    const program = rule.conditionProgram
+    let count = []
+    if (rule.supported) {
+        // Legacy completed OR receipts know the aggregate but not which
+        // alternative won. Keep their scalar until genuine leaf data exists.
+        const vector =
+            program.projection === 'all-one-vector' ||
+            (program.projection === 'any-count-vector' && (!saved?.value || saved.leafCounts))
+        count = vector ? (saved?.leafCounts ?? program.leaves.map(() => 0)) : [saved?.value ?? 0]
+    }
+    const finish = String(saved?.finishTime ?? 0)
+    const standalone = !!saved?.finishTime && !rule.chain
     return {
         id,
         achievement_id: id,
-        count: rule.supported
-            ? conjunction
-                ? (saved?.leafCounts ?? conjunction.leaves.map(() => 0))
-                : [saved?.value ?? 0]
-            : [],
-        finish_time: String(saved?.finishTime ?? 0),
-        is_reward: saved?.claimed ?? false,
-        sub_ach_id: [],
-        sub_ach_fini_time: [],
+        count,
+        finish_time: finish,
+        is_reward: !!saved?.claimed || (standalone && model.byId.get(id).reward === ''),
+        sub_ach_id: standalone ? [id] : [],
+        sub_ach_fini_time: standalone ? [finish] : [],
     }
 }
 

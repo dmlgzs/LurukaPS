@@ -80,10 +80,17 @@ export function evaluateConditionExpression(program, read, { readAll = true } = 
 
 // Projection is separate from truth. Do not assume every last token is a
 // threshold or every table param is the number of leaves.
-export function conditionProjection(program, target) {
+export function conditionProjection(program, target, scope) {
     if (!positive(target)) return null
     const only = (node, type) =>
         node.type === 'leaf' || (node.type === type && only(node.left, type) && only(node.right, type))
+    if (
+        scope === 'achievement' &&
+        program.root.type === 'or' &&
+        only(program.root, 'or') &&
+        program.leaves.every((leaf) => leaf.target === target)
+    )
+        return 'any-count-vector'
     if (target === 1) return 'boolean'
     if (
         program.leaves.every((leaf) => leaf.target === 1) &&
@@ -100,6 +107,14 @@ export function projectConditionExpression(program, result) {
         if (result.passed.some((v) => v === null)) return null
         const counts = result.passed.map(Number)
         return { complete: result.complete, counts, value: counts.reduce((a, b) => a + b, 0) }
+    }
+    if (program.projection === 'any-count-vector') {
+        // A known true alternative settles the goal even when a sibling
+        // source is unavailable. Never invent a count for that sibling.
+        const counts = result.values.every((v) => v != null)
+            ? result.values.map((v) => Math.min(program.target, v))
+            : null
+        return { complete: result.complete, counts, value: counts ? Math.max(...counts) : program.target }
     }
     const value =
         program.projection === 'boolean'
