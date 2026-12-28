@@ -386,9 +386,10 @@ function publishAchievementChanges(c, selection, newlyFinished) {
     for (const id of new Set(newlyFinished)) c.pushBefore('CSProtoAchievementFinishNotice', { id })
 }
 
-export function notifyAchievementSnapshot(c, newlyFinished = []) {
-    observeAchievements(c.tables, c.state, c.now, undefined, undefined, newlyFinished)
-    publishAchievementChanges(c, undefined, newlyFinished)
+// The client merges 9900 by ID, but reads the claimed point threshold
+// even when no achievement changed. Keep full snapshots for login.
+export function notifyAchievementPointClaim(c, changed, newlyFinished) {
+    if (!notifyAchievements(c, changed, false, newlyFinished)) publishAchievementChanges(c, [], [])
 }
 
 export function achievementSnapshot(tables, state, now, selection, entry = false) {
@@ -596,7 +597,7 @@ export function notifyAchievements(c, selection = [], combatNotice = false, newl
         ensure(Number.isFinite(c.now) && c.now > 0, 'Invalid achievement clock', ErrorCode.GameConfig)
         checkedLedger(readDraftField(c.state, 'achievements'))
         acceptAchievementSources(c.state, c.tables, c.now, deadlines)
-        return
+        return false
     }
     const observe = () => observeAchievements(c.tables, c.state, c.now, rows, deadlines, newlyFinished)
     const ids = trackedRows(readDraftField(c.state, 'achievements')?.entries)
@@ -605,6 +606,7 @@ export function notifyAchievements(c, selection = [], combatNotice = false, newl
     const changed = new Set([...selection, ...ids, ...newlyFinished])
     if (changed.size) publishAchievementChanges(c, [...changed], newlyFinished)
     if (incremental) acceptAchievementSources(c.state, c.tables, c.now, deadlines)
+    return changed.size > 0
 }
 
 export function notifyWorldBossAchievements(c) {

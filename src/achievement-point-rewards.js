@@ -4,8 +4,7 @@ import {
     achievementLedger,
     achievementPoints,
     observeAchievements,
-    notifyAchievementSnapshot,
-    notifyAchievements,
+    notifyAchievementPointClaim,
 } from './achievements.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
@@ -40,8 +39,6 @@ export function claimAchievementPointReward(c, request) {
     const model = achievementPointCatalogue(c.tables),
         row = model.byId.get(request.u32)
     ensure(row, 'Unknown achievement point reward', ErrorCode.AchievementConfFail)
-    const newlyFinished = [],
-        changed = observeAchievements(c.tables, c.state, c.now, undefined, undefined, newlyFinished)
     const ledger = achievementLedger(c.state),
         last = ledger.lastAwardPoint
     ensure(
@@ -49,19 +46,23 @@ export function claimAchievementPointReward(c, request) {
         'Saved achievement award threshold is invalid',
         ErrorCode.GameConfig,
     )
-    if (row.achiPoint <= last) {
-        if (changed.length) notifyAchievements(c, changed, false, newlyFinished)
-        return { rewards: [] }
-    }
+    if (row.achiPoint <= last) return { rewards: [] }
     const next = model.rows.find((candidate) => candidate.achiPoint > last)
     ensure(row.id === next?.id, 'Claim preceding achievement point rewards first', ErrorCode.AchievementCantReward)
-    ensure(
-        achievementPoints(c.tables, c.state) >= row.achiPoint,
-        'Insufficient completed achievement points',
-        ErrorCode.AchievementCantReward,
-    )
+    // Finished receipts are permanent. Only run the pre-grant evaluation
+    // when an unobserved completion could decide eligibility.
+    const newlyFinished = []
+    let changed = []
+    if (achievementPoints(c.tables, c.state) < row.achiPoint) {
+        changed = observeAchievements(c.tables, c.state, c.now, undefined, undefined, newlyFinished)
+        ensure(
+            achievementPoints(c.tables, c.state) >= row.achiPoint,
+            'Insufficient completed achievement points',
+            ErrorCode.AchievementCantReward,
+        )
+    }
     const rewards = grantRewards(c.tables, c.state, parseRewards(row.reward))
     ledger.lastAwardPoint = row.achiPoint
-    notifyAchievementSnapshot(c, newlyFinished)
+    notifyAchievementPointClaim(c, changed, newlyFinished)
     return { rewards, src: rewardSource(c.tables, 'achievementPointReward') }
 }
