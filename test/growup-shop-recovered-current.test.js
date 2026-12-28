@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import sample from './fixtures/growup-shop-recovered-20261220.json' with { type: 'json' }
+import colors from './fixtures/growup-shop-colors-201-current.json' with { type: 'json' }
 import { endingRewardFixture } from './growup-ending-reward-fixture.js'
 import { committedPlayer } from './helpers/committed-player.js'
 import { growupShopBenefit } from '../src/growup-shop-benefits.js'
@@ -134,6 +135,49 @@ test('10435 recovers the captured middle straw upgrade with rollback, one paymen
             assert.deepEqual(growupShopBenefit(f.tables, good), [
                 { kind: 'train-experience', option: 2, amount: 3, requiresLevel: 2 },
             ])
+        }
+    } finally {
+        f.store.close()
+    }
+})
+
+test('10435 captured day eight paints apply travel gain but publish shop deltas and charge current prices', () => {
+    const rows = colors.shopObservations,
+        story = colors.interveningPurchase
+    const f = fixture('growup-market-colors', [...rows.map((r) => r.goodId), story.goodId])
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            const entry = s.activities[60002],
+                g = entry.growup
+            assert.equal(g.cur_starting_id, rows[0].startingId)
+            assert.equal(g.cur_growup_stage, rows[0].day)
+            entry.growupFinance.data.cur_money = colors.initialMoney
+            for (const id of colors.statusIds)
+                grantGrowupStatus(
+                    g,
+                    f.tables.get('game_events_cul_status').find((row) => row.statusID === id),
+                    entry,
+                )
+            for (const r of rows) g.growup_train_attr.find((a) => a.attr_id === r.attrId).attr_value = r.before.value
+        })
+        const sequence = [...rows, story].sort((a, b) => a.requestLine - b.requestLine)
+        for (const row of sequence) {
+            const frames = f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id: row.goodId })
+            const packet = frames.find((p) => p.id === 10417)
+            if (row === story) {
+                assert.equal(packet, undefined)
+                assert.equal(f.entry().growupFinance.data.cur_money, story.money)
+                continue
+            }
+            const delta = f.protocol.decode(f.protocol.byId.get(10417).rsp, packet.payload)
+            assert.equal(delta.change_type, 4)
+            assert.deepEqual(delta.growup_attr_change, [{ attr_id: row.attrId, attr_value: row.actual }])
+            const entry = f.entry()
+            assert.equal(entry.growupFinance.data.cur_money, row.after.money)
+            assert.equal(
+                entry.growup.growup_train_attr.find((a) => a.attr_id === row.attrId).attr_value,
+                row.after.value,
+            )
         }
     } finally {
         f.store.close()

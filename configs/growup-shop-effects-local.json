@@ -6500,10 +6500,25 @@
                     "kind": "attributes",
                     "values": {
                         "201": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 201,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                                "requestLine": 4172,
+                                "syncLine": 4177
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -6521,10 +6536,25 @@
                     "kind": "attributes",
                     "values": {
                         "204": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 201,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                                "requestLine": 4203,
+                                "syncLine": 4208
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -6542,10 +6572,25 @@
                     "kind": "attributes",
                     "values": {
                         "202": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 201,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                                "requestLine": 4180,
+                                "syncLine": 4185
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
@@ -6563,10 +6608,25 @@
                     "kind": "attributes",
                     "values": {
                         "203": 25
-                    }
+                    },
+                    "observed": [
+                        {
+                            "startingId": 201,
+                            "difficulty": 0,
+                            "source": 2,
+                            "evidence": {
+                                "sha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+                                "requestLine": 4195,
+                                "syncLine": 4200
+                            }
+                        }
+                    ]
                 }
             ],
-            "basis": ["displayed-direct-attribute-current-name-to-ID"],
+            "basis": [
+                "displayed-direct-attribute-current-name-to-ID",
+                "official-captured-scoped-outcome-overrides-LOCAL-description-inference"
+            ],
             "dependencies": [],
             "supported": true
         },
