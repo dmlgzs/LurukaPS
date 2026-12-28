@@ -1,4 +1,5 @@
 import { workCompare } from './production-work-fractions.js'
+import { activeHatchSpeedMultiplier } from './world-collection-multiplier-settings.js'
 
 // Persist only an index hint from the same clocks used by productionDue,
 // productionWorkDue, ranchDue, collectionDue and homeEmptyWorkDue. No reward,
@@ -54,6 +55,7 @@ export function homeTimersSleeping(session, token, tables, policy, now) {
         wake.token === token &&
         wake.tables === tables &&
         wake.policy === policy &&
+        wake.hatchSpeed === activeHatchSpeedMultiplier() &&
         Number.isSafeInteger(now) &&
         now >= wake.from &&
         now < wake.at &&
@@ -63,7 +65,7 @@ export function homeTimersSleeping(session, token, tables, policy, now) {
 export function scheduleHomeTimers(session, token, tables, policy, state, now, marketAt) {
     if (!session || !token) return
     const at = nextHomeAt(policy, state, now, marketAt)
-    if (at > now) wakes.set(session, { token, tables, policy, from: now, at })
+    if (at > now) wakes.set(session, { token, tables, policy, from: now, at, hatchSpeed: activeHatchSpeedMultiplier() })
 }
 // Nothing when a clock is unknown and every check must run as before.
 export function nextHomeAt(policy, state, now, marketAt) {

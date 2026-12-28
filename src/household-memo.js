@@ -2,6 +2,7 @@ import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { nextHomeAt } from './home-deadlines.js'
 import { workCompare } from './production-work-fractions.js'
 import { equalData } from './plain-data.js'
+import { activeHatchSpeedMultiplier } from './world-collection-multiplier-settings.js'
 
 // Every ordinary request settles and re-times the whole household, although it
 // hardly ever changed. Once such a pass left everything as it was, the same
@@ -90,6 +91,7 @@ export function householdCalm(game, session, inputs, now) {
         memo.tables !== game.tables ||
         memo.work !== game.productionWorkPolicy ||
         memo.automation !== game.homeAutomationPolicy ||
+        memo.hatchSpeed !== activeHatchSpeedMultiplier() ||
         now < memo.from ||
         now >= memo.until ||
         !sameHousehold(memo.inputs, inputs)
@@ -115,6 +117,7 @@ export function rememberHousehold(game, session, state, inputs, now, driven, mar
         tables: game.tables,
         work: game.productionWorkPolicy,
         automation: game.homeAutomationPolicy,
+        hatchSpeed: activeHatchSpeedMultiplier(),
         inputs,
         from: now,
         until,

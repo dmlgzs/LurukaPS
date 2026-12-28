@@ -49,6 +49,7 @@ const [
         tables: hatchTables,
     },
     { grantRewards },
+    { homeTimersSleeping },
 ] = await Promise.all([
     import('../src/config.js'),
     import('./pet-model-fixture.js'),
@@ -59,6 +60,7 @@ const [
     import('../src/hatching-time.js'),
     import('./hatching-workers-fixture.js'),
     import('../src/rewards.js'),
+    import('../src/home-deadlines.js'),
 ])
 
 function setMultiplier(enabled, multiplier) {
@@ -456,6 +458,69 @@ test('turning hatch speed off preserves applied progress with a stationed worker
         assert.equal(hatchJobs(f)[0].hatchSpeedMultiplier, 1)
         const applied = Number(entry().progress.n) / Number(entry().progress.d)
         assert(Math.abs(applied - 7 / fast) < 1e-9, JSON.stringify({ applied, expected: 7 / fast }))
+    } finally {
+        setHatchSpeed(false, 10)
+        f.close()
+    }
+})
+
+test('changing hatch speed wakes a sleeping session before the old deadline', () => {
+    const f = setupHatch()
+    let now = 1800000000
+    f.game.clock = () => now
+    try {
+        f.game.productionWorkPolicy = hatchCfg.productionWorkPolicy
+        setHatchSpeed(false, 10)
+        const state = f.state(),
+            build = state.home.builds.find((row) => row.guid === 18),
+            egg = hatchTables.find('pet_egg', 40003007),
+            normal = hatchSeconds(hatchTables, state, build, egg)
+        f.store.transact(f.session.id, 0, (state) =>
+            grantRewards(hatchTables, state, [{ itemtype: 3, itemid: 1000001, itemnum: 2 }]),
+        )
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        startHatch(f)
+        const job = hatchJobs(f)[0],
+            entry = () => f.state().home.productionWork.jobs[job.workEpoch],
+            token = f.store.readCacheToken?.(f.session.id)
+        f.game.tick(f.session.id, f.session)
+        f.game.tick(f.session.id, f.session)
+        assert(
+            homeTimersSleeping(f.session, token, f.game.tables, f.game.productionWorkPolicy, now),
+            'clean session tick schedules sleep',
+        )
+        setHatchSpeed(true, 10)
+        now += 1
+        f.game.tick(f.session.id, f.session)
+        assert.equal(entry().seconds, Math.ceil(normal / 10))
+        assert.equal(hatchJobs(f)[0].seconds, Math.ceil(normal / 10))
+    } finally {
+        setHatchSpeed(false, 10)
+        f.close()
+    }
+})
+
+test('changing hatch speed invalidates a calm household memo', () => {
+    const f = setupHatch()
+    try {
+        f.game.productionWorkPolicy = hatchCfg.productionWorkPolicy
+        setHatchSpeed(false, 10)
+        const state = f.state(),
+            build = state.home.builds.find((row) => row.guid === 18),
+            egg = hatchTables.find('pet_egg', 40003007),
+            normal = hatchSeconds(hatchTables, state, build, egg)
+        f.store.transact(f.session.id, 0, (state) =>
+            grantRewards(hatchTables, state, [{ itemtype: 3, itemid: 1000001, itemnum: 2 }]),
+        )
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        startHatch(f)
+        const job = hatchJobs(f)[0],
+            entry = () => f.state().home.productionWork.jobs[job.workEpoch]
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        assert.equal(entry().seconds, normal)
+        setHatchSpeed(true, 10)
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        assert.equal(entry().seconds, Math.ceil(normal / 10))
     } finally {
         setHatchSpeed(false, 10)
         f.close()
