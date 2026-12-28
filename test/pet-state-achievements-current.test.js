@@ -104,6 +104,18 @@ test('actual quick formation and6533 training update carried top potential and i
             0,
             'trial and foreign pets do not qualify',
         )
+        // A higher, unknown level cannot qualify. Read the curve for rule
+        // validation and counting, never once per owned pet.
+        diagnostic.pets.find((p) => p.guid === pets[2]).favor_lv = 11
+        diagnostic.pets.find((p) => p.guid === pets[3]).favor_lv = 10
+        let reads = 0
+        const observed = Object.create(f.tables)
+        observed.get = (name) => {
+            if (name === 'pet_favorability') reads++
+            return f.tables.get(name)
+        }
+        assert.equal(petStateAchievementValue(observed, diagnostic, [13093, 10, 1]), 1)
+        assert(reads <= 2)
         assert.deepEqual(f.state(), originalDiagnostic, 'diagnostic clones never alter the qualified real test roster')
         const points = achievementPoints(f.tables, f.state()),
             before = f.state(),
