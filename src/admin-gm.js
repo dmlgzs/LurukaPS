@@ -31,6 +31,7 @@ export const adminCommands = [
     ['catchalways', '必定捕捉（当前连接有效）', ['on|off']],
     ['heal', '治疗已拥有角色', []],
     ['duelsp', '对决充能（仅本场有效）', ['对决奇波']],
+    ['finishwait', '立即完成家园等待', ['可选 all|hatch|production|farm']],
     ['tp', '传送到指定地点', ['出生点id'], ['teleport']],
     ['acceptall', '接取可接非主线任务', ['可选 dev'], [], true],
     ['cleardevtasks', '清除开发测试任务', [], [], true],
@@ -47,6 +48,7 @@ export const adminCommands = [
     offline,
 }))
 
+const MAX_CHOSEN = 500 // Players one bulk request may name.
 const MAX_BAN_HOURS = 87600
 const MAX_MAINTENANCE_MINUTES = 43200
 // Shown to the player by the client's own prompt.
@@ -271,13 +273,7 @@ export class AdminGM {
         }
     }
     execute(input) {
-        const { playerId } = input
         const { name, args, definition } = parseAdminCommand(input.command, input.args)
-        const request = {
-            command: Buffer.from(name).toString('base64'),
-            args: args.map((value) => Buffer.from(value).toString('base64')),
-        }
-        const entry = this.protocol.byName.get('CSProtoGMCommand')
         return this.perform(input, {
             name,
             args,
@@ -294,6 +290,16 @@ export class AdminGM {
                 const result = packet && this.protocol.decode(this.protocol.byId.get(packet.id).rsp, packet.payload)
                 return result ? Buffer.from(result.result, 'base64').toString('utf8') : '执行成功'
             },
+            ...this.commandWriter(input.playerId, name, args),
+        })
+    }
+    commandWriter(playerId, name, args) {
+        const request = {
+            command: Buffer.from(name).toString('base64'),
+            args: args.map((value) => Buffer.from(value).toString('base64')),
+        }
+        const entry = this.protocol.byName.get('CSProtoGMCommand')
+        return {
             online: (live) =>
                 this.game.dispatch(live.session, {
                     id: entry.id,
@@ -327,6 +333,39 @@ export class AdminGM {
                     if (type === 1 || type === 5) syncBattle(context)
                     return output
                 }),
+        }
+    }
+    // The players ticked in the panel, in a fixed order so that a retry matches.
+    chosenPlayers(ids) {
+        if (
+            !Array.isArray(ids) ||
+            !ids.length ||
+            ids.length > MAX_CHOSEN ||
+            new Set(ids).size !== ids.length ||
+            !ids.every((id) => Number.isSafeInteger(id) && id > 0)
+        )
+            throw new AdminError(400, `请选择 1 至 ${MAX_CHOSEN} 位玩家`)
+        const missing = ids.filter((id) => !this.store.hasPlayer(id))
+        if (missing.length) throw new AdminError(404, `玩家不存在：UID ${missing.join('、')}`)
+        return [...ids].sort((a, b) => a - b)
+    }
+    async giveToMany({ requestId, playerIds, args: input }) {
+        if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
+            throw new AdminError(400, '请求 ID 无效')
+        const { args } = parseAdminCommand('give', input),
+            ids = this.chosenPlayers(playerIds)
+        this.resourceMetadata()
+        const row = this.resource(Number(args[0]), Number(args[1]))
+        if (!row || args.length < 3) throw new AdminError(400, '资源或数量无效，或不在面板资源列表中')
+        return this.applyToAll({
+            requestId,
+            playerIds: ids,
+            command: 'give-many',
+            args: [ids.join('、'), ...args],
+            fingerprint: ['give-many', ids, args],
+            writer: (id) => this.commandWriter(id, 'give', args),
+            message: ({ sent, total, pushed }) =>
+                `「${row.name}」× ${args[2]} 已发放给 ${sent} / ${total} 位玩家，其中 ${pushed} 位在线并已收到推送`,
         })
     }
     mailLimits() {
@@ -365,15 +404,18 @@ export class AdminGM {
             ...this.mailWriter(input.playerId, mail),
         })
     }
-    async sendMailToAll({ requestId, mail: input }) {
+    // `playerIds` limits the mail to the players ticked in the panel.
+    async sendMailToAll({ requestId, playerIds, mail: input }) {
         if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
             throw new AdminError(400, '请求 ID 无效')
-        const mail = this.parseMail(input)
+        const mail = this.parseMail(input),
+            ids = playerIds === undefined ? undefined : this.chosenPlayers(playerIds)
         return this.applyToAll({
             requestId,
-            command: 'mail-all',
-            args: [JSON.stringify(mail)],
-            fingerprint: ['mail-all', mail],
+            playerIds: ids,
+            command: ids ? 'mail-many' : 'mail-all',
+            args: [...(ids ? [ids.join('、')] : []), JSON.stringify(mail)],
+            fingerprint: ids ? ['mail-many', ids, mail] : ['mail-all', mail],
             writer: (id) => this.mailWriter(id, mail),
             message: ({ sent, total, pushed }) =>
                 `邮件「${mail.title}」已发送给 ${sent} / ${total} 位玩家，其中 ${pushed} 位在线并已收到推送`,
@@ -412,8 +454,8 @@ export class AdminGM {
                 `活动「${row.name}」（ID ${id}）的进度已重置，共 ${sent} 位玩家，其中 ${pushed} 位在线`,
         })
     }
-    // Runs one change for every player, one at a time. `wanted` may leave some
-    // out. Each write commits with its own mark, so repeating the request after
+    // Runs one change for every player, or for `playerIds` only, one at a time.
+    // `wanted` may leave some out. Each write commits with its own mark, so repeating the request after
     // an interruption only reaches the players still missing.
     async applyToAll({ requestId, fingerprint: content, ...job }) {
         const fingerprint = JSON.stringify(content)
@@ -444,12 +486,15 @@ export class AdminGM {
             this.broadcast = null
         }
     }
-    async runForAll(requestId, fingerprint, digest, { command, args, wanted, writer: write, message }) {
-        const { db } = this.store
-        const ids = db
-            .prepare('SELECT account_id FROM players ORDER BY account_id')
-            .all()
-            .map((row) => row.account_id)
+    async runForAll(requestId, fingerprint, digest, { playerIds, command, args, wanted, writer: write, message }) {
+        const { db } = this.store,
+            mode = playerIds ? 'many' : 'all'
+        const ids =
+            playerIds ??
+            db
+                .prepare('SELECT account_id FROM players ORDER BY account_id')
+                .all()
+                .map((row) => row.account_id)
         const delivered = db.prepare('SELECT 1 FROM admin_mail_deliveries WHERE request_id=? AND player_id=?'),
             mark = db.prepare('INSERT INTO admin_mail_deliveries (request_id,player_id,digest) VALUES (?,?,?)')
         const failures = []
@@ -490,7 +535,7 @@ export class AdminGM {
         const body = {
             requestId,
             playerId: 0,
-            mode: 'all',
+            mode,
             persisted: sent > 0 || !failures.length,
             sync: 'broadcast',
             total: ids.length,
@@ -506,7 +551,7 @@ export class AdminGM {
                 requestId,
                 fingerprint,
                 0,
-                'all',
+                mode,
                 command,
                 JSON.stringify(args),
                 Date.now(),
@@ -784,6 +829,45 @@ export class AdminGM {
         if (enabled) this.expelAll(maintenanceNotice(this.game))
         return body
     }
+    // Players who have left meanwhile are skipped.
+    kickMany({ requestId, playerIds }) {
+        if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{16,80}$/.test(requestId))
+            throw new AdminError(400, '请求 ID 无效')
+        const ids = this.chosenPlayers(playerIds),
+            fingerprint = JSON.stringify(['kick-many', ids])
+        const previous = this.find.get(requestId)
+        if (previous) {
+            if (previous.fingerprint !== fingerprint) throw new AdminError(409, '请求 ID 已用于其他操作')
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        if (!this.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+        const online = ids.filter((id) => this.online(id))
+        if (!online.length) throw new AdminError(409, '所选玩家当前都不在线')
+        const body = {
+            requestId,
+            playerId: 0,
+            mode: 'many',
+            persisted: true,
+            sync: 'done',
+            total: ids.length,
+            message: `已将 ${online.length} 位玩家踢下线，他们可以重新登录${
+                online.length < ids.length ? `；其余 ${ids.length - online.length} 位本来就不在线` : ''
+            }`,
+        }
+        this.insert.run(
+            requestId,
+            fingerprint,
+            0,
+            'many',
+            'kick-many',
+            JSON.stringify([online.join('、')]),
+            Date.now(),
+            200,
+            JSON.stringify(body),
+        )
+        for (const id of online) this.expelKicked(id)
+        return body
+    }
     kick({ playerId, requestId }) {
         if (
             !Number.isSafeInteger(playerId) ||
@@ -819,13 +903,16 @@ export class AdminGM {
             200,
             JSON.stringify(body),
         )
+        this.expelKicked(playerId)
+        return body
+    }
+    expelKicked(playerId) {
         // A connection that cannot take the notice is closed anyway.
         try {
             this.expel(playerId, kickNotice(this.game, playerId, KICK_REASON))
         } catch (error) {
             this.logger.warn('Kick notice omitted: ' + error.message)
         }
-        return body
     }
     push(live, packets) {
         const command = this.protocol.byName.get('CSProtoGMCommand').id

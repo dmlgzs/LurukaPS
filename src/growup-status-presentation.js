@@ -1,12 +1,12 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { growupStaminaLimit } from './growup-definition-index.js'
+import { growupStaminaLimit, growupStatus } from './growup-definition-index.js'
 import { growupEventPresentation } from './growup-event-presentation.js'
 
 function statusPresentation(tables, statuses = []) {
     return statuses.map((status) => {
-        const source = tables.get('game_events_cul_status').find((row) => row.statusID === status.status_id)
-        if (!source || source.duration <= 0 || source.duration >= 999) return { ...status }
+        const source = growupStatus(tables, status.status_id)
+        if (!source || source.duration <= 0) return { ...status }
         ensure(
             Number.isSafeInteger(status.cur_duration_time) &&
                 status.cur_duration_time >= 0 &&
@@ -29,6 +29,9 @@ export function growupDayStartPresentation(tables, snapshot) {
 export function growupPresentation(tables, g, systemId) {
     const data = {
         ...g,
+        // Both activities publish FinalScore only when PlayDone is true.
+        // Intermediate star bonuses in the ledger are not a final rating.
+        final_score: g.cur_growup_trail_stage > 3 ? g.final_score : '0',
         // RuntimeData.RefreshData copies this into LastTrialID. Earlier
         // examinations use the opening and difficulty, not an ending choice.
         select_trail_id: g.cur_stage >= 3 && g.cur_growup_trail_stage >= 3 ? g.select_trail_id : 0,
@@ -36,9 +39,24 @@ export function growupPresentation(tables, g, systemId) {
         cur_stage: g.cur_stage === 4 && g.cur_growup_trail_stage === 4 ? 3 : g.cur_stage,
         growup_status: statusPresentation(tables, g.growup_status),
     }
+    // RuntimeData.RefreshData consumes only train_options[].assist_char_ids.
+    // Keep the actual roster for 10422 and archives, not in every activity snapshot.
+    delete data.assist_chars
     delete data.max_stamina_add
-    if (systemId !== undefined)
+    if (systemId !== undefined) {
         data.growup_stamina = { ...g.growup_stamina, max_stamina: growupStaminaLimit(tables, g, systemId) }
+        // The client displays actionCount - ActionDoCount. Completing the
+        // last examination does not open a fresh day of training.
+        if (g.cur_stage === 4 && g.cur_growup_trail_stage === 4) {
+            const limit = tables.get('game_events_cul').find((row) => row.Id === systemId)?.actionCount
+            ensure(
+                Number.isSafeInteger(limit) && limit > 0 && limit <= 0xffffffff,
+                'Invalid cultivation action count',
+                ErrorCode.ActivityInvalidGrowUpConf,
+            )
+            data.action_count = limit
+        }
+    }
     if (g.day_start_snapshot) data.day_start_snapshot = growupDayStartPresentation(tables, g.day_start_snapshot)
     return data
 }

@@ -9,8 +9,17 @@ test('current zero-unit passive admission follows the clothing battle info actua
     const f = petModelFixture('clothing-passive-current')
     try {
         f.call('GMCommand', modelCommand('give', [1, 101010, 1]))
-        f.call('GMCommand', modelCommand('give', [39, 1010101, 1]))
         const heroId = f.state().player.heros_info.heros.find((row) => row.conf_id === 101010).guid
+        const locked = f.state()
+        assert.throws(() => f.call('HeroUpdateSkin', { hero_guid: heroId, skin_id: 1010101 }), {
+            code: ErrorCode.HeroSkinNotActivate,
+        })
+        assert.throws(() => f.call('HeroUpdateSkin', { hero_guid: '999', skin_id: 1010101 }), {
+            code: ErrorCode.HeroNotExist,
+        })
+        assert.deepEqual(f.state(), locked)
+        const grant = f.call('GMCommand', modelCommand('give', [39, 1010101, 1]))
+        assert.equal(grant.filter((p) => p.id === 11902).length, 1)
         f.store.transact(f.session.id, 0, (state) => {
             const manager = activeFormationManager(state),
                 group = manager.groups.find((row) => row.id === manager.cur_group)
@@ -18,6 +27,9 @@ test('current zero-unit passive admission follows the clothing battle info actua
             group.heros = group.heros.map((row, index) => ({ ...row, hero_id: index ? '0' : heroId, pet_id: '0' }))
             group.control = heroId
         })
+        // Inspect the producer, without relying on later packet deduplication.
+        const optimization = f.game.syncOptimization
+        f.game.syncOptimization = false
         const packets = f.call('HeroUpdateSkin', { hero_guid: heroId, skin_id: 1010101 }),
             state = f.state(),
             hero = state.player.heros_info.heros.find((row) => row.guid === heroId),
@@ -28,6 +40,24 @@ test('current zero-unit passive admission follows the clothing battle info actua
                 .split('|')
                 .map(Number)
                 .filter((id) => !baseIds.has(id))
+        f.game.syncOptimization = optimization
+        const payload = (id) => f.protocol.decode(f.protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
+        assert.deepEqual(
+            packets.map((p) => p.id).filter((id) => [5008, 10006, 11902, 11903].includes(id)),
+            [5008, 10006, 11903],
+        )
+        assert.deepEqual(
+            payload(5008).heros_info.heros.map((h) => h.guid),
+            [heroId],
+        )
+        assert.deepEqual(
+            payload(10006).heros.map((h) => h.hero_guid),
+            [heroId],
+        )
+        assert.deepEqual(
+            payload(10009).infos.map((h) => h.uuid),
+            [heroId],
+        )
         assert.equal(selected.id, 10101001)
         assert.deepEqual(extra, [19999994])
         const passive = extra[0],

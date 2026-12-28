@@ -146,13 +146,13 @@ export function petStateAchievementValue(tables, state, tokens, facts = new Map(
             return true
         }).length
     }
-    if (tokens[0] === 13093)
-        return [...pets.values()].filter(
-            (pet) =>
-                positive(pet.favor_lv) &&
-                tables.get('pet_favorability').some((row) => row.level === pet.favor_lv) &&
-                pet.favor_lv >= tokens[1],
-        ).length
+    if (tokens[0] === 13093) {
+        const levels = new Set(tables.get('pet_favorability').map((row) => row.level))
+        let count = 0
+        for (const { favor_lv } of pets.values())
+            if (positive(favor_lv) && favor_lv >= tokens[1] && levels.has(favor_lv)) count++
+        return count
+    }
     const key = 'current-carried-pet-potential-tiers'
     if (!facts.has(key)) {
         const manager = effectiveFormationManager(state),

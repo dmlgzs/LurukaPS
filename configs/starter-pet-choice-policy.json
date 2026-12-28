@@ -4,6 +4,7 @@
     "legacyReceiptRecovery": true,
     "legacyOwnedItemRepair": true,
     "proof": "single-consistent-fixed-choice-receipt-and-owned-original-customized-profile",
+    "captureProof": "6517 first_choose_pet plus one owned is_initial_partner profile, original customized_id and current original or forward pet_rank form",
     "TODO": [
         "The client type441 mapping and firstChoosePet consumer are recovered; the official backend persistence and historical migration policy are not.",
         "Never infer the first choice from inventory, pet-group membership, or a same-number record in another table.",

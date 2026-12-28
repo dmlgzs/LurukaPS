@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fixture } from './cult-archive-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { recordCultTrialHistory } from '../src/cult-trial-history.js'
+import { cultAttributeRank } from '../src/cult-scoring.js'
 const request = { activity_id: 60001, trial_id: 101 }
 function atTrial(f, phase = 1, trial = 101, attrs = 1000) {
     f.store.transact(f.session.id, 0, (s) => {
@@ -32,9 +33,15 @@ function realFirstWin(f) {
         f.call('BattleInfoReduce', {
             uint64_dic: [s.cultTrial.pets[0].guid, ...targets.map((x) => x.uuid)],
             battle_info: targets.map((x, i) => ({
-                hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp },
+                hurt_info: {
+                    from_id: '1',
+                    tar_id: String(i + 2),
+                    hp_change: -x.hp,
+                    dmg_inc_id: obj * 256 + i + 1,
+                    verify_info: { op_time: '0' },
+                },
             })),
-            base_time: '0',
+            base_time: String(f.game.clock() * 1000 + obj * 10),
         })
     }
     assert.equal(f.state().cultTrial.star, 3)
@@ -145,8 +152,45 @@ test('9613 requires the actual current phase, exact selection, history and inclu
             (e) => e.code === ErrorCode.CultTrailNotReachSweep,
         )
         atTrial(f, 2, 201, 300)
-        f.call('SweepCultTrial', { activity_id: 60001, trial_id: 201 })
+        const beforeSweep = f.g()
+        const frames = f.call('SweepCultTrial', { activity_id: 60001, trial_id: 201 })
+        assert.deepEqual(
+            frames.map((p) => p.id).filter((id) => [10422, 10425, 10400, 10417, 9616, 9613].includes(id)),
+            [10422, 10425, 10400, 10417, 9613],
+        )
+        const assistants = f.decode(frames, 'CSProtoSyncGrowupTrainAssistCharData')
+        assert.equal(assistants.activity_id, 60001)
+        assert.equal(assistants.starting_id, beforeSweep.cur_starting_id)
+        assert(assistants.train_datas.length > 0)
+        assert.deepEqual(assistants.train_datas, f.g().assist_chars)
+        const day = f.decode(frames, 'CSProtoActivityGrowUpDayChangeSync')
+        assert.deepEqual(day.snapshot.train_attrs, beforeSweep.growup_train_attr)
         assert.equal(f.g().cur_stage, 3, 'Exactly total1200 reaches rank3, no strict-greater sweep gate')
+        const wire = f.decode(frames, 'CSProtoActivitySync').activitys.find((x) => x.id === 60001).data.grow_up
+        assert.equal(beforeSweep.rest_interact_chance, 2)
+        assert.equal(wire.rest_interact_chance, 3)
+        f.call('SweepCultTrial', { activity_id: 60001, trial_id: 201 })
+        assert.equal(f.g().rest_interact_chance, 3)
+        assert.equal(wire.trails[0].rate, 15000, 'The previous real battle retains its multiplier')
+        assert.equal(wire.trails[1].rate, 0)
+        assert.equal(wire.trails[1].score, '6000')
+        assert.equal(wire.final_score, '0')
+        assert.equal(f.g().final_score, '1500', 'Intermediate bonuses (600 + 900) remain internal')
+    } finally {
+        f.store.close()
+    }
+})
+test('cultivation rank isolates both activities at the extra rank and never borrows a missing rate', () => {
+    const f = fixture('cult-rank-by-system')
+    try {
+        assert.deepEqual(cultAttributeRank(f.tables, 60001, [{ attr_value: 1200 }]), { rank: 3, coefficient: 11000 })
+        const attrs = [{ attr_value: 5600 }]
+        assert.deepEqual(cultAttributeRank(f.tables, 60001, attrs), { rank: 7, coefficient: 16000 })
+        assert.deepEqual(cultAttributeRank(f.tables, 60002, attrs), { rank: 8, coefficient: 16000 })
+        const rows = f.tables.get('game_events_cul_rank').filter((r) => r.systemid === 60002)
+        assert.throws(() => cultAttributeRank({ get: () => rows }, 60001, attrs), {
+            code: ErrorCode.ActivityInvalidGrowUpConf,
+        })
     } finally {
         f.store.close()
     }
@@ -243,7 +287,17 @@ test('9613 final sweep produces the configured ending and keeps the 9811 present
         assert.equal(f.g().cur_stage, 4)
         assert.equal(f.g().cur_growup_trail_stage, 4)
         assert.equal(f.g().trails[2].trail_id, 301)
+        assert.deepEqual(
+            packets.map((p) => p.id).filter((id) => [10425, 10400, 10417, 9616, 9613].includes(id)),
+            [10400, 10417, 9613],
+        )
         assert.equal(f.g().trails[2].score, '6000')
+        const wire = f.decode(packets, 'CSProtoActivitySync').activitys.find((x) => x.id === 60001).data.grow_up
+        assert.equal(wire.trails[2].rate, 0)
+        assert.equal(wire.action_count, f.tables.get('game_events_cul').find((x) => x.Id === 60001).actionCount)
+        assert.equal(wire.rest_interact_chance, before.activities[60001].growup.rest_interact_chance)
+        assert(BigInt(wire.final_score) > 0n)
+        assert.equal(wire.final_score, f.g().final_score)
         assert(f.g().end_data.complete_end.some((x) => x.id === 101))
         assert.equal(f.state().world.map_id, before.world.map_id)
         assert(packets.some((x) => x.id === 9613))

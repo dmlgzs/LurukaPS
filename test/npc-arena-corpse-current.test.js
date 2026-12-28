@@ -86,9 +86,18 @@ test('current corpseTime retires confirmed arena deaths once during pause and se
             pos: run().positions.enemySummon.pos,
             angle: run().positions.enemySummon.angle,
         })
+        // Surrender now exits immediately. Exercise the full settlement
+        // interval with a real lethal hit at the final score threshold.
+        const penalty = Number(
+            f.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_DEAD_SCORE').value,
+        )
+        f.store.transact(f.session.id, 0, (state) => {
+            state.combat.npcDuel.scores[second.camp] = penalty
+        })
         hurt(second, 2)
         const secondAt = run().corpse_retire_at[second.uuid]
-        f.call('KiboDuelSurrender')
+        assert.equal(run().scoreOutcome.source, 'death')
+        f.tick()
         assert.equal(f.state().multiCampaign.arena_status, 6)
         const until = run().exit_at
         f.advance(secondAt - f.nowMs - 1)
@@ -102,6 +111,17 @@ test('current corpseTime retires confirmed arena deaths once during pause and se
             f.decode(f.tick(), 'SCProtoKiboDuelArenaInfoSync').map((p) => p.status),
             [7],
         )
+        const remaining = Object.keys(run().actors).filter((id) => !run().aoi_retired[id])
+        assert.equal(remaining.length, 14)
+        const exit = f.call('MultiCampaignQuit')
+        const [withdraw] = f.decode(exit, 'SCProtoBatchControlOwnerChangeNtf')
+        assert.deepEqual(
+            withdraw.del_data.map((row) => row.agent_uid),
+            remaining,
+        )
+        const removed = f.decode(exit, 'SCProtoBatchObjDisappearNtf')[0].obj.map((row) => row.agent_uid)
+        assert.equal(removed.length, remaining.length + 1)
+        assert(!removed.includes(first.uuid) && !removed.includes(second.uuid))
     } finally {
         f.close()
     }

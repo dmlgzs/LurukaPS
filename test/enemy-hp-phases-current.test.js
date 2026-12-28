@@ -201,6 +201,12 @@ test('current task boss splits weighted HP, changes phase before HP callbacks, a
             callbacks = changed.map((p, i) => (p.id === 10706 ? i : -1)).filter((i) => i >= 0)
         assert.equal(changed[edge + 1].id, 10009)
         assert(callbacks.length === 2 && callbacks[0] < edge && edge < callbacks[1])
+        for (const at of callbacks) {
+            const ack = protocol.decode(protocol.byId.get(10706).rsp, changed[at].payload)
+            assert.deepEqual(ack.uint64_dic, [hero.guid, target, '10800110', '202'])
+            assert.equal(ack.battle_info[0].hurt_info.skill_id, 3)
+            assert.equal(ack.battle_info[0].hurt_info.element_uniqueId, '4')
+        }
         assert.equal(values(call('BattleInfoReduce', phaseEnd), 10010).length, 0)
         assert.equal(state().combat.entities[target].hp, 9293)
 

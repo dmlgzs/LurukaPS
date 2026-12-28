@@ -18,7 +18,14 @@ import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
 import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
-import { enterHeroFoodSession, settleHeroFood, heroFoodDue, replayHeroFood, leaveHeroFoodSession } from './hero-food.js'
+import {
+    enterHeroFoodSession,
+    settleHeroFood,
+    heroFoodDue,
+    replayHeroFood,
+    leaveHeroFoodSession,
+    hasActiveHeroFood,
+} from './hero-food.js'
 import { observeMountNoFood, mountNoFoodDue } from './mount-no-food-progress.js'
 import { homeEmptyWorkDue } from './home-empty-work-progress.js'
 import { mountActionPersistence } from './mount-action-persistence.js'
@@ -285,7 +292,7 @@ import {
 } from './handlers/trial-groups.js'
 import { prepareTaskScenes } from './task-scenes.js'
 import { beginSceneTransition } from './scene-transition.js'
-import { worldSync, syncTransferredParty, WORLD_MAP_CMD_QUIT } from './handlers/world.js'
+import { worldSync, syncTransferredParty, WORLD_MAP_CMD_QUIT, WORLD_MAP_CMD_ENTER } from './handlers/world.js'
 import { detachSceneParty, restoreDungeonParty } from './dungeon-party-return.js'
 import { worldMarkPayload } from './world-marks.js'
 import {
@@ -480,12 +487,13 @@ import { registerClientSettings } from './client-settings.js'
 import { registerPhotoTextCheck } from './photo-text-check.js'
 import { registerAIHeroes } from './handlers/ai-heroes.js'
 import { repairSavedWorldRepairs } from './world-repairs.js'
-import { ensureAppearance, clothesSnapshot, heroSkinsSnapshot } from './appearance.js'
+import { ensureAppearance, clothesSnapshot, heroSkinsSnapshot, appearanceRewardPackets } from './appearance.js'
 import { registerCollection } from './handlers/collection.js'
 import { registerWorld, reconcileSceneMountState } from './handlers/world.js'
 import { registerMail } from './handlers/mail.js'
 import { registerBulletRebounds } from './bullet-rebound.js'
 import { registerVehicles, vehicleSnapshot, vehicleBattleAttributes } from './vehicles.js'
+import { restoreVehicleGuids } from './vehicle-guid.js'
 import { mailboxLegacyPush } from './mailbox.js'
 import { tryReadQuery } from './read-query-paths.js'
 import { registerClientReports } from './client-reports.js'
@@ -817,11 +825,23 @@ const workFields = new Set([
     'work_start_time',
     'satiety_val',
 ])
-function onlyWorkChanged(pet, old) {
+const timedWorkFields = new Set(['auto_state', 'work_pause', 'work_start_time', 'satiety_val'])
+function onlyWorkChanged(pet, old, allowed = workFields) {
     // A stationed mount or former carrier must take the normal battle path.
-    for (const key of Object.keys(old)) if (!workFields.has(key) && !sameData(pet[key], old[key])) return false
-    for (const key of Object.keys(pet)) if (!workFields.has(key) && !Object.hasOwn(old, key)) return false
+    for (const key of Object.keys(old)) if (!allowed.has(key) && !sameData(pet[key], old[key])) return false
+    for (const key of Object.keys(pet)) if (!allowed.has(key) && !Object.hasOwn(old, key)) return false
     return true
+}
+
+function timedWorkerProfiles(state, mount) {
+    return editedPetProfiles(
+        state,
+        (pet, old) =>
+            pet.work_build > 0 &&
+            pet.guid !== mount &&
+            (!pet.hero_id || pet.hero_id === '0') &&
+            onlyWorkChanged(pet, old, timedWorkFields),
+    )
 }
 
 // Permanent rewards append to the roster. A number of producers (notably
@@ -1118,6 +1138,17 @@ function requireProductionWorkModel(state, policy, inspectEpochs = true) {
         'Persistent production work requires its configured accounting model',
         ErrorCode.GameConfig,
     )
+}
+
+// 9131 forece_refresh clears both global and personal elements. Only
+// advertise an empty world cache when no live source needs replay.
+function emptySoloWorldBuffs(state) {
+    if (readDraftField(state, 'sharedTeamRun') || hasActiveHeroFood(state)) return false
+    const personal = readDraftField(state, 'personalBuffSources'),
+        medicine = readDraftField(state, 'medicine')
+    const empty = (rows) =>
+        rows != null && typeof rows === 'object' && !Array.isArray(rows) && !Object.keys(rows).length
+    return (personal === undefined || empty(personal)) && (medicine === undefined || empty(medicine?.tracked))
 }
 
 // Only an in-process administrative caller can attach a mutation to a frame.
@@ -1457,6 +1488,8 @@ export class Game {
             } else {
                 publishCombatEnemyActivations(ready)
                 replayCombatEnemyTerminals(ready)
+                if (value.cmd === WORLD_MAP_CMD_ENTER && value.map_info?.players?.length && emptySoloWorldBuffs(state))
+                    target.push(this.packet('CSProtoWorldBuffSync', { forece_refresh: true }, meta))
             }
         }
     }
@@ -1732,6 +1765,7 @@ export class Game {
                 if (!transaction.staged) this.legacyMatchTeams.onLogin(session.id)
                 const previousMapId = state.world.map_id
                 delete state.world.mountActionLifecycle // A login never inherits prior-session exit authorization.
+                restoreVehicleGuids(state)
                 delete state.mountNoFoodRuntime
                 delete state.world.eventRuntime // Re-authorize saved event admissions through a fresh10715 after scene load.
                 // A full entry can reuse the same transport token. Unconfirmed
@@ -2840,6 +2874,9 @@ export class Game {
                 const memberBefore = soloMemberBefore(state)
                 const eliteBefore = readDraftField(state, 'dailyActive')?.eliteDefeatsOrCaptures
                 const appearanceRevision = state.appearanceRevision ?? 0
+                // Awarding cosmetics replaces these roots. Borrow without cloning or scanning.
+                const previousClothes = readDraftField(state, 'unlockedClothes')
+                const previousSkins = readDraftField(state, 'unlockedHeroSkins')
                 const handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
                 // Combat producers replace the pass root only when recording
                 // progress. Leave unrelated damage reports off the task path.
@@ -2952,7 +2989,9 @@ export class Game {
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && homeEmptyWorkDue(state, now))
                     refreshHomeWorkState(this.tables, state, now, session.token)
+                const handlerPetRevision = household && state.petRevision
                 const response = invokeResourceHandler(handler, context, r)
+                const handlerKeptRoster = household && handlerPetRevision === state.petRevision
                 if (battleReport) flushEntrustCorpses(context)
                 if (!unchangedReadQueries.has(e.name))
                     settleFriendlyPetLife(context, {
@@ -3259,10 +3298,23 @@ export class Game {
                     !hiddenTaskPetGuids(this.tables, state).length &&
                     petIdsBefore().length === roster.length &&
                     petIdsBefore().every((id, i) => roster[i].guid === id)
-                // Use the final sparse draft, including displaced workers and any
-                // automatic replacements. A changed battle source requires full sync.
+                // Ordinary requests can settle work around an unrelated handler.
+                // Only use the final sparse edits if the handler left the roster
+                // alone and no other battle source requires a full refresh.
+                const explicitWork = context.fedMount || stationRequests.has(e.name)
+                const timedWork =
+                    handlerKeptRoster &&
+                    (state.petRevision ?? 0) !== petRevision &&
+                    this.syncOptimization &&
+                    session.entered &&
+                    !growth &&
+                    !boxMove &&
+                    !context.equipmentAttributeSources &&
+                    (state.vehicleRevision ?? 0) === vehicleRevision &&
+                    (state.ornamentRevision ?? 0) === ornamentRevision &&
+                    (state.petSkinRevision ?? 0) === petSkinRevision
                 const workProfiles =
-                    (context.fedMount || stationRequests.has(e.name)) &&
+                    (explicitWork || timedWork) &&
                     (state.petRevision ?? 0) !== petRevision &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
@@ -3274,7 +3326,9 @@ export class Game {
                     heroView(state).length === heroCountBefore &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
                     (hasPetDraft(state)
-                        ? editedPetProfiles(state, onlyWorkChanged)
+                        ? explicitWork
+                            ? editedPetProfiles(state, onlyWorkChanged)
+                            : timedWorkerProfiles(state, previousMount)
                         : fed &&
                             state.petRevision === petRevision + 1 &&
                             (state.homeRevision || 0) === homeRevision &&
@@ -3589,10 +3643,7 @@ export class Game {
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
-                        ? [
-                              this.packet('SCProtoClothesInfoSync', clothesSnapshot(this.tables, state)),
-                              this.packet('SCProtoHeroSkinMessageSync', heroSkinsSnapshot(this.tables, state)),
-                          ]
+                        ? appearanceRewardPackets(this, state, previousClothes, previousSkins)
                         : []),
                     ...((state.petSkinRevision ?? 0) !== petSkinRevision
                         ? [this.packet('CSProtoPetSkinInfoSync', petSkinsSnapshot(this.tables, state))]
@@ -4786,6 +4837,7 @@ export class Game {
             ),
             ...ecologyPackets,
             ...(globalLevel ? [this.packet('CSProtoWorldMapLevelSync', globalLevel)] : []),
+            ...(emptySoloWorldBuffs(state) ? [this.packet('CSProtoWorldBuffSync', { forece_refresh: true })] : []),
             this.packet(
                 id,
                 {
@@ -4883,6 +4935,11 @@ export class Game {
         )
         packets.push(this.packet('CSProtoDailyActiveInfoSync', activeInfo))
         yield
+        const camp = [
+            ...materialCampaignSnapshot(this.tables, state),
+            ...weeklyDungeonSnapshot(this.tables, state),
+            ...withCrisisOpenings(this.tables, state, crisisDungeonSnapshot(this.tables, state).camp, now),
+        ]
         packets.push(
             this.packet('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state)),
             this.packet('SCProtoClothesInfoSync', clothesSnapshot(this.tables, state)),
@@ -4897,18 +4954,12 @@ export class Game {
             this.packet('SCProtoVehicleDataSync', vehicleSnapshot(this.tables, state)),
             this.packet('CSProtoTeachInfoSync', { u32s: state.teachingRecords ?? [] }),
             this.packet('CSProtoEntrustInfoSync', entrustInfoSnapshot(state)),
-            this.packet('CSProtoInstanceInfoSync', entrustInstanceSnapshot(this.tables, state)),
+            this.packet('CSProtoInstanceInfoSync', entrustInstanceSnapshot(this.tables, state, undefined, camp)),
             this.packet('CSProtoRepeatEventSync', repeatSnapshot(state, this.activities, now)),
             this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state, this.activities, now)),
             ...repeatRewards,
             this.packet('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(state)),
-            this.packet('CSProtoMultiCampaignInfoSync', {
-                camp: [
-                    ...materialCampaignSnapshot(this.tables, state),
-                    ...weeklyDungeonSnapshot(this.tables, state),
-                    ...withCrisisOpenings(this.tables, state, crisisDungeonSnapshot(this.tables, state).camp, now),
-                ],
-            }),
+            this.packet('CSProtoMultiCampaignInfoSync', { camp }),
             this.packet('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(state)),
             ...(state.entrust?.run?.map_id === state.world.map_id
                 ? [
@@ -4968,6 +5019,13 @@ export class Game {
             freshEntry: id === this.protocol.byName.get('CSProtoEnterGame').id && !r.reconnect,
         })
         const sevenDay = this.activities.nday(state, now)
+        // Reuse the visible cards. Do not prepare a new cycle or reroll
+        // assignments while restoring a saved run on login or reconnect.
+        for (const card of activitySnapshot.activitys) {
+            if (!card.data?.grow_up?.cur_starting_id) continue
+            const roster = this.activities.growupAssistants(card.id, state.activities[card.id].growup)
+            packets.push(this.packet('CSProtoSyncGrowupTrainAssistCharData', roster))
+        }
         packets.push(
             this.packet('CSProtoActivitySync', activitySnapshot),
             this.packet('CSProtoShareFirstRewardSync', firstShareSnapshot(state)),

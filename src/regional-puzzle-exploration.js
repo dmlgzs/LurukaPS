@@ -82,6 +82,7 @@ function model(tables) {
                 map,
                 id: row.id,
                 type: spawner.objectType,
+                oneTime: !row.initialCompleteState && !spawner.spawnerReborn,
                 hash,
                 pos: coordinates.map((n) => Math.round(n * 100)),
                 areas: matched.map((r) => r.area),
@@ -134,6 +135,89 @@ function remember(book, key, source) {
     }
     return true
 }
+// 9125 has totals only. Bind a root only when the owner's initial
+// scene also shows a permanent, pre-login collection. Never treat a
+// component's solved state or a later pickup as evidence for that total.
+export function restoreCapturedRegionalPuzzles(tables, state, capture, uid, at) {
+    if (!positive(at) || !state.exploration?.mission_info?.length) return
+    const data = model(tables),
+        totals = new Map(state.exploration.mission_info.map((row) => [row.exploration_id, row.num]))
+    const candidates = new Map(),
+        seen = new Map()
+    let map
+    // WorldMapCmdType: ENTER 256, MOVE 1 (more visible objects), QUIT 6.
+    scene: for (const stream of [capture.login, capture.later]) {
+        for (const { name, data: msg } of stream) {
+            if (name !== 'CSProtoWorldMapSync') continue
+            const info = msg.map_info
+            if (msg.cmd === 256) {
+                if (map) break scene
+                if (
+                    msg.creator_id !== uid ||
+                    msg.player_id !== uid ||
+                    !info?.players?.some((p) => p.player_id === uid) ||
+                    tables.find('world_city', msg.map_id)?.type !== 1
+                )
+                    continue
+                map = msg.map_id
+            } else if (map && msg.cmd === 6) break scene
+            if (
+                !map ||
+                (msg.cmd !== 1 && msg.cmd !== 256) ||
+                msg.map_id !== map ||
+                msg.creator_id !== uid ||
+                !info ||
+                (info.creator_id && info.creator_id !== uid) ||
+                (info.map_id && info.map_id !== map)
+            )
+                continue
+            for (const obj of info.objs ?? []) {
+                if (
+                    obj.active !== false ||
+                    obj.complete !== true ||
+                    obj.across_day !== true ||
+                    !positive(obj.time) ||
+                    obj.time > at ||
+                    obj.next_time ||
+                    obj.expand_data?.dynamic_obj ||
+                    obj.gm_level ||
+                    obj.gm_dungeon_id ||
+                    obj.gm_dungeon_group_idx
+                )
+                    continue
+                const key = map + ':' + obj.obj_id,
+                    source = data.sources.get(key)
+                if (!source?.oneTime || candidates.has(key) || state.worldObjects?.[key]) continue
+                candidates.set(key, { source, time: obj.time })
+                for (const id of source.goals) seen.set(id, (seen.get(id) ?? 0) + 1)
+            }
+        }
+    }
+    if (!candidates.size) return
+    const book = readLedger(state)
+    for (const [key, { source, time }] of candidates) {
+        if (
+            !source.goals.every(
+                (id) =>
+                    positive(totals.get(id)) && seen.get(id) <= totals.get(id) && totals.get(id) <= data.totals.get(id),
+            )
+        )
+            continue
+        if (!remember(book, key, source)) continue
+        const [x, y, z] = source.pos
+        ;(state.worldObjects ??= {})[key] = {
+            obj_id: source.id,
+            active: false,
+            complete: true,
+            time,
+            across_day: true,
+            pos: { x, y, z },
+            claims: { complete: true, [marker]: source.hash },
+        }
+        state.regionalPuzzleExploration = book
+    }
+}
+
 // Only the accepted final root pickup can create a current-version receipt.
 // Component states/children, reset snapshots and already-claimed replays cannot.
 export function recordRegionalPuzzleCompletion(tables, state, row, before, record) {
@@ -189,13 +273,9 @@ export function observeRegionalPuzzleExploration(tables, state, now) {
         state,
         now,
         data.rules
-            .map((r) => {
-                const num = counts.get(r.id) ?? 0,
-                    old = state.exploration?.mission_info?.find((m) => m.exploration_id === r.id)
-                if ((old?.num ?? 0) > num) warn(tables, 'legacy:' + r.id, 'legacy-count-without-bound-source')
-                return { id: r.id, num, total: data.totals.get(r.id) ?? 0 }
-            })
+            .map((r) => ({ id: r.id, num: counts.get(r.id) ?? 0, total: data.totals.get(r.id) ?? 0 }))
             .filter((r) => r.total > 0),
+        (id) => warn(tables, 'legacy:' + id, 'legacy-count-without-bound-source'),
     )
     if (changed) state.regionalPuzzleExploration = book
     return delta

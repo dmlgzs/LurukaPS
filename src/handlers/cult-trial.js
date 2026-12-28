@@ -25,7 +25,6 @@ import { selectCultArchive } from '../cult-archive-trial.js'
 import { growupArchiveSnapshot } from '../growup-archive.js'
 import { sweepCultTrial } from '../cult-trial-sweep.js'
 import { cultTrialAttributeChanges } from '../growup-reward-modifiers.js'
-import { growupDayStartPresentation } from '../growup-status-presentation.js'
 export function enterCultTrialScene(c, r = {}) {
     const run = c.state.cultTrial
     ensure(
@@ -305,20 +304,11 @@ export function registerCultTrial(on, tables, catalog) {
         if (trial.phase === 3) {
             const completed = catalog.growup.finish(g, row.systemId, trial)
             commitPermanentEnding(c, catalog, row, entry, completed, 'trial-completion')
+            catalog.notify(c, true)
         } else {
             catalog.growup.completeTrialDay(entry, row.systemId, c.randomInt)
-            c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', {
-                activity_id: row.id,
-                starting_id: g.cur_starting_id,
-                train_datas: g.assist_chars,
-            })
+            catalog.notifyGrowupTurn(c, row, g, { dayChanged: true, daySnapshot, refreshRun: true })
         }
-        catalog.notify(c, true)
-        if (trial.phase !== 3)
-            c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
-                activity_id: row.id,
-                snapshot: growupDayStartPresentation(c.tables, daySnapshot),
-            })
         // OnClickExitSuccess's ACK callback calls RequestTransfer. Keep the
         // trial context until that transfer arrives rather than disposing the
         // client's ScenarioStage while it is still constructing the request.

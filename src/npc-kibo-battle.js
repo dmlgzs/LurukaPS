@@ -14,6 +14,9 @@ import { arenaContext, arenaMillis, arenaActionMillis, arenaSimulationMillis } f
 import { arenaScoreOutcome, sealArenaScoreOutcome } from './npc-kibo-outcome-time.js'
 import { ensure } from './handlers/common.js'
 import { combatState } from './combat-state.js'
+import { actorReader } from './roster-index.js'
+import { petView } from './roster-draft.js'
+import { readDraftField } from './dirty-rows.js'
 import {
     arenaRosterAttributes,
     arenaTrialSource,
@@ -264,8 +267,19 @@ export function npcArenaPlayers(state, selfAttributes, tables) {
     }
 }
 
-export function npcArenaAppearances(state) {
+export function npcArenaAppearances(state, tables) {
     const run = state.combat.npcDuel
+    // 11700 carries the colour traits. SummonArenaNetKibo takes the
+    // equipped skin separately from the 11064 entity, by source GUID.
+    const unlocked = readDraftField(state, 'petSkins')
+    const owned = unlocked?.length && tables ? actorReader(petView(state)) : null
+    const skinId = (actor) => {
+        if (!owned || actor.camp !== 1) return 0
+        const pet = owned(actor.source_guid)
+        if (!pet?.wear_skin_id || pet.config_id !== actor.config_id || !unlocked.includes(pet.wear_skin_id)) return 0
+        const skin = tables.find('pet_skin', pet.wear_skin_id)
+        return skin?.kiboId === actor.config_id && skin.isNormal === 0 ? skin.id : 0
+    }
     const obj = (uuid, type, level, data) => ({
         agent_uid: uuid,
         // Current AgentType.Pet=5. FO_Bot_Hero still needs the local Agent7
@@ -300,7 +314,7 @@ export function npcArenaAppearances(state) {
                         pet_base_data: {
                             source_pet_guid: actor.source_guid,
                             in_fight: !!run.in_fight[actor.uuid],
-                            skin_id: 0,
+                            skin_id: skinId(actor),
                         },
                     }),
                 ),
@@ -410,9 +424,15 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     })
     c.pushBefore('SCProtoKiboDuelPVPAllInfoSync', players)
     if (c.state.multiCampaign.arena_status >= 4) publishArenaPicks(c, true)
-    c.pushBefore('SCProtoBatchObjAppearNtf', npcArenaAppearances(c.state))
-    for (const uuid of Object.keys(run.actors))
-        c.pushBefore('SCProtoControlChangeByAddNtf', { agent_uid: uuid, cli_data: { uuid } })
+    const appearances = npcArenaAppearances(c.state, c.tables)
+    c.pushBefore('SCProtoBatchObjAppearNtf', appearances)
+    // The agent and its combat unit are separate wire identities. Only
+    // published pets receive control here, never the display-only trainer.
+    const add_data = []
+    for (const { agent_uid, obj } of appearances.obj)
+        if (obj.obj_type === 20)
+            add_data.push({ agent_uid, cli_data: { uuid: obj.obj_data[0].cli_battle_data.unit_id } })
+    if (add_data.length) c.pushBefore('SCProtoBatchControlOwnerChangeNtf', { add_data })
 }
 
 // TryReportPlayerLoadFinish sends9602 after both rosters' entities are ready.

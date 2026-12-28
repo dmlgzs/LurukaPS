@@ -29,9 +29,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
 import { heroFavorAttributes } from './hero-favor-attributes.js'
-// CBT3 client evidence: ui_configtpl_herotpl.lua:getHeroConfigAtt;
-// ui_store_hero_data_heroattrmoduleinfo.lua:addSub; const.lua:SpecialAttList.
-export const specialAttributes = new Set([1, 3, 5, 201, 229, 230])
+import { specialAttributes, movementCostIds } from './battle-attribute-units.js'
+export { specialAttributes }
 const parsedPairs = new Map()
 function parsePairs(value, clone) {
     // Cache private parsed values, never a mutable Map returned to callers.
@@ -120,19 +119,26 @@ function heroSkills(
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
+    const permanent = !hero.trail && !hero.trial && !hero.is_trial && hero.type !== 2
     const skills = new Map()
+    const published = new Set()
     const system = String(config.skillSystem || '')
         .split('|')
         .map(Number)
     const add = (id, slot = 0) => {
         if (!id) return
+        // 10006 module 0 lists executable skills. A level row alone may
+        // describe a movement placeholder, and type 2 is not a cast skill.
+        const definition = tables.find('skill', id)
+        if (permanent && definition?.skillType !== 1) return
+        published.add(id)
         // Keep the actual skin and cast slot. Non-upgradable combo, aerial
         // and backup skills use their parent's level in 10006.
         const canonical = canonicalHeroSkillId(battleInfo, id)
         const source = gradeSources.get(canonical) ?? canonical
         let index = system.indexOf(source)
         if (index < 0) {
-            const parent = tables.find('skill', source)?.parentSkill
+            const parent = (source === id ? definition : tables.find('skill', source))?.parentSkill
             if (parent) index = system.indexOf(gradeSources.get(parent) ?? parent)
         }
         skills.set(`${slot}:${id}`, {
@@ -143,7 +149,8 @@ function heroSkills(
         })
     }
     add(selected.attackSkill, 1)
-    for (const field of ['skillList', 'aerialSkillList']) for (const [slot, id] of pairs(selected[field])) add(id, slot)
+    for (const field of ['skillList', 'aerialSkillList'])
+        for (const [slot, id] of parsePairs(selected[field], false)) add(id, slot)
     for (const field of ['passiveSkillList', 'backupSkillList'])
         for (const id of String(selected[field] || '')
             .split('|')
@@ -157,12 +164,12 @@ function heroSkills(
         .filter(Boolean)
         .map(Number))
         add(id)
-    for (const skill of [...skills.values()]) {
-        if (battleInfo && Math.floor(skill.skill_id / 100) === battleInfo.id) {
-            const canonical = canonicalHeroSkillId(battleInfo, skill.skill_id)
-            if (![...skills.values()].some((entry) => entry.skill_id === canonical)) add(canonical)
+    if (battleInfo)
+        for (const id of published) {
+            if (Math.floor(id / 100) !== battleInfo.id) continue
+            const canonical = canonicalHeroSkillId(battleInfo, id)
+            if (!published.has(canonical)) add(canonical)
         }
-    }
     return [...skills.values()]
 }
 export function heroPublishedSkills(tables, state, hero, grade = heroGradeEffects(hero)) {
@@ -442,6 +449,20 @@ export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
         throw Error(`Invalid battle limits for ${info.hero_conf_id}`)
     return { hp, sp }
 }
+// FO31 copies keep their own HP across reconnects. Their permanent
+// counterparts' world recovery records must never supply these vitals.
+export function abyssPetHealth(c, id) {
+    const run = c.state.abyssRun
+    if (!run || run.map_id !== c.state.world.map_id || !run.petAttrs[id]) return null
+    const max = heroBattleLimits(run.petAttrs[id]).hp
+    return { run, max, hp: run.pet_hp?.[id] ?? max }
+}
+export function abyssPetVitals(c, id, reason = 0) {
+    const saved = abyssPetHealth(c, id)
+    if (!saved) return null
+    const hp = saved.hp
+    return { uuid: id, hp, sp: friendlyPetSp(c.state, id), alive_state: hp > 0 ? 0 : 1, reason }
+}
 export function refreshBattleState(tables, state, readOnlyBase = false, actorIds = null) {
     const roster = heroRoster(state),
         oldInfos = readDraftField(readDraftBranch(state.player, 'heros_info'), 'battle_infos') || []
@@ -527,7 +548,7 @@ export function syncBattle(
         unchangedBoxedPets = null,
     } = {},
 ) {
-    // Current10006 updates actors by GUID (BattleParser06014003), not by
+    // Current10006 updates actors by GUID (BattleParser06014062), not by
     // replacing the whole roster. Local formation changes can publish only
     // their actors; omitted options retain complete login/recovery snapshots.
     const selected = (id) => actorIds === null || actorIds.has(id)
@@ -613,7 +634,9 @@ export function syncBattle(
             )
             .map(
                 (pet) =>
-                    friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason) ?? {
+                    (pet.abyss
+                        ? abyssPetVitals(c, pet.guid, petSyncReason)
+                        : friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason)) ?? {
                         uuid: pet.guid,
                         sp: friendlyPetSp(c.state, pet.guid),
                         reason: petSyncReason,
@@ -752,7 +775,8 @@ function inheritanceCatalog(tables) {
     // as a standalone attribute after its primary group was processed.
     const byMember = new Map()
     for (const members of groups.values()) for (const id of members) if (id !== undefined) byMember.set(id, members)
-    const catalog = { info, groups: byMember }
+    const movementCosts = movementCostIds(rows)
+    const catalog = { info, groups: byMember, movementCosts }
     inheritanceCatalogs.set(rows, catalog)
     return catalog
 }
@@ -850,7 +874,13 @@ export function petModules(tables, state, pet, heroes, slot) {
         attrs.delete(36)
     }
     const hobby = pairs(requireRow(tables, 'pet_hobby', pet.feature || 1).baseAttribute)
-    const { info, groups } = inheritanceCatalog(tables)
+    const { info, groups, movementCosts } = inheritanceCatalog(tables)
+    // Module 4 carries the template's fractional movement costs in ten-thousandths.
+    // This is independent of server debits for accepted 9120 actions.
+    for (const id of movementCosts) {
+        const cost = attrs.get(id)
+        if (cost) attrs.set(id, Math.round(cost * 10000))
+    }
     for (const row of tables.get('pet_learningenum')) {
         const id = row.attributeEnum,
             n = attrs.get(id) || 0

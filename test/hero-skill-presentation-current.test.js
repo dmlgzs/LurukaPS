@@ -8,7 +8,7 @@ import { Tables, heroData, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
-import { heroPublishedSkills, pairs } from '../src/battle.js'
+import { heroPublishedSkills, heroSkillSlotBindings, pairs } from '../src/battle.js'
 import { playerDataWire } from '../src/player-data-wire.js'
 import { AdminAssets } from '../src/admin-assets.js'
 import { syncCurrencyMirrors } from '../src/currency.js'
@@ -48,6 +48,21 @@ test('current owned hero player-data projection matches battle levels without ch
         assert.deepEqual(playerDataWire('cs.PlayerData', snapshot, context), snapshot)
     }
     assert.equal(playerDataWire('cs.UnrelatedActor', player, context), player)
+})
+
+test('10006 permanent hero lists exclude level-only and non-cast entries and preserve the alternate outfit skill', () => {
+    const hero = actor()
+    const published = heroPublishedSkills(tables, {}, hero)
+    assert.equal(tables.find('skill', 10101017), undefined)
+    assert(!published.some((row) => row.skill_id === 10101017))
+    const slots = heroSkillSlotBindings(tables, {}, hero)
+    assert(!slots.has(10101017))
+    assert(slots.get(1010100113).has(4))
+    assert(slots.get(10101013).has(4))
+    const other = heroPublishedSkills(tables, {}, heroData(199008, 1))
+    assert.equal(tables.find('skill', 19900842).skillType, 2)
+    assert(!other.some((row) => row.skill_id === 19900842))
+    assert(other.some((row) => row.skill_id === 19900801 && row.skill_slot === 1))
 })
 
 test('10006 links combo, aerial and backup levels to their own parent without changing slot bindings', () => {

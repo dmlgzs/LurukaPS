@@ -177,6 +177,31 @@ export function worldBossDailySnapshot(tables, state, map, now) {
         })
 }
 
+// Administrative view of today's used defeats, and a way to give them back.
+export function worldBossUses(tables, state, now) {
+    const day = worldBossQuotaDay(tables, now),
+        { limit } = config(tables)
+    return Object.entries(ledger(state).records)
+        .filter(([, row]) => row.day === day)
+        .map(([key, { count }]) => {
+            const [map, enemy] = key.split(':').map(Number)
+            return { key, map, enemy, count, limit }
+        })
+}
+export function setWorldBossUses(state, key, count, now) {
+    const old = ledger(state),
+        { [key]: row, ...others } = old.records
+    state.worldBossDaily = {
+        ...old,
+        revision: old.revision + 1,
+        records: count ? { ...old.records, [key]: { ...row, count, receipts: row.receipts.slice(-count) } } : others,
+        pending_maps: [...new Set([...old.pending_maps, Number(key.split(':')[0])])],
+    }
+    // A boss held until the next day is due again at its own respawn time.
+    const respawns = readDraftField(state, 'worldBossRespawns')
+    if (respawns?.next_check > now) state.worldBossRespawns = { ...respawns, next_check: now }
+}
+
 export function worldBossDailyExhausted(tables, state, map, definition, now, objectId) {
     if (state.sharedTeamRun || definition?.npc_duel || tables.find('world_city', map)?.type !== 1) return false
     const pack = tables.find('enemy_pack', definition?.pack_id)

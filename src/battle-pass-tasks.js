@@ -16,6 +16,7 @@ import { readDraftField } from './query-draft.js'
 import { ensure } from './handlers/common.js'
 import {
     activeBattlePass,
+    battlePassExpCurve,
     battlePassModel,
     battlePassRow,
     fullBattlePassSnapshot,
@@ -510,14 +511,10 @@ export function notifyBattlePassTasks(c) {
 function grantTaskExp(c, prepared, row) {
     const { ledger, season } = prepared,
         model = battlePassModel(c.tables),
-        curve = Number(
-            model.constants.get(
-                season.row.shorttermTip === 1 ? 'BATTLE_PASS_LEVEL_UP_SHORTTERM_EXP' : 'BATTLE_PASS_LEVEL_UP_EXP',
-            ),
-        ),
+        curve = battlePassExpCurve(c.tables, season),
         cap = Number(model.constants.get('BATTLE_PASS_WEEKLY_LIMIT'))
     ensure(
-        Number.isSafeInteger(curve) && curve > 0 && Number.isSafeInteger(cap) && cap > 0,
+        Number.isSafeInteger(cap) && cap > 0,
         'Invalid battle pass XP configuration',
         ErrorCode.BattlePassConfInvalid,
     )

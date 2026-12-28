@@ -13,6 +13,13 @@
         "trigger": "settled-paid-hit",
         "todo": "官服 5025 的叠加和返还时点待核实。对可制作卡取同卡最高万分比，命中实际结算时判定一次，成败均可触发。预扣取消及重放不再抽取，不补历史。"
     },
+    "birthBands": {
+        "origin": "LOCAL",
+        "world": true,
+        "door": true,
+        "todo": "LOCAL 按当前怪物类型和实际等级查 world_difficulty_drop。野外使用 worldStarlinkDna，门内使用 holeStarlinkDna。保留定制模板和已封存预览。后台选取公式待官服样本核实。"
+    },
+    "explorationBonusTodo": "当前探索奖励表仅给出闪光、星彩及星结成功率提升等级，尚缺高探索等级官服样本。保留原概率和每日配额。",
     "currentModel": {
         "approved": true,
         "roll": "integer-basis-points",

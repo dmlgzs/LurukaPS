@@ -48,6 +48,7 @@ test('accepted NPC10705 emits one10757 after HP and score, with whole-request ro
         assert.equal(f.state().combat.entities[enemy.uuid].hp, 0)
         assert.equal(run().statistics[own.uuid].kill, 1)
         assert.equal(run().scores[2], 875)
+        assert.equal(f.decode(packets, 'CSProtoHatredResetSync').length, 0, 'arena pets have no world enemy group')
         assert.equal(f.decode(hurt(2, enemy.max_hp), 'CSProtoKiboDuelKillEvent').length, 0)
         assert.equal(f.decode(hurt(3, enemy.max_hp), 'CSProtoKiboDuelKillEvent').length, 0)
         assert.equal(run().statistics[own.uuid].kill, 1)

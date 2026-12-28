@@ -173,6 +173,9 @@ export function advanceCombatEnergy(c, battle, changed, { petVitals } = {}) {
     }
     return {
         report: reported,
+        // Share live rows, including misses, only within this report. A
+        // replaced battle_infos list invalidates the lookup above.
+        heroInfo,
         specs,
         alive: (id) => {
             const spec = specs.get(id)

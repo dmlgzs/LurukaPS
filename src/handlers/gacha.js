@@ -250,6 +250,7 @@ export function registerGacha(on, tables, options = {}) {
     on('GachaData', (c) => snapshot(c.state))
     return {
         snapshot,
+        engine: () => (engine ??= new GachaDrawEngine(data(), tables, options.policy)),
         detail: (poolId, images = {}) => {
             engine ??= new GachaDrawEngine(data(), tables, options.policy)
             return gachaPoolDetail(data(), engine, tables, poolId, images)

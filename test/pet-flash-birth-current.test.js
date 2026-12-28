@@ -100,7 +100,11 @@ test('new GM flash-star and a confirmed flash catch preview publish protected ge
         assert.equal(pet.special, 5)
         const wired = decode(f, 'PetInfoSync', frames).pet_infos.pets.find((r) => r.guid === pet.guid)
         assert.equal(wired.ur_pos, pet.ur_pos)
-        assert.deepEqual(wired.gene_infos, pet.gene_infos)
+        assert(pet.gene_infos.every((g) => g.gene_lv === 1))
+        assert.deepEqual(
+            wired.gene_infos,
+            pet.gene_infos.map((g) => ({ ...g, gene_lv: 0 })),
+        )
         const old = petData(f.tables, 500022, '0', 0, 1001, () => 0),
             legacyGuid = f.owned(500022).guid
         f.store.transact(f.session.id, 0, (s) => {

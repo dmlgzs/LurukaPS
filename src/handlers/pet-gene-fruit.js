@@ -12,7 +12,6 @@ export function registerGeneFruit(on) {
         requirePlayerOutOfBattle(c, 1015)
         const pet = editPet(c.state, String(r.pet_id))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
-        ensure(!pet.trial && !pet.trail, 'Temporary pet cannot be fed', ErrorCode.InvalidArgument)
         ensure(!petInActiveNpcDuel(c.state, pet.guid), 'Pet is in the active duel roster', ErrorCode.PetInBattle)
         const plan = planGeneFruit(c.tables, c.state, pet, r),
             favor = petFavorPlan(c.tables, c.state, pet, plan.favor, 162, c.now)

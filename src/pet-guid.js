@@ -40,6 +40,14 @@ export function parsePetGuid(value) {
     }
     return result
 }
+// PetType.PT_TRIAL and the fight object type encoded in the GUID are
+// different fields. Legacy local profiles may also carry explicit markers.
+export function isTemporaryPet(pet) {
+    if (pet.trial || pet.trail || pet.is_trial || pet.abyss || pet.type === 2) return true
+    if (pet.guid == null) return false
+    const { type } = parsePetGuid(pet.guid)
+    return type === 9 || type === 31
+}
 export function isCanonicalPetGuid(value, ownerId) {
     const id = parsePetGuid(value)
     return id.type === 2 && id.ownerId === ownerId

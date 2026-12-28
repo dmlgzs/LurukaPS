@@ -1,0 +1,97 @@
+{
+    "authority": "official-capture-user-confirmed",
+    "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+    "initialMoney": 56880,
+    "statusIds": [20090, 20011, 20001, 20118],
+    "interveningPurchase": {
+        "requestLine": 4188,
+        "goodId": 153,
+        "money": 50990
+    },
+    "shopObservations": [
+        {
+            "kind": "attributes",
+            "startingId": 201,
+            "difficulty": 0,
+            "goodId": 139,
+            "requestLine": 4172,
+            "syncLine": 4177,
+            "base": 25,
+            "actual": 26,
+            "source": 2,
+            "status": 20118,
+            "attrId": 201,
+            "day": 8,
+            "before": {
+                "value": 597
+            },
+            "after": {
+                "value": 623,
+                "money": 55360
+            }
+        },
+        {
+            "kind": "attributes",
+            "startingId": 201,
+            "difficulty": 0,
+            "goodId": 141,
+            "requestLine": 4180,
+            "syncLine": 4185,
+            "base": 25,
+            "actual": 26,
+            "source": 2,
+            "status": 20118,
+            "attrId": 202,
+            "day": 8,
+            "before": {
+                "value": 215
+            },
+            "after": {
+                "value": 241,
+                "money": 53840
+            }
+        },
+        {
+            "kind": "attributes",
+            "startingId": 201,
+            "difficulty": 0,
+            "goodId": 142,
+            "requestLine": 4195,
+            "syncLine": 4200,
+            "base": 25,
+            "actual": 26,
+            "source": 2,
+            "status": 20118,
+            "attrId": 203,
+            "day": 8,
+            "before": {
+                "value": 176
+            },
+            "after": {
+                "value": 202,
+                "money": 49470
+            }
+        },
+        {
+            "kind": "attributes",
+            "startingId": 201,
+            "difficulty": 0,
+            "goodId": 140,
+            "requestLine": 4203,
+            "syncLine": 4208,
+            "base": 25,
+            "actual": 26,
+            "source": 2,
+            "status": 20118,
+            "attrId": 204,
+            "day": 8,
+            "before": {
+                "value": 270
+            },
+            "after": {
+                "value": 296,
+                "money": 47950
+            }
+        }
+    ]
+}

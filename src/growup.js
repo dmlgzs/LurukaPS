@@ -4,6 +4,8 @@ import { advanceGrowupStatusCounts, growupCountModifier } from './growup-status-
 import { offerGrowupEvent } from './growup-event-offer.js'
 import {
     growupDefinitions,
+    growupEffects,
+    growupStatus,
     growupStarting,
     growupStaminaLimit,
     growupActiveEffects,
@@ -38,7 +40,8 @@ import { permanentState } from './growup-permanent.js'
 import { permanentRunGuid, sealPermanentInitial, applyPermanentJoin } from './growup-initial-perks.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
 import { refreshGrowupSkills } from './growup-skills.js'
-import { changeGrowupAssistantBond, repairGrowupAssistantEffects } from './growup-assistant-bond.js'
+import { changeGrowupAssistantBond, repairGrowupAssistantEffects, trainingBondGain } from './growup-assistant-bond.js'
+import trainingBondPolicy from '../configs/growup-training-bond-local.json' with { type: 'json' }
 const ids = (value) =>
     String(value ?? '')
         .split('|')
@@ -56,11 +59,30 @@ export function trainingFailureRate(afterStamina) {
     const factor = Math.fround(Math.pow(Math.min(Math.fround(afterStamina / 20), 1), 2))
     return 10000 - Math.min(10000, Math.trunc(Math.fround(10500 * Math.fround(root * factor))))
 }
+// Replace the snapshot as a unit. 10425 still needs the previous one
+// after the live statuses and attributes have advanced.
+function saveDayStart(g) {
+    g.day_start_snapshot = {
+        train_attrs: structuredClone(g.growup_train_attr),
+        statuses: structuredClone(g.growup_status),
+    }
+}
+function restChance(g) {
+    ensure(
+        Number.isSafeInteger(g.rest_interact_chance) &&
+            g.rest_interact_chance >= 0 &&
+            g.rest_interact_chance <= 0xffffffff,
+        'Invalid cultivation rest budget',
+        ErrorCode.GameConfig,
+    )
+    return g.rest_interact_chance
+}
 export class GrowupSystem {
     #endingCompletionProofs = new WeakMap()
     #eventSteps
     constructor(tables) {
         this.tables = tables
+        this.trainingBondPolicy = trainingBondPolicy
         this.permanentEntries = new WeakMap()
         this.runSystems = new WeakMap()
     }
@@ -336,9 +358,7 @@ export class GrowupSystem {
             } else if (row.type === 13) {
                 for (const [assistantId, points] of pairs(row.param)) {
                     ensure(
-                        this.tables
-                            .get('game_events_cul_assist')
-                            .some((x) => x.assistId === assistantId && x.systemId === id),
+                        growupDefinitions(this.tables).assistants.get(assistantId)?.systemId === id,
                         'Unknown cultivation assistant',
                         ErrorCode.GameConfig,
                     )
@@ -369,9 +389,7 @@ export class GrowupSystem {
                     if (!g.unlock_events.includes(eventId)) g.unlock_events.push(eventId)
             } else if (row.type === 10) {
                 for (const statusId of ids(row.param)) {
-                    const status = this.tables
-                        .get('game_events_cul_status')
-                        .find((x) => x.statusID === statusId && x.activityid === id)
+                    const status = growupStatus(this.tables, statusId, id)
                     ensure(status, 'Unknown cultivation status', ErrorCode.GameConfig)
                     grantGrowupStatus(g, status, this.permanentEntries.get(g))
                 }
@@ -490,18 +508,22 @@ export class GrowupSystem {
             runtime = (entry.growupRuntime ??= {})
         // On an examination day the third action closes the day's panel but
         // the official date/clocks stay put until the examination is accepted.
-        if (g.cur_growup_trail_stage === g.cur_stage) return
+        if (g.cur_growup_trail_stage === g.cur_stage) {
+            if (dayChanged) saveDayStart(g)
+            return
+        }
         if (dayChanged && runtime.eventsDay !== g.cur_growup_stage) {
             for (const event of g.event_datas) event.duration = Math.max(0, event.duration - 1)
             advanceGrowupStatusCounts(this.tables, g, id, 'day')
-            for (const status of g.growup_status)
-                if (status.cur_duration_time < 999) status.cur_duration_time = Math.max(0, status.cur_duration_time - 1)
+            // Whole-run (999) statuses also accumulate elapsed days.
+            for (const status of g.growup_status) if (status.cur_duration_time > 0) status.cur_duration_time--
             g.growup_status = g.growup_status.filter((x) => retainGrowupStatusAfterDay(this.tables, x, id, entry))
             growupCommonTriggers(this, g, id, { kind: 2, variant: 2, result: 1, detail: g.cur_growup_stage }, randomInt)
             runtime.eventsDay = g.cur_growup_stage
         }
         prepareGrowupCycle(this, entry, id, randomInt)
         prepareGrowupEventDay(this, entry, id, randomInt)
+        if (dayChanged) saveDayStart(g)
     }
     start(entry, id, request, accountId, randomInt = secureRandomInt) {
         const old = this.ensure(entry, id)
@@ -517,7 +539,7 @@ export class GrowupSystem {
         ensure(
             chosen.every(
                 (x) =>
-                    this.tables.get('game_events_cul_assist').some((a) => a.assistId === x && a.systemId === id) &&
+                    growupDefinitions(this.tables).assistants.get(x)?.systemId === id &&
                     !ids(starting.lockCharacter).includes(x) &&
                     !ids(starting.initialCharacter).includes(x),
             ),
@@ -580,11 +602,11 @@ export class GrowupSystem {
         initializeGrowupFinance(this, entry, id)
         this.effects(g, id, starting.effect, randomInt)
         sealPermanentInitial(this, entry, id, accountId)
-        g.day_start_snapshot = { train_attrs: structuredClone(g.growup_train_attr), statuses: [] }
         // Current StateMain enters travel from this budget, not merely from
         // event-list presence. The first day's travel opens after settlement.
         g.cur_cost_expedition_count = 0
         this.prepare(entry, id, randomInt)
+        saveDayStart(g)
         return g
     }
     requireRun(entry, id) {
@@ -698,15 +720,16 @@ export class GrowupSystem {
             g.cur_growup_stage++
             g.cur_cost_expedition_count = config.expeditionCount
         }
-        g.day_start_snapshot = {
-            train_attrs: structuredClone(g.growup_train_attr),
-            statuses: structuredClone(g.growup_status),
-        }
         return true
     }
     completeTrialDay(entry, id, randomInt) {
         const g = entry.growup,
             config = this.config(id)
+        // Both 9613 and 9617 reach this point only after the first accepted
+        // non-final success. Unspent interaction chances carry across phases.
+        const left = restChance(g)
+        ensure(left < 0xffffffff, 'Cultivation rest budget overflow', ErrorCode.GameConfig)
+        g.rest_interact_chance = left + 1
         g.cur_stage++
         g.cur_growup_stage =
             Array.from({ length: g.cur_stage - 1 }, (_, i) => config[`trainingDayNum${i + 1}`]).reduce(
@@ -717,10 +740,6 @@ export class GrowupSystem {
         g.cur_cost_expedition_count = config.expeditionCount
         g.is_touch_head = 0
         this.afterAction(entry, id, true, randomInt)
-        g.day_start_snapshot = {
-            train_attrs: structuredClone(g.growup_train_attr),
-            statuses: structuredClone(g.growup_status),
-        }
     }
     train(entry, id, optionId, randomInt) {
         const g = this.requireRun(entry, id)
@@ -745,24 +764,28 @@ export class GrowupSystem {
             staminaModifier = 10000,
             staminaAddition = 0,
             failureModifier = 10000,
-            bondPointsModifier = 10000,
             moodBoost = 0
-        const additions = new Map()
+        const additions = new Map(),
+            bondBonuses = new Map()
         for (const assistant of assigned) {
             const data = assistantLevel(this, assistant)
-            assistModifier += data.assistTrainModifier
-            if (assistant.is_bond_train) bondModifier = (bondModifier * BigInt(data.bondTrainModifier)) / 10000n
-            const [attr, amount] = String(data.assistTrainAdd).split('|').map(Number)
-            additions.set(attr, (additions.get(attr) ?? 0) + amount)
+            if (data.assistTrainModifier > 0) {
+                assistModifier += data.assistTrainModifier
+                if (assistant.is_bond_train) bondModifier = (bondModifier * BigInt(data.bondTrainModifier)) / 10000n
+            }
+            if (data.assistTrainAdd) {
+                const [attr, amount] = String(data.assistTrainAdd).split('|').map(Number)
+                if (amount !== undefined) additions.set(attr, (additions.get(attr) ?? 0) + amount)
+            }
             staminaModifier += data.assistStaminacost > 0 ? data.assistStaminacost - 10000 : 0
             moodBoost += data.assistmoodModifieradd
         }
         const statusModifiers = new Map(g.growup_train_attr.map((x) => [x.attr_id, 10000]))
         for (const status of g.growup_status) {
-            const source = this.tables.get('game_events_cul_status').find((x) => x.statusID === status.status_id)
+            const source = growupStatus(this.tables, status.status_id, id)
             ensure(source, 'Unknown cultivation status', ErrorCode.GameConfig)
             for (const effectId of ids(source.effect)) {
-                const effect = this.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
+                const effect = growupEffects(this.tables).get(effectId)
                 ensure(effect, 'Cultivation status training effect missing', ErrorCode.GameConfig)
                 if (effect.type === 15)
                     for (const [attr, bonus] of pairs(effect.param))
@@ -783,8 +806,16 @@ export class GrowupSystem {
                     staminaModifier = Math.trunc(
                         (staminaModifier * Math.max(0, 10000 - growupCountModifier(effect, status))) / 10000,
                     )
-                else if (effect.type === 25) bondPointsModifier += Number(effect.param.split('#').at(-1))
-                else if (effect.type === 1 || effect.type === 2)
+                else if (effect.type === 25) {
+                    const [target, bonus] = effect.param.split('#').map(Number)
+                    ensure(
+                        Number.isSafeInteger(target) && target >= 0 && Number.isSafeInteger(bonus),
+                        'Invalid cultivation bond modifier',
+                        ErrorCode.ActivityInvalidGrowUpConf,
+                    )
+                    const key = this.trainingBondPolicy.targetedBondModifiers ? target : 0
+                    bondBonuses.set(key, (bondBonuses.get(key) ?? 0) + bonus)
+                } else if (effect.type === 1 || effect.type === 2)
                     staminaAddition += Number(effect.param) * (effect.type === 1 ? 1 : -1)
                 else if (effect.type === 3)
                     for (const [attr, amount] of pairs(effect.param))
@@ -814,6 +845,9 @@ export class GrowupSystem {
             .get('game_events_cul_mood')
             .find((x) => x.systemId === id && x.moodLevel === g.growup_mood.mood_level)
         ensure(mood, 'Unknown cultivation mood', ErrorCode.GameConfig)
+        // MoodModifier.Apply scales the mood itself, then truncates the
+        // multiplier before TrainValue applies it to each attribute.
+        const moodRate = (BigInt(mood.moodModifier) * BigInt(10000 + moodBoost)) / 10000n
         const modifier =
             result === 1 ? config.failModifier : result === 3 ? config.greatSuccessModifier : config.successModifier
         const changes = []
@@ -823,7 +857,7 @@ export class GrowupSystem {
             let amount = BigInt(value + (additions.get(attr) ?? 0)) * 10000n
             amount = (amount * BigInt(modifier)) / 10000n
             amount = (amount * BigInt(statusModifiers.get(attr))) / 10000n
-            amount = (amount * BigInt(mood.moodModifier + moodBoost)) / 10000n
+            amount = (amount * moodRate) / 10000n
             amount = (amount * BigInt(assistModifier)) / 10000n
             amount = (amount * bondModifier) / 10000n
             const before = target.attr_value
@@ -836,7 +870,8 @@ export class GrowupSystem {
         addGrowupTrainingExperience(this.tables, g, id, optionId, row.addEXP)
         advanceGrowupStatusCounts(this.tables, g, id, 'training')
         for (const assistant of assigned) {
-            changeGrowupAssistantBond(this, g, id, assistant, Math.trunc((row.addBond * bondPointsModifier) / 10000))
+            const points = trainingBondGain(this, row, assistant.assist_char_id, bondBonuses, randomInt)
+            changeGrowupAssistantBond(this, g, id, assistant, points)
         }
         // Use only statuses that affected this training. New statuses awarded
         // by its completion triggers belong to the following action.
@@ -849,15 +884,9 @@ export class GrowupSystem {
     rest(entry, id, randomInt) {
         const g = this.requireRun(entry, id)
         this.prepare(entry, id, randomInt)
-        ensure(
-            Number.isSafeInteger(g.rest_interact_chance) && g.rest_interact_chance >= 0,
-            'Invalid cultivation rest budget',
-            ErrorCode.GameConfig,
-        )
+        const left = restChance(g)
         const row = this.weighted(
-            this.tables
-                .get('game_events_cul_rest')
-                .filter((x) => x.systemId === id && (x.type !== 3 || g.rest_interact_chance > 0)),
+            this.tables.get('game_events_cul_rest').filter((x) => x.systemId === id && (x.type !== 3 || left > 0)),
             'weight',
             randomInt,
         )
@@ -1017,15 +1046,13 @@ export class GrowupSystem {
             // each active status contributes only a positive aggregate bonus.
             let traitBonus = 0
             for (const status of g.growup_status) {
-                const definition = this.tables
-                    .get('game_events_cul_status')
-                    .find((x) => x.statusID === status.status_id && x.activityid === id)
+                const definition = growupStatus(this.tables, status.status_id, id)
                 ensure(definition, 'Cultivation check status is unavailable', ErrorCode.GameConfig)
                 if (definition.charge ? status.cur_enable_time >= definition.charge : status.cur_duration_time <= 0)
                     continue
                 let bonus = 0
                 for (const effectId of ids(definition.effect)) {
-                    const effect = this.tables.get('game_events_cul_effect').find((x) => x.Id === effectId)
+                    const effect = growupEffects(this.tables).get(effectId)
                     ensure(effect, 'Cultivation check effect is unavailable', ErrorCode.GameConfig)
                     if (![16, 17, 61].includes(effect.type)) continue
                     const value = Number(String(effect.param).split('|')[0].split('#')[0])

@@ -1,0 +1,39 @@
+{
+    "authority": "official-capture-user-confirmed",
+    "sourceSha256": "a9e2690aa4f5dfa781dcac8c582c492a8f03b6f8578bf75f6ea003930c4a8c50",
+    "shopObservations": [
+        {
+            "kind": "attributes",
+            "startingId": 201,
+            "difficulty": 0,
+            "goodId": 111,
+            "requestLine": 769,
+            "syncLine": 775,
+            "base": 25,
+            "actual": 26,
+            "source": 2,
+            "status": 20118,
+            "attrId": 201,
+            "day": 5,
+            "level": 5,
+            "before": {
+                "money": 18200,
+                "value": 279
+            },
+            "after": {
+                "money": 15000,
+                "value": 305,
+                "state": 1,
+                "isSold": true
+            },
+            "repeat": {
+                "requestLine": 778,
+                "syncLine": 784,
+                "money": 11800,
+                "value": 331,
+                "state": 1,
+                "isSold": true
+            }
+        }
+    ]
+}

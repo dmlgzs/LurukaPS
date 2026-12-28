@@ -8,9 +8,7 @@ import { growupTrialAvailable } from './growup-definition-index.js'
 import { commitPermanentEnding } from './growup-permanent.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { growupArchiveSnapshot } from './growup-archive.js'
-import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
-import { growupDayStartPresentation } from './growup-status-presentation.js'
+import { cultAttributeRank } from './cult-scoring.js'
 
 export function sweepCultTrial(c, r, catalog) {
     ensure(!r.archive_id, 'Archived endless cultivation cannot be swept', ErrorCode.CultTrailCannotSweep)
@@ -56,10 +54,7 @@ export function sweepCultTrial(c, r, catalog) {
     )
     const history = entry.growupArchive?.trails?.find((x) => x.trail_id === trial.trialId)
     ensure(history?.star >= 3, 'Cultivation trial has no three-star battle history', ErrorCode.CultTrailNotReachSweep)
-    const total = g.growup_train_attr.reduce((n, x) => n + x.attr_value, 0),
-        ranks = catalog.tables.get('game_events_cul_rank'),
-        rank = Math.max(1, ...ranks.filter((x) => total >= x.needTotalAttr).map((x) => x.rank)),
-        coefficient = ranks.filter((x) => total > x.needTotalAttr).at(-1)?.coefficient ?? ranks[0]?.coefficient
+    const { rank } = cultAttributeRank(catalog.tables, trial.systemId, g.growup_train_attr)
     ensure(
         rank >= trial.rankLevel,
         'Cultivation attributes have not reached sweep rank',
@@ -87,16 +82,12 @@ export function sweepCultTrial(c, r, catalog) {
         g.growup_train_attr.find((x) => x.attr_id === change.attr_id).attr_value += change.attr_value
     // 06005073 uses the table's third skipScore and a three-star UI result.
     // This is a configured sweep result, never a new live battle record.
-    ensure(
-        Number.isSafeInteger(coefficient) && coefficient > 0,
-        'Cultivation score coefficient unavailable',
-        ErrorCode.ActivityInvalidGrowUpConf,
-    )
     g.trails[trial.phase - 1] = {
         trail_id: trial.trialId,
         star: 3,
         score: String(skips[2]),
-        rate: coefficient,
+        // Captured 9613 results use the configured score without a battle multiplier.
+        rate: 0,
         guid: g.guid,
     }
     applyGrowupTrialOtherRewards(system, g, trial, 3, c.randomInt)
@@ -112,20 +103,17 @@ export function sweepCultTrial(c, r, catalog) {
     if (trial.phase === 3) {
         const completed = system.finish(g, row.systemId, trial)
         commitPermanentEnding(c, catalog, row, entry, completed, 'sweep-completion')
+        catalog.notify(c, true)
     } else {
         system.completeTrialDay(entry, row.systemId, c.randomInt)
+        catalog.notifyGrowupTurn(c, row, g, { dayChanged: true, daySnapshot, refreshRun: true })
     }
+    // 9613 reports the fixed sweep delta after the new activity state.
+    // No new battle history or archive was produced.
     c.pushBefore('CSProtoActivityGrowUpAttrChangeSync', {
         activity_id: row.id,
         change_type: 3,
         growup_attr_change: changes,
     })
-    catalog.notify(c, true)
-    if (trial.phase !== 3)
-        c.pushBefore('CSProtoActivityGrowUpDayChangeSync', {
-            activity_id: row.id,
-            snapshot: growupDayStartPresentation(c.tables, daySnapshot),
-        })
-    c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
     return {}
 }

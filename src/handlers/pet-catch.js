@@ -1,4 +1,4 @@
-import acquisition from '../../configs/pet-acquisition-policy.json' with { type: 'json' }
+import { catchBirthSource } from '../pet-catch-birth.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import {
@@ -35,8 +35,7 @@ import {
     hasCurrentCatchAttempt,
     scanCatchAttempts,
 } from '../pet-catch-history.js'
-import { worldDifficultyCatalogue, selectedWorldDifficulty } from '../world-difficulty-catalogue.js'
-import { birthGenePoolIds, compatibleBirthGenes } from '../pet-birth-genes.js'
+import { compatibleBirthGenes } from '../pet-birth-genes.js'
 import { finalizeFlashBirthGenes, isFlashBirth } from '../pet-flash-birth-genes.js'
 
 // A disconnected client cannot finish its thrown-card animation. Restore any
@@ -130,7 +129,9 @@ function target(c, value, preview = false, probabilityQuery = false) {
     )
     return { id, enemy, petId: basePetId, customizedId }
 }
-function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
+function catchSpecimen(c, target, policy) {
+    const { id, enemy, petId, customizedId } = target,
+        scoped = policy.strategy === 'current-client'
     c.state.petCatchPreviews ??= {}
     let specimen = c.state.petCatchPreviews[id]
     const spawn = scoped ? captureSpawnScope(c.state, id) : undefined
@@ -145,16 +146,13 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
         (isFlashBirth(specimen?.profile) && specimen.gene_source?.flash_guarantee?.version !== 1)
     ) {
         const customized = customizedId ? customizedPetRewardDefinition(c.tables, customizedId).config : null,
-            difficulty = selectedWorldDifficulty(c.tables, c.state),
-            row = worldDifficultyCatalogue(c.tables).maps.get(c.state.world.map_id)?.get(difficulty),
-            wildBuilder = !customized && row ? acquisition.wildBuilders[row.difficultLv - 1] : undefined,
-            ruleId =
-                wildBuilder ||
-                customized?.builderRule ||
-                Number(c.tables.get('game').find((row) => row.title === 'PET_WILD_DNA_POOL')?.value),
-            rule = c.tables.find('pet_builder_rule', ruleId)
-        ensure(rule, 'Wild birth gene builder is unavailable', ErrorCode.GeneConfIsNull)
-        const poolIds = birthGenePoolIds(row?.dnaPoolList || rule.petDnaPoolId),
+            { ruleId, wildBuilder, poolIds, source } = catchBirthSource(
+                c.tables,
+                c.state,
+                target,
+                customized,
+                policy.birthBands,
+            ),
             geneContext = { geneRuleId: ruleId, genePools: poolIds },
             fresh = customizedId
                 ? customizedPetData(c.tables, customizedId, '0', 0, geneContext)
@@ -245,7 +243,7 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
                 rule_id: ruleId,
                 pool_ids: poolIds,
                 map_id: c.state.world.map_id,
-                difficulty,
+                ...source,
                 ...(flashGenes ? { flash_guarantee: flashGenes } : {}),
             },
             ...(scoped ? { capture_scope: spawn } : {}),
@@ -259,15 +257,15 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
     }
     return specimen
 }
-function info(c, resolved, len = 0, history = false) {
-    const specimen = catchSpecimen(c, resolved, history)
+function info(c, resolved, len, policy) {
+    const specimen = catchSpecimen(c, resolved, policy)
     return {
         uuid: resolved.id,
         grade: specimen.grade,
         gene_size: specimen.gene_infos.length,
         gene_infos: specimen.gene_infos,
         rank: 1,
-        catch_pet_times: history ? catchAttemptSnapshot(c, resolved.id) : [],
+        catch_pet_times: policy.strategy === 'current-client' ? catchAttemptSnapshot(c, resolved.id) : [],
         pet_len_id: len,
         comprehension: specimen.comprehension,
     }
@@ -330,7 +328,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 combatState(c.state, c.now)
                 needsRuntime = false
             }
-            rows.push(info(c, resolved, r.pet_len_id ?? 0, current))
+            rows.push(info(c, resolved, r.pet_len_id ?? 0, policy))
         }
         if (c.readWildScan) return { pets: rows, reason: r.reason }
         c.pushBefore('CSProtoSyncCatchPetInfo', { pets: rows, reason: r.reason ?? 0 })
@@ -401,7 +399,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 rewards: { rewards: recovered ? [recovered] : [] },
             }
         }
-        const profile = structuredClone(catchSpecimen(c, resolved, policy.strategy === 'current-client').profile)
+        const profile = structuredClone(catchSpecimen(c, resolved, policy).profile)
         if (hasSpecialPetCardAppearance(definition.config)) {
             // Preview profiles may omit zero-valued proto appearance fields;
             // null/invalid values are still rejected by the shared validator.

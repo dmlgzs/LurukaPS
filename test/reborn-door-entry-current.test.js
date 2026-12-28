@@ -14,6 +14,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { activeFormationManager } from '../src/trial-actors.js'
 import { savedRow } from './helpers/committed-player.js'
+import catchPolicy from '../configs/pet-catch-policy.json' with { type: 'json' }
+import { catchBirthSource } from '../src/pet-catch-birth.js'
+
+test('wild birth uses actor level for the builder and city tier for the gene pool', () => {
+    const tables = new Tables(configuration().tables)
+    const state = { world: { map_id: 100 }, worldDifficulties: { 100: { difficulty: 2 } } }
+    const target = { id: String((3n << 56n) | 200940n), enemy: { config_id: 300032, level: 31 } }
+    assert.equal(catchPolicy.birthBands.world, true)
+    const model = catchBirthSource(tables, state, target, null, catchPolicy.birthBands)
+    assert.equal(model.wildBuilder, 1004)
+    assert.equal(model.ruleId, 1004)
+    assert.deepEqual(model.poolIds, [1001])
+    assert.equal(catchBirthSource(tables, state, target, null, { world: false }).ruleId, 1002)
+    assert.equal(catchBirthSource(tables, state, target, { builderRule: 1001 }, { world: true }).ruleId, 1001)
+})
 
 test('approved reborn runtime accepts entry, persists vitals, refreshes online and settles death or capture rewards once', () => {
     const config = configuration(),
@@ -373,6 +388,25 @@ test('approved reborn runtime accepts entry, persists vitals, refreshes online a
             saved.player.attr_infos.attrs.find((row) => row.attr_id === elementId).attr_val = '0'
         })
         call('GetCatchPetInfo', { tar_id: [caughtTarget.uid], day_weather: 2, reason: 1 })
+        const targetSource = { id: caughtTarget.uid, enemy: enemyDefinition(tables, state(), caughtTarget.uid) }
+        assert.equal(catchPolicy.birthBands.door, true)
+        const model = catchBirthSource(tables, state(), targetSource, null, catchPolicy.birthBands)
+        assert.equal(model.source.difficulty, 2)
+        assert.equal(model.source.door_map_id, portal.row.cityId)
+        assert.equal(model.ruleId, 1103)
+        assert.deepEqual(model.poolIds, [1001])
+        call('GetCatchPetInfo', { tar_id: [caughtTarget.uid], day_weather: 2, reason: 2 })
+        const preview = state().petCatchPreviews[caughtTarget.uid]
+        assert.equal(preview.gene_source.difficulty, 2)
+        assert.equal(preview.gene_source.band_id, model.source.band_id)
+        assert.equal(preview.gene_source.enemy_level, targetSource.enemy.level)
+        assert.deepEqual(preview.gene_source.pool_ids, model.poolIds)
+        assert.equal(
+            preview.gene_source.rule_id,
+            catchPolicy.birthBands.door
+                ? model.ruleId
+                : Number(tables.get('game').find((r) => r.title === 'PET_WILD_DNA_POOL').value),
+        )
         const card = decode(
                 call('CatchPetCard', { item_id: 1000001, is_create: true, client_param: '1' }),
                 'CSProtoCatchPetCard',
@@ -415,6 +449,7 @@ test('approved reborn runtime accepts entry, persists vitals, refreshes online a
             assert.equal(materialCount(state(), item.itemid), materialCount(beforeCatch, item.itemid))
         assert.equal(catchResult.success, true)
         assert.equal(state().pets.length, petCount + 1)
+        assert.deepEqual(state().pets.find((p) => p.guid === catchResult.guid).gene_infos, preview.profile.gene_infos)
         assert.equal(elementCount(state()), BigInt(captureQuantity), 'replayed capture does not grant currency twice')
         assert(runtime.engine.active(state()).door.captureRewards[caughtTarget.uid])
         assert.equal(runtime.engine.active(state()).door.status, 'captured')

@@ -48,6 +48,23 @@ export function reconcileHomeExperience(tables, state) {
     state.homeRevision = (state.homeRevision || 0) + 1
     return true
 }
+// Experience each level needs to reach the next one.
+export function homeLevelNeeds(tables) {
+    return catalog(tables).map((row) => row.exp)
+}
+// Administrative write of a level. Rewards of the levels passed are neither
+// paid now nor later, and going down does not open them again.
+export function setHomeLevel(tables, state, level, exp) {
+    reconcileHomeExperience(tables, state)
+    const home = editStatePath(state, ['home'])
+    const total = homeLevelNeeds(tables)
+        .slice(0, level - 1)
+        .reduce((sum, need) => sum + BigInt(need), BigInt(exp))
+    home.levelRewardedThrough = Math.max(home.levelRewardedThrough || 0, home.level, level)
+    Object.assign(home, { level, exp, experienceTotal: String(total) })
+    mirror(state, total)
+    state.homeRevision = (state.homeRevision || 0) + 1
+}
 export function grantHomeExperience(tables, state, count) {
     reconcileHomeExperience(tables, state)
     const home = editStatePath(state, ['home']),

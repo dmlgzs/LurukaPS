@@ -151,12 +151,12 @@ export function observeRegionalPlayableExploration(tables, state, now) {
             const key = r.map + ':' + r.area,
                 num = counts.get(key) ?? 0,
                 total = data.totals.get(key) ?? 0
-            const old = state.exploration?.mission_info?.find((m) => m.exploration_id === r.id)
-            if ((old?.num ?? 0) > num) warn(tables, 'legacy:' + r.id, 'legacy-count-without-bound-source')
             return { id: r.id, num, total }
         })
         .filter((r) => r.total > 0)
-    const delta = updateExplorationCounts(tables, state, now, updates)
+    const delta = updateExplorationCounts(tables, state, now, updates, (id) =>
+        warn(tables, 'legacy:' + id, 'legacy-count-without-bound-source'),
+    )
     if (changed) state.regionalPlayableExploration = book
     return delta
 }

@@ -1,6 +1,8 @@
 import { syncBattle } from '../battle.js'
 import { mergeHomeSettings } from '../home-settings.js'
-import { ensure, textValue, syncPlayer, hero } from './common.js'
+import { ensure, textValue, syncPlayer } from './common.js'
+import { editHero } from '../roster-draft.js'
+import { starterProfileMode } from '../starter-profile.js'
 import { ensureAppearance, appearanceCatalog, normalizeClothes, validateClothingStocking } from '../appearance.js'
 import { initializeCharacterFormation } from '../character-creation.js'
 import { repairMainHeroType } from '../main-hero.js'
@@ -30,18 +32,27 @@ export function registerCore(on) {
         return {}
     })
     on('HeroUpdateSkin', (c, r) => {
-        const actor = hero(c.state, r.hero_guid)
-        ensureAppearance(c.tables, c.state)
+        ensure(r.hero_guid && r.hero_guid !== '0', 'Missing hero for clothing change', ErrorCode.InvalidArgument)
+        const actor = editHero(c.state, String(r.hero_guid))
+        ensure(actor, 'Hero not owned', ErrorCode.HeroNotExist)
         const id = r.skin_id || actor.conf_id,
             skin = appearanceCatalog(c.tables).skins.get(id)
-        ensure(skin?.hero === actor.conf_id, 'Skin does not belong to this hero')
-        ensure(c.state.unlockedHeroSkins[actor.conf_id]?.includes(id), 'Hero skin is not unlocked')
+        ensure(skin?.hero === actor.conf_id, 'Skin does not belong to this hero', ErrorCode.InvalidArgument)
+        // HasHeroClothing treats the base appearance as always available.
+        // Legacy/sandbox grants can include heroes acquired since login.
+        if (starterProfileMode(c.state) !== 'normal') ensureAppearance(c.tables, c.state)
+        ensure(
+            id === actor.conf_id || c.state.unlockedHeroSkins?.[actor.conf_id]?.includes(id),
+            'Hero skin is not unlocked',
+            ErrorCode.HeroSkinNotActivate,
+        )
         actor.hero_skin = id
         // The success callback immediately recreates this formation entity.
         // Publish the new clothing and skill levels BEFORE the acknowledgement.
-        const before = { ...c, push: c.pushBefore }
-        syncPlayer(before, { heros_info: c.state.player.heros_info })
-        syncBattle(before)
+        const before = { ...c, push: c.pushBefore },
+            actorIds = new Set([actor.guid])
+        syncPlayer(before, { heros_info: { heros: [actor] } })
+        syncBattle(before, { actorIds, refreshActorIds: actorIds })
         return {}
     })
     on('PinchFaceDataUp', (c, r) => {

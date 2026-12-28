@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
+import { sealProductionBonuses } from '../src/production-bonus.js'
 import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
@@ -679,6 +680,45 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
         assert.equal(f.build(30).pet_canteen.food_value, 0)
         assert.equal(f.pet('water').satiety_val, 60)
     } finally {
+        f.close()
+    }
+})
+test('10785 publishes only due workers and never builds an unrelated battle snapshot during clock settlement', () => {
+    const f = fixture({ pets: { plant: farmers.plant, idle: farmers.water } })
+    const start = f.now(),
+        guid = f.guids.plant,
+        packet = f.game.packet
+    try {
+        f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: guid, work_type: 1001 })
+        const before = structuredClone(f.pet('idle'))
+        f.wait(720)
+        const encoded = [],
+            checkpoint = structuredClone(f.state())
+        let fail = true
+        f.game.packet = function (name, ...args) {
+            if (name === 'CSProtoPetInfoSync' && fail) throw Error('worker clock packet failed')
+            encoded.push(name)
+            return packet.call(this, name, ...args)
+        }
+        assert.throws(() => f.call('WorldTimeSync', { world_time: 2001 }), /worker clock packet failed/)
+        assert.deepEqual(f.state(), checkpoint)
+        fail = false
+        const frames = f.call('WorldTimeSync', { world_time: 2001 })
+        const pets = frames.filter((p) => p.id === 6517).flatMap((p) => p.data.pet_infos.pets)
+        assert.deepEqual(
+            pets.map((p) => p.guid),
+            [guid],
+        )
+        assert.equal(pets[0].work_start_time, start + 720)
+        assert.equal(pets[0].satiety_val, 99)
+        assert.equal(f.state().player.basic_info.world_time, 2001)
+        assert.deepEqual(f.pet('idle'), before)
+        assert(!encoded.includes('CSProtoHeroAttrInfoSync'))
+        assert(!encoded.includes('CSProtoPetBoxInfoSync'))
+        assert(!frames.some((p) => [10006, 10009, 6547].includes(p.id)))
+        assert(!f.call('WorldTimeSync', { world_time: 2002 }).some((p) => p.id === 6517))
+    } finally {
+        f.game.packet = packet
         f.close()
     }
 })
@@ -1432,6 +1472,144 @@ test('legacy pause policy uses satiety, eats from the table, stops when hungry a
     } finally {
         f.close()
     }
+})
+
+test('smelter technology returns the actual ore once through 6111 even when charcoal is cheaper', () => {
+    const f = fixture({
+        pets: { smith: { labor_infos: [{ labor_id: 1, labor_grade: 1 }] } },
+        builds: [{ ...smelter, build_id: 20201 }],
+        technology: { 11030: 1, 11052: 1 },
+    })
+    try {
+        const bag = (id) => total(f.state().player.sbag_infos.items, id)
+        f.edit((s) =>
+            grantRewards(tables, s, [
+                { itemtype: 3, itemid: 303004, itemnum: 3 },
+                { itemtype: 3, itemid: 350006, itemnum: 1 },
+            ]),
+        )
+        const ore = bag(303004),
+            charcoal = bag(350006)
+        f.luck(0)
+        f.call('ProductStart', { build_guid: 200, product_id: 304003, count: 1 })
+        assert.equal(bag(303004), ore - 3)
+        assert.equal(bag(350006), charcoal - 1)
+        f.wait(60)
+        f.tick()
+        const job = f.state().home.productionJobs[200][0]
+        assert.deepEqual(job.bonusRewards, [{ itemtype: 3, itemid: 303004, itemnum: 1 }])
+        f.luck(9999)
+        const take = () =>
+            f.call('ProductFinish', { guid: 200, is_all: true }).find((p) => p.id === 6111).data.reward.rewards
+        const rewards = take()
+        assert.equal(total(rewards, 353002), 1)
+        assert.equal(total(rewards, 303004), 1)
+        assert.equal(total(rewards, 350006), 0)
+        assert.equal(bag(303004), ore - 2)
+        assert.equal(bag(350006), charcoal - 1)
+        assert.equal(f.state().home.craftCounts[304003], 1)
+        assert.throws(take, { code: ErrorCode.HomeBuildFinishNone })
+        assert.equal(bag(303004), ore - 2)
+        assert.equal(f.state().home.craftCounts[304003], 1)
+    } finally {
+        f.close()
+    }
+})
+test('handwork refund uses only configured basic inputs and never rolls for processed goods alone', () => {
+    const job = (costs) => ({
+        count: 1,
+        claimed: 0,
+        bonusThrough: 0,
+        start: 1,
+        seconds: 5,
+        costs: costs.map(([itemid, itemnum]) => ({ itemtype: 3, itemid, itemnum })),
+        rewards: [],
+    })
+    const jobs = [
+        job([
+            [350000, 10],
+            [353016, 10],
+        ]),
+        job([
+            [317001, 20],
+            [300000, 10],
+        ]),
+        job([
+            [303000, 15],
+            [301000, 1],
+        ]),
+    ]
+    const state = {
+        home: {
+            builds: [{ guid: 1, build_id: 10000 }],
+            productionJobs: { 1: jobs },
+            technology: { levels: { 10055: { level: 1 } } },
+        },
+    }
+    let rolls = 0
+    sealProductionBonuses(tables, state, 10, () => {
+        rolls++
+        return 0
+    })
+    assert.equal(rolls, 2)
+    assert.equal(jobs[0].bonusRewards, undefined)
+    assert.equal(jobs[1].bonusRewards[0].itemid, 300000)
+    assert.equal(jobs[2].bonusRewards[0].itemid, 301000)
+    assert.equal(
+        sealProductionBonuses(tables, state, 11, () => assert.fail('rerolled')),
+        false,
+    )
+})
+
+test('talent prefers paid listed ore independently, preserves sealed charcoal and falls back to mill grain', () => {
+    const item = (itemid, itemnum) => ({ itemtype: 3, itemid, itemnum })
+    const smelt = {
+        productId: 304003,
+        count: 2,
+        claimed: 0,
+        start: 1,
+        seconds: 12,
+        bonusThrough: 1,
+        costs: [item(350006, 1), item(303004, 3)],
+        bonusRewards: [item(350006, 1)],
+        rewards: [item(353002, 1)],
+    }
+    const mill = {
+        productId: 400101,
+        count: 1,
+        claimed: 0,
+        start: 1,
+        seconds: 5,
+        bonusThrough: 0,
+        costs: [item(400101, 3)],
+        rewards: [item(1400101, 1)],
+    }
+    const state = {
+        pets: [
+            { guid: '11', talent_id: [30030230] },
+            { guid: '12', talent_id: [30060130] },
+        ],
+        home: {
+            builds: [
+                { guid: 1, build_id: 20201, station_pet_guid: '11' },
+                { guid: 2, build_id: 20141, station_pet_guid: '12' },
+            ],
+            productionJobs: { 1: [smelt], 2: [mill] },
+            technology: { levels: { 11052: { level: 1 } } },
+        },
+    }
+    const rolls = [499, 199, 199]
+    assert.equal(
+        sealProductionBonuses(tables, state, 25, () => rolls.shift()),
+        true,
+    )
+    assert.deepEqual(rolls, [])
+    assert.deepEqual(smelt.bonusRewards, [item(350006, 1), item(303004, 2)])
+    assert.deepEqual(mill.bonusRewards, [item(400101, 1)])
+    assert.equal(
+        sealProductionBonuses(tables, state, 26, () => assert.fail('rerolled')),
+        false,
+    )
 })
 
 test('pet and technology bonuses change growth, seeds, output, materials and satiety cost', () => {

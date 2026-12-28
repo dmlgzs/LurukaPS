@@ -132,10 +132,23 @@ test('current story Break follows the active dungeon suppression switch and atta
                 },
             ],
         }
-        assert.equal(sync(f.call('BattleInfoReduce', hurt))[0].val.val, 7000 - expected)
+        const changes = (frames) =>
+            frames
+                .filter((p) => p.id === 10706)
+                .flatMap((p) =>
+                    f.protocol
+                        .decode(f.protocol.byId.get(10706).rsp, p.payload)
+                        .battle_info.map((r) => r.hurt_info.change_break_val ?? 0),
+                )
+        hurt.battle_info[0].hurt_info.change_break_val = -9999
+        const first = f.call('BattleInfoReduce', hurt)
+        assert.equal(sync(first)[0].val.val, 7000 - expected)
+        assert.deepEqual(changes(first), [-expected])
         assert.equal(f.state().combat.entities[boss].hp, before.combat.entities[boss].hp - 1)
         assert.deepEqual(f.state().tasks, before.tasks)
-        assert.equal(sync(f.call('BattleInfoReduce', hurt)).length, 0)
+        const retry = f.call('BattleInfoReduce', hurt)
+        assert.equal(sync(retry).length, 0)
+        assert.deepEqual(changes(retry), [0])
         // Change only the fixture's table view. Keep the actual 29-level gap
         // and check the original level-pressure calculation on a new hit.
         const find = tables.find.bind(tables)
@@ -147,8 +160,23 @@ test('current story Break follows the active dungeon suppression switch and atta
         }
         hurt.battle_info[0].hurt_info.dmg_inc_id++
         hurt.battle_info[0].hurt_info.verify_info.battle_index = '902'
-        assert.equal(sync(f.call('BattleInfoReduce', hurt))[0].val.val, 7000 - expected - reduced)
+        const second = f.call('BattleInfoReduce', hurt)
+        assert.equal(sync(second)[0].val.val, 7000 - expected - reduced)
+        assert.deepEqual(changes(second), [-reduced])
         assert.equal(f.state().combat.entities[boss].hp, before.combat.entities[boss].hp - 2)
+        const row = (index, delta) => {
+            const item = structuredClone(hurt.battle_info[0])
+            item.hurt_info.dmg_inc_id = index
+            item.hurt_info.hp_change = delta
+            item.hurt_info.verify_info.battle_index = String(900 + index)
+            return item
+        }
+        const last = f.call('BattleInfoReduce', {
+            ...hurt,
+            battle_info: [row(3, -1), row(4, -before.combat.entities[boss].hp)],
+        })
+        assert.deepEqual(changes(last), [-reduced, -reduced])
+        assert.equal(sync(last).length, 1, 'only the nonlethal hit publishes a live bar')
     } finally {
         f.store.close()
     }

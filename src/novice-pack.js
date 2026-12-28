@@ -64,6 +64,9 @@ function catalog(tables) {
     catalogs.set(tables, result)
     return result
 }
+export function novicePackGoodsId(tables) {
+    return catalog(tables).goods.goodsId
+}
 function dayKey(data, now) {
     ensure(Number.isSafeInteger(now) && now >= 0, 'Invalid novice pack clock', ErrorCode.GameConfig)
     return Math.floor((now + (8 - data.resetHour) * 3600) / 86400)

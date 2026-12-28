@@ -6,6 +6,57 @@ import { activeFormationManager } from '../src/trial-actors.js'
 import { achievementCatalogue } from '../src/achievements.js'
 import { savedRow } from './helpers/committed-player.js'
 
+test('solo lethal hit blocks late healing, acknowledges both hits and leaves revival to 10721', () => {
+    const f = petModelFixture('solo-heal-after-death')
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            fundCurrentCombatActors(f.tables, s)
+        })
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        const manager = activeFormationManager(f.state()),
+            id = manager.groups.find((g) => g.id === manager.cur_group).control,
+            vitals = () => f.state().player.heros_info.battle_infos.find((h) => h.hero_id === id),
+            report = (changes, index) =>
+                f.call('BattleInfoReduce', {
+                    base_time: String(1800000000000 + index),
+                    uint64_dic: [id],
+                    battle_info: changes.map((hp_change, i) => ({
+                        hurt_info: { from_id: '1', tar_id: '1', hp_change, dmg_inc_id: index + i },
+                    })),
+                }),
+            decode = (packets, protocol) =>
+                f.protocol.decode(f.protocol.byId.get(protocol).rsp, packets.find((p) => p.id === protocol).payload)
+        const hits = [-vitals().hp, 17],
+            packets = report(hits, 1),
+            update = decode(packets, 10009).infos.find((h) => h.uuid === id)
+        assert.equal(update.hp, 0)
+        assert.equal(update.alive_state, 1)
+        assert.deepEqual(
+            decode(packets, 10706).battle_info.map(({ hurt_info: h }) => [h.dmg_inc_id, h.cur_hp, h.from_hp]),
+            [
+                [1, 0, 0],
+                [2, 0, 0],
+            ],
+        )
+        report([9], 3)
+        assert.equal(vitals().hp, 0)
+        assert.equal(vitals().alive_state, 1)
+        f.call('ReviveHero', { hero_uuid: id, revive_val: 29 })
+        assert.equal(vitals().hp, 29)
+        assert.equal(vitals().alive_state, 0)
+        assert.deepEqual(
+            decode(report(hits, 1), 10706).battle_info.map((row) => row.hurt_info.cur_hp),
+            [29, 29],
+        )
+        assert.equal(vitals().hp, 29)
+        report([2], 4)
+        assert.equal(vitals().hp, 31)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('Anais healing counts effective living formation HP once, excludes system and other actors, and commits only milestones', () => {
     const f = petModelFixture('character-heal-current'),
         state = () => f.state(),

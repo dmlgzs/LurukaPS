@@ -223,7 +223,21 @@
                                         ><input name="query" type="search" placeholder="UID 或昵称" maxlength="100"
                                     /></label>
                                     <button class="secondary">刷新</button>
+                                    <button id="capture-open" class="secondary" type="button">导入官服抓包</button>
                                 </form>
+                                <div id="group-bar" class="bulk-bar">
+                                    <div class="bulk-head">
+                                        <strong>批量操作</strong>
+                                        <span id="group-count" class="muted"></span>
+                                        <button id="group-page" type="button" class="text-button">全选本页</button>
+                                        <button id="group-clear" type="button" class="text-button">清除选择</button>
+                                    </div>
+                                    <div class="bulk-actions">
+                                        <button id="group-grant" type="button" class="primary">发放资源</button>
+                                        <button id="group-mail" type="button" class="secondary">发送邮件</button>
+                                        <button id="group-kick" type="button" class="secondary">踢下线</button>
+                                    </div>
+                                </div>
                                 <div id="player-list" class="player-list"></div>
                                 <div id="player-pages" class="pagination"></div>
                             </article>
@@ -295,17 +309,34 @@
                         <div id="save-empty" class="card"></div>
                         <div id="save-workspace" hidden>
                             <div class="save-bar">
-                                <div class="segmented" role="group" aria-label="存档类别">
+                                <div class="segmented" role="group" aria-label="存档分类">
                                     <button type="button" data-save-view="profile">基础资料</button>
+                                    <button type="button" data-save-group="items">物品养成</button>
+                                    <button type="button" data-save-group="progress">玩法进度</button>
+                                    <button type="button" data-save-view="backup">备份与还原</button>
+                                </div>
+                                <p id="account-status" class="muted"></p>
+                                <div class="save-tabs" data-save-tabs="items" role="group" aria-label="物品养成" hidden>
                                     <button type="button" data-asset-kind="items">背包物品</button>
                                     <button type="button" data-asset-kind="pets">奇波</button>
                                     <button type="button" data-asset-kind="heroes">角色</button>
                                     <button type="button" data-asset-kind="souls">灵子</button>
                                     <button type="button" data-asset-kind="ornaments">装备</button>
-                                    <button type="button" data-asset-kind="activities">活动进度</button>
-                                    <button type="button" data-save-view="backup">备份与还原</button>
                                 </div>
-                                <p id="account-status" class="muted"></p>
+                                <div
+                                    class="save-tabs"
+                                    data-save-tabs="progress"
+                                    role="group"
+                                    aria-label="玩法进度"
+                                    hidden
+                                >
+                                    <button type="button" data-asset-kind="activities">活动进度</button>
+                                    <button type="button" data-asset-kind="limits">次数限制</button>
+                                    <button type="button" data-asset-kind="gacha">卡池保底</button>
+                                    <button type="button" data-asset-kind="technology">家园科技</button>
+                                    <button type="button" data-asset-kind="progress">等级进度</button>
+                                    <button type="button" data-asset-kind="dungeons">副本进度</button>
+                                </div>
                             </div>
                             <div id="save-layout" class="split split-saves">
                                 <article id="asset-tools" class="card pane-sticky" hidden>
@@ -319,6 +350,26 @@
                                                 maxlength="100"
                                         /></label>
                                         <button class="secondary">刷新</button>
+                                    </form>
+                                    <form id="bulk-form" class="bulk-bar" hidden>
+                                        <div class="bulk-head">
+                                            <strong>一键养满</strong>
+                                            <span id="bulk-count" class="muted"></span>
+                                            <button id="bulk-clear" type="button" class="text-button">清除选择</button>
+                                        </div>
+                                        <p id="bulk-note" class="muted"></p>
+                                        <div class="bulk-options">
+                                            <label class="check-row"
+                                                ><input name="favor" type="checkbox" /><span>好感也拉满</span></label
+                                            >
+                                            <label class="check-row"
+                                                ><input name="grade" type="checkbox" /><span>定弦也拉满</span></label
+                                            >
+                                        </div>
+                                        <div class="bulk-actions">
+                                            <button id="bulk-save" class="primary">养满所选</button>
+                                            <button id="bulk-all" type="button" class="secondary">养满全部</button>
+                                        </div>
                                     </form>
                                     <div id="asset-list" class="pane-scroll"></div>
                                     <div id="asset-pages" class="pagination"></div>
@@ -411,6 +462,27 @@
                                                 hidden
                                             />
                                         </div>
+                                        <form id="copy-form" class="backup-action wide" autocomplete="off">
+                                            <h2>复制到其他账号</h2>
+                                            <p class="muted">
+                                                把当前玩家的存档复制过去，当前玩家不受影响，在线时也可复制。openid
+                                                还没有账号时会自动新建并分配 UID；已有账号会先提醒覆盖，目标玩家需离线。
+                                            </p>
+                                            <div class="copy-target">
+                                                <label>
+                                                    <span>复制到</span>
+                                                    <select name="mode">
+                                                        <option value="openId">指定 openid</option>
+                                                        <option value="targetId">已有玩家的 UID</option>
+                                                    </select>
+                                                </label>
+                                                <label>
+                                                    <span id="copy-label">openid</span>
+                                                    <input name="target" maxlength="128" required spellcheck="false" />
+                                                </label>
+                                                <button id="copy-save" class="primary">复制存档</button>
+                                            </div>
+                                        </form>
                                     </div>
                                     <form id="asset-editor" hidden>
                                         <div class="editor-head">
@@ -546,6 +618,19 @@
                                 <label for="quantity">数量</label>
                                 <input id="quantity" type="number" min="1" max="1000000" step="1" value="1" required />
                                 <div id="quantity-presets" class="presets" role="group" aria-label="常用数量"></div>
+                                <fieldset id="grant-recipients" class="segmented" hidden>
+                                    <legend class="visually-hidden">发放对象</legend>
+                                    <label
+                                        ><input type="radio" name="recipients" value="one" checked /><span
+                                            >当前玩家</span
+                                        ></label
+                                    >
+                                    <label
+                                        ><input type="radio" name="recipients" value="group" /><span class="group-label"
+                                            >所选玩家</span
+                                        ></label
+                                    >
+                                </fieldset>
                                 <button class="primary">预览并发放</button>
                                 <p id="grant-target" class="muted"></p>
                             </form>
@@ -563,6 +648,11 @@
                                     <label
                                         ><input type="radio" name="recipients" value="one" checked /><span
                                             >当前玩家</span
+                                        ></label
+                                    >
+                                    <label id="mail-group" hidden
+                                        ><input type="radio" name="recipients" value="group" /><span class="group-label"
+                                            >所选玩家</span
                                         ></label
                                     >
                                     <label
@@ -877,6 +967,37 @@
                 <div class="dialog-actions">
                     <button value="" class="secondary" autofocus>继续编辑</button>
                     <button value="discard" class="primary">放弃修改</button>
+                </div>
+            </form>
+        </dialog>
+        <dialog id="capture-dialog" class="capture-dialog" aria-labelledby="capture-title">
+            <form id="capture-form" autocomplete="off">
+                <h2 id="capture-title">导入官服抓包</h2>
+                <div id="capture-input">
+                    <p class="muted">
+                        把抓包里的官服玩家数据导入成一个新玩家，以抓包里最后一次登录时的数据为准。数据不完整时不会导入。
+                    </p>
+                    <ol class="capture-steps">
+                        <li>先开始抓包，再登录官服。</li>
+                        <li>进入大世界后等十几秒，有未领取的邮件时打开邮箱并把列表拉到底。</li>
+                        <li>停止抓包，在下面选择生成的 .jsonl 文件。</li>
+                    </ol>
+                    <div class="capture-fields">
+                        <label
+                            ><span>抓包文件</span><input name="file" type="file" accept=".jsonl,.json,.txt" required
+                        /></label>
+                        <label
+                            ><span>新玩家的 openid（不能是已有账号）</span
+                            ><input name="openId" maxlength="128" required spellcheck="false"
+                        /></label>
+                    </div>
+                </div>
+                <div id="capture-result" class="capture-result" aria-live="polite"></div>
+                <p id="capture-error" class="error" role="alert"></p>
+                <div class="dialog-actions">
+                    <button id="capture-cancel" type="button" class="secondary">取消</button
+                    ><button id="capture-back" type="button" class="secondary" hidden>重新选择</button
+                    ><button id="capture-submit" class="primary">检查抓包</button>
                 </div>
             </form>
         </dialog>

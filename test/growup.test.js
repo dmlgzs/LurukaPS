@@ -244,12 +244,16 @@ function fixture() {
         const e = p.byName.get('CSProto' + name)
         return game.dispatch(s, { id: e.id, seq: seq++, pushSeq: 0, payload: p.encode(e.req, r) })
     }
-    call('EnterGame', { open_id: 'growup-test' })
-    store.transact(session.id, 0, (s) => {
-        s.taskRecords = [106010, 106013, 404002].map((task_id) => ({ task_id, count: 1 }))
-        s.tasks = s.tasks.filter((x) => x.task_id !== 404002)
+    const bootstrap = {}
+    call('EnterGame', { open_id: 'growup-test' }, bootstrap)
+    store.transact(bootstrap.id, 0, (s) => {
+        s.player.basic_info.lv = 20
+        s.taskRecords = [106010, 106013, 102025, 404002].map((task_id) => ({ task_id, count: 1 }))
+        s.tasks = []
+        game.systemUnlocks.prepare(s)
     })
-    call('ActivityGet')
+    // 1.0 removed ActivityGet. Login initializes the current activity snapshot.
+    call('EnterGame', { open_id: 'growup-test' })
     const state = () => store.load(session.id).state
     const g = () => state().activities[60001].growup
     const decode = (packets, name) => {
@@ -328,14 +332,31 @@ test('current cultivation snapshot initializes the client, applies starting effe
         )
         assert.deepEqual(wire.unlock_events, [2055, 2056, 2057, 2058])
         assert.equal(wire.train_options.length, 4)
-        assert.equal(wire.assist_chars[0].assist_char_id, 100)
+        const roster = (frames) => {
+            const ids = frames.map((p) => p.id)
+            assert(ids.includes(10422) && ids.indexOf(10422) < ids.indexOf(10400))
+            const data = f.decode(frames, 'CSProtoSyncGrowupTrainAssistCharData')
+            assert.equal(data.activity_id, 60001)
+            assert.equal(data.starting_id, 101)
+            assert.equal(data.train_datas[0].assist_char_id, 100)
+            return data.train_datas
+        }
+        const assistants = roster(packet)
+        assert.deepEqual(wire.assist_chars ?? [], [])
+        assert.deepEqual(
+            wire.train_options.flatMap((row) => row.assist_char_ids ?? []),
+            [100],
+        )
         assert.equal(f.g().cur_stage, 1)
         const guid = f.g().guid
         f.start()
         assert.equal(f.g().guid, guid)
         f.call('ActivityGrowUpStartSelectReq', { activity_id: 60001, starting_id: 101, select_assist_char_ids: [100] })
         assert.equal(f.g().assist_chars.length, 1)
-        f.call('EnterGame', { open_id: 'growup-test' }, {})
+        const resumed = {}
+        const login = f.call('EnterGame', { open_id: 'growup-test' }, resumed)
+        assert.deepEqual(roster(login), assistants)
+        assert.deepEqual(roster(f.call('ActivityGrowUpEnterReq', { activity_id: 60001 }, resumed)), assistants)
         assert.equal(f.g().guid, guid)
         assert.deepEqual(f.state().player.group_mgrs, formation)
         assert.throws(() => f.call('ActivityGrowUpStartSelectReq', { activity_id: 60001, starting_id: 102 }), /locked/)

@@ -1,4 +1,5 @@
 import { editPet } from '../roster-draft.js'
+import { isTemporaryPet } from '../pet-guid.js'
 import { ErrorCode } from '../error-codes.js'
 import { petAbilityDecay } from '../pet-ability-decay.js'
 import { ensure } from './common.js'
@@ -14,6 +15,7 @@ export function registerPetEvolution(on) {
         requirePlayerOutOfBattle(c, 1004)
         const pet = editPet(c.state, String(r.u64))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
+        ensure(!isTemporaryPet(pet), 'Temporary pet cannot evolve', ErrorCode.PetRankUpFail)
         ensure(!isRidingPet(c.state, pet.guid), 'Cannot evolve the currently ridden pet', ErrorCode.PetRankUpFail)
         ensure(petAbilityDecay(c.tables, c.state, pet) === 0, 'Suppressed pet cannot evolve', ErrorCode.PetRankUpFail)
         const plan = planPetEvolution(c.tables, c.state, pet, c.randomInt),

@@ -12,7 +12,7 @@ import { ranchPayloads } from './ranch.js'
 import { worldCollectionPayloads } from './world-collection.js'
 import { ensureCollectionData, homeCollectionPresentation } from './home-collection.js'
 import { ensure } from './handlers/common.js'
-import { ensureHomeDormitories, dormPayload } from './home-dorm.js'
+import { dormPayload } from './home-dorm.js'
 import { defaultHomeBuildings } from './home-default-placement.js'
 import { homeBuildingPresentation } from './home-building-presentation.js'
 import { cropStagePresentation } from './home-automation.js'
@@ -65,7 +65,9 @@ export function ensureHomeCanteens(tables, state) {
     return changed
 }
 export function ensureHomeFarmHouses(tables, state) {
-    const home = ensureHome(tables, state)
+    return reconcileFarmHouses(tables, state, ensureHome(tables, state))
+}
+function reconcileFarmHouses(tables, state, home) {
     let changed = false,
         watering,
         targets
@@ -110,8 +112,9 @@ export function ensureHomeFarmHouses(tables, state) {
 export function homePayload(tables, state) {
     const h = ensureHome(tables, state)
     ensureCollectionData(state)
-    ensureHomeFarmHouses(tables, state)
-    ensureHomeDormitories(tables, state)
+    reconcileFarmHouses(tables, state, h)
+    // dormPayload initializes the placed instances before projection.
+    const dorm = dormPayload(tables, state)
     // The CBT3 client's getBeltItems starts zero-filling at #list, overwriting
     // the last entry unless the wire list already has the full slot count.
     const shortcutSlots = Math.max(
@@ -137,7 +140,7 @@ export function homePayload(tables, state) {
         home_name: h.name,
         builds: h.inventory,
         home_builds: homeBuilds,
-        dorm: dormPayload(tables, state),
+        dorm,
         shortcut_bars: h.shortcuts.map((bar) => ({
             ...bar,
             item_id: Array.from(

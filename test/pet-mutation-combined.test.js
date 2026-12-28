@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mainEntrustFixture } from './main-entrust-clear-fixture.js'
-import { mutationTemporaryDatabase } from './pet-mutation-fixture.js'
+import { mutationTemporaryDatabase, prepareMutationTestGenes } from './pet-mutation-fixture.js'
+import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { createMutationSourceRuntime } from '../src/pet-mutation-source.js'
 import { createPets } from '../src/pets.js'
@@ -27,10 +28,12 @@ function connect(name, file) {
 function bind(f) {
     let ids
     f.edit((s) => {
+        fundCurrentCombatActors(f.tables, s)
         const pets = createPets(f.tables, s, 500001, 2, 1001, () => 0)
         ids = pets.map((p) => p.guid)
         const manager = s.player.group_mgrs.find((m) => m.type === 1)
         const slots = manager.groups.find((g) => g.id === manager.cur_group).heros
+        if (slots.length === 1) slots.push({ hero_id: '0', pet_id: '0' })
         slots[1].hero_id = s.player.heros_info.heros.find((h) => h.guid !== slots[0].hero_id).guid
         for (let i = 0; i < pets.length; i++) {
             const hero = s.player.heros_info.heros.find((h) => h.guid === slots[i].hero_id)
@@ -39,7 +42,7 @@ function bind(f) {
             hero.pet_id = pets[i].guid
             slots[i].pet_id = pets[i].guid
             pets[i].hero_id = hero.guid
-            pets[i].mutation_times = 0
+            prepareMutationTestGenes(f.tables, pets[i], 8, 0)
             assert.equal(pets[i].gene_infos.length, 8)
         }
     })
@@ -52,7 +55,14 @@ const sequence = (f) =>
     f.store.db.prepare('SELECT value FROM sequences WHERE name=?').get('mutation-source-paid-claim:' + f.id())?.value ??
     0
 const stamina = (f) => BigInt(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 3).attr_val)
-const claim = (f) => f.call('StaminaBoxGet', { box_id: f.chest().id, times: 2 })
+const claim = (f) => {
+    // This fixture exercises paid repeat claims, never a free first chest.
+    if (!f.state().entrust.records[1].first_reward_claimed)
+        f.edit((s) => {
+            s.entrust.records[1].first_reward_claimed = true
+        })
+    return f.call('StaminaBoxGet', { box_id: f.chest().id, times: 2 })
+}
 const generate = (f, id) => f.call('UseMutationTimes', { pet_guid: id })
 const choose = (f, id, is_accept) => f.call('ChoseMutation', { pet_guid: id, is_accept })
 function wirePets(f, packets) {
@@ -241,7 +251,11 @@ test('controlled source callback interleaving audits the early genome without ov
         const audit = receipt.primary.qualification_snapshot.beneficiaries.find((p) => p.pet_guid === a).audit
         assert.deepEqual(audit.gene_infos.value, original)
         assert.equal(receipt.pets.find((p) => p.pet_guid === a).status, 'planned')
-        assert.deepEqual(wirePets(f, packets).find((p) => p.guid === a).gene_infos[pending.pos - 1], pending.candidate)
+        assert.equal(pending.candidate.gene_lv, 1)
+        assert.deepEqual(wirePets(f, packets).find((p) => p.guid === a).gene_infos[pending.pos - 1], {
+            ...pending.candidate,
+            gene_lv: 0,
+        })
     } finally {
         f.close()
     }

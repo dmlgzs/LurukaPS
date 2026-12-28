@@ -305,6 +305,24 @@ test('6523 rejects unowned/trial/active-NPC pet, wrong item/slot, expired stock 
         f.store.close()
     }
 })
+test('6523 rejects a trial profile in the owned array before spending a valid fruit', () => {
+    const f = setup()
+    try {
+        f.edit((s) => {
+            target(s).type = 2
+        })
+        const before = f.state(),
+            fruit = available(before)
+        assert(stock(before, fruit.id) > 0)
+        assert.throws(() => f.use(fruit.id), {
+            code: ErrorCode.InvalidArgument,
+            message: 'Temporary pet cannot be fed',
+        })
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.store.close()
+    }
+})
 test('6523 failed PetInfoSync codec restores fruit stock, genes, grade, favor and revisions', () => {
     const f = setup()
     try {

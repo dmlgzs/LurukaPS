@@ -157,11 +157,19 @@ export function homeBuildingPresentation(tables, state, payload) {
     valid(object(payload) && object(state.home), 'Home-building presentation context is malformed')
     const owned = inventory(tables, state.home.inventory)
     instances(tables, state.home.builds ?? [])
-    instances(tables, state.home.storedBuilds ?? [])
-    shortcuts(tables, state.home.shortcuts ?? [])
+    const stored = state.home.storedBuilds ?? []
+    instances(tables, stored)
+    const savedBars = state.home.shortcuts ?? [],
+        validatedBars = shortcuts(tables, savedBars)
     let result = payload
     if (payload.builds !== undefined) {
-        const rows = inventory(tables, payload.builds)
+        const rows = payload.builds === state.home.inventory ? owned : inventory(tables, payload.builds)
+        const byId = new Map()
+        for (const instance of stored) {
+            let list = byId.get(instance.build_id)
+            if (!list) byId.set(instance.build_id, (list = []))
+            list.push(instance)
+        }
         const builds = payload.builds.filter((row) => {
             if (rows.get(row.build_id).availability.available) return true
             const original = owned.get(row.build_id)?.row
@@ -173,21 +181,23 @@ export function homeBuildingPresentation(tables, state, payload) {
         })
         result = {
             ...result,
-            builds: builds.map((row) => ({ ...row, level_counts: homeBuildingBagLevels(tables, state.home, row) })),
+            builds: builds.map((row) => ({
+                ...row,
+                level_counts: homeBuildingBagLevels(tables, state.home, row, byId.get(row.build_id) ?? []),
+            })),
         }
     }
     if (payload.home_builds !== undefined) {
         result = {
             ...result,
-            home_builds: payload.home_builds.map((build) =>
-                tables.find('home_building', build.build_id)
-                    ? { ...build, build_level: homeBuildingLevel(tables, build) }
-                    : build,
-            ),
+            home_builds: payload.home_builds.map((build) => {
+                const config = tables.find('home_building', build.build_id)
+                return config ? { ...build, build_level: homeBuildingLevel(tables, build, config) } : build
+            }),
         }
     }
     if (payload.shortcut_bars !== undefined) {
-        const bars = shortcuts(tables, payload.shortcut_bars)
+        const bars = payload.shortcut_bars === savedBars ? validatedBars : shortcuts(tables, payload.shortcut_bars)
         if (bars.some((bar, index) => bar !== payload.shortcut_bars[index])) result = { ...result, shortcut_bars: bars }
     }
     return result

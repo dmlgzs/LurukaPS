@@ -7,8 +7,63 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { journeyLedger, journeyModel } from '../src/journey.js'
 import { addItems } from '../src/inventory.js'
-import { starterPetChoice, prepareStarterPetChoice, starterEchoReward } from '../src/starter-pet-choice.js'
+import {
+    starterPetChoice,
+    prepareStarterPetChoice,
+    starterEchoReward,
+    importStarterPetChoice,
+    starterPetSync,
+} from '../src/starter-pet-choice.js'
 import { committedPlayer } from './helpers/committed-player.js'
+import { Tables } from '../src/player.js'
+import { configuration } from '../src/config.js'
+import { copyPlayerState } from '../src/player-copy.js'
+
+test('captured 6517 selects only a uniquely marked original partner, without replaying the playable', () => {
+    const tables = new Tables(configuration().tables)
+    const make = () => ({
+        player: { basic_info: { id: 17 } },
+        pets: [1n, 2n].map((index) => ({
+            guid: String((2n << 56n) | (index << 32n) | 17n),
+            config_id: 500258,
+            customized_id: 5002581,
+            is_initial_partner: index === 2n,
+        })),
+    })
+    const sync = { first_choose_pet: 5002581 },
+        state = make()
+    importStarterPetChoice(tables, state, [sync, sync])
+    assert.equal(state.starterPetChoice.pet_guid, state.pets[1].guid)
+    assert.equal(state.playableChoiceReceipts, undefined)
+    const copied = copyPlayerState(null, state, 17, 42)
+    const saved = starterPetChoice(tables, copied)
+    assert.equal(saved.owner_id, 42)
+    assert.equal(saved.pet_guid, copied.pets[1].guid)
+    const item = { itemtype: 3, itemid: 441001, itemnum: 5 }
+    assert.deepEqual(starterEchoReward(tables, copied, item), { ...item, itemid: 2200053 })
+    const packet = starterPetSync(tables, copied, { pet_infos: { pets: copied.pets } })
+    assert.equal(packet.first_choose_pet, sync.first_choose_pet)
+    assert.deepEqual(
+        packet.pet_infos.pets.map((x) => x.is_initial_partner),
+        [false, true],
+    )
+    const evolved = make()
+    evolved.pets[1].config_id = 500260
+    importStarterPetChoice(tables, evolved, [sync])
+    assert.deepEqual(starterPetChoice(tables, evolved), state.starterPetChoice)
+    assert.equal(starterEchoReward(tables, evolved, item).itemid, 2200053)
+    assert.equal(evolved.petEvolutionHistory, undefined)
+    const other = make()
+    other.pets[1].config_id = 500246
+    importStarterPetChoice(tables, other, [sync])
+    assert.equal(other.starterPetChoice, undefined)
+    const ambiguous = make()
+    importStarterPetChoice(tables, ambiguous, [sync, { first_choose_pet: 5002441 }])
+    assert.equal(ambiguous.starterPetChoice, undefined)
+    ambiguous.pets[0].is_initial_partner = true
+    importStarterPetChoice(tables, ambiguous, [sync])
+    assert.equal(ambiguous.starterPetChoice, undefined)
+})
 
 test('current initial choice persists its customized identity, syncs6517 and grants actual starter echoes instead of iconless placeholders', () => {
     const name = 'starter-echo-current',
@@ -78,6 +133,11 @@ test('current initial choice persists its customized identity, syncs6517 and gra
             .find(([, custom]) => custom === reward.itemid)
         assert.equal(witness.echo_id, relation[0])
         assert(decodePet(selected).some((p) => p.first_choose_pet === reward.itemid))
+        assert(
+            decodePet(selected).some((p) =>
+                p.pet_infos?.pets?.some((x) => x.guid === reward.guid && x.is_initial_partner),
+            ),
+        )
         assert(selected.findIndex((p) => p.id === 6517) < selected.findIndex((p) => p.id === 9406))
         assert.equal(committedPlayer(f.store, f.session.id).persisted.starterPetChoice.custom_id, reward.itemid)
         f.call('PlayableStep', request)

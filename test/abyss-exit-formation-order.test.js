@@ -85,13 +85,25 @@ test('11463 restores the world pet without inheriting FO31 health or losing SP o
         }
     })
     const origin = f.state().world.map_id
-    f.call('AbyssChallenge', f.request())
-    const copy = f.state().abyssRun.pets[0]
+    const attrs = (packets) =>
+        decoded(f, packets, 'CSProtoHeroAttrInfoSync')
+            .flatMap((p) => p.value.heros.map((x) => x.hero_guid))
+            .sort()
+    const entry = f.call('AbyssChallenge', f.request())
+    const run = f.state().abyssRun,
+        copy = run.pets[0]
+    assert.deepEqual(attrs(entry), [...run.heroes, ...run.pets].map((x) => x.guid).sort())
     assert.equal(copy.source_guid, pet.guid)
     assert.notEqual(copy.guid, pet.guid)
     assert(!f.state().combat.friendlyPets?.[pet.guid])
     const out = f.call('AbyssChallengeQuit')
     departureOrder(f, out, origin, [copy.guid])
+    const manager = f.state().player.group_mgrs.find((x) => x.type === 1)
+    const members = manager.groups
+        .find((x) => x.id === manager.cur_group)
+        .heros.flatMap((x) => [x.hero_id, x.pet_id])
+        .filter((x) => x && x !== '0')
+    assert.deepEqual(attrs(out), members.sort())
     const restored = decoded(f, out, 'CSProtoObjBattleInfoSync')
         .flatMap((p) => p.value.infos)
         .find((v) => v.uuid === pet.guid)

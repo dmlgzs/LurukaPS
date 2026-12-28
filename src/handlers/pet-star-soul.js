@@ -1,4 +1,5 @@
 import { editPet } from '../roster-draft.js'
+import { isTemporaryPet } from '../pet-guid.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { planPetSoulUpgrade } from '../pet-star-soul.js'
@@ -9,7 +10,7 @@ export function registerPetStarSoul(on) {
     on('KiboStarLinkSoulUpdate', (c, r) => {
         const pet = editPet(c.state, String(r.u64))
         ensure(pet, 'Pet is not owned', ErrorCode.PetNotExist)
-        ensure(!pet.trial && !pet.trail, 'Temporary pet cannot be trained', ErrorCode.InvalidArgument)
+        ensure(!isTemporaryPet(pet), 'Temporary pet cannot be trained', ErrorCode.InvalidArgument)
         ensure(!petInActiveNpcDuel(c.state, pet.guid), 'Pet is in the active duel roster', ErrorCode.PetInBattle)
         const plan = planPetSoulUpgrade(c.tables, c.state, pet),
             bag = new Map()

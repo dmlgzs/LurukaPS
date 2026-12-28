@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { productionWorkGameFixture, giveProductionWorker } from './production-work-game-fixture.js'
 import { productionSeconds } from '../src/production-time.js'
+import { ErrorCode } from '../src/error-codes.js'
 import { createPets } from '../src/pets.js'
 import { savedRow } from './helpers/committed-player.js'
 import { bagItems } from './helpers/valid-player-data.js'
@@ -137,7 +138,11 @@ test('current furnace talent and technology quote matches actual paid production
         f.call('ProductFinish', { guid: buildGuid, is_all: true })
         assert.equal(stock(353016), output + 2)
         assert.equal(f.state().home.productionJobs[buildGuid].length, 0)
-        assert.throws(() => f.call('ProductFinish', { guid: buildGuid, is_all: true }), /Invalid production selection/)
+        assert.throws(() => f.call('ProductFinish', { guid: buildGuid, is_all: true }), {
+            code: ErrorCode.HomeBuildFinishNone,
+            message: 'No finished production available',
+        })
+        assert.equal(stock(353016), output + 2)
         f.restart()
         assert.equal(stock(353016), output + 2)
         assert.equal(stock(303001), 6)

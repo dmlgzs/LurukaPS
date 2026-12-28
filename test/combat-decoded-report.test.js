@@ -3,6 +3,46 @@ import assert from 'node:assert/strict'
 import { Protocol } from '../src/protocol.js'
 import { configuration } from '../src/config.js'
 import { expandBattleReport, u64 } from '../src/combat-state.js'
+import { acceptedHurtNotification, hurtDictionary } from '../src/combat-hurt-notifications.js'
+
+test('10706 preserves full hit identities and relative verification time in a packet-local dictionary', () => {
+    const p = new Protocol(configuration().base),
+        type = p.byId.get(10706).rsp
+    const hero = '360421154317214194',
+        enemy = '216172794998685701',
+        element = '6385297171678366595'
+    const source = {
+        uint64_dic: ['123', hero, '88', element, '307041', enemy, hero, '18446744073709551615'],
+        base_time: '1797680064410',
+        battle_info: [
+            {
+                hurt_info: {
+                    from_id: '6',
+                    tar_id: '2',
+                    skill_id: 5,
+                    element_uniqueId: '4',
+                    dmg_inc_id: 180,
+                    verify_info: { related_index: '8', op_time: '40', battle_index: '12' },
+                },
+            },
+            { hurt_info: { from_id: '0', tar_id: '7', skill_id: 0, dmg_inc_id: 181 } },
+        ],
+    }
+    const before = structuredClone(source),
+        expanded = expandBattleReport(source)
+    const rows = source.battle_info.map(({ hurt_info: h }, i) => ({
+        hurt_info: acceptedHurtNotification(h, expanded[i].hurt_info, 9455, () => undefined),
+    }))
+    const packet = { ...source, battle_info: rows, uint64_dic: hurtDictionary(source.uint64_dic, rows) }
+    assert.deepEqual(packet.uint64_dic, [enemy, hero, '307041', element, '18446744073709551615'])
+    assert.deepEqual(
+        expandBattleReport(p.decode(type, p.encode(type, packet))),
+        expanded.map(({ hurt_info }) => ({
+            hurt_info: { ...hurt_info, cur_hp: 9455, shield_chg: [], shield_cur: [] },
+        })),
+    )
+    assert.deepEqual(source, before)
+})
 
 test('battle uint64 normalization keeps full IDs and only narrows bounded packet indices', () => {
     const max = '18446744073709551615'

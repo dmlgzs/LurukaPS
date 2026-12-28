@@ -99,6 +99,9 @@ function saved(tables, state) {
     }
     return root.regions
 }
+export function astraxiomStageLimit(tables, region) {
+    return catalogue(tables).get(region)?.stages.length ?? 0
+}
 export function astraxiomSnapshot(tables, state) {
     const rows = saved(tables, state)
     return {

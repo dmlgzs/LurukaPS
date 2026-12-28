@@ -52,6 +52,41 @@ test('mall daily list-form parameters and ordinary-shop HHMMSS share the exact r
     )
 })
 
+test('mall lists reuse schedules within a request and recompute the next monthly boundary', () => {
+    const source = new Tables(configuration().tables)
+    const catalog = new MallCatalog(source)
+    const state = seedPlayer(source, 1, 'mall-list-scope')
+    const at = configTime('20270101-040000')
+    const id = source
+        .get('mall_goods')
+        .find((row) => row.refreshType === 3 && Number(row.refreshTypeParam) === 1).goodsId
+    const before = catalog.list(false, 0, 0, state, at - 1).find((row) => row.goods_id === id)
+    assert.equal(before.reset_time, String(at))
+    const expected = catalog.list(true, 0, 0, state, at)
+    const get = source.get.bind(source)
+    const reads = new Map()
+    source.get = (name) => {
+        reads.set(name, (reads.get(name) ?? 0) + 1)
+        return get(name)
+    }
+    const after = catalog.list(false, 0, 0, state, at).find((row) => row.goods_id === id)
+    assert.equal(after.reset_time, String(configTime('20270201-040000')))
+    assert.equal(reads.get('game'), 1)
+    reads.clear()
+    assert.deepEqual(catalog.list(true, 0, 0, state, at), expected)
+    for (const name of ['mall_shop', 'mall_goods', 'mall_pay_goods', 'mall_shop_recommend'])
+        assert.equal(reads.get(name), 1, name)
+    const goods = get('mall_pay_goods')
+    const slot = goods.findIndex((row) => row.refreshType === 6)
+    const old = goods[slot]
+    try {
+        goods[slot] = { ...old, refreshTypeParam: '999' }
+        assert.throws(() => catalog.window(old, at), { code: ErrorCode.MallConfigError })
+    } finally {
+        goods[slot] = old
+    }
+})
+
 test('all current diamond and pay mall rows construct read-only lists without unsupported refresh modes', () => {
     const catalog = new MallCatalog(tables)
     const state = seedPlayer(tables, 1, 'mall-refresh-read-only')

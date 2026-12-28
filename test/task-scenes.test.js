@@ -24,6 +24,16 @@ test('legacy scene recovery does not rewind a node from its configured after-tra
     assert.equal(state.pendingTaskScene, undefined)
     assert.equal(prepareTaskScenes(tables, state), false, 'later requests must not replay its before transfer')
 
+    // Standalone challenge rooms keep their own map. The deferred node must
+    // still transfer on return, so neither login nor a late request can consume it.
+    state.taskSceneReceipts = {}
+    state.abyssRun = { map_id: 6841, dungeon_id: 35120 }
+    state.world = { ...state.world, map_id: state.abyssRun.map_id }
+    assert.equal(prepareTaskScenes(tables, state, { login: true }), false)
+    assert.equal(prepareTaskScenes(tables, state), false)
+    assert.equal(state.world.map_id, 6841)
+    assert.deepEqual(state.taskSceneReceipts, {})
+    delete state.abyssRun
     // A genuinely wrong scene still needs the existing pre-action recovery.
     state.world = tables.position(tables.find('world_borthpos', 10045))
     state.taskSceneReceipts = {}

@@ -2,7 +2,35 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
-import { enemyDifficultyLevel, defaultMonsterLevel } from '../src/enemy-level-lookups.js'
+import { enemyDifficultyLevel, defaultMonsterLevel, worldEnemyBand } from '../src/enemy-level-lookups.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('world enemy bands keep inclusive endpoints and reject overlaps only for the affected type and level', () => {
+    const tables = new Tables(configuration().tables)
+    const rows = tables.get('world_difficulty_drop')
+    const original = rows.find((r) => r.monsterType === 3 && r.lowLevel === 6)
+    let reads = 0
+    const band = {
+        ...original,
+        get lowLevel() {
+            reads++
+            return original.lowLevel
+        },
+    }
+    const local = rows.map((r) => (r === original ? band : r))
+    tables.cache.set('world_difficulty_drop', local)
+    assert.equal(worldEnemyBand(tables, 3, 6).drop, 201011)
+    assert.equal(worldEnemyBand(tables, 3, 10).drop, 201011)
+    const n = reads
+    assert.equal(worldEnemyBand(tables, 3, 10), band)
+    assert.equal(reads, n)
+    assert.notEqual(worldEnemyBand(tables, 3, 11).drop, 201011)
+    local.push({ ...original, lowLevel: 10 })
+    assert.throws(() => worldEnemyBand(tables, 3, 10), { code: ErrorCode.GameConfig })
+    assert.equal(worldEnemyBand(tables, 1, 10).drop, 20301)
+    tables.cache.set('world_difficulty_drop', rows)
+    assert.equal(worldEnemyBand(tables, 3, 10), original)
+})
 
 test('difficulty snapshot index preserves strict keys, first matches, live values and replaced snapshots', () => {
     const tables = new Tables(configuration().tables),

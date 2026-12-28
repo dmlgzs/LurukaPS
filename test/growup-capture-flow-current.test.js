@@ -64,6 +64,10 @@ test('official60002 uses two dice, retains examination day until victory and the
             assert.equal(entry.growupFinance.data.cur_money, cash)
         })
         assert(last.some((packet) => packet.id === f.protocol.byName.get('CSProtoActivityGrowUpDayChangeSync').id))
+        assert.deepEqual(
+            last.map((p) => p.id).filter((id) => [10425, 10400].includes(id)),
+            [10425, 10400],
+        )
         f.call('SelectCultTrial', { activity_id: 60002, trial_id: 111 })
         f.call('EnterCultTrial', { activity_id: 60002, trial_id: 111 })
         f.store.transact(f.session.id, 0, (s) => {
@@ -80,7 +84,12 @@ test('official60002 uses two dice, retains examination day until victory and the
         const before = structuredClone(f.entry().growup.growup_train_attr),
             advanced = f.call('CultTrialSwitchStep', { activity_id: 60002, trial_id: 111 }),
             day = f.protocol.byName.get('CSProtoActivityGrowUpDayChangeSync')
+        assert.deepEqual(
+            advanced.map((p) => p.id).filter((id) => [10422, 10434, 10425, 10400, 9617].includes(id)),
+            [10422, 10434, 10425, 10400, 9617],
+        )
         assert.equal(f.entry().growup.cur_stage, 2)
+        assert.equal(f.entry().growup.rest_interact_chance, 2, 'Initial chance plus one, not two extra dice')
         assert.equal(f.entry().growup.cur_growup_stage, 4)
         assert.equal(f.entry().growup.action_count, 0)
         assert.equal(f.entry().growup.is_touch_head, 0)
