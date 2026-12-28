@@ -101,9 +101,46 @@ function model(tables) {
     models.set(tables, value)
     return value
 }
+// A login explicitly names the chosen template. Only accept it alongside
+// one matching owned partner. Never synthesize a task or playable receipt.
+export function importStarterPetChoice(tables, state, syncs) {
+    if (state.starterPetChoice !== undefined) return
+    const ids = new Set(syncs.map((row) => row.first_choose_pet).filter(positive))
+    if (ids.size !== 1) return
+    const expected = model(tables)?.byCustom.get(ids.values().next().value)
+    const marked = petView(state).filter((p) => p.is_initial_partner === true)
+    const [pet] = marked
+    if (
+        !expected ||
+        marked.length !== 1 ||
+        !guid(pet.guid) ||
+        pet.customized_id !== expected.custom_id ||
+        pet.config_id !== expected.pet_id
+    )
+        return
+    state.starterPetChoice = {
+        version: 1,
+        owner_id: state.player.basic_info.id,
+        proof: 'captured-6517',
+        pet_guid: pet.guid,
+        ...expected,
+    }
+}
 function validChoice(tables, state, saved) {
-    const m = model(tables),
-        expected = m?.steps.get(saved?.step)
+    const m = model(tables)
+    if (saved?.proof === 'captured-6517') {
+        const choice = m?.byCustom.get(saved.custom_id)
+        return (
+            !!choice &&
+            saved.version === 1 &&
+            positive(saved.owner_id) &&
+            saved.owner_id === state.player?.basic_info?.id &&
+            guid(saved.pet_guid) &&
+            saved.pet_id === choice.pet_id &&
+            saved.echo_id === choice.echo_id
+        )
+    }
+    const expected = m?.steps.get(saved?.step)
     return (
         !!expected &&
         saved?.version === 1 &&
@@ -196,7 +233,15 @@ export function starterEchoReward(tables, state, reward) {
 }
 export function starterPetSync(tables, state, payload) {
     const saved = starterPetChoice(tables, state)
-    return saved ? { ...payload, first_choose_pet: saved.custom_id } : payload
+    if (!saved) return payload
+    const result = { ...payload, first_choose_pet: saved.custom_id }
+    const bag = payload?.pet_infos
+    const index = bag?.pets?.findIndex((pet) => pet.guid === saved.pet_guid) ?? -1
+    if (index >= 0 && !bag.pets[index].is_initial_partner) {
+        const pet = { ...bag.pets[index], is_initial_partner: true }
+        result.pet_infos = { ...bag, pets: bag.pets.with(index, pet) }
+    }
+    return result
 }
 export function reconcileStarterEchoItems(tables, state) {
     if (policy.version !== 1 || policy.legacyOwnedItemRepair !== true) return false

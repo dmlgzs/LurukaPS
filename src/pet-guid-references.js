@@ -82,6 +82,12 @@ export function petReferenceAllocationFloor(state, protocol) {
     for (const row of values(state.hatchReceipts)) take(row.petGuid)
     for (const row of values(state.charKiboClaims)) take(row.guid)
     for (const row of values(state.playableChoiceReceipts)) take(row.pet_guid)
+    if (
+        state.starterPetChoice?.version === 1 &&
+        /^[1-9]\d{0,19}$/.test(state.starterPetChoice.pet_guid) &&
+        BigInt(state.starterPetChoice.pet_guid) <= 0xffffffffffffffffn
+    )
+        take(state.starterPetChoice.pet_guid)
     for (const name of ['playableRuns', 'playableFinishes'])
         for (const row of values(state[name])) take(row.selected_pet_guid)
     for (const row of values(state.petPuzzleProgress?.facts)) take(row.petGuid)
@@ -194,6 +200,7 @@ export function migratePetReferences(state, mapping, protocol) {
     for (const receipt of values(state.hatchReceipts)) field(receipt, 'petGuid')
     for (const receipt of values(state.charKiboClaims)) field(receipt, 'guid')
     for (const receipt of values(state.playableChoiceReceipts)) field(receipt, 'pet_guid')
+    if (state.starterPetChoice?.version === 1) field(state.starterPetChoice, 'pet_guid')
     for (const key of ['playableRuns', 'playableFinishes'])
         for (const run of values(state[key])) field(run, 'selected_pet_guid')
     field(state, 'mountRideId')

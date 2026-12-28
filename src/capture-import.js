@@ -10,6 +10,7 @@ import { achievementCatalogue, achievementSnapshot, completedAchievementCounts }
 import { restoreCapturedProgress } from './achievement-capture-progress.js'
 import { restoreCapturedRegionalPuzzles } from './regional-puzzle-exploration.js'
 import { restoreCapturedWorldPoints } from './world-point-exploration.js'
+import { importStarterPetChoice } from './starter-pet-choice.js'
 import { importGrowupBook } from './growup-permanent.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
@@ -124,7 +125,8 @@ export function captureState({ tables, game, capture, openId, now }) {
     for (const hero of heroes) restoreBaseSkillLevels(tables, hero)
     const heroIds = new Set(heroes.map((hero) => hero.guid))
     const pets = new Map()
-    for (const pet of messages('CSProtoPetInfoSync').flatMap((data) => data.pet_infos?.pets ?? []))
+    const petSyncs = messages('CSProtoPetInfoSync')
+    for (const pet of petSyncs.flatMap((data) => data.pet_infos?.pets ?? []))
         if (ownedWirePet(pet, uid)) pets.set(pet.guid, pet)
     state.pets = known('奇波', 'pet', [...pets.values()], 'config_id').map((pet) => {
         const saved = { ...pet, ...idlePet }
@@ -139,7 +141,8 @@ export function captureState({ tables, game, capture, openId, now }) {
         if (pet && pet.hero_id === '0') pet.hero_id = hero.guid
         else hero.pet_id = '0'
     }
-    state.recordPets = first('CSProtoPetInfoSync').record_pets ?? []
+    state.recordPets = petSyncs[0].record_pets ?? []
+    importStarterPetChoice(tables, state, petSyncs)
     const named = byKey(rows('CSProtoPetBoxInfoSync', 'box_infos'), 'id')
     state.petBoxes = [...new Set(state.pets.map((pet) => Math.floor((pet.box_id ?? 0) / 100)).filter(Boolean))]
         .sort((a, b) => a - b)
