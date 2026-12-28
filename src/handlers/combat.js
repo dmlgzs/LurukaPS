@@ -619,12 +619,12 @@ export function registerCombat(on) {
             const saved = c.state.player.heros_info.battle_infos.find((h) => h.hero_id === id)
             if (saved) {
                 const previousHp = saved.hp
-                if (!maximums.has(id)) maximums.set(id, limits(c, id))
-                const max = maximums.get(id)
-                // Shared zero-HP heroes need an actual rescue/revival channel;
-                // a late ordinary heal must not bypass the downed contract.
-                if (values.delta !== undefined && !(c.sharedBattle && previousHp === 0))
-                    saved.hp = Math.max(0, Math.min(max.hp, saved.hp + values.delta))
+                // Ordinary hits cannot revive a fallen hero, even later in the
+                // same batch. Keep the receipt and 10706 for the pending hit.
+                if (values.delta !== undefined && previousHp > 0) {
+                    if (!maximums.has(id)) maximums.set(id, limits(c, id))
+                    saved.hp = Math.max(0, Math.min(maximums.get(id).hp, previousHp + values.delta))
+                }
                 if (applyHp && previousHp !== saved.hp)
                     stats?.friendly(id, source, saved.hp - previousHp, sourceDefinition)
                 if (applyHp) observeNoDamageHeroLoss(id, previousHp, saved.hp)
