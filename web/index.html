@@ -322,6 +322,26 @@
                                         /></label>
                                         <button class="secondary">刷新</button>
                                     </form>
+                                    <form id="bulk-form" class="bulk-bar" hidden>
+                                        <div class="bulk-head">
+                                            <strong>一键养满</strong>
+                                            <span id="bulk-count" class="muted"></span>
+                                            <button id="bulk-clear" type="button" class="text-button">清除选择</button>
+                                        </div>
+                                        <p id="bulk-note" class="muted"></p>
+                                        <div class="bulk-options">
+                                            <label class="check-row"
+                                                ><input name="favor" type="checkbox" /><span>好感也拉满</span></label
+                                            >
+                                            <label class="check-row"
+                                                ><input name="grade" type="checkbox" /><span>定弦也拉满</span></label
+                                            >
+                                        </div>
+                                        <div class="bulk-actions">
+                                            <button id="bulk-save" class="primary">养满所选</button>
+                                            <button id="bulk-all" type="button" class="secondary">养满全部</button>
+                                        </div>
+                                    </form>
                                     <div id="asset-list" class="pane-scroll"></div>
                                     <div id="asset-pages" class="pagination"></div>
                                 </article>

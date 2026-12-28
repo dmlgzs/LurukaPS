@@ -26,6 +26,8 @@ const state = {
     petAppearanceLoading: false,
     assetKind: 'items',
     assetSelection: null,
+    assetVersion: '',
+    bulkKeys: new Set(),
     saveView: 'profile',
     taskSelection: null,
 }
@@ -618,6 +620,7 @@ function renderPlayer() {
         $('#backup-file').value = ''
         $('#account-error').textContent = ''
         $('#asset-search').reset()
+        clearBulk()
         resetAssetEditor()
         resetTaskEditor()
         $('#asset-error').textContent = ''
@@ -660,6 +663,7 @@ function renderPlayer() {
         ? '玩家在线，支持资料和资产属性修改；任务编辑限普通世界已接任务，删除与恢复需离线。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
     renderChanges()
+    renderBulk()
     if (!player) return
     $('#detail-name').textContent = player.name || '未命名玩家'
     $('#detail-meta').textContent = `UID ${player.id} · ${player.online ? '在线' : '离线'}`
@@ -781,7 +785,7 @@ async function accountPreview(id, kind, input) {
 }
 function showAccountPreview(id, kind, name, result, input) {
     const overwrites = ['restore', 'copy'].includes(kind),
-        source = { task: '影响', copy: '覆盖警告' }[kind] ?? '来源提示',
+        source = { task: '影响', copy: '覆盖警告', asset: '未包含' }[kind] ?? '来源提示',
         warnings = result.warnings.map((text) => [source, text, 'warning'])
     state.draft = {
         account: true,
@@ -825,6 +829,40 @@ function showAccountPreview(id, kind, name, result, input) {
     $('#execute-button').textContent = '确认执行'
     $('#execute-button').disabled = !!state.rollbackBackup
     showPreviewDialog()
+}
+// Heroes and pets ticked in the list, kept while turning pages.
+const bulkKinds = ['heroes', 'pets']
+function clearBulk() {
+    state.bulkKeys.clear()
+    for (const box of document.querySelectorAll('.asset-check input')) box.checked = false
+    renderBulk()
+}
+function renderBulk() {
+    const form = $('#bulk-form'),
+        heroes = state.assetKind === 'heroes',
+        count = state.bulkKeys.size
+    form.hidden = !bulkKinds.includes(state.assetKind)
+    form.elements.grade.closest('label').hidden = !heroes
+    $('#bulk-count').textContent = count ? `已选 ${count} 个` : '在下方勾选，可跨页'
+    $('#bulk-clear').hidden = !count
+    $('#bulk-note').textContent = heroes
+        ? '等级、突破、技能和星赐拉到玩家等级允许的上限，不消耗材料。'
+        : '等级、资质和技能拉到玩家等级允许的上限，不消耗材料。'
+    $('#bulk-save').disabled = !count || state.accountBusy
+    $('#bulk-all').disabled = state.accountBusy
+}
+async function previewBulk(keys) {
+    if (!(await confirmDiscard('保存本次操作'))) return
+    const { favor, grade } = $('#bulk-form').elements
+    const options = { favor: favor.checked, ...(state.assetKind === 'heroes' ? { grade: grade.checked } : {}) }
+    await accountTask(
+        (id) =>
+            accountPreview(id, 'asset', {
+                version: state.assetVersion,
+                operation: { kind: state.assetKind, action: 'full', keys, options },
+            }),
+        '#asset-error',
+    )
 }
 let assetListSerial = 0,
     assetDetailSerial = 0
@@ -886,6 +924,7 @@ async function selectSaveView(view, kind = state.assetKind) {
     ++assetListSerial
     state.saveView = view
     state.assetKind = kind
+    clearBulk()
     state.assetPage = 1
     $('#asset-list').replaceChildren()
     $('#asset-pages').replaceChildren()
@@ -918,6 +957,7 @@ async function loadAssets(page = 1) {
     )
         return
     state.player.online = result.online
+    state.assetVersion = result.version
     $('#asset-list').replaceChildren(
         ...result.items.map((item) => {
             const row = button('', () => chooseAsset(id, kind, item.key).catch(assetError), 'list-row asset-row')
@@ -928,12 +968,28 @@ async function loadAssets(page = 1) {
                 el('small', '', kind === 'limits' ? item.detail : `${item.detail} · ID ${item.configId}`),
                 ...(['activities', 'limits'].includes(kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
             )
-            return row
+            return bulkKinds.includes(kind) ? checkedRow(row, item) : row
         }),
     )
     if (!result.items.length) empty($('#asset-list'), '没有匹配的已有实例。新增资源请使用资源发放。')
     paginate($('#asset-pages'), result, 20, (page) => loadAssets(page).catch(assetError))
     renderPlayer()
+}
+function checkedRow(row, { key, name }) {
+    const line = el('div', 'asset-line'),
+        label = el('label', 'asset-check'),
+        box = el('input')
+    box.type = 'checkbox'
+    box.checked = state.bulkKeys.has(key)
+    box.setAttribute('aria-label', `选择${name}`)
+    box.addEventListener('change', () => {
+        if (box.checked) state.bulkKeys.add(key)
+        else state.bulkKeys.delete(key)
+        renderBulk()
+    })
+    label.append(box)
+    line.append(label, row)
+    return line
 }
 async function chooseAsset(id, kind, key) {
     if (state.assetSelection?.item.key === key && unsavedChanges(['asset']).length) return
@@ -2703,6 +2759,7 @@ async function execute(event) {
             state.accountProfile = null
             $('#account-editor').hidden = true
             $('#account-editor').reset()
+            clearBulk()
             resetAssetEditor()
             resetTaskEditor()
         }
@@ -3187,6 +3244,12 @@ $('#asset-editor').addEventListener('submit', (event) => {
 $('#asset-delete').addEventListener('click', () => {
     void previewAsset('delete')
 })
+$('#bulk-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    void previewBulk([...state.bulkKeys])
+})
+$('#bulk-all').addEventListener('click', () => void previewBulk('all'))
+$('#bulk-clear').addEventListener('click', clearBulk)
 $('#task-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadTasks().catch(showError)

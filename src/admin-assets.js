@@ -1,6 +1,6 @@
 import { AdminError } from './admin-gm.js'
 import { maximumLevel } from './handlers/progression.js'
-import { textValue } from './handlers/common.js'
+import { GameError, textValue } from './handlers/common.js'
 import { upgradeInventory } from './inventory.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { heroSkillUpgrade } from './hero-skill-upgrades.js'
@@ -9,12 +9,13 @@ import { heroGradeRows } from './hero-grade.js'
 import { syncBattle } from './battle.js'
 import { petGrade } from './pets.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
-import { petEditFields, applyPetEdits } from './admin-pets.js'
+import { petEditFields, applyPetEdits, skillLevelRows } from './admin-pets.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
 import { soulLevelLimit } from './soul-level.js'
 import { applyOrnamentEdits, ornamentEditFields, ornamentSummary } from './admin-ornaments.js'
 import { markAchievementSource } from './dirty-rows.js'
+import { liveAssetFieldReason } from './admin-live-edits.js'
 import { AdminActivities } from './admin-activities.js'
 import { AdminLimits } from './admin-limits.js'
 
@@ -33,6 +34,7 @@ const titles = {
     activities: '活动',
     limits: '次数',
 }
+const SHOWN = 30 // Entries a bulk preview names one by one.
 const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
 
 // Identity reservations and completed acquisition facts survive deletion, just
@@ -258,23 +260,9 @@ export class AdminAssets {
         const { row } = this.find(state, kind, key)
         return this[kind]?.values(state, row, this.gm.game.clock()) ?? row
     }
-    detail(state, kind, key) {
-        const { row, index } = this.find(state, kind, key)
-        if (kind === 'activities') return this.activities.detail(state, row)
-        if (kind === 'limits') return this.limits.detail(state, row)
-        const brief = this.brief(state, kind, row, index)
-        if (kind === 'souls') return this.soulDetail(state, row, brief)
-        if (kind === 'ornaments') {
-            const { values, fields, editable } = ornamentEditFields(this.tables, row)
-            return {
-                ...brief,
-                values,
-                fields,
-                canEdit: editable && !row.trial && !row.trail,
-                deleteReason: this.deleteReason(state, kind, row),
-                note: editable ? '不消耗也不返还材料，不计入强化次数。' : '当前版本没有这件装备的配置，不能修改。',
-            }
-        }
+    // Editable fields of an item, pet or hero. Unlike the full detail, this never
+    // searches the save for references, so it also serves whole rosters.
+    editable(state, kind, row) {
         const values = {},
             fields = []
         const add = (field, value) => {
@@ -329,10 +317,7 @@ export class AdminAssets {
                     .map(Number)
                 for (const [slot, id] of skills.entries())
                     if (id > 0) {
-                        const levels = this.tables
-                            .get('skill_level')
-                            .filter((r) => r.skillId === id)
-                            .map((r) => r.level)
+                        const levels = skillLevelRows(this.tables, id).map((r) => r.level)
                         add(
                             numberField('skill' + slot, `技能${slot + 1}基础等级`, 1, Math.max(1, ...levels)),
                             row.system_skill_levels?.[slot] ?? 1,
@@ -341,6 +326,26 @@ export class AdminAssets {
             }
         }
         if (kind === 'pets') petEditFields(this.tables, row, add)
+        return { values, fields }
+    }
+    detail(state, kind, key) {
+        const { row, index } = this.find(state, kind, key)
+        if (kind === 'activities') return this.activities.detail(state, row)
+        if (kind === 'limits') return this.limits.detail(state, row)
+        const brief = this.brief(state, kind, row, index)
+        if (kind === 'souls') return this.soulDetail(state, row, brief)
+        if (kind === 'ornaments') {
+            const { values, fields, editable } = ornamentEditFields(this.tables, row)
+            return {
+                ...brief,
+                values,
+                fields,
+                canEdit: editable && !row.trial && !row.trail,
+                deleteReason: this.deleteReason(state, kind, row),
+                note: editable ? '不消耗也不返还材料，不计入强化次数。' : '当前版本没有这件装备的配置，不能修改。',
+            }
+        }
+        const { values, fields } = this.editable(state, kind, row)
         const skillLevels = kind === 'heroes' ? heroSystemSkillLevels(this.tables, row) : null
         const canEdit = !((kind === 'heroes' && (row.trail || row.type === 2)) || (kind === 'pets' && row.type === 2))
         return {
@@ -533,7 +538,193 @@ export class AdminAssets {
             label: reset ? '恢复次数' : '修改次数',
         }
     }
+    syncActors(state, kind, context, ranked) {
+        if (kind === 'pets') state.petRevision = (state.petRevision ?? 0) + 1
+        if (!context || kind === 'heroes')
+            syncBattle(
+                context ?? {
+                    id: state.player.basic_info.id,
+                    state,
+                    tables: this.tables,
+                    now: this.gm.game.clock(),
+                    push() {},
+                    pushBefore() {},
+                },
+            )
+        if (context && kind === 'heroes') {
+            if (ranked) markAchievementSource(state, 'hero-rank')
+            context.pushBefore('CSProtoSyncPlayerData', { heros_info: state.player.heros_info })
+        }
+    }
+    // What a full upgrade still raises on one hero or pet: level, breakthrough,
+    // star gifts, skills and aptitudes. Looks, genes and talents are choices and
+    // stay; favor and tuning are raised only when asked for.
+    fullChanges(state, kind, row, { favor, grade }, { fields, values } = this.editable(state, kind, row)) {
+        const changes = {}
+        const raise = (field, target) => {
+            if (target > values[field]) changes[field] = target
+        }
+        const limits = new Map(fields.map((field) => [field.key, field.max]))
+        raise('level', limits.get('level'))
+        if (favor) raise('favor', limits.get('favor'))
+        if (kind === 'pets') {
+            for (const [name, max] of limits) if (/^(potential|petSkill)\d+$/.test(name)) raise(name, max)
+            return changes
+        }
+        if (grade && limits.has('grade')) raise('grade', limits.get('grade'))
+        const probe = structuredClone(row)
+        probe.hero_lv = limits.get('level')
+        if (limits.has('rank')) {
+            const ranks = this.heroRanks(row).filter((rank) => rank.rankLevelLimit <= probe.hero_lv)
+            raise('rank', Math.max(0, ...ranks.map((rank) => rank.rank)))
+            probe.hero_rank = changes.rank ?? row.hero_rank
+            if (
+                currentRunes(this.tables, probe).some(
+                    (rune, slot) => probe.rune_ids?.[slot] !== rune.id || changes.rank,
+                )
+            )
+                changes.runes = true
+        }
+        for (const [name, max] of limits) {
+            if (!name.startsWith('skill')) continue
+            const slot = Number(name.slice(5))
+            let level = values[name]
+            try {
+                for (; level < max; level++) {
+                    probe.system_skill_levels = Object.assign([], row.system_skill_levels, { [slot]: level })
+                    heroSkillUpgrade(this.tables, probe, slot)
+                }
+            } catch (error) {
+                // The next level needs more than this player level allows.
+                if (!(error instanceof GameError)) throw error
+            }
+            raise(name, level)
+        }
+        return changes
+    }
+    // Resolves what one bulk upgrade covers. Those that cannot be edited now or
+    // are complete already are left out and reported.
+    planFull(state, operation, online) {
+        const { kind, keys, options } = operation
+        check(['heroes', 'pets'].includes(kind), '只有角色和奇波可以一键养满')
+        check(
+            Object.keys(operation).every((key) => ['kind', 'action', 'keys', 'options'].includes(key)) &&
+                object(options) &&
+                Object.entries(options).every(
+                    ([key, on]) => ['favor', 'grade'].includes(key) && typeof on === 'boolean',
+                ) &&
+                (keys === 'all' ||
+                    (Array.isArray(keys) &&
+                        keys.length > 0 &&
+                        keys.length <= 1000 &&
+                        new Set(keys).size === keys.length)),
+            '一键养满的选择无效',
+        )
+        const chosen =
+            keys === 'all'
+                ? this.rows(state, kind).map((row, index) => this.key(row, index, state, kind))
+                : structuredClone(keys)
+        const skipped = [],
+            ready = []
+        for (const key of chosen) {
+            const { row, index } = this.find(state, kind, key)
+            const reason =
+                row.trail || row.type === 2
+                    ? '临时实例不能修改'
+                    : (online && liveAssetFieldReason(this.gm, state, kind, row, 'level')) ||
+                      (Object.keys(this.fullChanges(state, kind, row, options)).length ? '' : '已经养满')
+            if (reason) skipped.push([this.brief(state, kind, row, index).name, reason])
+            else ready.push(key)
+        }
+        check(
+            ready.length,
+            skipped.every(([, reason]) => reason === '已经养满') ? '所选都已经养满' : skipped[0]?.[1],
+            409,
+        )
+        return { operation: { kind, action: 'full', keys: ready, options: { ...options } }, skipped }
+    }
+    full(state, { kind, keys, options }, context) {
+        const summary = []
+        let ranked = false
+        for (const key of keys) {
+            const { row, index } = this.find(state, kind, key),
+                before = this.editable(state, kind, row),
+                { runes, ...changes } = this.fullChanges(state, kind, row, options, before)
+            const reason = context && liveAssetFieldReason(this.gm, state, kind, row, 'level')
+            check(!reason, reason, 409)
+            check(runes || Object.keys(changes).length, '所选内容已变化，请重新预览', 409)
+            this.updateActor(state, kind, row, changes, before.fields)
+            if (runes) row.rune_ids = currentRunes(this.tables, row).map((rune) => rune.id)
+            ranked ||= Object.hasOwn(changes, 'rank')
+            const { name } = this.brief(state, kind, row, index),
+                changed = this.changed(before, this.editable(state, kind, row)).filter(
+                    ([label]) => !/经验$/.test(label),
+                )
+            summary.push([
+                name,
+                [...changed.map(([label, text]) => `${label} ${text}`), ...(runes ? ['星赐全部赋予'] : [])].join('，'),
+            ])
+        }
+        this.syncActors(state, kind, context, ranked)
+        return {
+            summary: [
+                ['数量', `${titles[kind]} ${keys.length} 个`],
+                ...summary.slice(0, SHOWN),
+                ...(summary.length > SHOWN ? [['其余', `${summary.length - SHOWN} 个从略`]] : []),
+            ],
+            label: `一键养满${titles[kind]}`,
+        }
+    }
+    updateActor(state, kind, row, changes, fields, rng) {
+        if (kind === 'heroes') this.heroStage(row, changes)
+        this.level(state, kind, row, changes)
+        this.favor(kind, row, changes)
+        if (kind === 'pets') {
+            if (Object.hasOwn(changes, 'name')) {
+                check(typeof changes.name === 'string', '名称无效')
+                row.pet_name = textValue(Buffer.from(changes.name).toString('base64'), 20)
+            }
+            if (Object.hasOwn(changes, 'locked')) {
+                check(typeof changes.locked === 'boolean', '锁定状态无效')
+                row.is_lock = changes.locked
+            }
+            if (Object.hasOwn(changes, 'special')) check(integer(changes.special, 0, 5), '特殊类型无效')
+            const genesChanged = applyPetEdits(this.tables, state, row, changes, fields, rng)
+            if (
+                Object.hasOwn(changes, 'level') ||
+                genesChanged ||
+                Object.keys(changes).some((key) => /^potential\d+$/.test(key))
+            )
+                row.grade = petGrade(this.tables, row)
+        } else {
+            const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+                .split('|')
+                .filter(Boolean).length
+            if (Object.keys(changes).some((key) => key.startsWith('skill')))
+                row.system_skill_levels = Array.from(
+                    { length: Math.max(count, row.system_skill_levels?.length ?? 0) },
+                    (_, i) => row.system_skill_levels?.[i] ?? 1,
+                )
+            for (const field of fields.filter((f) => f.key.startsWith('skill')))
+                if ([field.key, 'level', 'rank'].some((key) => Object.hasOwn(changes, key))) {
+                    const target = changes[field.key] ?? row.system_skill_levels?.[Number(field.key.slice(5))] ?? 1,
+                        slot = Number(field.key.slice(5))
+                    check(integer(target, 1, field.max), '技能等级无效')
+                    const probe = structuredClone(row)
+                    probe.system_skill_levels = Array.from(
+                        { length: Math.max(count, row.system_skill_levels?.length ?? 0) },
+                        (_, i) => row.system_skill_levels?.[i] ?? 1,
+                    )
+                    for (let level = 1; level < target; level++) {
+                        probe.system_skill_levels[slot] = level
+                        heroSkillUpgrade(this.tables, probe, slot)
+                    }
+                    if (Object.hasOwn(changes, field.key)) row.system_skill_levels[slot] = target
+                }
+        }
+    }
     apply(state, operation, context = null, rng) {
+        if (operation?.action === 'full') return this.full(state, operation, context)
         check(object(operation) && ['update', 'delete'].includes(operation.action), '资产操作无效')
         check(
             Object.keys(operation).every((key) => ['kind', 'key', 'action', 'changes'].includes(key)),
@@ -578,55 +769,7 @@ export class AdminAssets {
                 row.itemnum = changes.quantity
             } else if (kind === 'souls') this.soul(state, row, changes)
             else if (kind === 'ornaments') applyOrnamentEdits(this.tables, row, changes, check)
-            else {
-                if (kind === 'heroes') this.heroStage(row, changes)
-                this.level(state, kind, row, changes)
-                this.favor(kind, row, changes)
-                if (kind === 'pets') {
-                    if (Object.hasOwn(changes, 'name')) {
-                        check(typeof changes.name === 'string', '名称无效')
-                        row.pet_name = textValue(Buffer.from(changes.name).toString('base64'), 20)
-                    }
-                    if (Object.hasOwn(changes, 'locked')) {
-                        check(typeof changes.locked === 'boolean', '锁定状态无效')
-                        row.is_lock = changes.locked
-                    }
-                    if (Object.hasOwn(changes, 'special')) check(integer(changes.special, 0, 5), '特殊类型无效')
-                    const genesChanged = applyPetEdits(this.tables, state, row, changes, before.fields, rng)
-                    if (
-                        Object.hasOwn(changes, 'level') ||
-                        genesChanged ||
-                        Object.keys(changes).some((key) => /^potential\d+$/.test(key))
-                    )
-                        row.grade = petGrade(this.tables, row)
-                } else {
-                    const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
-                        .split('|')
-                        .filter(Boolean).length
-                    if (Object.keys(changes).some((key) => key.startsWith('skill')))
-                        row.system_skill_levels = Array.from(
-                            { length: Math.max(count, row.system_skill_levels?.length ?? 0) },
-                            (_, i) => row.system_skill_levels?.[i] ?? 1,
-                        )
-                    for (const field of before.fields.filter((f) => f.key.startsWith('skill')))
-                        if ([field.key, 'level', 'rank'].some((key) => Object.hasOwn(changes, key))) {
-                            const target =
-                                    changes[field.key] ?? row.system_skill_levels?.[Number(field.key.slice(5))] ?? 1,
-                                slot = Number(field.key.slice(5))
-                            check(integer(target, 1, field.max), '技能等级无效')
-                            const probe = structuredClone(row)
-                            probe.system_skill_levels = Array.from(
-                                { length: Math.max(count, row.system_skill_levels?.length ?? 0) },
-                                (_, i) => row.system_skill_levels?.[i] ?? 1,
-                            )
-                            for (let level = 1; level < target; level++) {
-                                probe.system_skill_levels[slot] = level
-                                heroSkillUpgrade(this.tables, probe, slot)
-                            }
-                            if (Object.hasOwn(changes, field.key)) row.system_skill_levels[slot] = target
-                        }
-                }
-            }
+            else this.updateActor(state, kind, row, changes, before.fields, rng)
             const after = this.detail(state, kind, this.key(row, rows.indexOf(row), state, kind))
             summary = [['资产', `${titles[kind]} · ${before.name}`], ['实例', key], ...this.changed(before, after)]
             if (kind === 'pets' && (Object.hasOwn(changes, 'special') || Object.hasOwn(changes, 'colorful')))
@@ -634,22 +777,7 @@ export class AdminAssets {
         }
         if (kind === 'items') pruneAutoCropShortcuts(state)
         else {
-            if (kind === 'pets') state.petRevision = (state.petRevision ?? 0) + 1
-            if (!context || kind === 'heroes')
-                syncBattle(
-                    context ?? {
-                        id: state.player.basic_info.id,
-                        state,
-                        tables: this.tables,
-                        now: this.gm.game.clock(),
-                        push() {},
-                        pushBefore() {},
-                    },
-                )
-            if (context && kind === 'heroes') {
-                if (Object.hasOwn(changes, 'rank')) markAchievementSource(state, 'hero-rank')
-                context.pushBefore('CSProtoSyncPlayerData', { heros_info: state.player.heros_info })
-            }
+            this.syncActors(state, kind, context, Object.hasOwn(changes ?? {}, 'rank'))
             if (kind === 'ornaments') {
                 state.ornamentRevision = (state.ornamentRevision ?? 0) + 1
                 if (context) {

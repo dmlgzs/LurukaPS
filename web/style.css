@@ -663,6 +663,64 @@ main:focus {
 .list-row + .list-row {
     margin-top: 2px;
 }
+.asset-line {
+    display: flex;
+    align-items: center;
+}
+.asset-line + .asset-line {
+    margin-top: 2px;
+}
+/* The whole left edge toggles the box, not only the small square. */
+.asset-check {
+    display: grid;
+    flex: 0 0 38px;
+    align-self: stretch;
+    place-items: center;
+    cursor: pointer;
+}
+.asset-check input {
+    width: 18px;
+    height: 18px;
+    min-height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+}
+.bulk-bar {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.bulk-bar p {
+    margin: 0;
+    font-size: 13px;
+}
+.bulk-options .check-row {
+    min-height: 32px;
+}
+.bulk-head,
+.bulk-options,
+.bulk-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 1rem;
+}
+.bulk-head .text-button {
+    margin-left: auto;
+}
+.bulk-actions {
+    gap: 0.6rem;
+}
+.bulk-actions button {
+    flex: 1;
+}
+/* Leaves room for the bulk upgrade below the list. */
+#asset-tools:has(#bulk-form:not([hidden])) .pane-scroll {
+    max-height: max(280px, calc(100dvh - var(--topbar) - 460px));
+}
 .pagination {
     display: flex;
     align-items: center;

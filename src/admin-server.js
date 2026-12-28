@@ -214,7 +214,9 @@ export async function startAdminServer(config, dependencies, logger = console) {
                             ? ACCOUNT_BACKUP_LIMIT + 4096
                             : action === 'task-preview'
                               ? 128 * 1024
-                              : 8192,
+                              : action === 'asset-preview'
+                                ? 64 * 1024
+                                : 8192,
                     )
                     json(
                         200,

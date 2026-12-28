@@ -20,6 +20,13 @@ import { NOT_IMPORTED, captureState } from './capture-import.js'
 const ONLINE_RESET_REASON = '该活动的进度要在玩家离线后才能重置'
 export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
 const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+// One line for each reason some of a bulk choice was left out.
+function skippedText(skipped) {
+    return [...new Set(skipped.map(([, reason]) => reason))].map((reason) => {
+        const names = skipped.filter((row) => row[1] === reason).map(([name]) => name)
+        return `${reason}（${names.length} 个）：${names.slice(0, 10).join('、')}${names.length > 10 ? ' 等' : ''}`
+    })
+}
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const check = (condition, message, status = 400) => {
     if (!condition) throw new AdminError(status, message)
@@ -123,12 +130,14 @@ export class AdminAccounts {
         return hash(
             this.assets.rows(state, operation.kind).map((row, index) => {
                 const key = this.assets.key(row, index, state, operation.kind)
-                const detail = this.assets.detail(state, operation.kind, key)
-                return [key, detail.configId, detail.values]
+                const { values } = this.assets.editable(state, operation.kind, row)
+                return [key, row.itemid ?? row.config_id ?? row.conf_id, values]
             }),
         )
     }
     editTarget(state, kind, changes) {
+        if (kind === 'asset' && changes.action === 'full')
+            return hash(changes.keys.map((key) => this.assets.snapshot(state, changes.kind, key)))
         if (kind === 'asset') return hash(this.assets.snapshot(state, changes.kind, changes.key))
         if (kind === 'task') return hash(this.tasks.liveTarget(state, changes.taskId))
         const keys = new Set(Object.keys(changes))
@@ -146,7 +155,10 @@ export class AdminAccounts {
         const reset =
             kind === 'asset' && ['activities', 'limits'].includes(operation?.kind) && operation.action === 'delete'
         check(
-            kind === 'edit' || kind === 'task' || reset || (kind === 'asset' && operation?.action === 'update'),
+            kind === 'edit' ||
+                kind === 'task' ||
+                reset ||
+                (kind === 'asset' && ['update', 'full'].includes(operation?.action)),
             '删除资产和存档恢复仍要求玩家离线',
             409,
         )
@@ -164,6 +176,9 @@ export class AdminAccounts {
                 const reason = liveAttributeEditReason(this.gm, state)
                 check(!reason, reason, 409)
             }
+        } else if (operation.action === 'full') {
+            const reason = liveAttributeEditReason(this.gm, state)
+            check(!reason, reason, 409)
         } else {
             const { row } = this.assets.find(state, operation.kind, operation.key)
             for (const field of Object.keys(operation.changes ?? {})) {
@@ -764,6 +779,11 @@ export class AdminAccounts {
             if (!online) this.independent(id, current)
             replacement = structuredClone(current)
             changes = structuredClone(input.operation)
+            if (changes?.action === 'full') {
+                const plan = this.assets.planFull(current, changes, online)
+                changes = plan.operation
+                warnings = skippedText(plan.skipped)
+            }
             const result = this.assets.apply(replacement, changes, null, online ? rng : undefined)
             this.validateState(replacement, id, current.schema)
             summary = result.summary
