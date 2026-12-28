@@ -249,6 +249,26 @@ export function ensurePetName(tables, pet, config = tables.find('pet', pet.confi
     pet.pet_name = Buffer.from(config.name, 'utf8').toString('base64')
     return true
 }
+// 6517.feature indexes pet_hobby (sparse IDs), not the species feature
+// tags or the builder's nine aptitude weights. Roll only at construction.
+const hobbyPools = new WeakMap()
+function birthHobby(tables, draw) {
+    let pool = hobbyPools.get(tables)
+    if (!pool) {
+        pool = tables.get('pet_hobby').map((row) => row.id)
+        ensure(
+            acquisition.permanentHobby === 'uniform-current-rows' &&
+                pool.length > 0 &&
+                pool.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff) &&
+                new Set(pool).size === pool.length,
+            'Invalid pet hobby configuration',
+            ErrorCode.GameConfig,
+        )
+        hobbyPools.set(tables, pool)
+    }
+    return pool[draw(pool.length)]
+}
+
 export function petData(tables, configId, guid, box, builderRuleId = 1001, rng = randomInt, context = {}) {
     const config = tables.find('pet', configId)
     ensure(config && tables.find('template_value', configId), 'Missing pet configuration', ErrorCode.PetConfNotExist)
@@ -256,7 +276,7 @@ export function petData(tables, configId, guid, box, builderRuleId = 1001, rng =
         guid: String(guid),
         pet_name: Buffer.from(config.name, 'utf8').toString('base64'),
         config_id: configId,
-        feature: 1,
+        feature: context.temporary ? 1 : birthHobby(tables, context.hobbyRng ?? randomInt),
         color: 0,
         comprehension: initialPetComprehension(tables, builderRuleId, rng, {
             enforceRange: context.aptitudeRange === true,

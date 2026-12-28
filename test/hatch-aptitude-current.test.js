@@ -174,6 +174,8 @@ test('actual aptitude hatch preserves its accepted plan across cancel and cold l
             receipt = f.state().hatchReceipts[buildGuid + ':' + eggGuid]
         legal(f.tables, pet.comprehension)
         assert.deepEqual(pet.comprehension, failedPet.comprehension)
+        assert.equal(pet.feature, failedPet.feature)
+        assert(f.tables.find('pet_hobby', pet.feature))
         assert.equal(pet.grade, petGrade(f.tables, pet))
         assert.equal(receipt.aptitude_affix.samples, 2)
         assert(receipt.triggered.includes(1))
