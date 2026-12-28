@@ -1,4 +1,6 @@
 import policy from '../configs/crisis-surprise-policy.json' with { type: 'json' }
+import { soloDungeonHistory } from './solo-dungeon-history.js'
+import { chestsFor } from './stamina-chest-rules.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { readDraftField } from './dirty-rows.js'
 import { requestStateWrite } from './request-writes.js'
@@ -142,14 +144,8 @@ export function recordCrisisTrigger(c, kind, amount = 1, { login = false } = {})
 function surpriseRow(tables, state, id, end) {
     const entry = surpriseCatalogue(tables).candidates.get(id)
     const record = state.crisisDungeons?.records?.[entry]
-    return {
-        dungeon_id: id,
-        enable_end_time: end,
-        status: record ? 4 : 0,
-        star: record?.achieved_mask ?? 0,
-        score: record?.score ?? 0,
-        clearance_time: record?.clearance_time ?? '0',
-    }
+    const boxes = record ? chestsFor(tables, 4, id) : []
+    return soloDungeonHistory(id, entry, boxes.length === 1 ? boxes[0].worldmapcityid : undefined, record, end)
 }
 export function withCrisisOpenings(tables, state, camp, now) {
     const open = readDraftField(state, 'crisisSurprise')?.open

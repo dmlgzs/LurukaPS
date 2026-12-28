@@ -5,7 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { configuration } from '../src/config.js'
-import { Tables } from '../src/player.js'
+import { Tables, seedPlayer } from '../src/player.js'
+import { homePayload } from '../src/home.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
@@ -19,6 +20,36 @@ const config = configuration(),
 const recipe = tables.find('products', 710000),
     buildingId = parseRewards(recipe.rewardId)[0].itemid
 assert.deepEqual(parseRewards(recipe.rewardId), [{ itemtype: 13, itemid: 10000, itemnum: 1 }])
+
+test('6102 repeated home snapshots never rescan the building groups for each field', () => {
+    const source = new Tables(config.tables)
+    let reads = 0
+    const groups = new Proxy(source.get('home_building_group'), {
+        get(target, key, receiver) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+            return Reflect.get(target, key, receiver)
+        },
+    })
+    source.cache.set('home_building_group', groups)
+    const s = seedPlayer(source, 1, 'house-groups')
+    homePayload(source, s)
+    for (let i = 0; i < 50; i++)
+        s.home.builds.push({
+            guid: i + 500,
+            build_id: 20331,
+            build_type: 15,
+            status: 1,
+            locate: { block_id: 102, anchor: gridAnchor(-50 + i * 2, 10), direction: 0 },
+            crop_info: { field_type: 3, water_max: 360, water_num: 360 },
+        })
+    const protocol = new Protocol(config.base)
+    const payload = () => protocol.encode('cs.SCHomeSync', homePayload(source, s))
+    const before = payload()
+    assert(reads > 0)
+    reads = 0
+    assert.deepEqual(payload(), before)
+    assert.equal(reads, 0)
+})
 
 // Current HomeStore.OnSCHome_6102 / SyncHomeBuild / HomeBuildData.Populate projection;
 // ordinary workbench rendering uses TDHomeBuilding.objId -> TDHomeObject.objResouce.

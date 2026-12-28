@@ -5,10 +5,16 @@ import { sceneModePayload } from './scene-mode.js'
 import { soloTimeLimitSeconds } from './current-dungeon-failure.js'
 import { updateChestPause } from './entrust.js'
 
-// Single-scene commissions and repeat events (scene_mode 28) also
-// consume the campaign mirror via BasePlayTimer.get_nowClockMS.
-const singleScene = (kind) => kind === undefined || kind === 'entrust' || kind === 'repeat'
-const supportsPause = (kind) => singleScene(kind) || kind === 'material' || kind === 'weekly'
+import {
+    campaignReceiptMillis,
+    campaignStartMillis,
+    openingPauseMillis,
+    campaignFinishMillis,
+    singleScene,
+    supportsPause,
+    materialCampaignPausedMs,
+} from './solo-campaign-time.js'
+export { materialCampaignPausedMs, campaignElapsedMillis, campaignEndMillis } from './solo-campaign-time.js'
 
 // Cached per actual table row. A 2901 inside an unresolved conjunction
 // does not by itself prove that the dungeon failed.
@@ -32,7 +38,7 @@ export function soloTimeoutDue(tables, state, nowMs) {
     const dungeon = tables.find('dungeon', run.dungeon_id)
     const seconds = soloTimeLimitSeconds(tables, dungeon)
     if (!seconds) return
-    const deadline = (run.battle_start_time + seconds) * 1000 + (run.campaign_paused_ms ?? 0)
+    const deadline = campaignStartMillis(run) + seconds * 1000 + (run.campaign_paused_ms ?? 0)
     if (nowMs < deadline) return
     const pausedAt =
         run.campaign_pause_at_ms ??
@@ -49,28 +55,6 @@ export function expireSoloCampaign(tables, state, nowMs) {
     run.campaign_timeout_at_ms = deadline
     run.end_time = Math.floor(deadline / 1000)
     return true
-}
-
-// No relative or default clock is assigned to unrelated dungeon families.
-export function materialCampaignPausedMs(run, atMs, pausedAt = run.campaign_pause_at_ms) {
-    return (
-        (run.campaign_paused_ms ?? 0) +
-        (pausedAt === undefined
-            ? 0
-            : Math.max(0, atMs - Math.max(pausedAt, (run.battle_start_time ?? run.start_time ?? 0) * 1000)))
-    )
-}
-
-// One elapsed-time domain for the current result, star checks and saved
-// victory. Keep real completion timestamps and already saved records intact.
-export function campaignEndMillis(run) {
-    if (!run.end_time) return 0
-    const end = run.campaign_timeout_at_ms ?? run.end_time * 1000
-    return supportsPause(run.kind) ? end - materialCampaignPausedMs(run, end) : end
-}
-export function campaignElapsedMillis(run) {
-    if (!run.end_time || !run.battle_start_time) return 0
-    return Math.max(0, campaignEndMillis(run) - run.battle_start_time * 1000)
 }
 
 export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 1000) {
@@ -106,7 +90,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
     ensure(Number.isSafeInteger(nowMs) && nowMs >= 0, 'Invalid material campaign clock anchor', ErrorCode.GameConfig)
     const pausable = mode.isTimeStop === 1,
         stopped = pausable && !!run.end_time,
-        atMs = stopped ? (run.campaign_timeout_at_ms ?? run.end_time * 1000) : nowMs,
+        atMs = stopped ? campaignFinishMillis(run) : nowMs,
         pausedAt =
             run.campaign_pause_at_ms ??
             (state.world.pause?.operate
@@ -114,7 +98,10 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
                     ? state.world.pause.updated_at * 1000
                     : atMs
                 : undefined),
-        pausedMs = pausable ? materialCampaignPausedMs(run, atMs, pausedAt) : 0
+        opening = run.materialStory?.clock_origin_ms !== undefined && !run.battle_start_time,
+        pausedMs = pausable
+            ? openingPauseMillis(run, atMs) + (opening ? 0 : materialCampaignPausedMs(run, atMs, pausedAt))
+            : 0
     ensure(
         Number.isSafeInteger(pausedMs) && pausedMs >= 0 && pausedMs <= atMs,
         'Invalid material campaign pause accounting',
@@ -124,7 +111,7 @@ export function materialCampaignClockSnapshot(tables, state, now, nowMs = now * 
         name: 'campaign',
         now_ms: String(atMs - pausedMs),
         sync_time_ms: String(nowMs),
-        paused: pausable && (stopped || !!state.world.pause?.operate),
+        paused: pausable && (opening || stopped || !!state.world.pause?.operate),
         total_paused_ms: String(pausedMs),
     }
 }
@@ -159,7 +146,7 @@ export function updateMaterialCampaignPause(c, request) {
         publishMaterialCampaignClock(c)
         return true
     }
-    const nowMs = c.arena_now_ms ?? c.now * 1000,
+    const nowMs = campaignReceiptMillis(c),
         { run } = c.state.entrust
     if (run.battle_complete) updateChestPause(c, !!request.operate, nowMs)
     if (request.operate) run.campaign_pause_at_ms ??= nowMs
@@ -168,7 +155,11 @@ export function updateMaterialCampaignPause(c, request) {
             run.campaign_pause_at_ms ??
             (c.state.world.pause?.operate ? c.state.world.pause.updated_at * 1000 : undefined)
         if (run.battle_start_time && pausedAt !== undefined)
-            run.campaign_paused_ms = materialCampaignPausedMs(run, run.end_time ? run.end_time * 1000 : nowMs, pausedAt)
+            run.campaign_paused_ms = materialCampaignPausedMs(
+                run,
+                run.end_time ? campaignFinishMillis(run) : nowMs,
+                pausedAt,
+            )
         if (pausedAt !== undefined && run.corpse_cleanup)
             run.corpse_cleanup = Object.fromEntries(
                 Object.entries(run.corpse_cleanup).map(([id, corpse]) => [

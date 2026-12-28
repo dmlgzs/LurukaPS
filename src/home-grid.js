@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { homeBuildingGroup } from './home-building-availability.js'
 import { ensure } from './handlers/common.js'
 import { readDraftField } from './dirty-rows.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
@@ -113,7 +114,7 @@ export function validatePlacement(tables, state, buildId, locate, ignoreGuid = 0
         )
     }
     const config = tables.find('home_building', buildId),
-        group = tables.get('home_building_group').find((g) => g.groupId === config.groupId)
+        group = homeBuildingGroup(tables, config.groupId)
     ensure(group, 'Missing building group', ErrorCode.BuildGroupConfNotFound)
     ensure(homeCondition(group.unlockCondi, state), 'Building group is locked')
     // Existing owned fields can be upgraded into a type with no newly

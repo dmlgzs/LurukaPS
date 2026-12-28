@@ -179,6 +179,7 @@ export function battlePassTaskModel(tables) {
         }
         catalogues.set(tables, {
             rows,
+            bySeason: new WeakMap(),
             hour,
             weekday,
             byEventKind,
@@ -197,9 +198,16 @@ export function battlePassTaskModel(tables) {
     }
     return catalogues.get(tables)
 }
-function seasonTasks(model, season) {
-    const teams = [season.row.taskIdDay, season.row.taskIdWeek, season.row.taskIdForever]
-    return model.rows.filter((r) => teams[r.type - 1] === r.teamId)
+export function seasonTasks(model, season) {
+    // activeBattlePass wraps the same config row with a time-dependent deadline.
+    // Share only the row selection, never visibility, counters or deadlines.
+    let rows = model.bySeason.get(season.row)
+    if (!rows) {
+        const teams = [season.row.taskIdDay, season.row.taskIdWeek, season.row.taskIdForever]
+        rows = model.rows.filter((r) => teams[r.type - 1] === r.teamId)
+        model.bySeason.set(season.row, rows)
+    }
+    return rows
 }
 function periods(tables, state, prepared, now) {
     const model = battlePassTaskModel(tables),
@@ -285,32 +293,36 @@ function value(tables, state, row, taskPeriod, now) {
         return state.battlePassResources?.[state.battlePass?.activeKey]?.[row.args[0] + ':' + row.args[1]] ?? 0
     return 0
 }
+function taskInfo(tables, state, now, prepared, p, row) {
+    if (row.showRules && !showReady(tables, row, state, now)) return
+    if (row.showTime && DateTime(row.showTime) > now) return
+    const t = period(p.tasks, row.type),
+        end = row.endTime
+            ? DateTime(row.endTime)
+            : row.type === 1
+              ? p.dayEnd
+              : row.type === 2
+                ? p.weekEnd
+                : prepared.season.effectiveEnd
+    const count = Math.min(row.param, value(tables, state, row, t, now)),
+        status = t.claimed.includes(row.id) ? 2 : end <= now ? 3 : count >= row.param ? 1 : 0
+    return {
+        task_id: row.id,
+        curr_count: count,
+        state: status,
+        // Tasks without an individual deadline use the season header.
+        end_time: row.type === 3 && !row.endTime ? '0' : String(end),
+    }
+}
 export function battlePassTaskSnapshot(tables, state, now, prepared = prepareBattlePass(tables, state, now)) {
     if (!prepared) return { day_task: [], week_task: [], forever_task: [], weekEnd: 0 }
     const p = periods(tables, state, prepared, now),
         out = { day_task: [], week_task: [], forever_task: [], weekEnd: p.weekEnd, timedTasks: '' }
     for (const row of seasonTasks(p.model, prepared.season)) {
-        if (row.showRules && !showReady(tables, row, state, now)) continue
-        const shown = row.showTime ? DateTime(row.showTime) : 0
-        if (shown > now) continue
+        const info = taskInfo(tables, state, now, prepared, p, row)
+        if (!info) continue
         if (row.showRules?.some(([kind]) => kind === 16075)) out.timedTasks += row.id + ','
-        const t = period(p.tasks, row.type),
-            end = row.endTime
-                ? DateTime(row.endTime)
-                : row.type === 1
-                  ? p.dayEnd
-                  : row.type === 2
-                    ? p.weekEnd
-                    : prepared.season.effectiveEnd
-        const count = Math.min(row.param, value(tables, state, row, t, now)),
-            status = t.claimed.includes(row.id) ? 2 : end <= now ? 3 : count >= row.param ? 1 : 0
-        out[['day_task', 'week_task', 'forever_task'][row.type - 1]].push({
-            task_id: row.id,
-            curr_count: count,
-            state: status,
-            // Tasks without an individual deadline use the season header.
-            end_time: row.type === 3 && !row.endTime ? '0' : String(end),
-        })
+        out[['day_task', 'week_task', 'forever_task'][row.type - 1]].push(info)
     }
     return out
 }
@@ -332,11 +344,26 @@ function draft(tables, state, now) {
             }
     return prepared
 }
+// Only skip an already saturated event in the same initialized periods.
+// A new day, week or season still goes through the normal rollover path.
+function eventAtCap(tables, state, model, rows, kind, now) {
+    const root = readDraftField(state, 'battlePass')
+    const tasks = root.seasons?.[root.activeKey]?.tasks
+    if (!tasks || !rows.every((row) => period(tasks, row.type)?.counts?.[kind] === row.param)) return false
+    const day = Math.floor((now + (8 - model.hour) * 3600) / 86400)
+    const week = Math.floor((day + 4 - model.weekday) / 7)
+    return (
+        tasks.day?.key === day &&
+        tasks.week?.key === week &&
+        tasks.forever?.key === root.activeKey &&
+        !!readBattlePass(tables, state, now)
+    )
+}
 export function recordBattlePassProgress(tables, state, kind, amount, now) {
-    if (!state.battlePass?.activeKey) return false
+    if (!readDraftField(state, 'battlePass')?.activeKey) return false
     const model = battlePassTaskModel(tables),
         rows = model.byEventKind.get(kind)
-    if (!rows) return false
+    if (!rows || eventAtCap(tables, state, model, rows, kind, now)) return false
     const prepared = draft(tables, state, now)
     if (!prepared) return false
     const p = periods(tables, state, prepared, now),
@@ -400,8 +427,10 @@ function pushTaskSnapshot(c, prepared, data, signature) {
         info: battlePassLevelInfo(prepared.season, prepared.ledger),
     })
 }
-export function publishBattlePassTasks(c, prepared) {
-    const data = battlePassTaskSnapshot(c.tables, c.state, c.now, prepared)
+export function publishBattlePassTasks(c, prepared, data = battlePassTaskSnapshot(c.tables, c.state, c.now, prepared)) {
+    // The request's final change check can reuse this observation unless
+    // another producer changes one of the task inputs after the claim.
+    prepared.ledger.observedSources = taskSources(c, prepared)
     pushTaskSnapshot(c, prepared, data, taskSignature(prepared, data))
 }
 export function notifyChangedBattlePassTasks(c) {
@@ -428,14 +457,11 @@ export function battlePassPeriod(tables, now) {
         ...model.surveyIds.map((id) => kiboSurveyPeriod(tables, id, now)),
     ].join(':')
 }
-export function notifyBattlePassTasks(c) {
-    // Most requests change none of the sources. Open the ledger only then.
-    let p = readBattlePass(c.tables, c.state, c.now) ?? prepareBattlePass(c.tables, c.state, c.now)
-    if (!p) return
+function taskSources(c, p) {
     const model = battlePassTaskModel(c.tables),
         day = Math.floor((c.now + (8 - model.hour) * 3600) / 86400),
         week = Math.floor((day + 4 - model.weekday) / 7)
-    const source = [
+    return [
         p.key,
         p.season.effectiveEnd,
         day,
@@ -457,6 +483,21 @@ export function notifyBattlePassTasks(c) {
         ...model.surveyIds.map((id) => kiboSurveyTaskValue(c.tables, c.state, id, c.now)),
         ...[...model.resourceKeys].map((key) => c.state.battlePassResources?.[p.key]?.[key] ?? 0),
     ].join(':')
+}
+// 13111 reads the abyss ledger, not a pass counter. Its notification must
+// also work when the elite-kill counter was already capped before this fight.
+export function notifyCombatBattlePass(c, before) {
+    if (before === readDraftField(c.state, 'battlePass')) {
+        if (!c.abyssLevelImproved || !battlePassTaskModel(c.tables).abyssLevelIds.includes(c.abyssLevelImproved)) return
+        if (!draft(c.tables, c.state, c.now)) return
+    }
+    notifyBattlePassTasks(c)
+}
+export function notifyBattlePassTasks(c) {
+    // Most requests change none of the sources. Open the ledger only then.
+    let p = readBattlePass(c.tables, c.state, c.now) ?? prepareBattlePass(c.tables, c.state, c.now)
+    if (!p) return
+    const source = taskSources(c, p)
     if (source === p.ledger.observedSources) return
     p = prepareBattlePass(c.tables, c.state, c.now)
     const data = battlePassTaskSnapshot(c.tables, c.state, c.now, p),
@@ -517,8 +558,8 @@ export function claimBattlePassTask(c, r) {
         model = battlePassTaskModel(c.tables),
         row = seasonTasks(model, p.season).find((x) => x.id === r.task_id)
     ensure(row, 'Battle pass task not found', ErrorCode.BattlePassTaskNotFound)
-    const data = battlePassTaskSnapshot(c.tables, c.state, c.now, p),
-        info = [...data.day_task, ...data.week_task, ...data.forever_task].find((x) => x.task_id === row.id)
+    const current = periods(c.tables, c.state, p, c.now)
+    const info = taskInfo(c.tables, c.state, c.now, p, current, row)
     ensure(info, 'Battle pass task is not available', ErrorCode.BattlePassTaskNotFound)
     if (info.state === 2) {
         publishBattlePassTasks(c, p)

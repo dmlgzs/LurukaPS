@@ -3,12 +3,24 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-world-collection-multiplier-'))
-const sourceConfig = fileURLToPath(new URL('../configs/world-collection-multiplier.json', import.meta.url))
 const settingsFile = path.join(artifacts, 'world-collection-multiplier.json')
-fs.copyFileSync(sourceConfig, settingsFile)
+// Keep tests deterministic even when the live GM page has enabled either switch.
+fs.writeFileSync(
+    settingsFile,
+    JSON.stringify(
+        {
+            revision: 1,
+            enabled: false,
+            multiplier: 10,
+            dungeonChestEnabled: false,
+            dungeonChestMultiplier: 10,
+        },
+        null,
+        4,
+    ) + '\n',
+)
 process.env.LURUKAPS_WORLD_COLLECTION_MULTIPLIER_FILE = settingsFile
 process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jsonl')
 

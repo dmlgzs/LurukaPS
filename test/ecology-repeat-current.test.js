@@ -1,6 +1,42 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, tables } from './ecology-progress-fixture.js'
+import { registerEcology, stableEcology } from '../src/handlers/ecology.js'
+
+test('9193 caches only immutable map membership and checks current receipts on each poll', () => {
+    const rows = tables.get('world_eep').filter((r) => r.worldMapID === 100)
+    const row = rows.find((r) => r.id === 100002)
+    const source = { get: (name) => (name === 'world_eep' ? rows : tables.get(name)) }
+    registerEcology(() => {}, source)
+    const id = row.id
+    const dict = Object.fromEntries(
+        rows.map((r) => [r.id, Object.freeze({ id: r.id, status: Number(r.id === id), template_id: 1001 })]),
+    )
+    let reads = 0
+    const events = new Proxy(Object.freeze(dict), {
+        get(target, key) {
+            reads++
+            return target[key]
+        },
+    })
+    const visible = Object.freeze(rows.map((r) => r.id))
+    const ecology = { visible, events, next_group_at: 500000 }
+    const state = { world: { map_id: 100 }, ecology }
+    const poll = (now) => stableEcology(source, state, now)
+    assert.equal(poll(100), true)
+    ecology.progress = { [id]: { claimed: true, template_id: 1001, claimed_at: 100 } }
+    reads = 0
+    assert.equal(poll(100 + row.cd - 1), true)
+    assert.equal(reads, 1)
+    assert.equal(poll(100 + row.cd), false)
+    ecology.visible = Object.freeze(visible.slice().reverse())
+    assert.equal(poll(100), false)
+    ecology.visible = visible
+    ecology.events = { ...dict, [id]: { ...dict[id], status: 0 } }
+    assert.equal(poll(100 + row.cd), true)
+    ecology.events[id].status = 1
+    assert.equal(poll(100 + row.cd), false)
+})
 
 const snapshots = (packets) => packets.filter((p) => p.id === 9190).map((p) => p.data)
 function finish(f, id) {

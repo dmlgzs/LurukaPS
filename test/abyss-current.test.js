@@ -5,6 +5,7 @@ import { configTime } from '../src/shops.js'
 import { SystemUnlocks } from '../src/system-unlocks.js'
 import { abyssRoute } from '../src/abyss-catalog.js'
 import { abyssBattlePlan } from '../src/abyss-battle-config.js'
+import { abyssHeroGuid, abyssPetGuid } from '../src/abyss-roster.js'
 import { recoverRetiredAbyssRun } from '../src/abyss-source-recovery.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { parseRewards } from '../src/rewards.js'
@@ -73,6 +74,153 @@ test('11451 snapshots favor for the selected abyss carrier without copying the o
         assert.equal(bonus(0).find((row) => row.attr_id === 2005).attr_val, '40')
         assert.deepEqual(bonus(1), [])
         assert.equal(state.pets.find((p) => p.guid === pet).hero_id, second.control)
+    } finally {
+        f.store.close()
+    }
+})
+function seedRotation(f, clears, peak) {
+    const [season, next] = f.tables.get('abbys_time')
+    const priorIds = season.level.split('|').map(Number),
+        ids = next.level.split('|').map(Number)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.tasks = []
+        s.taskRecords = f.tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
+        new SystemUnlocks(f.tables).prepare(s)
+        const all = (mode) =>
+            Object.fromEntries(
+                f.tables
+                    .find('abbys_mode', mode)
+                    .level.split('|')
+                    .map((id) => [id, { passed: true, star_num: 3 }]),
+            )
+        s.abyss.modes = { 1: { levels: all(1) }, 2: { levels: all(2) } }
+        const levels = Object.fromEntries(
+            priorIds.slice(0, clears).map((id) => [id, { passed: true, star_num: 3, pass_level_reward_flag: true }]),
+        )
+        for (const i of [0, clears - 1]) {
+            const rooms = f.tables.find('abbys_level', priorIds[i]).dungeonId.split('|').map(Number)
+            levels[priorIds[i]].challenge_list = f.request.challenge_list.map((_, j) => ({
+                ...structuredClone(f.request.challenge_list[i === 0 ? 1 - j : j]),
+                dungeon_id: rooms[j],
+                win: true,
+                battle_time: 20,
+            }))
+            for (const part of levels[priorIds[i]].challenge_list) {
+                part.control = abyssHeroGuid(part.control)
+                for (const { hero } of part.heros) {
+                    if (hero.hero_guid !== '0') hero.hero_guid = abyssHeroGuid(hero.hero_guid)
+                    if (hero.pet_guid !== '0') hero.pet_guid = abyssPetGuid(hero.pet_guid)
+                }
+            }
+        }
+        s.abyss.rotation = { id: season.id, levels, starClaims: [3] }
+        if (peak) s.abyss.maxRotation3starCount = peak
+    })
+    return { ids, season, next }
+}
+
+test('rotation carry on login uses the historical peak and the highest real winning party without granting rewards', () => {
+    const f = fixture('abyss-carry-login')
+    try {
+        const { ids, next } = seedRotation(f, 6, 7)
+        f.time.now = configTime(next.startTime)
+        const session = {},
+            call = (name, data = {}) => f.call(name, data, session)
+        const login = () => f.call('EnterGame', { open_id: f.name }, session)
+        const item = parseRewards(f.tables.find('abbys_level', ids[0]).levelReward)[0]
+        const before = amount(f.state(), item.itemid)
+        const full = f.decode(login(), 'SCProtoAbyssData')
+        assert.equal(full.rotation_id, next.id)
+        assert.equal(full.max_rotation_3star_count, 7)
+        assert.equal(full.inherit_notify_flag, true)
+        assert.equal(full.rotation_mode_info.at(-1).cur_level, ids[3])
+        assert.equal(full.rotation_mode_info.filter((row) => row.passed).length, 4)
+        assert.equal(full.last_rotation_heros[0].control, f.request.challenge_list[0].control)
+        const first = full.rotation_mode_info.find((row) => row.cur_level === ids[0])
+        assert.equal(
+            first.challenge_list[0].dungeon_id,
+            Number(f.tables.find('abbys_level', ids[0]).dungeonId.split('|')[0]),
+        )
+        assert.equal(first.challenge_list[0].heros[0].hero.pet_guid, f.request.challenge_list[0].heros[0].hero.pet_guid)
+        assert(first.challenge_list.every((row) => !row.win && !row.buff_id && !row.battle_time))
+        assert.equal(amount(f.state(), item.itemid), before)
+        const view = call('AbyssGlobalView', { clear_inherit_flag: true })
+        const summary = f.decode(view, 'CSProtoAbyssGlobalView')
+        assert.deepEqual([summary.cur_level, summary.total_star, summary.inherit_notify_flag], [4, 12, false])
+        assert.deepEqual(
+            f.decode(view, 'SCProtoAbyssData').rotation_mode_info.map((row) => row.cur_level),
+            ids,
+        )
+        const claimed = f.decode(call('AbyssGetPassReward', { mode: 3 }), 'CSProtoAbyssGetPassReward')
+        assert.deepEqual(
+            claimed.level_info.map((r) => r.cur_level),
+            ids.slice(0, 4),
+        )
+        assert(amount(f.state(), item.itemid) > before)
+        const stars = f.decode(call('AbyssGetStarReward', { mode: 3 }), 'CSProtoAbyssGetStarReward')
+        assert.deepEqual(
+            stars.reward_info.reward_list.map((r) => r.stage_num),
+            [3, 6, 9, 12],
+        )
+        const paid = structuredClone(f.state().abyss)
+        const newSession = {}
+        f.call('EnterGame', { open_id: f.name }, newSession)
+        assert.deepEqual(f.state().abyss, paid)
+        assert.throws(() => f.call('AbyssGetPassReward', { mode: 3 }, newSession), {
+            code: ErrorCode.AbyssPassedRewardAlready,
+        })
+        const target = f.tables.find('abbys_level', ids[4])
+        const challenge_list = full.rotation_mode_info.find((r) => r.cur_level === target.id).challenge_list
+        const enter = () => f.call('AbyssChallenge', { mode: 3, abyss_level: target.id, challenge_list }, newSession)
+        assert.throws(enter, { code: ErrorCode.AbyssInvalidTroop })
+        assert.deepEqual(f.state().abyss, paid)
+        for (const [i, group] of target.buffGroupid.split('|').entries()) {
+            challenge_list[i].buff_id = Number(f.tables.find('abbys_buff_group', Number(group)).buffList.split('|')[0])
+        }
+        enter()
+        assert.equal(f.state().abyssRun.level_id, target.id)
+        assert.equal(f.state().abyssRun.part_index, 0)
+        assert(!f.state().abyss.rotation.levels[target.id].passed)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('rotation carry online commits only after encoding and uses the table six-clear tier once', () => {
+    const f = fixture('abyss-carry-online')
+    try {
+        const { ids, season, next } = seedRotation(f, 6)
+        const session = {}
+        f.time.now = configTime(season.endTime) - 1
+        f.call('EnterGame', { open_id: f.name }, session)
+        f.time.now++
+        const preview = f.decode(f.call('AbyssData', {}, session), 'CSProtoAbyssData')
+        assert.equal(preview.rotation_id, next.id)
+        assert.equal(preview.rotation_mode_info.filter((row) => row.passed).length, 3)
+        assert.equal(f.state().abyss.rotation.id, season.id)
+        const tick = () => f.game.tick(session.id, session)
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(11450).rsp) throw Error('carry-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(tick, /carry-codec/)
+            assert.equal(f.state().abyss.rotation.id, season.id)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const frames = tick(),
+            view = f.decode(frames, 'SCProtoAbyssGlobalView')
+        assert.deepEqual(
+            [view.rotation_id, view.cur_level, view.total_star, view.inherit_notify_flag],
+            [next.id, 3, 9, true],
+        )
+        assert.equal(f.decode(frames, 'SCProtoAbyssData').rotation_mode_info.at(-1).cur_level, ids[2])
+        assert.deepEqual(Object.keys(f.state().abyss.rotation.levels).map(Number), ids.slice(0, 3))
+        assert.deepEqual(f.state().abyss.rotation.starClaims, [])
+        assert.equal(f.state().abyss.maxRotation3starCount, 6)
+        assert(!tick().some((p) => p.id === 11455))
     } finally {
         f.store.close()
     }
@@ -235,6 +383,12 @@ test('current season enters both configured rooms and settles real deaths, one-t
             expected = abyssRoute(f.tables, f.request.challenge_list[0].dungeon_id).route
         assert.equal(run.map_id, expected.map_id)
         assert.equal(run.dungeon_id, 35120)
+        const entry = f.decode(packets, 'SCProtoAbyssLevelInfoUpdate')
+        assert.equal(entry.mode, 3)
+        assert.deepEqual(
+            entry.level_info,
+            f.decode(packets, 'SCProtoAbyssData').rotation_mode_info.find((x) => x.cur_level === f.level.id),
+        )
         assert.equal(f.decode(packets, 'SCProtoAbyssDungeonInfoSync').dungeon_id, 35120)
         assert(f.decode(packets, 'CSProtoSceneModeChange').mode > 0)
         assert(
@@ -260,6 +414,15 @@ test('current season enters both configured rooms and settles real deaths, one-t
         assert.equal(f.decode(last, 'CSProtoAbyssDungeonEndSync').last_dungeon, true)
         const won = structuredClone(f.state())
         assert.equal(won.abyss.rotation.levels[f.level.id].passed, true)
+        assert.equal(won.abyss.maxRotation3starCount, 1)
+        assert.equal(won.abyss.rotation.bestWin.level, f.level.id)
+        const delta = f.decode(last, 'SCProtoAbyssLevelInfoUpdate').level_info
+        assert.equal(delta.passed, true)
+        assert.equal(delta.star_num, won.abyss.rotation.levels[f.level.id].star_num)
+        assert.deepEqual(
+            delta.challenge_list.map((x) => x.win),
+            [true, true],
+        )
         const claimed = f.decode(f.call('AbyssGetPassReward', { mode: 3 }), 'CSProtoAbyssGetPassReward')
         assert.deepEqual(
             claimed.level_info.map((x) => x.cur_level),

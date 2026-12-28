@@ -1,6 +1,7 @@
 import { invalidateMedicineContext, reconcileMedicineContext } from './medicine-state.js'
 import { abyssTables, abyssModeLevels, abyssRoute } from './abyss-catalog.js'
 import { abyssChallengeRoster } from './abyss-roster.js'
+import { prepareAbyssRotation, rememberRotationWin } from './abyss-rotation-carry.js'
 import { ErrorCode } from './error-codes.js'
 import { preparedSystemAccess } from './system-access.js'
 import { ensure } from './handlers/common.js'
@@ -51,6 +52,7 @@ export function requireAbyssLevel(c, request) {
         open = c.state.taskRecords.some((x) => x.task_id === task && x.count > 0)
     }
     ensure(open, 'Abyss system is locked', ErrorCode.AbyssSysLock)
+    if (mode.rotation) prepareAbyssRotation(tables, c.state, c.now, mode.rotation)
     ensure(
         condition(tables, c.state, mode.row.condition, mode.rotation),
         'Previous abyss mode is not complete',
@@ -128,6 +130,7 @@ export function createAbyssRun(c, request) {
     invalidateMedicineContext(s, 'abyss-new-run', c.now)
     s.abyssRun = run
     restoreAbyssCheckpoint(s, run, checkpoint)
+    if (rotation && old?.passed && !saved.bestWin) rememberRotationWin(tables, s.abyss, rotation)
     saved.levels[level.id] = {
         cur_level: level.id,
         challenge_list: structuredClone(run.challenges),

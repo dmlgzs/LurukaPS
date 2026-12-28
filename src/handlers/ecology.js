@@ -35,18 +35,30 @@ export function stableEcology(tables, state, now) {
     if (!state || timeoutPolicy.enabled) return false
     const ledger = readDraftField(state, 'ecology')
     if (!Array.isArray(ledger?.visible) || ledger.next_group_at <= now) return false
-    const { rows } = maps.get(tables)?.get(state.world.map_id) ?? empty
-    return (
-        rows.length === ledger.visible.length &&
-        rows.every(({ id }, i) => {
-            const event = ledger.events?.[id]
-            return (
-                ledger.visible[i] === id &&
-                event &&
-                (event.status !== 1 || !repeatableClaims(rows[i], event, ledger.progress?.[id], now))
-            )
-        })
-    )
+    const config = maps.get(tables)?.get(state.world.map_id)
+    if (!config) return !ledger.visible.length
+    const { visible, events, progress } = ledger
+    const { rows, ids, validLists, paidRows } = config
+    if (!validLists.has(visible)) {
+        if (ids.length !== visible.length || !ids.every((id, i) => visible[i] === id)) return false
+        if (Object.isFrozen(visible)) validLists.add(visible)
+    }
+    if (!events) return false
+    // V5 publishes immutable event dictionaries independently of their
+    // receipts. Cache only the matching table rows, never a cooldown decision.
+    let paid = paidRows.get(events)
+    if (!paid) {
+        paid = []
+        let immutable = Object.isFrozen(events)
+        for (const row of rows) {
+            const event = events[row.id]
+            if (!event) return false
+            if (event.status === 1) paid.push(row)
+            immutable &&= Object.isFrozen(event)
+        }
+        if (immutable) paidRows.set(events, paid)
+    }
+    return !paid.some((row) => repeatableClaims(row, events[row.id], progress?.[row.id], now))
 }
 
 function publish(c, scene) {
@@ -132,7 +144,13 @@ export function registerEcology(on, tables) {
                 id_list: items.map((row) => row.id),
             }),
         )
-        configs.set(map_id, { rows, ids: rows.map((row) => row.id), groups })
+        configs.set(map_id, {
+            rows,
+            ids: rows.map((row) => row.id),
+            groups,
+            validLists: new WeakSet(),
+            paidRows: new WeakMap(),
+        })
     }
     maps.set(tables, configs)
     on('WorldEcologyReset', (c) => {

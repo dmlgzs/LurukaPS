@@ -1,7 +1,69 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
-import { journeyModel, journeySnapshot, notifyJourney, publishJourney, insertJourneyUnlock } from '../src/journey.js'
+import {
+    journeyModel,
+    journeySnapshot,
+    notifyJourney,
+    publishJourney,
+    insertJourneyUnlock,
+    claimJourney,
+} from '../src/journey.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('9869 shares unlock checks for a panel but observes the new receipts after the grant', () => {
+    const f = achievementFixture('journey-batch-current', ':memory:', { storeOptions: { layoutVersion: 5 } })
+    try {
+        const model = journeyModel(f.tables)
+        // Two chains off 30009. Only the earned target facts are supplied.
+        const ids = [30009, 30010, 30011, 30012, 30017, 30018, 30019]
+        const qualify = (state) => {
+            state.player.basic_info.lv = 30
+            state.journey.tasks[20000] = { claimed: true, complete: true }
+            state.journey.claimRevision++
+            for (const id of ids)
+                for (const target of model.byTask.get(id).ids) {
+                    state.journey.targets[target] = {
+                        value: model.byTarget.get(target).targetParam,
+                        complete: true,
+                        claimed: false,
+                    }
+                }
+            journeySnapshot(f.tables, state, f.game.clock())
+        }
+        f.store.transact(f.session.id, 0, qualify)
+        const state = structuredClone(f.state())
+        const read = model.systemFacts
+        let calls = 0
+        const frames = []
+        model.systemFacts = (...args) => {
+            calls++
+            return read(...args)
+        }
+        try {
+            claimJourney(
+                { tables: f.tables, state, now: f.game.clock(), pushBefore: (name, row) => frames.push(row) },
+                { u32s: ids },
+            )
+        } finally {
+            model.systemFacts = read
+        }
+        assert.equal(calls, 3, 'one initial observation, one admission and one post-grant view')
+        assert.equal(frames.length, 1)
+        assert.equal(frames[0].point_val, 7)
+        const claim = (u32s) => f.call('JourneyTaskFinish', { u32s })
+        const before = f.state().player.basic_info.gold
+        assert.throws(() => claim([...ids, 30020]), { code: ErrorCode.JourneyTypeLock })
+        assert.equal(f.state().player.basic_info.gold, before)
+        const granted = claim(ids)
+        assert.equal(f.state().player.basic_info.gold - before, 7000)
+        assert.equal(f.reply(granted, 9869).rewards.length, 14)
+        assert.deepEqual(f.reply(claim(ids), 9869).rewards, [])
+        assert.equal(f.state().player.basic_info.gold - before, 7000)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('11880 hatch completion unlocks its successor with retained progress and the same state as a fresh snapshot', () => {
     const f = achievementFixture('journey-hatch-successor')

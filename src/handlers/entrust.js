@@ -1,9 +1,13 @@
 import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-campaign-clock.js'
+import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
 import { requireCrisisOpening } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
+import { beginSoloStats, dungeonDetailedStats } from '../solo-dungeon-stats.js'
+import { campaignEnemySlots } from '../campaign-stage-plan.js'
+import { combatEntityView } from '../combat-enemy-lifecycle.js'
 import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
 import { settleDungeonPetFavor } from '../dungeon-pet-favor.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
@@ -22,6 +26,7 @@ import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
 import { soloDungeonMember } from '../current-map-attributes.js'
+import { soloDungeonHistory } from '../solo-dungeon-history.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
 import { grantStaminaChest, staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
@@ -46,6 +51,7 @@ import {
     requireChestMultiplier,
     requireChestTime,
     recordChestClaim,
+    finishChestPause,
     unclaimedChestExpired,
 } from '../stamina-chest-rules.js'
 import {
@@ -174,7 +180,7 @@ function claimEntrustChest(c, times = 1) {
     }
     const rewards = [...merged.values()]
     run.rewards = grantStaminaChest(c, rewards, quotedCosts, personalFavor, experience)
-    recordChestClaim(run, times, c.now)
+    recordChestClaim(c, run, times)
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
     if (run.kind === 'material') notifySoloChestOpening(c, false)
     else {
@@ -219,7 +225,11 @@ export function syncEntrustStage(
     // The interaction reply completes the marker/chest locally. Publish the
     // next wave only after that reply so the client cannot apply the old
     // marker state after the new world-object snapshot.
-    syncEntrust({ ...c, pushBefore: c.push }, c.state.entrust.run)
+    // CancelReward can open the settlement page locally without a chest
+    // request. Populate its first-pass reward store before the victory sync.
+    const output = { ...c, pushBefore: c.push }
+    if (freshRepeatVictory && !c.state.sharedTeamRun) claimRepeatFirstPass(output)
+    syncEntrust(output, c.state.entrust.run)
     if (c.state.sharedTeamRun) {
         c.sharedTeamRuns.publishPersonalScene(c)
         return
@@ -395,8 +405,7 @@ export function completeEntrustObject(c, objectId, completing) {
             return []
         }
         run.stage_index = stages[position + 1].index
-        run.battle_start_time ??= c.now
-        run.real_start_time ??= c.now
+        beginCampaignBattle(c, run)
         syncEntrustStage(c)
         return []
     }
@@ -409,7 +418,10 @@ export function completeEntrustObject(c, objectId, completing) {
     return [...rewards, ...(c.repeatExtraRewards ?? [])]
 }
 
-export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
+export function advanceEntrustCombat(c, deadGroups, ownedDeaths) {
+    // Loading/recovery has its own scene builder. An ordinary hit cannot
+    // have completed a wave unless this report actually killed a member.
+    if (!deadGroups?.size) return false
     const context = stageContext(c)
     if (!context || context.run.status !== 2 || materialStoryPending(context.run)) return false
     const { run, stages } = context
@@ -418,22 +430,16 @@ export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
     if (!stage || (stage.type !== 50 && !(run.kind === 'crisis' && [51, 53].includes(stage.type)))) return false
     if (ownedDeaths && [undefined, 'entrust', 'material', 'weekly'].includes(run.kind))
         settleDungeonPetFavor(c, ownedDeaths, [stage.row.id])
-    const group = c.tables.find('world_enemy_group', stage.row.expandId),
-        count = String(group?.enemyList ?? '')
-            .split('|')
-            .filter(Boolean).length
-    if (
-        !count ||
-        !Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).every((uid) => c.state.combat?.entities?.[uid]?.hp === 0)
-    )
-        return false
-    const dying = Object.values(c.state.combat.entities).filter(
-        (enemy) => enemy.object_id === stage.row.id && deadGroups.has(enemy.uuid),
-    )
-    if (!isSingleEntrust(c) && dying.length) {
-        const enemies = Object.values(c.state.combat.entities).filter((enemy) => enemy.object_id === stage.row.id)
+    const slots = campaignEnemySlots(c.tables, stage.row)
+    if (!slots.some(({ uuid }) => deadGroups.has(uuid))) return false
+    const enemies = []
+    for (const { uuid, pack } of slots) {
+        const enemy = combatEntityView(c.state.combat, uuid)
+        if (enemy?.hp !== 0 || enemy.alive_state !== 1 || enemy.pack_id !== pack || enemy.captured) return false
+        enemies.push(enemy)
+    }
+    if (!isSingleEntrust(c)) {
+        const dying = enemies.filter((enemy) => deadGroups.has(enemy.uuid))
         const duration = Math.max(
             ...enemies.map((enemy) => {
                 const config = c.tables.find('enemy', enemy.config_id),
@@ -469,32 +475,13 @@ export function advanceEntrustCombat(c, deadGroups = new Set(), ownedDeaths) {
         }
     }
     run.stage_index = stages[position + 1].index
-    if ([30, 33].includes(stages[position + 1].type)) run.end_time = c.now
-    const freshMaterialVictory =
-        run.kind === 'material' &&
-        stages[position + 1].type === 30 &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
-    const freshMainVictory =
-        (run.kind === undefined || run.kind === 'entrust') &&
-        stages[position + 1].type === 30 &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
-    const freshRepeatVictory =
-        run.kind === 'repeat' &&
-        stages[position + 1].type === 30 &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
-    // Only the actual final wave supplies a fresh settlement witness.
+    if ([30, 33].includes(stages[position + 1].type)) finishCampaignBattle(c, run)
+    const chest = stages[position + 1].type === 30
+    const freshMaterialVictory = chest && run.kind === 'material'
+    const freshMainVictory = chest && (run.kind ?? 'entrust') === 'entrust'
+    const freshRepeatVictory = chest && run.kind === 'repeat'
     const freshActiveDungeonVictory =
-        ['weekly', 'crisis'].includes(run.kind) &&
-        [30, 33].includes(stages[position + 1].type) &&
-        Array.from({ length: count }, (_, slot) =>
-            ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(stage.row.id)).toString(),
-        ).some((uid) => deadGroups.has(uid))
+        (chest || stages[position + 1].type === 33) && ['weekly', 'crisis'].includes(run.kind)
     // Only the authoritative death path can cross the no-marker boundary.
     // Prepare before publishing so the boss is preloaded without combat control.
     const automaticStory = beginAutomaticCrisisStory(c, stage.index)
@@ -567,9 +554,10 @@ export function syncEntrust(c, run, entering = false) {
                   : run.kind === 'crisis'
                     ? c.state.crisisDungeons?.records?.[run.entrust_id]
                     : null
-        c.pushBefore('CSProtoMultiCampaignInfoSync', {
-            camp: [{ ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }],
-        })
+        const history = c.state.sharedTeamRun
+            ? { ...multi, star: record?.material_star ?? record?.achieved_mask ?? record?.star ?? multi.star }
+            : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
+        if (history) c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [history] })
         if (run.kind === 'material' && stars?.length && record?.material_star === 7)
             c.pushBefore('CSProtoAutoFKSync', { u32s: [run.dungeon_id] })
         c.pushBefore(
@@ -701,6 +689,19 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         'Another entrust is active',
         ErrorCode.InDungeon,
     )
+    // 9508 and 10503 carry the same target on retry. Once admitted, do
+    // not rebuild the fresh encounter while it is waiting at its marker.
+    const directRetry = restart && !deferPublish && !c.state.sharedTeamRun && (kind === 'entrust' || kind === 'repeat')
+    if (
+        directRetry &&
+        active?.restart_of !== undefined &&
+        active.status === 2 &&
+        !active.battle_start_time &&
+        active.map_id === c.state.world.map_id &&
+        active.map_id === config.scene.id &&
+        active.dungeon_id === config.dungeon.id
+    )
+        return {}
     // Award only the previous level's earned first pass. Opening its stamina
     // chest is a separate choice and must not be implied by transferring.
     if (nextRepeat) claimRepeatFirstPass(c)
@@ -714,6 +715,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         const run = {
             ...(kind !== 'entrust' ? { kind } : {}),
             ...(repeatPlan ? { repeat_event: repeatPlan } : {}),
+            ...(directRetry && active ? { restart_of: active.instance_id ?? null } : {}),
             ...(enableEnd ? { enable_end_time: enableEnd } : {}),
             entrust_id: id,
             dungeon_id: config.dungeon.id,
@@ -760,6 +762,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
     else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
+    beginSoloStats(c.state, entrust.run)
     const publishBattle = () => {
         if (deferPublish) syncBattle(entryOutput)
         else syncDungeonEntryBattle(entryOutput, publishScene)
@@ -932,6 +935,7 @@ export function registerEntrust(on, tables) {
     const sync = syncEntrust
     const start = (c, id, restart = false) => startEntrust(c, id, restart)
 
+    on('MultiCampaignDetailedStats', dungeonDetailedStats)
     on('MultiCampaignSetTeamOptionReq', (c, r) => {
         const stay = r.stay ?? false
         ensure(typeof stay === 'boolean', 'Invalid settlement stay choice', ErrorCode.ReqParamsError)
@@ -1040,7 +1044,7 @@ export function registerEntrust(on, tables) {
             return
         }
         ensure([2, 3, 4].includes(run.status) && c.state.world.map_id === run.map_id, 'No active entrust loading')
-        expireSoloCampaign(tables, c.state, c.receivedAtMs ?? c.now * 1000)
+        expireSoloCampaign(tables, c.state, campaignReceiptMillis(c))
         ensureEntrustSceneObjects(tables, c.state, c.now)
         run.loading_complete_at ??= c.now
         sync(c, run)
@@ -1075,7 +1079,7 @@ export function registerEntrust(on, tables) {
             claimRepeatFirstPass(c)
             return {}
         }
-        if (expireSoloCampaign(tables, c.state, c.receivedAtMs ?? c.now * 1000)) {
+        if (expireSoloCampaign(tables, c.state, campaignReceiptMillis(c))) {
             sync(c, run)
             return {}
         }
@@ -1090,11 +1094,8 @@ export function registerEntrust(on, tables) {
             // Combat unlocks the chest. Its 9133 interaction delivers the
             // reward and star; a 9507 victory report alone cannot claim it.
             ensure(stageContext(c).stages.at(-1).index === run.stage_index, 'Entrust chest is not ready')
-            run.end_time ??= c.now
-        } else {
-            run.status = r.result
-            run.end_time = c.now
-        }
+        } else run.status = r.result
+        finishCampaignBattle(c, run)
         sync(c, run)
         return {}
     })
@@ -1173,6 +1174,7 @@ export function registerEntrust(on, tables) {
                 ErrorCode.GameConfig,
             )
             requireChestTime(run, chest, c.now)
+            finishChestPause(run, campaignReceiptMillis(c))
             run.chest_given_up = { instance_id: run.instance_id, box_id: chest.id, at: c.now }
             run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
         } else

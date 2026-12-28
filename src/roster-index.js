@@ -67,9 +67,9 @@ export function actorSlotReader(list, base = list) {
         return slots.get(guid) ?? -1
     }
 }
-export function actorSlot(list, guid) {
-    // Persisted ordinals may have gaps after a release.
-    const slot = indexes.get(list)?.rows.get(guid)?.ordinal
+export function actorSlot(list, guid, base = list) {
+    // A published ordinal is only a hint. Recheck the current list after edits or a release.
+    const slot = indexes.get(base)?.rows.get(guid)?.ordinal
     return Number.isInteger(slot) && list[slot]?.guid === guid ? slot : list.findIndex((row) => row.guid === guid)
 }
 export function linkedPets(list) {

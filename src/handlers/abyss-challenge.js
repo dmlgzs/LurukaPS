@@ -1,7 +1,9 @@
 import { createAbyssRun, installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from '../abyss-run.js'
-import { ensureAbyssScene } from '../abyss-scene.js'
+import { acknowledgeAbyssSceneLoaded, ensureAbyssScene } from '../abyss-scene.js'
 import { abyssTables, abyssModeLevels } from '../abyss-catalog.js'
-import { abyssDataSnapshot } from '../abyss-data.js'
+import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from '../abyss-data.js'
+import { prepareAbyssRotation, rememberRotationWin } from '../abyss-rotation-carry.js'
+import { rotationTeam } from '../abyss-roster.js'
 import { worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
 import { syncBattle } from '../battle.js'
 import { ensure } from './common.js'
@@ -10,7 +12,7 @@ import { startAbyssBattle, advanceAbyssCombat, abyssTaskTags, requireAbyssRun } 
 import { publishAbyssClock } from '../abyss-clock.js'
 import { clearAbyssEnemyPresence } from '../abyss-presence.js'
 import { nextAbyssRoom, clearAbyssRuntime, retryAbyssRoom } from '../abyss-flow.js'
-import { abyssModeRecord } from '../abyss-run.js'
+import { abyssLevelRecord, abyssModeRecord } from '../abyss-run.js'
 import { finishAbyssIntro, publishAbyssIntro } from '../abyss-intro.js'
 import { publishAbyssMonsterBuffs, publishAbyssHeroMapElements } from '../abyss-buffs.js'
 
@@ -38,9 +40,12 @@ export function publishAbyssEntry(c) {
     publishAbyssMonsterBuffs(c)
     c.pushBefore('SCProtoAbyssLevelInfoUpdate', {
         mode: run.mode,
-        level_info: abyssDataSnapshot(tables, c.state, c.now)[
-            ['newer', 'persistent', 'rotation'][run.mode - 1] + '_mode_info'
-        ].find((x) => x.cur_level === run.level_id),
+        level_info: abyssLevelInfo(
+            tables,
+            run.mode,
+            run.level_id,
+            abyssLevelRecord(c.state, run.mode, run.level_id, run.rotation_id),
+        ),
     })
     worldSync({ ...c, push: c.pushBefore })
 }
@@ -56,6 +61,50 @@ export function enterAbyssScene(c, r = {}) {
     advanceAbyssCombat(c)
     return {}
 }
+function entrance(c, run) {
+    const target = run.return_world
+    ensure(
+        target && [1, 3, 7].includes(c.tables.find('world_city', target.map_id)?.type),
+        'Saved abyss entrance is unavailable',
+        ErrorCode.InstanceSceneConfNotExist,
+    )
+    ensure(
+        target.pos && ['x', 'y', 'z'].every((k) => Number.isSafeInteger(target.pos[k])),
+        'Saved abyss entrance position is malformed',
+        ErrorCode.GameConfig,
+    )
+    return structuredClone(target)
+}
+
+// The final settlement opens the next level's preparation page directly.
+// Its 11451 starts a new instance. 11458 is reserved for rooms in one level.
+function retireCompletedLevel(c, request) {
+    const run = requireAbyssRun(c)
+    acknowledgeAbyssSceneLoaded(c.tables, c.state)
+    ensure(
+        run.phase === 'won' &&
+            run.part_index === run.rooms.length - 1 &&
+            run.challenges.length === run.rooms.length &&
+            run.challenges.every((part) => part.win) &&
+            abyssLevelRecord(c.state, run.mode, run.level_id, run.rotation_id)?.passed,
+        'An abyss challenge is already active',
+        ErrorCode.AbyssLocatedMapLimit,
+    )
+    const { levels } = abyssModeLevels(abyssTables(c.tables), run.mode, c.now)
+    const index = levels.indexOf(run.level_id)
+    ensure(
+        request.mode === run.mode && index >= 0 && levels[index + 1] === request.abyss_level,
+        'Expected the next level in the current abyss mode',
+        ErrorCode.AbyssInvalidChallengeLevel,
+    )
+    const target = entrance(c, run)
+    const exit = clearAbyssRuntime({ ...c, push: c.pushBefore }, { checkpoint: false })
+    // Restore the original entry context for normal challenge validation.
+    // Only publish the final destination, never enter the world in between.
+    Object.assign(c.state.world, target)
+    return exit.party
+}
+
 export function registerAbyssChallenge(on) {
     on('AbyssBossIntroDone', finishAbyssIntro)
     on('AbyssChallengeReset', (c, r) => {
@@ -75,31 +124,27 @@ export function registerAbyssChallenge(on) {
         )
         let abyssExit = null
         if (run) {
-            const target = run.return_world
-            ensure(
-                target && [1, 3, 7].includes(c.tables.find('world_city', target.map_id)?.type),
-                'Saved abyss entrance is unavailable',
-                ErrorCode.InstanceSceneConfNotExist,
-            )
-            ensure(
-                target.pos && ['x', 'y', 'z'].every((k) => Number.isSafeInteger(target.pos[k])),
-                'Saved abyss entrance position is malformed',
-                ErrorCode.GameConfig,
-            )
-            Object.assign(c.state.world, structuredClone(target))
+            Object.assign(c.state.world, entrance(c, run))
             abyssExit = clearAbyssRuntime({ ...c, push: c.pushBefore })
         }
+        if (context.rotation) prepareAbyssRotation(tables, c.state, c.now, context.rotation)
         const mode = abyssModeRecord(c.state, r.mode, context.rotation),
             saved = mode.levels[level.id]
         if (saved) {
+            if (context.rotation && saved.passed && !mode.bestWin)
+                rememberRotationWin(tables, c.state.abyss, context.rotation)
             delete saved.resume
             saved.challenge_list = []
         }
         c.pushBefore('SCProtoAbyssLevelInfoUpdate', {
             mode: r.mode,
-            level_info: abyssDataSnapshot(tables, c.state, c.now)[
-                ['newer', 'persistent', 'rotation'][r.mode - 1] + '_mode_info'
-            ].find((x) => x.cur_level === level.id),
+            level_info: abyssLevelInfo(
+                tables,
+                r.mode,
+                level.id,
+                saved,
+                context.rotation ? rotationTeam(c.state, c.state.abyss.lastRotationHeroes) : undefined,
+            ),
         })
         if (run) worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, true, { abyssExit })
         return {}
@@ -115,18 +160,7 @@ export function registerAbyssChallenge(on) {
     on('AbyssChallengeQuit', (c) => {
         const run = c.state.abyssRun
         if (!run) return {}
-        const target = run.return_world
-        ensure(
-            target && [1, 3, 7].includes(c.tables.find('world_city', target.map_id)?.type),
-            'Saved abyss entrance is unavailable',
-            ErrorCode.InstanceSceneConfNotExist,
-        )
-        ensure(
-            target.pos && ['x', 'y', 'z'].every((k) => Number.isSafeInteger(target.pos[k])),
-            'Saved abyss entrance position is malformed',
-            ErrorCode.GameConfig,
-        )
-        Object.assign(c.state.world, structuredClone(target))
+        Object.assign(c.state.world, entrance(c, run))
         const abyssExit = clearAbyssRuntime({ ...c, push: c.pushBefore })
         worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, true, { abyssExit })
         return {}
@@ -138,11 +172,13 @@ export function registerAbyssChallenge(on) {
     })
     on('AbyssChallengeRealStart', startAbyssBattle)
     on('AbyssChallenge', (c, r) => {
-        createAbyssRun(c, r)
+        const party = c.state.abyssRun ? retireCompletedLevel(c, r) : undefined
+        const run = createAbyssRun(c, r)
+        if (party) run.return_party = party
         publishAbyssEntry(c)
         // Native GetCurrentDirectEnterMode reads only SCAbyssData's cached
         // lastChallengeMode; a level-info delta cannot update that field.
-        c.pushBefore('SCProtoAbyssData', abyssDataSnapshot(abyssTables(c.tables), c.state, c.now))
+        c.pushBefore('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(abyssTables(c.tables), c.state, c.now)))
         return {}
     })
 }

@@ -43,11 +43,7 @@ export function registerPlayableResetPosition(on, tables, { world, graphs }) {
         ensure(row, 'Playable configuration is unavailable', ErrorCode.PlayableNoConf)
         const mapId = state.world.map_id,
             candidates = []
-        for (const object of world.get('worldmap_' + mapId)) {
-            if (object.cityId !== mapId || object.expandId !== id) continue
-            const spawner = tables.find('world_spawner', object.spawnerId)
-            ensure(spawner, 'Playable world spawner is unavailable', ErrorCode.SpawnerConfIsNull)
-            if (spawner.objectType !== 101) continue
+        for (const object of world.playableObjects(mapId, id)) {
             if (
                 !worldCondition(object.appearCond, state, tables) ||
                 (object.disappearCond && worldCondition(object.disappearCond, state, tables))

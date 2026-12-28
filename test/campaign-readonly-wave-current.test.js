@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { campaignStagePlan } from '../src/campaign-stage-plan.js'
+import { ensureStoryCampaignScene } from '../src/story-campaign.js'
+import { hasPetDraft } from '../src/roster-draft.js'
 import {
     worldView,
+    hasWorldDraft,
     forkWorldObjects,
     editWorld,
     putWorld,
@@ -13,6 +16,60 @@ import {
     reinsertedWorldKeys,
 } from '../src/world-object-draft.js'
 import { committedPlayer } from './helpers/committed-player.js'
+
+test('9133 advances a 6215 interaction without opening the roster or unrelated world rows', () => {
+    const f = petModelFixture('campaign-6215-sparse-interaction')
+    try {
+        const map = 6215
+        const plan = campaignStagePlan(f.tables, map)
+        const target = plan[2][0].id
+        assert.equal(target, 1500057)
+        const key = map + ':' + target
+        f.store.transact(f.session.id, 0, (state) => {
+            state.world.map_id = map
+            state.player.basic_info.lv = 30
+            state.storyCampaign = {
+                dungeon_id: 10023,
+                group_id: 204,
+                difficulty: 1,
+                instance_id: 1,
+                map_id: map,
+                scenes: [map],
+                completed_scenes: [],
+                stage_conditions: true,
+                stage_index: 2,
+                victory_stage_count: plan.length,
+                status: 2,
+                start_time: 1800000000,
+            }
+            ensureStoryCampaignScene(f.tables, state, 1800000000)
+            state.world.pos = { ...state.worldObjects[key].pos }
+        })
+        const original = f.game.handlers.get(9133)
+        f.game.handlers.set(9133, (c, request) => {
+            const before = [hasPetDraft(c.state), hasWorldDraft(c.state)]
+            const reply = original(c, request)
+            assert.deepEqual([hasPetDraft(c.state), hasWorldDraft(c.state)], before)
+            assert.deepEqual(before, [true, true])
+            return reply
+        })
+        const act = () =>
+            f.call('WorldObjInteract', {
+                objs: [{ obj: { obj_id: target, complete: true, state_data: { step: 1, complete: true } } }],
+            })
+        const frames = act()
+        const sync = frames.find((p) => p.id === 9505)
+        const data = f.protocol.decode(f.protocol.byId.get(sync.id).rsp, sync.payload)
+        assert.equal(data.scene_datas[0].cur_step, 3)
+        assert(data.scene_datas[0].objs.find((o) => o.obj_id === target).complete)
+        assert(data.scene_datas[0].objs.find((o) => o.obj_id === plan[3][0].id).active)
+        assert.equal(f.state().storyCampaign.stage_index, 3)
+        assert.equal(f.state().worldObjects[key].complete, true)
+        assert(!act().some((p) => p.id === 9505))
+    } finally {
+        f.store.close()
+    }
+})
 
 test('10705 final hit in current6215 advances the group without writing borrowed frozen world objects', () => {
     const f = petModelFixture('campaign-readonly-wave-current')

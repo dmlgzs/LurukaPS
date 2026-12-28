@@ -5,7 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { abyssFixture } from './abyss-fixture.js'
 import { battlePassAbyssRule, battlePassAbyssValue } from '../src/battle-pass-abyss.js'
-import { battlePassTaskModel, battlePassTaskSnapshot, notifyBattlePassTasks } from '../src/battle-pass-tasks.js'
+import {
+    battlePassTaskModel,
+    battlePassTaskSnapshot,
+    notifyBattlePassTasks,
+    recordBattlePassProgress,
+} from '../src/battle-pass-tasks.js'
 import { prepareBattlePass } from '../src/battle-pass.js'
 import { abyssTables } from '../src/abyss-catalog.js'
 import { activeAbyssRotation } from '../src/abyss-rotation.js'
@@ -16,7 +21,7 @@ test('full current13111 fixed-task family reads passed status and rejects rollin
     const f = abyssFixture('pass-abyss-shape')
     try {
         const model = battlePassTaskModel(f.tables)
-        assert.equal(model.rows.filter((row) => row.supported).length, 20)
+        assert.equal(model.rows.filter((row) => row.supported).length, 25)
         assert.deepEqual(
             model.rows.filter((row) => row.kind === 13111).map((row) => [row.id, row.supported]),
             [[taskId, true]],
@@ -52,14 +57,47 @@ test('full current13111 fixed-task family reads passed status and rejects rollin
     }
 })
 
-test('actual two-room20005 clears unlock fixed battle-pass task; rewards roll back and persist without weekly XP or duplicate awards', () => {
+test('saturated capture and elite counters stay read-only until their daily or weekly reset', () => {
+    const f = abyssFixture('pass-saturation-rollover')
+    try {
+        const state = structuredClone(f.state())
+        // Sunday and Monday 04:00 in the configured server time zone.
+        const monday = Date.parse('2026-12-20T20:00:00Z') / 1000
+        const record = (kind, n, now) => recordBattlePassProgress(f.tables, state, kind, n, now)
+        assert(record(13109, 20, monday - 86401))
+        assert(record(15014, 3, monday - 86401))
+        const before = state.battlePass
+        assert.equal(record(13109, 1, monday - 86401), false)
+        assert.equal(record(15014, 1, monday - 86401), false)
+        assert.strictEqual(state.battlePass, before)
+        assert(record(13109, 1, monday - 86400))
+        const tasks = () => state.battlePass.seasons[state.battlePass.activeKey].tasks
+        assert.equal(tasks().day.counts[13109], 1)
+        assert.equal(tasks().week.counts[13109], 20)
+        assert.equal(tasks().week.counts[15014], 3)
+        assert(record(15014, 1, monday))
+        assert.equal(tasks().week.counts[15014], 1)
+        assert.equal(tasks().week.counts[13109], undefined)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('actual two-room20007 clears unlock fixed battle-pass task; rewards roll back and persist without weekly XP or duplicate awards', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pass-abyss-'))
     const file = path.join(dir, 'state.sqlite')
     let f = abyssFixture('pass-abyss-producer', file)
     try {
+        f.store.transact(f.session.id, 0, (state) => {
+            assert.equal(recordBattlePassProgress(f.tables, state, 15014, 3, f.time.now), true)
+            const full = state.battlePass
+            assert.equal(recordBattlePassProgress(f.tables, state, 15014, 1, f.time.now), false)
+            assert.strictEqual(state.battlePass, full)
+        })
         enterTarget(f)
         assert.equal(current(f).state, 0)
-        clearRoom(f)
+        const partial = clearRoom(f)
+        assert(!partial.some((p) => p.id === 18006))
         assert.equal(f.state().abyss.modes[2].levels[levelId].passed, false)
         assert.equal(current(f).curr_count, 0)
         f.call('AbyssChallengeNext')
@@ -83,14 +121,14 @@ test('actual two-room20005 clears unlock fixed battle-pass task; rewards roll ba
         } finally {
             f.p.encode = encodeEnd
         }
-        clearRoom(f)
+        const won = clearRoom(f)
         assert.equal(f.state().abyss.modes[2].levels[levelId].passed, true)
         assert.equal(current(f).state, 1)
-        // Completion occurs in the battle fast path; ordinary quit publishes
-        // the newly changed property without requiring a claimant self-report.
-        const quit = f.call('AbyssChallengeQuit')
-        const update = quit.find((packet) => packet.id === 18006)
+        const update = won.find((packet) => packet.id === 18006)
         assert(update)
+        assert(won.indexOf(update) < won.findIndex((p) => p.id === 11461))
+        const quit = f.call('AbyssChallengeQuit')
+        assert(!quit.some((p) => p.id === 18006))
         assert.equal(
             f.p.decode('SCBattlePassBatchTaskSync', update.payload).one_task.find((row) => row.task_id === taskId)
                 .state,

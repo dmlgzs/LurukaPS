@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { planProductionFeeding, applyProductionFeeding } from '../src/production-work-food.js'
+import { planProductionFeeding, applyProductionFeeding, planFullMeal } from '../src/production-work-food.js'
 import { workSerialize, workAdd, workCompare } from '../src/production-work-fractions.js'
 import { ErrorCode } from '../src/error-codes.js'
 
@@ -63,6 +63,31 @@ function conserved(p) {
     assert.equal(workCompare(workAdd(p.input.balance, p.recovery), p.balance), 0)
     assert.doesNotThrow(() => JSON.stringify(p))
 }
+
+test('worker refill reads each stock row once, keeps the fixed budget ledger and rejects stale stock', () => {
+    const s = state(build(2, [food(30, 3)]), build(1, [food(50, 2), food(120, 1)]))
+    let reads = 0
+    const measured = {
+        ...tables,
+        find(name, id) {
+            if (name === 'food') reads++
+            return tables.find(name, id)
+        },
+    }
+    const meal = planFullMeal(measured, s, 90, false)
+    assert.equal(reads, 3)
+    assert.deepEqual(meal, plan(s, 0, 80, 90))
+    assert.deepEqual(
+        meal.transfers.map((row) => row.itemId),
+        [50, 30],
+    )
+    assert.equal(planFullMeal(tables, s, 20, false), null)
+    assert.deepEqual(planFullMeal(tables, s, 20, true), plan(s, 0, 1, 20))
+    applyProductionFeeding(s, meal)
+    rejects(() => applyProductionFeeding(s, meal))
+    assert.equal(s.home.builds[0].pet_canteen.food_value, 60)
+    assert.equal(s.home.builds[1].pet_canteen.food_value, 170)
+})
 
 test('v2 stops at the complete unit budget and never fills to cap merely because more food remains', () => {
     const s = deepFreeze(state(build(1, [food(50, 2)]))),

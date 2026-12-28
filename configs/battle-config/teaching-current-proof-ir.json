@@ -1958,6 +1958,64 @@
                 { "kind": "wait", "milliseconds": 2000 }
             ],
             "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1002,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1002",
+            "sourceSha256": "a3578e97c7cb2fcfa068e0d7110af9a81451c6b4628f48609c3e7d581a1f6bcf",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill-slot", "slot": 201, "count": 1, "stage": 0, "challengeId": 10013 },
+                { "kind": "skill-slot", "slot": 201, "count": 1, "stage": 1, "challengeId": 10014 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1003,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1003",
+            "sourceSha256": "3f6f26936065ef18f1b22de68df7ea95551f06c91289c708991944e231873d76",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill-slot", "slot": 203, "count": 1, "stage": 0, "challengeId": 10015 },
+                { "kind": "skill-slot", "slot": 203, "count": 1, "stage": 1, "challengeId": 10016 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 2002,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_2002",
+            "sourceSha256": "d78c78415f59df595e8c261ecaac4dd2235fec1a0706ef9c9224313a9c40375d",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "attack-hit",
+                    "actor": { "heroId": 108002 },
+                    "requiredTag": 22,
+                    "damageTypes": [1, 2, 3, 4],
+                    "count": 30,
+                    "stage": 0,
+                    "challengeId": 20021
+                }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 3002,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_3002",
+            "sourceSha256": "30e3dfc666881ae369df57696e59dfe00043027887db12bf463fbdb3473aefd9",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "element", "id": 150, "executorTypes": [10], "count": 2, "stage": 0, "challengeId": 30013 },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "element", "id": 199, "executorTypes": [14], "count": 2, "stage": 1, "challengeId": 30014 },
+                { "kind": "wait", "milliseconds": 1000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
         }
     ],
     "additionalEvidence": [
@@ -1966,6 +2024,30 @@
             "graphSha256": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
             "packageVersion": "35089360",
             "evidenceSha256": "bfd06765cbfbb56c1b8a7584a824a58e90e4289e9d01fe261a33ca6fd5785aa4"
+        },
+        {
+            "battleFsmType": 1002,
+            "graphSha256": "a3578e97c7cb2fcfa068e0d7110af9a81451c6b4628f48609c3e7d581a1f6bcf",
+            "packageVersion": "35950337",
+            "evidenceSha256": "a69ed454e835dfc21825a3ff71649b10d9cbd8b9dda8b7a2e90f6caebb60bf27"
+        },
+        {
+            "battleFsmType": 1003,
+            "graphSha256": "3f6f26936065ef18f1b22de68df7ea95551f06c91289c708991944e231873d76",
+            "packageVersion": "35950337",
+            "evidenceSha256": "a69ed454e835dfc21825a3ff71649b10d9cbd8b9dda8b7a2e90f6caebb60bf27"
+        },
+        {
+            "battleFsmType": 2002,
+            "graphSha256": "d78c78415f59df595e8c261ecaac4dd2235fec1a0706ef9c9224313a9c40375d",
+            "packageVersion": "35950337",
+            "evidenceSha256": "a69ed454e835dfc21825a3ff71649b10d9cbd8b9dda8b7a2e90f6caebb60bf27"
+        },
+        {
+            "battleFsmType": 3002,
+            "graphSha256": "30e3dfc666881ae369df57696e59dfe00043027887db12bf463fbdb3473aefd9",
+            "packageVersion": "35950337",
+            "evidenceSha256": "a69ed454e835dfc21825a3ff71649b10d9cbd8b9dda8b7a2e90f6caebb60bf27"
         }
     ]
 }

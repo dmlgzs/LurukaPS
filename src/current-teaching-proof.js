@@ -226,9 +226,14 @@ function formation(state) {
 // Pet11, Monster14. BuffService.CovertUidToFightUid encodes the local Player
 // as FO_Player24, independently of its currently controlled Hero UUID.
 export function currentTeachingActor(tables, state, uuid) {
+    return resolveActor(tables, state, uuid, formation(state))
+}
+
+// A single observation may check several predicates. The roster must be
+// re-read on the next event, including after a mid-course trial change.
+function resolveActor(tables, state, uuid, team) {
     const id = String(uuid ?? '0')
     if (!/^[1-9]\d*$/.test(id)) return null
-    const team = formation(state)
     if (!team) return null
     const hero = team.heroes.find((h) => h.guid === id)
     if (hero) return { id, entityType: 1, heroId: hero.conf_id }
@@ -452,10 +457,9 @@ function validate(rule) {
     ensure(rule.ops[0].kind !== 'wait', 'Current teaching initial wait is unsupported', ErrorCode.InvalidLogic)
 }
 
-function proof(state, row, rule) {
+function proof(state, row, rule, team = formation(state)) {
     validate(rule)
     const run = state.storyCampaign
-    const team = formation(state)
     if (
         !run ||
         !team ||
@@ -535,13 +539,14 @@ function proof(state, row, rule) {
     return p.formation === team.key ? p : null
 }
 
-function matches(c, actor, event, op, rule, actorId) {
-    if (composite(op)) return op.children.some((child) => matches(c, actor, event, child, rule, actorId))
+function matches(c, team, event, op, rule, actorId) {
+    if (composite(op)) return op.children.some((child) => matches(c, team, event, child, rule, actorId))
     if (op.kind === 'skill') {
         if (event.kind !== 'skill' || event.id !== op.id || event.index !== op.index) return false
         if (op.skillProducer) return itemSkillMatches(c, actorId, event, op)
-        if (actor?.entityType !== 1) return false
-        const hero = formation(c.state).heroes.find((h) => h.guid === actor.id)
+        if (!uuid(String(actorId))) return false
+        const hero = team.heroes.find((h) => h.guid === String(actorId))
+        if (!hero) return false
         return heroModules(c.tables, c.state, hero).modules.some((module) =>
             module.sub_modules.some((sub) => sub.skills?.skills.some((skill) => skill.skill_id === event.id)),
         )
@@ -552,11 +557,12 @@ function matches(c, actor, event, op, rule, actorId) {
         // published module, while rejecting contradictory nonzero hints.
         if (
             event.kind !== 'skill' ||
-            (event.slot !== undefined && event.slot !== 0 && event.slot !== op.slot) ||
-            actor?.entityType !== 1
+            !uuid(String(actorId)) ||
+            (event.slot !== undefined && event.slot !== 0 && event.slot !== op.slot)
         )
             return false
-        const hero = formation(c.state).heroes.find((h) => h.guid === actor.id)
+        const hero = team.heroes.find((h) => h.guid === String(actorId))
+        if (!hero) return false
         const skills = heroModules(c.tables, c.state, hero).modules.flatMap((m) =>
             m.sub_modules.flatMap((s) => s.skills?.skills ?? []),
         )
@@ -577,7 +583,7 @@ function matches(c, actor, event, op, rule, actorId) {
     const element = event.element
     if (!element || !(op.networkOperations ?? [1]).includes(element.op) || !event.fresh) return false
     if (op.kind === 'element') {
-        const executor = currentTeachingActor(c.tables, c.state, element.buff?.executor_id)
+        const executor = resolveActor(c.tables, c.state, element.buff?.executor_id, team)
         return (
             element.buff?.cfg_id === op.id &&
             executor &&
@@ -586,10 +592,10 @@ function matches(c, actor, event, op, rule, actorId) {
         )
     }
     if (op.kind === 'attack-hit') {
-        const attacker = currentTeachingActor(c.tables, c.state, element.buff?.attacker_id)
+        const attacker = resolveActor(c.tables, c.state, element.buff?.attacker_id, team)
         // The outbound producer requires a valid Alive executor before packing
         // this event, independently of WaitAttackHit's attacker predicate.
-        const executor = currentTeachingActor(c.tables, c.state, element.buff?.executor_id)
+        const executor = resolveActor(c.tables, c.state, element.buff?.executor_id, team)
         const entry = rule.damageElements[element.buff?.cfg_id]
         ensure(
             !entry || (Array.isArray(entry.variants) && entry.variants.length > 0) || entry.kind === 'damage',
@@ -670,19 +676,18 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
     let floor = sameEpoch ? BigInt(epoch.floor_ms) : barrier
     if (!sameEpoch && epoch && BigInt(epoch.high_water_ms) >= floor) floor = BigInt(epoch.high_water_ms) + 1n
     if (BigInt(stamp) < floor) return
-    const prior = proof(c.state, row, rule)
+    const prior = proof(c.state, row, rule, team)
     const old = c.state.combat?.teachingProof?.[row.id]
     if (old?.instance === run.instance_id && old.map === run.map_id && old.source === rule.sourceSha256 && !prior)
         return
     if (prior?.blocked || (prior && ms < prior.last_event_ms)) return
-    const actor = currentTeachingActor(c.tables, c.state, actorId)
     const conditionIds = retryElements(rule)
     const condition =
         event.kind === 'element' &&
         conditionIds.has(event.element?.buff?.cfg_id) &&
         [1, 2, 7].includes(event.element.op) &&
-        currentTeachingActor(c.tables, c.state, event.element.tar_id)?.entityType === 1
-    if (!condition && !rule.ops.some((op) => matches(c, actor, event, op, rule, actorId))) return
+        resolveActor(c.tables, c.state, event.element.tar_id, team)?.entityType === 1
+    if (!condition && !rule.ops.some((op) => matches(c, team, event, op, rule, actorId))) return
     // Injection UID and cast identity are bounded receipts. A previously
     // observed future-stage event stays consumed when that stage later opens.
     if (prior?.receipts.includes(key)) return
@@ -749,16 +754,16 @@ export function observeCurrentTeachingProof(c, actorId, event, key, row, rule) {
             deadline = ms
         } else if (
             activeWindow.mode !== 'count-before-timeout' &&
-            matches(c, actor, event, rule.ops[activeWindow.resetTo], rule, actorId)
+            matches(c, team, event, rule.ops[activeWindow.resetTo], rule, actorId)
         ) {
             windowUntil = ms + activeWindow.milliseconds
             refreshed = true
         }
     }
-    if (!refreshed && ms >= deadline && matches(c, actor, event, rule.ops[op] ?? {}, rule, actorId)) {
+    if (!refreshed && ms >= deadline && matches(c, team, event, rule.ops[op] ?? {}, rule, actorId)) {
         if (['all-of', 'branch-sum'].includes(rule.ops[op].kind)) {
             childCounts ??= rule.ops[op].children.map(() => 0)
-            const index = rule.ops[op].children.findIndex((child) => matches(c, actor, event, child, rule, actorId))
+            const index = rule.ops[op].children.findIndex((child) => matches(c, team, event, child, rule, actorId))
             if (rule.ops[op].kind === 'branch-sum' || childCounts[index] < rule.ops[op].children[index].count) {
                 childCounts[index]++
                 count++

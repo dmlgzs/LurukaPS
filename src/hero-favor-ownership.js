@@ -33,9 +33,11 @@ function catalogue(tables) {
         'Invalid hero favorability ownership policy',
         ErrorCode.GameConfig,
     )
-    if (!catalogues.has(tables)) {
+    const source = tables.get('hero')
+    if (!catalogues.has(source)) {
+        ensure(Array.isArray(source), 'Malformed hero qualification table', ErrorCode.GameConfig)
         const rows = new Map()
-        for (const row of tables.get('hero')) {
+        for (const row of source) {
             ensure(
                 row && uint(row.id) && row.id > 0 && !rows.has(row.id) && [0, 1].includes(row.favor),
                 'Invalid hero favorability qualification catalogue',
@@ -44,9 +46,12 @@ function catalogue(tables) {
             rows.set(row.id, row)
         }
         ensure(rows.size > 0, 'Hero favorability qualification catalogue is missing', ErrorCode.HeroFavorConfNone)
-        catalogues.set(tables, rows)
+        catalogues.set(source, rows)
     }
-    return catalogues.get(tables)
+    return catalogues.get(source)
+}
+export function heroFavorDefinition(tables, id) {
+    return catalogue(tables).get(id)
 }
 
 export function permanentHeroFavorRecords(tables, state) {

@@ -1,9 +1,9 @@
-import { petView } from './roster-draft.js'
+import { petByGuid } from './roster-draft.js'
 import policy from '../configs/manual-pet-food-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
-import { ensure, syncPlayer } from './handlers/common.js'
+import { ensure } from './handlers/common.js'
 import { spend } from './inventory.js'
-import { mountCandidates } from './mounts.js'
+import { isWheelPet } from './mounts.js'
 import { requirePetModel } from './pet-model-eligibility.js'
 import { creditManualPetSatiety } from './production-work.js'
 import { recordManualFoodUse } from './manual-food-progress.js'
@@ -74,15 +74,10 @@ export function useManualPetFood(c, request) {
         ensure(false, 'Hero food effects are not implemented', ErrorCode.FunctionClosed)
     }
     ensure(id !== '0', 'Food pet target is missing', ErrorCode.UseItemArgFail)
-    const pet = petView(c.state).find((row) => String(row.guid) === id)
+    const pet = petByGuid(c.state, id)
     ensure(pet, 'Food pet is not owned', ErrorCode.PetNotExist)
     ensure(
-        !pet.trail &&
-            !pet.trial &&
-            !pet.is_trial &&
-            !pet.abyss &&
-            pet.type !== 2 &&
-            mountCandidates(c.tables, c.state).some((row) => String(row.guid) === id),
+        isWheelPet(c.tables, pet),
         'Food target is not a permanent pet on the current Kibo wheel',
         ErrorCode.UseItemArgFail,
     )
@@ -108,11 +103,11 @@ export function useManualPetFood(c, request) {
     // Game settles managed work at this request's time before the handler.
     // Never add to the wire floor and discard an already-paid fraction.
     spend(c.state, new Map([[item.id, request.num]]), 0, c.now)
+    c.fedMount = { guid: id, before: pet.satiety_val }
     creditManualPetSatiety(c.state, id, gain, cap)
     c.state.petRevision = revision + 1
     c.reconcileProductionWork?.()
     recordManualFoodUse(c, item.id, request.num, 'pet')
-    // The shared dispatcher publishes the final pet revision before the ACK.
-    syncPlayer({ ...c, push: c.pushBefore })
+    // Game publishes both the final pet profile and the spent stack before 6030.
     return { rewards: [] }
 }

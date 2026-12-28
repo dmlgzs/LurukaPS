@@ -1,4 +1,4 @@
-import { petView } from './roster-draft.js'
+import { petByGuid } from './roster-draft.js'
 import policy from '../configs/mount-satiety-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -9,7 +9,7 @@ import { debitMountPetSatiety } from './production-work.js'
 import { workFraction } from './production-work-fractions.js'
 import { homeBuffRate } from './home-buffs.js'
 import { mountSpeedBand } from './mount-speed.js'
-import { findActor } from './roster-index.js'
+
 import { consumeMountSnacks, snackBagsSnapshot } from './snack-bags.js'
 
 export function settleMountActionSatiety(c, pet, action) {
@@ -69,7 +69,7 @@ export function settleMountActionSatiety(c, pet, action) {
         : workFraction(cost, policy.costScale)
     debitMountPetSatiety(c.state, pet.guid, debit)
     const food = consumeMountSnacks(c, pet.guid),
-        updated = findActor(petView(c.state), pet.guid),
+        updated = petByGuid(c.state, pet.guid),
         after = updated.satiety_val
     if (
         before !== after &&

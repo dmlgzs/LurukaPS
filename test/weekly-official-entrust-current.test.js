@@ -44,10 +44,37 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         const modes = f.decode(opening).filter((p) => p.id === 11055)
         assert(modes.length > 0 && modes.every((p) => p.data.mode === 12), 'official single-player weekly mode')
         assert.equal(sceneModePayload(f.tables, { ...f.state(), sharedTeamRun: {} }).mode, 13)
+        f.advanceMs(920)
+        const epoch = f.nowMs()
         const packets = f.trigger()
         f.assertBossPublishedBeforeStory(packets)
         assert.equal(f.run().materialStory.phase, 'playing')
-        f.call('PlayerStoryStop', { story_id: f.plan().story_id, op: 1 })
+        const info = (frames) => f.packet(frames, 'CSProtoCurMultiCampaignInfoSync')
+        const clock = (frames) => f.packet(frames, 'SCProtoPausableClockSync')
+        assert.equal(info(packets).status, 3)
+        assert.equal(info(packets).start_time, String(epoch))
+        assert.equal(clock(packets).paused, true)
+        assert.equal(clock(packets).now_ms, String(epoch))
+        f.advanceMs(2797)
+        const menu = clock(f.call('GamePause', { operate: true, game_time: String(f.nowMs()) }))
+        assert.equal(menu.now_ms, String(epoch))
+        assert.equal(menu.total_paused_ms, '2797')
+        f.advanceMs(961)
+        const skip = f.call('WorldVotingStartReq', { type: 1, params: [String(f.plan().story_id)] })
+        assert.equal(clock(skip).total_paused_ms, '3758')
+        assert.equal(info(skip).timeline_time, '3758')
+        assert.equal(info(skip).start_time, String(epoch))
+        assert.equal(f.run().battle_start_time, undefined)
+        assert(skip.findIndex((p) => p.id === 11272) < skip.findIndex((p) => p.id === 9513))
+        f.advanceMs(143)
+        const release = clock(f.call('GamePause', { operate: false, game_time: String(f.nowMs()) }))
+        assert.equal(release.paused, true, 'still waiting for story END')
+        assert.equal(release.total_paused_ms, '3901')
+        const ended = f.call('PlayerStoryStop', { story_id: f.plan().story_id, op: 1 })
+        assert.equal(clock(ended).now_ms, String(epoch))
+        assert.equal(clock(ended).paused, false)
+        assert.equal(info(ended).timeline_time, '3758')
+        const introMs = f.nowMs() - epoch
         assert.equal(f.run().materialStory.phase, 'done')
         assert(f.run().battle_start_time > 0)
         f.advanceMs(2000)
@@ -78,8 +105,10 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             'SCProtoPausableClockSync',
         )
         assert.equal(resumed.paused, false)
-        assert.equal(resumed.total_paused_ms, '5000')
+        assert.equal(Number(resumed.total_paused_ms) - introMs, 5000)
+        assert.equal(resumed.total_paused_ms, '8901')
         assert.equal(resumed.now_ms, anchor.now_ms)
+        const resumeMs = f.nowMs()
         const alive = f.hp()
         assert(alive.length > 0 && alive.every((r) => r.hp > 0))
         f.hurt(true)
@@ -91,6 +120,14 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             f.advanceMs(2)
             victory.push(...f.hurt())
         }
+        const pass = f.packet(victory, 'SCProtoBattlePassBatchTaskSync')
+        assert.equal(pass.one_task.find((row) => row.task_id === 1001202)?.curr_count, 1)
+        assert(
+            victory.findIndex((p) => p.id === 18006) <
+                victory.findIndex(
+                    (p) => p.id === 9513 && f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 4,
+                ),
+        )
         const stars = f.packet(victory, 'CSProtoEntrustOverStarRewardSync')
         assert.deepEqual(
             stars.data.map(({ star, rewards }) => [
@@ -110,10 +147,16 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert(f.run().battle_complete)
         assert(f.hp().every((r) => r.hp === 0 && r.alive_state === 1))
         assert.equal(f.state().weeklyDungeonRecords[102].success_count, 1)
-        assert.equal(f.state().weeklyDungeonRecords[102].clearance_time, '2000')
+        // Include each 2 ms hit after the 2 s of play before pausing.
+        const afterResume = f.nowMs() - resumeMs
+        assert(afterResume > 0 && afterResume < 1000)
+        const elapsed = 2000 + afterResume
+        assert.equal(f.state().weeklyDungeonRecords[102].clearance_time, String(elapsed))
         const result = f.packet(f.call('MultiCampaignPlayerLoadFinish'), 'CSProtoCurMultiCampaignInfoSync')
-        assert.equal(result.clearance_time, '2000')
-        assert.equal(BigInt(result.end_time) - BigInt(result.start_time), 2000n)
+        assert.equal(result.clearance_time, String(elapsed))
+        assert.equal(result.start_time, String(epoch))
+        assert.equal(result.timeline_time, '3758')
+        assert.equal(BigInt(result.end_time) - BigInt(result.start_time) - BigInt(afterResume), 2000n)
         const box = f.chest(),
             oldReturn = structuredClone(f.run().return_world),
             stamina = f.balance(3),
@@ -189,10 +232,24 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
         const reconnect = [...f.login(), ...f.ready()]
         const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
+        const priorClear = f
+            .decode(reconnect)
+            .filter((row) => row.id === 9512)
+            .flatMap((row) => row.data.camp)
+            .filter((row) => row.dungeon_id === 35751)
+        assert(priorClear.length > 0)
+        for (const row of priorClear) {
+            assert.deepEqual(row, history)
+            assert.equal(row.status, 4)
+            assert(!row.reward_claimed_num && !row.map_id && !row.timeline_time)
+        }
         assert.equal(restored.status, 4, 'a paid-run reconnect must still initialize the current dungeon data')
         assert.equal(restored.star, 7)
         assert.equal(restored.reward_claimed_num, 1)
         assert.equal(restored.stage_id, 102)
+        assert.equal(restored.clearance_time, String(elapsed))
+        assert.equal(restored.timeline_time, '3758')
+        assert.equal(restored.start_time, String(epoch))
         const restarted = f.call('MultiCampaignRestart'),
             fresh = f.packet(restarted, 'CSProtoCurMultiCampaignInfoSync')
         assert.equal(fresh.reward_claimed_num, 0, 'explicit0 clears an opened flag from the previous run')

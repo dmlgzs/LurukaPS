@@ -78,7 +78,7 @@ function fixture(name, quota = false) {
     })
     assert(taskNodeFinishedCurrentAttempt(state(), unlock[1], unlock[2]))
     assert.equal(tables.find('hero', heroId).favor, 1)
-    assert.equal(actor().favorability_lv, 1)
+    assert.equal(actor().favorability_lv, 0)
     assert.equal(actor().favorability_exp ?? 0, 0)
     assert.deepEqual(actor().store_favor_rewards ?? [], [])
     assert.equal(BigInt(actor().guid) >> 56n, 1n)
@@ -121,7 +121,14 @@ test('current6610 favorite quantity updates the exact owned hero before ACK, ear
     try {
         const beforeActor = f.actor(),
             amount = giftValue(favorite, heroId),
-            required = curve.find((row) => row.favorabilityLevel === beforeActor.favorability_lv).favorabilityExp,
+            firstReward = tables.get('hero_favorability_info').find((r) => r.heroId === heroId && r.reward),
+            required = curve
+                .filter(
+                    (row) =>
+                        row.favorabilityLevel >= beforeActor.favorability_lv &&
+                        row.favorabilityLevel < firstReward.favorabilityLevel,
+                )
+                .reduce((sum, row) => sum + row.favorabilityExp, 0),
             count = Math.ceil(required / amount)
         assert(count > 0 && count <= gameInt('HERO_FAVORABILITY_GIFT_NUM'))
         f.fund(favorite.id, count + 2)
@@ -132,6 +139,16 @@ test('current6610 favorite quantity updates the exact owned hero before ACK, ear
         assert.deepEqual(reply, { item_id: favorite.id, hero_id: heroId, item_type: 110, num: count })
         assert.equal(inventory(f.state(), favorite.id), inventory(before, favorite.id) - count)
         assert.equal(totalFavor(f.actor()) - totalFavor(beforeActor), amount * count)
+        assert.equal(f.actor().favorability_lv, firstReward.favorabilityLevel)
+        assert.equal(f.actor().favorability_exp, amount * count - required)
+        const update = f.decode('HeroAttrInfoSync', packets)
+        assert.deepEqual(
+            update.heros.map((r) => r.hero_guid),
+            [beforeActor.guid],
+        )
+        const stats = update.heros[0].modules.find((m) => m.module_type === 0).sub_modules[0].attrs.attrs
+        assert.equal(Number(stats.find((a) => a.attr_id === 2001).attr_val), 6)
+        assert(packets.findIndex((p) => p.id === 10006) < packets.findIndex((p) => p.id === 6610))
         assert.deepEqual(
             f.state().player.heros_info.heros.filter((row) => row.guid !== beforeActor.guid),
             others,
@@ -288,10 +305,14 @@ test('current gift and favor-claim codec failures roll back inventory, daily quo
         original = f.protocol.encode
     try {
         const amount = giftValue(favorite, heroId),
-            threshold = curve.find((row) => row.favorabilityLevel === f.actor().favorability_lv).favorabilityExp,
+            threshold = curve.filter((row) => row.favorabilityLevel < 2).reduce((n, row) => n + row.favorabilityExp, 0),
             count = Math.ceil(threshold / amount)
         f.fund(favorite.id, count + 1)
-        for (const replyName of ['cs.PlayerData', f.protocol.byName.get('CSProtoSendHeroGift').rsp]) {
+        for (const replyName of [
+            'cs.PlayerData',
+            f.protocol.byId.get(10006).rsp,
+            f.protocol.byName.get('CSProtoSendHeroGift').rsp,
+        ]) {
             const before = f.state(),
                 sql = f.store.db
                     .prepare('SELECT state,revision FROM players WHERE account_id=?')

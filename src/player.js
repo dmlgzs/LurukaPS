@@ -32,7 +32,9 @@ export const heroData = (configId, accountId, type = 0) => ({
     hero_grade: 0,
     system_skill_levels: [1, 1, 1, 1, 1, 1],
     type,
-    favorability_lv: 1,
+    // Current permanent HeroItemInfo starts on the level-zero curve.
+    // Existing saved levels and explicit trial templates are independent.
+    favorability_lv: 0,
     trial_pet: '0',
     pet_id: '0',
     wguid: 0,

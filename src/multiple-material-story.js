@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { beginCampaignBattle, campaignReceiptMillis } from './solo-campaign-time.js'
 import { ensure } from './handlers/common.js'
 import { requireWorldInteractionRange } from './world-interaction-range.js'
 import { currentWeeklyStoryPlan, currentMaterialBossStoryPlan } from './current-weekly-story.js'
@@ -125,6 +126,12 @@ function startMaterialStory(c, plan, automatic) {
         ErrorCode.GameConfig,
     )
     story.phase = 'playing'
+    // Material and weekly intros share the nonzero-boss blueprint and
+    // pausable solo scene modes. Mid-battle crisis stories keep their timer.
+    if (!story.mid_run && ['weekly', 'material'].includes(run.kind)) {
+        story.clock_origin_ms = campaignReceiptMillis(c)
+        story.playback_started_ms = story.clock_origin_ms
+    }
     story.started_at = c.now
     story.playback_started_at = c.now
     story.connection_key = c.combatSessionId
@@ -154,6 +161,7 @@ export function replayMaterialStory(c) {
     // Keep the original epoch and audit start; do not fast-forward hours offline.
     s.connection_key = c.combatSessionId
     s.playback_started_at = c.now
+    if (s.clock_origin_ms !== undefined) s.playback_started_ms = campaignReceiptMillis(c)
     s.replays = (s.replays ?? 0) + 1
     c.push('SCProtoPlayerStoryStart', materialStoryStartPayload(s))
     return true
@@ -196,12 +204,17 @@ export function finishMaterialStory(c, r) {
         'Material story clock cannot encode',
         ErrorCode.GameConfig,
     )
+    finishOpeningTimeline(c, s)
     s.phase = 'done'
     s.finished_at = c.now
-    if (!s.mid_run) {
-        run.battle_start_time = c.now
-        run.real_start_time = c.now
-    }
+    if (!s.mid_run) beginCampaignBattle(c, run)
+    return true
+}
+// A reconnect replays the intro but time spent disconnected is not a
+// playback duration. A confirmed skip seals this field before END.
+export function finishOpeningTimeline(c, story) {
+    if (story.playback_started_ms === undefined || story.timeline_ms !== undefined) return false
+    story.timeline_ms = Math.max(0, campaignReceiptMillis(c) - story.playback_started_ms)
     return true
 }
 export function applyMaterialStoryVisibility(run, row, record) {

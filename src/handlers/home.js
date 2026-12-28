@@ -10,10 +10,10 @@ import { changeHomeHubPosition, homeHubStationPets } from '../home-hub.js'
 import { homeTreePayload, homeTreeState, upgradeHomeTree } from '../home-tree.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { mountPayload, repairMountSelection } from '../mounts.js'
-import { syncBattle } from '../battle.js'
+
 import { clearFarmPetSlots } from './farm-workers.js'
 import { clearProductionPetSlots } from './production-workers.js'
-import { detachWorkerMount, rememberMap, worldSync, WORLD_MAP_CMD_ENTER } from './world.js'
+import { detachWorkerMount, rememberMap, changeHomeScene } from './world.js'
 import { dormTopics } from '../home-dorm.js'
 import { registerRanch } from './ranch.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
@@ -142,14 +142,9 @@ export function registerHome(on, tables) {
         ensureHome(tables, c.state)
         const position = homeScenePosition(tables)
         rememberMap(c, position.map_id)
-        Object.assign(c.state.world, position)
-        delete c.state.combat
         change(c)
-        const sceneContext = { ...c, push: c.pushBefore }
         c.pushBefore('SCProtoHomeHeroStoryInfoNtf', dormTopics(tables, c.state, c.now))
-        // The client starts SceneService.EnterScene from WorldMapSync cmd 256.
-        worldSync(sceneContext, r, WORLD_MAP_CMD_ENTER)
-        syncBattle(sceneContext)
+        changeHomeScene(c, position, r)
         return {}
     })
     on('SetHomeName', (c, r) => {

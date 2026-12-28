@@ -12,6 +12,7 @@ export const readOnlyQueryNames = new Set([
     'CSProtoCharDataGetAll',
     'CSProtoFriendRecommend',
     'CSProtoPlayableGetSaveData',
+    'CSProtoMultiCampaignDetailedStats',
     'CSProtoGetMaxArealine',
     'CSProtoChatGetIsolateList',
     'CSProtoAbyssData',

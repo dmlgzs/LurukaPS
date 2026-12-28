@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { canteenFoodScore, readCanteenFoodLedger } from './canteen-food-ledger.js'
+import { readCanteenFoodLedger } from './canteen-food-ledger.js'
 import { homeBuffRate } from './home-buffs.js'
 import {
     workFraction,
@@ -74,25 +74,25 @@ function argumentsFor(balance, budget, cap) {
     return value
 }
 
-// Satiety a hungry pet gets by filling up on whole dishes without waste. When
-// every stocked dish is larger than the pet's capacity, one dish must do.
-export function fullMeal(tables, state, cap, allowOversize = true) {
-    const bonus = homeBuffRate(tables, state, 1047),
-        rows = sources(state).flatMap((build) =>
-            [...readCanteenFoodLedger(tables, build.pet_canteen ?? emptyCanteen())].map(([itemId, count]) => {
-                const base = canteenFoodScore(tables, itemId, true)
-                return { count, score: base + Math.floor((base * bonus) / 10000) }
-            }),
-        )
-    if (!rows.length) return 0
-    rows.sort((a, b) => b.score - a.score)
-    let space = cap
-    for (const { count, score } of rows) space -= Math.min(count, Math.floor(space / score)) * score
-    return cap - space || (allowOversize ? 1 : 0)
+function validateSource(tables, build) {
+    const config = tables.find('home_building', build.build_id)
+    ensure(config, 'Production food building configuration is missing', ErrorCode.BuildConfNotFound)
+    const group = tables.get('home_building_group').find((entry) => entry.groupId === config.groupId)
+    ensure(group, 'Production food building group is missing', ErrorCode.BuildGroupConfNotFound)
+    ensure(group.type === 6, 'Production food source is not a canteen', ErrorCode.BuildTypeNotMatch)
 }
 
-// Review-only local whole-dish policy. This function never initializes or edits state.
-export function planProductionFeeding(tables, state, { balance, budget, cap }) {
+// Timed workers fill the available space. Production keeps its fixed unit budget.
+export function planFullMeal(tables, state, cap, allowOversize = true) {
+    if (cap <= 0) return null
+    return planMeal(tables, state, { balance: 0, budget: cap, cap }, { allowOversize })
+}
+
+export function planProductionFeeding(tables, state, input) {
+    return planMeal(tables, state, input)
+}
+
+function planMeal(tables, state, { balance, budget, cap }, refill) {
     const original = argumentsFor(balance, budget, cap)
     const result = (
         satisfied,
@@ -119,31 +119,37 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
     // counting plain scores, as its capacity display does.
     const bonus = homeBuffRate(tables, state, 1047)
     const builds = sources(state),
-        preimage = sourcePreimage(state, builds),
         ledgers = new Map(),
         rows = []
     let total = 0n
     for (const build of builds) {
-        const config = tables.find('home_building', build.build_id)
-        ensure(config, 'Production food building configuration is missing', ErrorCode.BuildConfNotFound)
-        const group = tables.get('home_building_group').find((entry) => entry.groupId === config.groupId)
-        ensure(group, 'Production food building group is missing', ErrorCode.BuildGroupConfNotFound)
-        ensure(group.type === 6, 'Production food source is not a canteen', ErrorCode.BuildTypeNotMatch)
-        const canteen = build.pet_canteen ?? emptyCanteen(),
-            foods = readCanteenFoodLedger(tables, canteen)
-        ledgers.set(build.guid, { build, canteen, foods })
-        for (const [itemId, count] of foods) {
-            const base = canteenFoodScore(tables, itemId, true),
-                score = base + Math.floor((base * bonus) / 10000)
+        if (!refill) validateSource(tables, build)
+        const canteen = build.pet_canteen ?? emptyCanteen()
+        const foods = readCanteenFoodLedger(tables, canteen, (itemId, count, base) => {
+            const score = base + Math.floor((base * bonus) / 10000)
             rows.push({ buildGuid: build.guid, itemId, count, score, base })
-            total += BigInt(count) * BigInt(score)
-        }
+            if (!refill) total += BigInt(count) * BigInt(score)
+        })
+        ledgers.set(build.guid, { canteen, foods })
     }
-    // Never consume a fragment of the available stock if it cannot admit this unit.
-    if (workCompare(total, workSub(budget, original)) < 0) return result(false, original, 0, 0, [], [], preimage)
+    // Production cannot consume a fragment if stock cannot admit this unit.
+    if (!refill && workCompare(total, workSub(budget, original)) < 0)
+        return result(false, original, 0, 0, [], [], sourcePreimage(state, builds))
+    if (!rows.length) return null
     const tie = (a, b) => a.buildGuid - b.buildGuid || a.itemId - b.itemId
-    const descending = rows.slice().sort((a, b) => b.score - a.score || tie(a, b))
-    const ascending = rows.slice().sort((a, b) => a.score - b.score || tie(a, b))
+    rows.sort((a, b) => b.score - a.score || tie(a, b))
+    if (refill) {
+        let space = cap
+        for (const { count, score } of rows) space -= Math.min(count, Math.floor(space / score)) * score
+        // Only an empty worker may use one oversized dish when nothing fits.
+        budget = cap - space || (refill.allowOversize ? 1 : 0)
+        if (!budget) return null
+        for (const build of builds) validateSource(tables, build)
+    }
+    const preimage = sourcePreimage(state, builds)
+    // A dish larger than the remaining space ends the meal. Keep the
+    // first numeric tie without sorting all the dishes a second time.
+    const smallest = (best, row) => (row.count > 0 && (!best || row.score < best.score) ? row : best)
     const transfers = new Map(),
         usedBuilds = new Set()
     let current = original,
@@ -151,8 +157,8 @@ export function planProductionFeeding(tables, state, { balance, budget, cap }) {
         waste = workFraction(0)
     while (workCompare(current, budget) < 0) {
         const space = workSub(cap, current)
-        const fitting = descending.find((row) => row.count > 0 && workCompare(row.score, space) <= 0)
-        const row = fitting ?? ascending.find((entry) => entry.count > 0)
+        const fitting = rows.find((row) => row.count > 0 && workCompare(row.score, space) <= 0)
+        const row = fitting ?? rows.reduce(smallest, null)
         ensure(row, 'Production food plan exhausted proven stock', ErrorCode.GameConfig)
         let count = 1n
         if (fitting) {

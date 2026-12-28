@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { repeatClearFixture } from './repeat-clear-fixture.js'
+import { repeatClearFixture, qualifiedRepeatFixture } from './repeat-clear-fixture.js'
 import { battlePassTaskModel, battlePassTaskSnapshot } from '../src/battle-pass-tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
 const id = 1001309,
@@ -14,16 +14,28 @@ const reply = (f, packets) => {
     return f.protocol.decode(entry.rsp, packets.find((packet) => packet.id === entry.id).payload)
 }
 
-test('the complete current81000 family earns fixed task XP from the actual target victory before first-pass or chest claims', () => {
-    const f = repeatClearFixture('repeat-bp-current')
+test('the complete current81000 family earns fixed task XP with the first pass before chest claims', () => {
+    // Within the current 1001309 display window, seed only its predecessor.
+    const f = qualifiedRepeatFixture('repeat-bp-current', 1798362000)
+    const level = Number(f.tables.find('battle_pass_task', id).condition.split('|')[1])
+    const previous = f.tables.find('repeat_event_level', level).preLevel
+    const key = 'repeat-clear:10001:' + level + ':1'
     try {
         const model = battlePassTaskModel(f.tables)
         assert.equal(model.rows.filter((row) => row.supported).length, model.rows.length)
         assert.equal(model.rows.filter((row) => row.kind === 81000).length, 1)
         f.edit((state) => {
             state.battlePass.seasons[state.battlePass.activeKey].tasks.forever.counts[81000] = 99
+            state.repeatEvent = {
+                levels: {
+                    ['10001:' + previous]: {
+                        event_id: 10001,
+                        level_id: previous,
+                        mode_save_data: [{ mode: 1, star_count: 1, win_count: 1 }],
+                    },
+                },
+            }
         })
-        f.unlockThrough(level - 1)
         assert.equal(task(f).curr_count, 0)
         assert.throws(
             () => f.call('BattlePassGetTaskReward', { task_id: id }),
@@ -32,9 +44,12 @@ test('the complete current81000 family earns fixed task XP from the actual targe
         f.win(level)
         assert.equal(task(f).state, 1)
         assert.equal(
-            f.read((state) => state.repeatEvent.levels['10001:10106'].public_data.frist_pass_reward_fetched ?? false),
-            false,
+            f.read(
+                (state) => state.repeatEvent.levels['10001:' + level].public_data.frist_pass_reward_fetched ?? false,
+            ),
+            true,
         )
+        assert(!f.run().chest_claimed)
         const week = ledger(f).curr_week_exp,
             global = f.read((state) => state.player.attr_infos.attrs.find((row) => row.attr_id === 50)?.attr_val)
         assert.equal(reply(f, f.call('BattlePassGetTaskReward', { task_id: id })).rewards[0].itemnum, 2000)

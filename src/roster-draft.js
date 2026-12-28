@@ -1,5 +1,5 @@
 import { observedReads, readDraftBranch, readDraftField } from './dirty-rows.js'
-import { actorSlotReader } from './roster-index.js'
+import { actorSlot, actorSlotReader, findActor } from './roster-index.js'
 // Borrow an immutable roster until the first targeted edit. Unmigrated
 // handlers may mutate nested fields or splice the array, so ordinary access
 // must detach every remaining row and discard the sparse write hint.
@@ -14,6 +14,13 @@ function current(state) {
 }
 export function petView(state) {
     return current(state)?.rows ?? observedReads.get(state)?.('pets') ?? state.pets
+}
+// A targeted edit replaces only the row in the draft. Never return the
+// old indexed object after a satiety debit or another edit in this request.
+export function petByGuid(state, guid) {
+    const draft = current(state)
+    if (draft && draft.rows !== draft.base) return draft.rows[actorSlot(draft.rows, guid, draft.base)]
+    return findActor(petView(state), guid)
 }
 export function petSlotReader(state) {
     return actorSlotReader(petView(state), current(state)?.base)
@@ -60,8 +67,7 @@ export function editPet(state, guid, slot) {
     return editRow(draft, guid, slot)
 }
 function editRow(draft, guid, slot) {
-    const i =
-        Number.isInteger(slot) && draft.rows[slot]?.guid === guid ? slot : draft.rows.findIndex((p) => p.guid === guid)
+    const i = Number.isInteger(slot) && draft.rows[slot]?.guid === guid ? slot : actorSlot(draft.rows, guid, draft.base)
     if (i < 0) return
     if (draft.rows === draft.base) draft.rows = draft.base.slice()
     if (!draft.keys.has(i)) {

@@ -27,27 +27,48 @@ function failNotice(f, fn, id = 9970) {
         f.protocol.encode = encode
     }
 }
-test('9701 first hero acquisition publishes the configured first Pami letter without waiting for another task', () => {
+test('9701 acquisition at level zero waits for level one before publishing the first Pami letter', () => {
     const f = petModelFixture('pami-first-draw-current')
     try {
         const itemid = new GachaCatalog(f.tables).types.get(1).costItem
         f.store.transact(f.session.id, 0, (s) => {
             qualifyCurrentCombatWorld(f.tables, s)
+            f.game.systemUnlocks.prepare(s)
             grantRewards(f.tables, s, [{ itemtype: 3, itemid, itemnum: 2 }])
         })
         f.call('GetRechargePopupData')
         assert.equal(preparedSystemAccess(f.tables, f.state(), 61), true)
         const draw = () => f.call('GachaDraw', { pool_id: 1001, draw_count: 1 })
-        const before = structuredClone(f.state())
-        failNotice(f, draw)
-        assert.deepEqual(f.state(), before)
         const packets = draw()
         const result = f.protocol.decode(f.protocol.byId.get(9701).rsp, packets.find((p) => p.id === 9701).payload)
             .gacha_results[0].main_item
         assert(result.first_get && result.item_type === 1)
+        const topicIndex = packets.findIndex((p) => p.id === 6215)
+        assert(topicIndex >= 0 && topicIndex < packets.findIndex((p) => p.id === 9701))
+        const topics = f.protocol.decode(f.protocol.byId.get(6215).rsp, packets[topicIndex].payload).storys
+        assert(topics.some((row) => row.heor_id === result.item_id))
         const first = f.tables.get('pami_letter_list').find((row) => row.condition === '13000#' + result.item_id + '#1')
         assert(first)
-        const mail = deliveries(f, packets).find((x) => x.mail_id === first.id)
+        assert(!deliveries(f, packets).some((x) => x.mail_id === first.id))
+        const target = () => f.state().player.heros_info.heros.find((h) => h.conf_id === result.item_id)
+        assert.equal(target().favorability_lv, 0)
+        const gift = f.tables.get('hero_favorability_gift').find((row) => row.normalValue >= 200)
+        const points = String(gift.favourHero).split('|').includes(String(result.item_id))
+            ? gift.favourValue
+            : gift.normalValue
+        const count = Math.ceil(
+            f.tables.get('hero_favorability_exp').find((r) => !r.favorabilityLevel).favorabilityExp / points,
+        )
+        f.store.transact(f.session.id, 0, (s) =>
+            grantRewards(f.tables, s, [{ itemtype: 3, itemid: gift.id, itemnum: count }]),
+        )
+        const raise = () =>
+            f.call('SendHeroGift', { heroId: result.item_id, item_type: 110, item_id: gift.id, num: count })
+        const before = structuredClone(f.state())
+        failNotice(f, raise)
+        assert.deepEqual(f.state(), before)
+        const mail = deliveries(f, raise()).find((x) => x.mail_id === first.id)
+        assert.equal(target().favorability_lv, 1)
         assert.equal(mail.latest_read, false)
         assert.equal(mail.reply[0].text_id, first.firstId)
         assert.deepEqual(deliveries(f, draw()), [])
@@ -59,6 +80,7 @@ test('9701 first hero acquisition publishes the configured first Pami letter wit
 function prepareFight(f, level) {
     f.store.transact(f.session.id, 0, (s) => {
         qualifyCurrentCombatWorld(f.tables, s)
+        f.game.systemUnlocks.prepare(s)
         fundCurrentCombatActors(f.tables, s, { heroes: [107002] })
         const m = s.player.group_mgrs.find((x) => x.type === 1),
             g = m.groups.find((x) => x.id === m.cur_group)
@@ -105,6 +127,12 @@ test('10705 world favor level-up admits the next letter once and rolls back with
         assert.deepEqual(f.state(), before)
         const packets = hit()
         assert.equal(f.state().player.heros_info.heros.find((h) => h.conf_id === 107002).favorability_lv, 3)
+        const sync = packets
+            .filter((p) => p.id === 10006)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).heros)
+        const base = sync.find((r) => r.hero_conf_id === 107002).modules.find((m) => m.module_type === 0).sub_modules[0]
+            .attrs.attrs
+        assert.equal(Number(base.find((a) => a.attr_id === 2005).attr_val), 55)
         assert.equal(deliveries(f, packets).filter((x) => x.mail_id === 11382).length, 1)
         assert.equal(committedPlayer(f.store, f.session.id).persisted.pamiMail.letters[11382].latest_read, false)
         assert.deepEqual(deliveries(f, hit()), [])

@@ -50,7 +50,7 @@ import { expireTaskTrialGroup, trialPayload } from './trial-groups.js'
 import { currentTaskTransferPoint, validateTaskTransfer } from '../task-scenes.js'
 import { currentWorldInteractionTransferPoint } from '../world-interaction-transfer.js'
 import { heroBattleLimits, heroModules, publishMountSpeed, syncBattle, syncDungeonReturnBattle } from '../battle.js'
-import { snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
+import { detachSceneParty, snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import { ensure, group, readGroup, pet, syncGroupControl } from './common.js'
 import { acceptsMountStatus, mountSelection, clearSceneMount, ownedMount, recordMountChoice } from '../mounts.js'
 import { settleMountActionSatiety } from '../mount-satiety.js'
@@ -448,6 +448,9 @@ export function rememberMap(c, destination) {
     if (w.map_id === destination) return
     c.rebornDoors?.depart(c, destination)
     invalidateMedicineContext(c.state, 'world-departure', c.now)
+    // photoManager.photoSwitchScene saves the entrance only on the first
+    // backdrop. Cycling through backgrounds must not evict that position.
+    if (isPhotoScene(c, destination) && isPhotoScene(c, w.map_id)) return
     const history = (c.state.worldHistory ??= [])
     // Dorm visits own their home return_position; they are not exploration
     // return destinations, even when a generic home/GM transfer leaves them.
@@ -455,6 +458,29 @@ export function rememberMap(c, destination) {
         history.push({ map_id: w.map_id, point_id: w.point_id, area_id: w.area_id, pos: { ...w.pos }, angle: w.angle })
     if (history.length > 8) history.shift()
 }
+
+function isPhotoScene(c, map) {
+    return c.tables.find('world_city', map)?.type === 20
+}
+
+// worldSync may change the active formation or initialize a new encounter.
+// Restore the surviving permanent members only after that work has finished.
+export function syncTransferredParty(c, request, party, cmd = WORLD_MAP_CMD_ENTER) {
+    worldSync(c, request, cmd)
+    restoreDungeonParty(c, party)
+    syncBattle(c)
+}
+
+function changeDisplayScene(c, position, request) {
+    const party = detachSceneParty(c)
+    Object.assign(c.state.world, position)
+    syncTransferredParty(c, request, party)
+}
+
+export function changeHomeScene(c, position, request) {
+    changeDisplayScene({ ...c, push: c.pushBefore }, position, request)
+}
+
 // Type 29 uses the permanent roster. Its combat runtime is disposable, but
 // the next examination must still see the original party's vitals.
 function changeCultPresentationMap(c, position, request) {
@@ -487,10 +513,7 @@ export function registerWorld(on) {
             changeCultPresentationMap({ ...c, push: c.pushBefore }, previous)
             return {}
         }
-        Object.assign(c.state.world, previous)
-        delete c.state.combat
-        worldSync({ ...c, push: c.pushBefore })
-        syncBattle({ ...c, push: c.pushBefore })
+        changeDisplayScene({ ...c, push: c.pushBefore }, previous)
         // The cultivation run stays resumable. Actual trial exit (type27)
         // requires its own instance settlement, not this presentation return.
         return {}
@@ -535,6 +558,7 @@ export function registerWorld(on) {
             r = { ...r, map_id: w.map_id, point_id: 0 }
         }
         delete c.state.pendingTaskScene
+        let party
         if ((r.map_id && r.map_id !== w.map_id) || r.point_id > 0) {
             const p =
                 taskPoint ??
@@ -544,8 +568,8 @@ export function registerWorld(on) {
             ensure(p && (!r.map_id || p.cityId === r.map_id), 'Invalid map/point')
             const mapChanged = w.map_id !== p.cityId
             rememberMap(c, p.cityId)
+            if (mapChanged) party = detachSceneParty(c)
             Object.assign(w, c.tables.position(p))
-            if (mapChanged) delete c.state.combat
             if (taskPoint && preserveCampaignTaskTransfer(c.tables, c.state, r, taskPoint)) {
                 ensureStoryCampaignScene(c.tables, c.state, c.now)
                 c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
@@ -555,11 +579,10 @@ export function registerWorld(on) {
         if (w.map_id === homeMapId) {
             const area = c.tables.get('world_area').find((row) => row.sceneId === homeMapId)
             ensure(area, 'Missing home world area', ErrorCode.GameConfig)
-            if (w.area_id !== area.id) delete c.state.combat
+            if (w.area_id !== area.id && c.state.combat) party = detachSceneParty(c)
             w.area_id = area.id
         }
-        worldSync(c, r)
-        syncBattle(c)
+        syncTransferredParty(c, r, party)
         return {}
     })
     on('WorldPoint', (c, r) => {
@@ -620,6 +643,7 @@ export function registerWorld(on) {
         )
         const sameScene = c.state.world.map_id === p.cityId
         rememberMap(c, p.cityId)
+        const party = !sameScene && !c.state.sharedTeamRun ? detachSceneParty(c) : undefined
         Object.assign(c.state.world, c.tables.position(p))
         if (!sameScene && recovery) {
             ensure(
@@ -627,7 +651,6 @@ export function registerWorld(on) {
                 'Recovery lost its campaign context',
                 ErrorCode.EntrustMapInvalid,
             )
-            delete c.state.combat
             ensureStoryCampaignScene(c.tables, c.state, c.now)
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         }
@@ -639,8 +662,7 @@ export function registerWorld(on) {
         }
         // Current SceneService.OnPlayerRefresh060287e2 ignores19 for another
         // map. Every admitted cross-scene point needs the normal entry path.
-        worldSync(c, r, sameScene ? 19 : WORLD_MAP_CMD_ENTER)
-        syncBattle(c)
+        syncTransferredParty(c, r, party, sameScene ? 19 : WORLD_MAP_CMD_ENTER)
         return {}
     })
     on('WorldQuitHome', (c) => {
@@ -662,19 +684,13 @@ export function registerWorld(on) {
             previous = candidate
             break
         }
-        if (previous) {
-            Object.assign(c.state.world, previous)
-        } else {
+        if (!previous) {
             const fallback = c.tables.find('world_borthpos', 10045)
             ensure(fallback, 'Missing exploration return point', ErrorCode.GameConfig)
-            Object.assign(c.state.world, c.tables.position(fallback))
+            previous = c.tables.position(fallback)
         }
-
-        delete c.state.combat
         delete c.state.pendingTaskScene
-        const sceneContext = { ...c, push: c.pushBefore }
-        worldSync(sceneContext, {}, WORLD_MAP_CMD_ENTER)
-        syncBattle(sceneContext)
+        changeHomeScene(c, previous)
         return {}
     })
     on('WorldPointAck', (c) => {
@@ -728,7 +744,11 @@ export function registerWorld(on) {
         return {}
     })
     on('WorldMapReturnLast', (c) => {
-        const previous = c.state.worldHistory?.pop()
+        const photo = isPhotoScene(c, c.state.world.map_id)
+        const history = c.state.worldHistory
+        let previous = history?.pop()
+        // Older visits recorded every backdrop, including other photo rooms.
+        while (photo && previous && isPhotoScene(c, previous.map_id)) previous = history.pop()
         const fallback = previous ? null : c.tables.find('world_borthpos', 10045)
         ensure(previous || fallback, 'No return destination')
         const target = previous ?? c.tables.position(fallback)
@@ -736,9 +756,9 @@ export function registerWorld(on) {
             c.tables.get('world_borthpos').some((p) => p.cityId === target.map_id),
             'Return map unavailable',
         )
+        const party = target.map_id !== c.state.world.map_id && !c.state.sharedTeamRun ? detachSceneParty(c) : undefined
         Object.assign(c.state.world, target)
-        worldSync(c)
-        syncBattle(c)
+        syncTransferredParty(c, {}, party)
         return {}
     })
     on(

@@ -5,13 +5,13 @@ import { currentTaskChainFinished } from './task-chain-completion.js'
 import { storyCampaignStorySatisfied } from './story-campaign-story-receipts.js'
 import { storyWaveElapsed } from './story-wave-timeout.js'
 import { localPlayableCampaignRoute, localCampaignSatisfied } from './campaign-playable-route.js'
-import { combatEntityStates } from './combat-enemy-lifecycle.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { campaignSceneGroupPhase } from './campaign-scene-group-policy.js'
 import { currentCampaignStageRoute } from './current-campaign-stage-route.js'
 import { clearCampaignPlayables } from './campaign-playable-ledger.js'
 import { teachingConfig } from './teaching.js'
-import { teachingSceneVictory } from './teaching-scene-victory.js'
+import { teachingSceneVictory, teachingSceneExit } from './teaching-scene-victory.js'
 import { ErrorCode } from './error-codes.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
 import { tableWaveCampaignRoute, storyCampaignStagePlan } from './table-wave-campaign.js'
@@ -70,6 +70,17 @@ export function traceStoryCampaignTask(state) {
     return task ?? null
 }
 
+// Only an admitted scene change starts a new loading handshake. Both 9506
+// and task transfers keep the same campaign and its completed-scene ledger.
+export function switchStoryScene(run, mapId) {
+    run.map_id = mapId
+    run.stage_index = 0
+    delete run.initialized_scene
+    delete run.loading_complete_at
+    delete run.task_context_loaded_map
+    delete run.pending_task_transfer
+}
+
 // EnterWorldMap has already validated the active task/node's configured
 // transfer point. End-node transfers arrive before TaskFinish in CBT3.
 export function preserveCampaignTaskTransfer(tables, state, request, point, { recovery = false } = {}) {
@@ -86,11 +97,7 @@ export function preserveCampaignTaskTransfer(tables, state, request, point, { re
     if (run.map_id !== point.cityId) {
         // A source-validated recovery changes position, not scene-clear facts.
         if (!recovery && !run.completed_scenes.includes(run.map_id)) run.completed_scenes.push(run.map_id)
-        run.map_id = point.cityId
-        run.stage_index = 0
-        delete run.initialized_scene
-        delete run.loading_complete_at
-        delete run.task_context_loaded_map
+        switchStoryScene(run, point.cityId)
     }
     run.pending_task_transfer = {
         task_id: request.task_id,
@@ -341,13 +348,10 @@ export function ensureStoryCampaignScene(tables, state, now) {
         changed = true
     }
     const battle = combatState(state, now)
-    const waves = rows
-        .filter(
-            (row) =>
-                row.spawnerId ===
-                Number(String(tables.find('dungeon_scene', run.map_id)?.victoryCondition).split('#')[1]),
-        )
-        .sort((a, b) => a.id - b.id)
+    const scene = tables.find('dungeon_scene', run.map_id)
+    const exit = run.teaching_id ? teachingSceneExit(tables, scene) : null
+    const spawnerId = Number(String(scene?.victoryCondition).split('#')[1])
+    const waves = rows.filter((row) => row.spawnerId === spawnerId).sort((a, b) => a.id - b.id)
     for (const row of rows) {
         const key = `${run.map_id}:${row.id}`
         let record = editWorld(state, key)
@@ -368,6 +372,13 @@ export function ensureStoryCampaignScene(tables, state, now) {
                 state_data: { step: 0, complete: false },
             })
             changed = true
+        }
+        if (row.id === exit?.id && row.initStatus === 1) {
+            const opened = run.completed_scenes.includes(run.map_id)
+            if (record.active !== opened) {
+                record.active = opened
+                changed = true
+            }
         }
         const spawner = tables.find('world_spawner', row.spawnerId)
         // Current ServerMap adds10 to next_time. Restore persistent hidden
@@ -408,12 +419,11 @@ export function ensureStoryCampaignScene(tables, state, now) {
         // outside that queue; a new run still resets objects normally.
         record.time = run.start_time
         record.next_time = 0
-        const states = combatEntityStates(battle)
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString()
             const definition = enemyDefinition(tables, state, uid)
             ensure(definition, 'Campaign enemy attributes unavailable', ErrorCode.NoEnemyConf)
-            const entity = (battle.entities[uid] = states[uid] ?? {
+            const entity = (battle.entities[uid] = combatEntityView(battle, uid) ?? {
                 uuid: uid,
                 ...definition,
                 hp: definition.max_hp,
@@ -436,9 +446,8 @@ export function ensureStoryCampaignScene(tables, state, now) {
             ...(record.expand_data ?? {}),
             battle_group: {
                 monsters,
-                // CBT3 EnemyGroupSync parses these as VisibleEnemies, not the
-                // full configured roster. Never advertise dead/captured slots again.
-                world_indexes: visibleEnemySlots(monsters, combatEntityStates(battle)),
+                // The loop above already resolved all members of this group.
+                world_indexes: visibleEnemySlots(monsters, battle.entities),
             },
         }
     }
@@ -475,7 +484,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
                 record.state_data = { ...record.state_data, step: complete ? 1 : 0, complete }
                 if (record.expand_data?.battle_group)
                     record.expand_data.battle_group.monsters = record.expand_data.battle_group.monsters.map(
-                        (monster) => ({ ...monster, hp: combatEntityStates(battle)[monster.uid]?.hp ?? monster.hp }),
+                        (monster) => ({ ...monster, hp: combatEntityView(battle, monster.uid)?.hp ?? monster.hp }),
                     )
             }
         }

@@ -9,6 +9,12 @@ export function registerBattlePass(on) {
     on('BattlePassGetAllTaskReward', claimAllBattlePassTasks)
     on('BattlePassGetTaskReward', claimBattlePassTask)
     on('BattlePassSelectSoulEssence', claimBattlePassSoul)
-    on('BattlePassBuyLevel', buyBattlePassLevels)
+    on('BattlePassBuyLevel', (c, r) => {
+        const info = buyBattlePassLevels(c, r)
+        // 18010 has the same payload but no BattlePassParser listener.
+        // A retry also needs the snapshot if the first delivery was lost.
+        c.pushBefore('SCProtoBattlePassLevelExpPaySync', info)
+        return info
+    })
     on('BattlePassGetAllLevelReward', claimAllBattlePassLevels)
 }

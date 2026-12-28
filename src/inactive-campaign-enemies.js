@@ -1,6 +1,7 @@
 import { inactiveRandomHabitatGroup } from './world-random-habitats.js'
 import { inactiveWorldEnemyRespawnGroup } from './world-enemy-respawn-state.js'
 import { WorldObjectCatalog } from './world-objects.js'
+import { worldView } from './world-object-draft.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
 import { abyssTables } from './abyss-catalog.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
@@ -14,7 +15,7 @@ export function inactiveCampaignEnemyGroup(tables, state, uuid) {
         run = state.storyCampaign
     if (Number(id >> 56n) === 3 && state.abyssRun?.map_id === state.world.map_id) {
         const objectId = Number(id & 0xffffffffn),
-            record = state.worldObjects?.[state.world.map_id + ':' + objectId]
+            record = worldView(state)?.[state.world.map_id + ':' + objectId]
         if (record?.active !== false) return null
         const scoped = abyssTables(tables),
             row = scoped.find('worldmap_' + state.world.map_id, objectId)
@@ -31,7 +32,7 @@ export function inactiveCampaignEnemyGroup(tables, state, uuid) {
     }
     if (Number(id >> 56n) !== 3 || !run?.task_ids?.length || run.map_id !== state.world.map_id) return null
     const objectId = Number(id & 0xffffffffn),
-        record = state.worldObjects?.[state.world.map_id + ':' + objectId]
+        record = worldView(state)?.[state.world.map_id + ':' + objectId]
     if (record?.active !== false) return null
     let c = catalogs.get(tables)
     if (!c) catalogs.set(tables, (c = { world: new WorldObjectCatalog(tables), graphs: new TaskGraphs(tables) }))

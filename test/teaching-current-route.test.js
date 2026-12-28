@@ -56,25 +56,34 @@ function fixture(name, mutate) {
     }
 }
 
-test('all28 current non-duel teaching routes compile from current trial identities without old trailGroup', () => {
+test('current non-duel teaching routes including Chiyo compile from current trial identities without old trailGroup', () => {
     const tables = new Tables(configuration().tables),
         rows = tables.get('train_task').filter((row) => [1, 2].includes(row.groupType))
-    assert.equal(rows.length, 28)
+    assert.equal(rows.filter((row) => row.taskid !== 326).length, 28)
+    assert.equal(rows.filter((row) => row.taskid === 326 && row.heroId === 104001).length, 1)
     for (const row of rows) {
         const config = teachingConfig(tables, tables.find('dungeon', row.dungeonId))
         assert(config.scenes.length > 0)
         for (const entry of config.scenes) assert.equal(entry.trialGroupId, entry.scene.trialsId)
     }
+})
+
+test('current mechanics courses use all configured rooms in order', () => {
+    const tables = new Tables(configuration().tables)
     const lesson = teachingConfig(tables, tables.find('dungeon', 5000))
     assert.deepEqual(
         lesson.scenes.map((row) => row.scene.id),
-        [601],
+        [601, 602, 603],
     )
-    assert.equal(lesson.routeModel, 'current-identities-and-fsm-palette')
+    assert.equal(lesson.routeModel, 'local-scripted-course')
+    assert.deepEqual(
+        teachingConfig(tables, tables.find('dungeon', 5001)).scenes.map((row) => row.scene.id),
+        [611, 612],
+    )
     const identityVariant = teachingConfig(tables, tables.find('dungeon', 5002))
     assert.deepEqual(
         identityVariant.scenes.map((row) => row.scene.id),
-        [613],
+        [613, 617],
     )
     const hero = teachingConfig(tables, tables.find('dungeon', 5004))
     assert.deepEqual(

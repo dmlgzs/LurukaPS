@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { repeatFixture } from './helpers/repeat-event-fixture.js'
+import { qualifiedRepeatFixture } from './repeat-clear-fixture.js'
+import { syncCurrencyMirrors } from '../src/currency.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { ErrorCode } from '../src/error-codes.js'
 
@@ -26,11 +28,25 @@ function clear(f, restart = false, requested = request) {
     for (const stage of stages.slice(1, -1)) f.kill(stage.row.id)
     assert(f.state().entrust.run.battle_complete)
 }
-test('real victory leaves combat inventory untouched; 9507 awards the exact first pool once and10508 before its ACK', () => {
-    const f = fixture('repeat-first')
+// Keep the real encounter, victory and mode ledger. Restore only the old
+// pre-10508 inventory and unpaid state to exercise pre-migration delivery.
+function unpaidVictory(f) {
+    const prior = structuredClone(f.state().player)
+    f.win(10101)
+    assert.equal(f.run().battle_complete, true)
+    f.edit((s) => {
+        s.player.sbag_infos = prior.sbag_infos
+        s.player.attr_infos = prior.attr_infos
+        syncCurrencyMirrors(s.player)
+        delete s.entrust.run.repeat_first_rewards
+        delete s.repeatEvent.levels['10001:10101'].public_data.frist_pass_reward_fetched
+    })
+}
+test('legacy unpaid victory keeps its inventory until 9507 awards the exact first pool once and10508 before its ACK', () => {
+    const f = qualifiedRepeatFixture('repeat-first')
     try {
         const before = count(f.state(), 1600031)
-        clear(f)
+        unpaidVictory(f)
         assert.equal(count(f.state(), 1600031), before)
         const packets = f.call('EndDungeonScene', { result: 3 }),
             ack = packets.findIndex((x) => x.id === 9507)
@@ -101,9 +117,12 @@ test('configured eight daily bonus shares cap without blocking base rewards and 
     }
 })
 test('first-pass and chest encoding failure roll back paid costs, random inventory rewards and every receipt', () => {
-    const f = fixture('repeat-box-rollback')
+    const f = qualifiedRepeatFixture('repeat-box-rollback')
     try {
-        clear(f)
+        f.edit((s) => {
+            s.player.attr_infos.attrs.find((r) => r.attr_id === 3).attr_val = '500'
+        })
+        unpaidVictory(f)
         const before = structuredClone(f.state()),
             encode = f.protocol.encode.bind(f.protocol)
         f.protocol.encode = (type, data) => {
@@ -114,7 +133,7 @@ test('first-pass and chest encoding failure roll back paid costs, random invento
         assert.deepEqual(f.state(), before)
         f.protocol.encode = encode
         f.call('StaminaBoxGet', { box_id: 3001001, times: 1 })
-        clear(f, true)
+        f.win(10101)
         const paidBefore = structuredClone(f.state())
         f.protocol.encode = (type, data) => {
             if (type === f.protocol.byId.get(9974).rsp) throw Error('chest wire')

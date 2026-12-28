@@ -1,0 +1,12 @@
+{
+    "origin": "LOCAL",
+    "userApproved": true,
+    "simultaneous": "protected-target-before-unsettled-victory",
+    "overrides": {
+        "10020": {
+            "source": "2905#23003#1|3009#1",
+            "expression": "2905#23003#1||3009#1"
+        }
+    },
+    "todo": "待核对官服圣楔被毁与最后一波同时倒下时的结算顺序，以及10020的单竖线写法。仅匹配该副本的完整原文，不改公共语法。"
+}
