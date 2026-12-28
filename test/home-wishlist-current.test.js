@@ -298,6 +298,32 @@ test('current Native6185 first create/update, trace/untrace/delete and reconnect
     }
 })
 
+test('6186 deleting the final wish permits identical 6185 data to reach the same client again', () => {
+    const f = fixture('wish-identical-after-delete')
+    try {
+        const c = new Consumer(f.protocol)
+        c.consume(f.login())
+        const add = () => f.call('AddHomeMaterialWishList', native())
+        c.consume(add())
+        assert.deepEqual(c.wishes.get(productId), native())
+        const remove = () => f.call('DelHomeMaterialWishList', { u32: productId })
+        c.consume(remove())
+        assert.equal(c.wishes.size, 0)
+        const frames = add()
+        assert.deepEqual(
+            frames.filter((p) => [6102, 6185].includes(p.id)).map((p) => p.id),
+            [6102, 6185],
+        )
+        c.consume(frames)
+        assert.deepEqual([...c.wishes.values()], f.state().home.wishlist)
+        assert.deepEqual(c.wishes.get(productId), native())
+        c.consume(remove())
+        assert.equal(c.wishes.size, 0)
+        assert.deepEqual(f.state().home.wishlist, [])
+    } finally {
+        f.store.close()
+    }
+})
 test('current Native add-existing sequence removes then recreates canonical UID with its supplied accumulated count/trace', () => {
     const f = fixture('wish-native-readd')
     try {

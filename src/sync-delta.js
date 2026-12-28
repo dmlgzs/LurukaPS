@@ -247,11 +247,17 @@ class Delta {
         return out
     }
     home(input) {
-        const { home_builds = [], del_builds = [], ...other } = input
+        const { home_builds = [], del_builds = [], wishlist = [], del_wishlist = [], ...other } = input
         const fields = this.fields('home.fields', other),
-            builds = this.rows('home.builds', home_builds, 'guid', del_builds)
-        if (!this.force && !nonempty(fields) && !del_builds.length && !other.del_wishlist?.length) {
-            if (!builds.length) return {}
+            builds = this.rows('home.builds', home_builds, 'guid', del_builds),
+            // HomeModule_Wish.OnHomeSync merges by UID, then applies removals.
+            // A repeated field alone cannot signal the last wish being removed.
+            wishes = this.rows('home.wishes', wishlist, 'uid', del_wishlist)
+        const wishDelta = {}
+        if (wishes.length) wishDelta.wishlist = wishes
+        if (del_wishlist.length) wishDelta.del_wishlist = del_wishlist
+        if (!this.force && !nonempty(fields) && !del_builds.length) {
+            if (!builds.length) return wishDelta
             // 6102 merges these full production rows by GUID. No other
             // module changed and the receiver already has the baseline.
             if (
@@ -260,11 +266,11 @@ class Delta {
                         (row.build_type === 24 && row.collect_build_data) || (row.build_type === 15 && row.crop_info),
                 )
             )
-                return { home_builds: builds }
+                return { home_builds: builds, ...wishDelta }
         }
         // Keep the full companion fields for other building kinds, deletes
         // and changes to the hub, technology, inventory or other modules.
-        const out = { ...other }
+        const out = { ...other, ...wishDelta }
         if (builds.length) out.home_builds = builds
         if (del_builds.length) out.del_builds = del_builds
         if (out.home_hub && !builds.length && home_builds.length) out.home_builds = [home_builds[0]]
