@@ -25,11 +25,40 @@ function definitions(tables, id) {
                     .filter((row) => row.type === 39)
                     .flatMap((row) => ids(row.param)),
             )
+        const rule = policy.trainingOils
+        const oils = new Map()
+        if (rule?.systemId === id && rule.humanApproved && rule.origin === 'LOCAL') {
+            const maxima = new Map()
+            for (const row of tables.get('game_events_cul_train')) {
+                if (row.systemId === id)
+                    maxima.set(row.trainOption, Math.max(maxima.get(row.trainOption) ?? 0, row.trainLevel))
+            }
+            for (const good of goods) {
+                if (
+                    rule.ids.includes(good.id) &&
+                    good.type === rule.shop &&
+                    good.goodstype === rule.subtype &&
+                    good.duration === 0 &&
+                    !good.debt
+                ) {
+                    oils.set(good.id, maxima.get(good.order))
+                }
+            }
+        }
+        // A capped option replaces its last training tool with oil. Keep existing
+        // inventory and ID order within each group, then fill non-training slots.
+        const priority = (good) => Number(oils.size > 0 && good.type === rule.shop && good.goodstype === rule.subtype)
         cache.set(id, {
+            oils,
             shops,
             subtypes,
             byId: new Map(goods.map((good) => [good.id, good])),
-            byShop: new Map(shops.map((shop) => [shop.id, goods.filter((good) => good.type === shop.id)])),
+            byShop: new Map(
+                shops.map((shop) => [
+                    shop.id,
+                    goods.filter((good) => good.type === shop.id).sort((a, b) => priority(b) - priority(a)),
+                ]),
+            ),
             starts: new Map(goods.map((good) => [good.id, ids(good.staringId)])),
             defaults: subtypes.filter((row) => !locked.has(row.id)).map((row) => row.id),
             shopUnlocks: new Map(
@@ -133,18 +162,8 @@ function allowed(tables, g, def, unlocked, shop, good) {
 }
 // The client checks state for availability. A sale can leave is_sold true
 // while the same listing remains buyable, without resetting start_sell_day.
-function immediateRestock(g, good) {
-    return (
-        good.duration === 0 &&
-        !good.debt &&
-        policy.sameDayRestock.some(
-            (row) =>
-                row.systemId === good.systemId &&
-                row.goodId === good.id &&
-                row.startingId === g.cur_starting_id &&
-                row.difficulty === (g.cur_starting_difficult_lv ?? 0),
-        )
-    )
+function immediateRestock(def, good) {
+    return def.oils.has(good.id) && policy.trainingOils.sameDayRestock
 }
 // The sale state belongs to this operation. Recheck it on each purchase
 // and after applying the benefit, which can change training levels.
@@ -169,7 +188,7 @@ function stockView(tables, entry, id) {
                 item.is_sold &&
                 item.sold_day < day &&
                 item.start_sell_day <= item.sold_day &&
-                !immediateRestock(g, good)
+                !immediateRestock(def, good)
             )
                 item.start_sell_day = day
         }
@@ -191,7 +210,7 @@ function stockView(tables, entry, id) {
                 (!good.duration || day < item.start_sell_day + good.duration) &&
                 allowed(tables, g, def, unlocked, shop, good)
             ) {
-                if (item.is_sold && (good.duration > 0 || (item.sold_day === day && !immediateRestock(g, good))))
+                if (item.is_sold && (good.duration > 0 || (item.sold_day === day && !immediateRestock(def, good))))
                     state = 2
                 else if (remaining > 0) {
                     state = 1
@@ -202,7 +221,13 @@ function stockView(tables, entry, id) {
         }
         for (const good of def.byShop.get(shop.id)) {
             if (!remaining) break
-            if (states.has(good.id) || !allowed(tables, g, def, unlocked, shop, good)) continue
+            if (states.has(good.id)) continue
+            if (def.oils.has(good.id)) {
+                const cap = def.oils.get(good.id)
+                if (!cap || !g.train_options.some((o) => o.train_option_id === good.order && o.train_lv === cap))
+                    continue
+            }
+            if (!allowed(tables, g, def, unlocked, shop, good)) continue
             ledger.goods.push({ id: good.id, start_sell_day: day, is_sold: false })
             states.set(good.id, 1)
             remaining--

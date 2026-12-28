@@ -301,6 +301,48 @@ test('10435 observed oil can be bought twice the same day but replay cannot char
     }
 })
 
+test('10435 last training tool opens matching oil and repeat sales retain the unobserved base amount', () => {
+    const f = qualifiedGrowupFixture('training-oil-slot')
+    try {
+        creditCheckpoint(f)
+        f.store.transact(f.session.id, 0, (s) => {
+            const entry = s.activities[60002],
+                g = entry.growup
+            const option = g.train_options.find((o) => o.train_option_id === 2)
+            Object.assign(option, { train_lv: 4, train_exp: 8 })
+            grantGrowupStatus(
+                g,
+                f.tables.get('game_events_cul_status').find((r) => r.statusID === 20118),
+                entry,
+            )
+            entry.growupFinance.data.cur_money = 20000
+        })
+        const stock = (frames) =>
+            f.protocol
+                .decode(f.protocol.byId.get(10434).rsp, frames.find((p) => p.id === 10434).payload)
+                .datas.find((d) => d.type === 3)
+                .data.filter((item) => item.state === 1)
+                .map((item) => item.id)
+        const before = stock(f.call('ActivityGrowUpEnterReq', { activity_id: 60002 }))
+        assert(before.includes(94))
+        assert(!before.includes(113))
+        const buy = (good_id) => f.call('ActivityGrowUpShopBuyReq', { activity_id: 60002, good_id })
+        const saved = f.state()
+        assert.throws(() => buy(113), { code: ErrorCode.ActivityGrowUpInvalidParam })
+        assert.deepEqual(f.state(), saved)
+        const next = stock(buy(94))
+        assert(next.includes(113) && !next.includes(94) && !next.includes(111))
+        const attr = () => f.entry().growup.growup_train_attr.find((row) => row.attr_id === 202).attr_value
+        const old = attr(),
+            money = wallet(f).cur_money
+        assert(stock(buy(113)).includes(113))
+        assert(stock(buy(113)).includes(113))
+        assert.equal(attr() - old, 50)
+        assert.equal(money - wallet(f).cur_money, 6400)
+    } finally {
+        f.store.close()
+    }
+})
 test('10435 cash-only stock in the credit-capable shop pays its price without inventing a loan', () => {
     const f = qualifiedGrowupFixture('growup-credit-shop-cash-good')
     try {

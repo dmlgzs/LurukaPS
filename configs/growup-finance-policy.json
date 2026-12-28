@@ -17,24 +17,37 @@
         "history": "zero-issued-one-paid"
     },
     "goodsLifetime": "zero-duration-reusable-after-day-reset-positive-duration-training-day-window",
-    "sameDayRestock": [
-        {
-            "systemId": 60002,
-            "startingId": 201,
-            "difficulty": 0,
-            "goodId": 111,
-            "sample": "20261219152840",
-            "line": 771
-        },
-        {
-            "systemId": 60002,
-            "startingId": 203,
-            "difficulty": 0,
-            "goodId": 32,
-            "sample": "20261219192045",
-            "line": 1671
-        }
-    ],
+    "trainingOils": {
+        "origin": "LOCAL",
+        "humanApproved": true,
+        "systemId": 60002,
+        "shop": 3,
+        "subtype": 5,
+        "ids": [32, 33, 34, 35, 111, 112, 113, 114],
+        "newStock": "order-matches-max-training-option",
+        "legacy": "keep-listed",
+        "sameDayRestock": true,
+        "attributeSource": "observed-openings-only",
+        "evidence": [
+            {
+                "systemId": 60002,
+                "startingId": 201,
+                "difficulty": 0,
+                "goodId": 111,
+                "sample": "20261219152840",
+                "line": 771
+            },
+            {
+                "systemId": 60002,
+                "startingId": 203,
+                "difficulty": 0,
+                "goodId": 32,
+                "sample": "20261219192045",
+                "line": 1671
+            }
+        ],
+        "todo": "上架按对应修行满级推导，按修行系列优先填空位。复购推广到八种精油，未核实商品仍按文案基础值，不套用其他精油的游历倍率。"
+    },
     "immediateLiability": {
         "debit": "scripted-event-shortfall-only",
         "credit": "repay-before-spendable-income",
