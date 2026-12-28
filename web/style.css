@@ -1012,6 +1012,31 @@ main:focus {
     flex: 1;
     min-width: 240px;
 }
+.save-tabs {
+    display: flex;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.save-tabs > button {
+    min-height: 34px;
+    padding: 0.3rem 0.9rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: #fff;
+    color: var(--text);
+    font-size: 14px;
+    line-height: 24px;
+}
+.save-tabs > button:hover {
+    color: var(--accent-dark);
+}
+.save-tabs > button[aria-pressed='true'] {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+    color: var(--accent-dark);
+    font-weight: 600;
+}
 .editor-head {
     margin-bottom: 1rem;
 }

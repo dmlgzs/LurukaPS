@@ -904,6 +904,16 @@ function renderSaveView() {
             : assets && node.dataset.assetKind === state.assetKind
         node.setAttribute('aria-pressed', String(active))
     }
+    for (const tabs of document.querySelectorAll('[data-save-tabs]')) {
+        const open = tabs.querySelector('[aria-pressed="true"]')
+        tabs.hidden = !open
+        saveGroup(tabs).setAttribute('aria-pressed', String(!!open))
+        // Returning to a group opens the tab last used in it.
+        if (open) tabs.dataset.last = open.dataset.assetKind
+    }
+}
+function saveGroup(tabs) {
+    return $(`[data-save-group="${tabs.dataset.saveTabs}"]`)
 }
 async function readAccountProfile() {
     const serial = ++accountDetailSerial
@@ -3337,6 +3347,13 @@ $('#download-rollback').addEventListener('click', () => {
 for (const node of document.querySelectorAll('[data-asset-kind]'))
     node.addEventListener('click', () => {
         selectSaveView('assets', node.dataset.assetKind).catch(assetError)
+    })
+for (const tabs of document.querySelectorAll('[data-save-tabs]'))
+    saveGroup(tabs).addEventListener('click', () => {
+        // The group is already open: its tabs are in view.
+        if (!tabs.hidden) return
+        const kind = tabs.dataset.last ?? tabs.querySelector('[data-asset-kind]').dataset.assetKind
+        selectSaveView('assets', kind).catch(assetError)
     })
 for (const node of document.querySelectorAll('[data-save-view]'))
     node.addEventListener('click', () => selectSaveView(node.dataset.saveView).catch(showError))
