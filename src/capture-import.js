@@ -6,7 +6,7 @@ import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 import { ensureHome } from './home.js'
 import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
-import { achievementCatalogue, achievementSnapshot } from './achievements.js'
+import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
 import { initialActiveSnapshot } from './daily-active.js'
@@ -253,14 +253,23 @@ export function captureState({ tables, game, capture, openId, now }) {
     part(
         '成就',
         () => {
-            const params = new Map(achievementCatalogue(tables).rows.map((row) => [row.id, row.param])),
+            const model = achievementCatalogue(tables),
                 entries = {}
             for (const row of rows('CSProtoAchievementSync', 'achievements')) {
-                const param = params.get(row.id),
+                const param = model.byId.get(row.id)?.param,
                     finishTime = Number(row.finish_time ?? 0),
                     value = finishTime ? param : Math.min(row.count?.[0] ?? 0, param)
                 if (param === undefined || !value) continue
-                entries[row.id] = { value, finishTime, claimed: finishTime > 0 && !!row.is_reward }
+                const entry = { value, finishTime, claimed: finishTime > 0 && !!row.is_reward }
+                const rule = model.rules.get(row.id)
+                if (
+                    finishTime > 0 &&
+                    row.achievement_id === row.id &&
+                    completedAchievementCounts(rule, row.count) &&
+                    (!rule.supported || row.count.length > 1 || row.count[0] !== value)
+                )
+                    entry.leafCounts = row.count.slice()
+                entries[row.id] = entry
             }
             return {
                 achievements: {

@@ -339,8 +339,16 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
             ? Math.min(row.param, raw)
             : Math.max(saved?.value ?? 0, Math.min(row.param, raw))
         if ((!value && !saved) || (value === saved?.value && evaluated.complete !== true)) continue
+        // The completing combo can overshoot the threshold. Keep the
+        // visible result without changing the capped qualification value.
+        const completedPeak =
+            rule.sourceKey === 'player-combo' &&
+            evaluated.complete === true &&
+            evaluated.rawValue > value &&
+            evaluated.rawValue <= 0x7fffffff
         writableRows(ledger, 'entries')[row.id] = {
             value,
+            ...(completedPeak && { leafCounts: [evaluated.rawValue] }),
             finishTime: evaluated.complete === true ? Math.floor(now) : 0,
             claimed: false,
         }
@@ -353,12 +361,28 @@ export function observeAchievements(tables, state, now, selection, deadlines, ne
     return changed
 }
 
+// Display evidence only. The client converts the unsigned protocol
+// counts to Int32. Never infer ownership, rewards or source events here.
+export function completedAchievementCounts(rule, counts) {
+    if (!Array.isArray(counts) || rule.chain) return false
+    const program = rule.conditionProgram
+    if (program.ast?.type === 'leaf')
+        return counts.length === 1 && Number.isInteger(counts[0]) && counts[0] >= 0 && counts[0] <= 0x7fffffff
+    return (
+        program.projection === 'any-count-vector' &&
+        counts.length === program.leaves.length &&
+        counts.every((n) => Number.isInteger(n) && n >= 0 && n <= program.target) &&
+        counts.includes(program.target)
+    )
+}
+
 function wireAchievement(model, ledger, id) {
     const saved = readDraftField(ledger, 'entries')[id]
     const rule = model.rules.get(id)
     const program = rule.conditionProgram
     let count = []
-    if (rule.supported) {
+    if (saved?.finishTime && completedAchievementCounts(rule, saved.leafCounts)) count = saved.leafCounts
+    else if (rule.supported) {
         // Legacy completed OR receipts know the aggregate but not which
         // alternative won. Keep their scalar until genuine leaf data exists.
         const vector =
