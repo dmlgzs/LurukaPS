@@ -200,6 +200,17 @@ export function setStamina(tables, state, amount, now) {
     finishStamina(tables, state, now)
 }
 
+// Purchases counted for the current day, without writing anything.
+export function staminaPurchases(tables, state, now) {
+    const { attrs, saved, period } = view(tables, state, now)
+    return saved && period > saved.period ? 0 : (attrs.get(200031)?.value ?? 0)
+}
+
+export function setStaminaPurchases(tables, state, count, now) {
+    prepareStamina(tables, state, now)
+    set(state, 200031, count)
+}
+
 export function staminaAttributes(state) {
     const attrs = state.player?.attr_infos?.attrs
     ensure(Array.isArray(attrs), 'Missing stamina resource attributes', ErrorCode.GameConfig)

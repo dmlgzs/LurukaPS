@@ -16,6 +16,7 @@ import { soulLevelLimit } from './soul-level.js'
 import { applyOrnamentEdits, ornamentEditFields, ornamentSummary } from './admin-ornaments.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { AdminActivities } from './admin-activities.js'
+import { AdminLimits } from './admin-limits.js'
 
 const check = (ok, message, status = 400) => {
     if (!ok) throw new AdminError(status, message)
@@ -23,7 +24,15 @@ const check = (ok, message, status = 400) => {
 const object = (v) => v && typeof v === 'object' && !Array.isArray(v)
 const integer = (v, min = 0, max = 0xffffffff) => Number.isSafeInteger(v) && v >= min && v <= max
 const text = (value) => Buffer.from(value ?? '', 'base64').toString('utf8')
-const titles = { items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动' }
+const titles = {
+    items: '背包物品',
+    pets: '奇波',
+    heroes: '角色',
+    souls: '灵子',
+    ornaments: '装备',
+    activities: '活动',
+    limits: '次数',
+}
 const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
 
 // Identity reservations and completed acquisition facts survive deletion, just
@@ -85,10 +94,12 @@ export class AdminAssets {
         this.gm = gm
         this.tables = gm.game.tables
         this.activities = new AdminActivities(gm)
+        this.limits = new AdminLimits(gm)
     }
     rows(state, kind) {
         check(Object.hasOwn(titles, kind), '资产类别无效')
         if (kind === 'activities') return this.activities.rows()
+        if (kind === 'limits') return this.limits.rows()
         return kind === 'items'
             ? state.player.sbag_infos.items
             : kind === 'pets'
@@ -100,7 +111,7 @@ export class AdminAssets {
                   : state.player.heros_info.heros
     }
     key(row, index, state, kind) {
-        if (kind === 'activities') return String(row.id)
+        if (kind === 'activities' || kind === 'limits') return String(row.id)
         return row.guid === undefined || (kind === 'items' && state.inventoryVersion !== 1)
             ? `legacy:${index}`
             : String(row.guid)
@@ -134,6 +145,7 @@ export class AdminAssets {
     }
     brief(state, kind, row, index) {
         if (kind === 'activities') return this.activities.brief(state, row)
+        if (kind === 'limits') return this.limits.brief(state, row)
         if (kind === 'ornaments')
             return {
                 key: this.key(row, index, state, kind),
@@ -244,11 +256,12 @@ export class AdminAssets {
     // What a preview confirms: an edit fails once this differs.
     snapshot(state, kind, key) {
         const { row } = this.find(state, kind, key)
-        return kind === 'activities' ? this.activities.values(state, row, this.gm.game.clock()) : row
+        return this[kind]?.values(state, row, this.gm.game.clock()) ?? row
     }
     detail(state, kind, key) {
         const { row, index } = this.find(state, kind, key)
         if (kind === 'activities') return this.activities.detail(state, row)
+        if (kind === 'limits') return this.limits.detail(state, row)
         const brief = this.brief(state, kind, row, index)
         if (kind === 'souls') return this.soulDetail(state, row, brief)
         if (kind === 'ornaments') {
@@ -512,6 +525,14 @@ export class AdminAssets {
             label: reset ? '重置活动进度' : '修改活动进度',
         }
     }
+    limit(state, row, { action, changes }, context) {
+        const reset = action === 'delete'
+        check(reset ? changes === undefined : object(changes), '次数修改无效')
+        return {
+            summary: this.limits.apply(state, row, reset ? null : changes, context),
+            label: reset ? '恢复次数' : '修改次数',
+        }
+    }
     apply(state, operation, context = null, rng) {
         check(object(operation) && ['update', 'delete'].includes(operation.action), '资产操作无效')
         check(
@@ -522,6 +543,7 @@ export class AdminAssets {
         const { row, index, rows } = this.find(state, kind, key),
             before = this.detail(state, kind, key)
         if (kind === 'activities') return this.activity(state, row, before, operation, context)
+        if (kind === 'limits') return this.limit(state, row, operation, context)
         if (kind === 'items')
             check((row.itemtype ?? 3) === 3 && this.tables.find('common_item', row.itemid), '仅支持普通背包物品')
         if (kind === 'items' && state.inventoryVersion !== 1) upgradeInventory(state)

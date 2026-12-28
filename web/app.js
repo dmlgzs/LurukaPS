@@ -305,7 +305,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         account: account && `基础资料：${account} 项`,
         asset:
             asset &&
-            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动', limits: '次数限制' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailEditor.input()),
         gift: giftChanged() && giftLabel(giftInput().code),
@@ -925,8 +925,8 @@ async function loadAssets(page = 1) {
             row.setAttribute('aria-pressed', String(state.assetSelection?.item.key === item.key))
             row.append(
                 el('strong', '', item.name),
-                el('small', '', `${item.detail} · ID ${item.configId}`),
-                ...(kind === 'activities' ? [] : [el('small', '', `实例 ${item.key}`)]),
+                el('small', '', kind === 'limits' ? item.detail : `${item.detail} · ID ${item.configId}`),
+                ...(['activities', 'limits'].includes(kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
             )
             return row
         }),
@@ -962,7 +962,11 @@ async function loadAsset(id, kind, key) {
     const activity = kind === 'activities'
     $('#asset-identity').textContent = activity
         ? `活动 ID ${item.configId}`
-        : `配置ID ${item.configId} · 实例 ${item.key}`
+        : kind === 'limits'
+          ? item.detail
+          : `配置ID ${item.configId} · 实例 ${item.key}`
+    // Nothing to edit one by one: the entry only offers its reset.
+    $('#asset-save').hidden = $('#asset-revert').hidden = !item.fields.length
     $('#asset-delete').textContent = item.deleteLabel ?? '删除该实例'
     $('#asset-note').textContent =
         item.note +
@@ -1012,7 +1016,7 @@ async function loadAsset(id, kind, key) {
                     body = el('div', 'account-fields')
                 details.append(el('summary', '', field.group), body)
                 // These groups are the editor itself, except the long list of daily targets.
-                details.open = activity && !/^第 \d+ 天$/.test(field.group)
+                details.open = ['activities', 'limits'].includes(kind) && !/^第 \d+ 天$/.test(field.group)
                 groups.set(field.group, { details, body })
             }
             groups.get(field.group).body.append(label)

@@ -103,11 +103,11 @@ export class AdminAccounts {
                 overrides: state.taskGoalOverrides,
                 guards: state.taskLiveEditGuards,
             })
-        if (operation.kind === 'activities')
+        if (['activities', 'limits'].includes(operation.kind))
             return hash(
                 this.assets
-                    .rows(state, 'activities')
-                    .map(({ id }) => [id, this.assets.snapshot(state, 'activities', String(id))]),
+                    .rows(state, operation.kind)
+                    .map(({ id }) => [id, this.assets.snapshot(state, operation.kind, String(id))]),
             )
         // A full bag holds thousands of souls or items, so read their editable fields directly.
         if (operation.kind === 'ornaments')
@@ -143,7 +143,8 @@ export class AdminAccounts {
         check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
         const live = this.gm.connection(id)
         if (!live) return null
-        const reset = kind === 'asset' && operation?.kind === 'activities' && operation.action === 'delete'
+        const reset =
+            kind === 'asset' && ['activities', 'limits'].includes(operation?.kind) && operation.action === 'delete'
         check(
             kind === 'edit' || kind === 'task' || reset || (kind === 'asset' && operation?.action === 'update'),
             '删除资产和存档恢复仍要求玩家离线',
@@ -151,9 +152,10 @@ export class AdminAccounts {
         )
         if (reset) {
             const { row } = this.assets.find(state, operation.kind, operation.key),
-                reason = this.assets.activities.resettableOnline(row)
-                    ? liveAttributeEditReason(this.gm, state, '活动进度')
-                    : ONLINE_RESET_REASON
+                reason =
+                    operation.kind === 'activities' && !this.assets.activities.resettableOnline(row)
+                        ? ONLINE_RESET_REASON
+                        : liveAttributeEditReason(this.gm, state, operation.kind === 'limits' ? '次数' : '活动进度')
             check(!reason, reason, 409)
         }
         if (kind === 'task') this.tasks.checkLive(state, operation)
