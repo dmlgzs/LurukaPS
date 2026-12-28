@@ -17,7 +17,7 @@ const list = (value) =>
 export const homeMapId = (tables) => Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
 const dormSceneCache = new WeakMap()
 const sceneByHero = new WeakMap()
-function dormDefinition(tables, heroId) {
+function dormScenes(tables) {
     const rows = tables.get('home_dorm_scene')
     let index = sceneByHero.get(rows)
     if (!index) {
@@ -25,7 +25,10 @@ function dormDefinition(tables, heroId) {
         for (const row of rows) if (row.canEnterDorm === 1) index.set(row.heroId, row)
         sceneByHero.set(rows, index)
     }
-    return index.get(heroId)
+    return index
+}
+function dormDefinition(tables, heroId) {
+    return dormScenes(tables).get(heroId)
 }
 const topicsByScene = new WeakMap()
 function topicChoices(row) {
@@ -224,20 +227,18 @@ export function dormPayload(tables, state) {
         'Saved dorm pajamas are malformed',
         ErrorCode.GameConfig,
     )
+    const scenes = dormScenes(tables),
+        selected = new Map()
+    // Preserve first-match behavior for old duplicate assignments.
+    for (const entry of data.hero_back_ground ?? [])
+        if (!selected.has(entry.hero_id)) selected.set(entry.hero_id, entry.itemid)
     return {
         ...data,
         // Assignment projection only; preserve raw pajamas and style ownership.
         hero_pajamas: (data.hero_pajamas ?? []).filter((entry) => actorIds.has(String(entry.hero_id))),
         hero_back_ground: actors
-            .filter((actor) => dormDefinition(tables, actor.conf_id))
-            .map((actor) =>
-                dormBackground(
-                    tables,
-                    state,
-                    actor,
-                    data.hero_back_ground.find((entry) => entry.hero_id === actor.guid)?.itemid ?? 0,
-                ),
-            ),
+            .filter((actor) => scenes.has(actor.conf_id))
+            .map((actor) => dormBackground(tables, state, actor, selected.get(actor.guid) ?? 0)),
     }
 }
 export function grantDormStyle(tables, state, itemid) {
