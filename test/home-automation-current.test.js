@@ -1561,6 +1561,57 @@ test('handwork refund uses only configured basic inputs and never rolls for proc
     )
 })
 
+test('talent prefers paid listed ore independently, preserves sealed charcoal and falls back to mill grain', () => {
+    const item = (itemid, itemnum) => ({ itemtype: 3, itemid, itemnum })
+    const smelt = {
+        productId: 304003,
+        count: 2,
+        claimed: 0,
+        start: 1,
+        seconds: 12,
+        bonusThrough: 1,
+        costs: [item(350006, 1), item(303004, 3)],
+        bonusRewards: [item(350006, 1)],
+        rewards: [item(353002, 1)],
+    }
+    const mill = {
+        productId: 400101,
+        count: 1,
+        claimed: 0,
+        start: 1,
+        seconds: 5,
+        bonusThrough: 0,
+        costs: [item(400101, 3)],
+        rewards: [item(1400101, 1)],
+    }
+    const state = {
+        pets: [
+            { guid: '11', talent_id: [30030230] },
+            { guid: '12', talent_id: [30060130] },
+        ],
+        home: {
+            builds: [
+                { guid: 1, build_id: 20201, station_pet_guid: '11' },
+                { guid: 2, build_id: 20141, station_pet_guid: '12' },
+            ],
+            productionJobs: { 1: [smelt], 2: [mill] },
+            technology: { levels: { 11052: { level: 1 } } },
+        },
+    }
+    const rolls = [499, 199, 199]
+    assert.equal(
+        sealProductionBonuses(tables, state, 25, () => rolls.shift()),
+        true,
+    )
+    assert.deepEqual(rolls, [])
+    assert.deepEqual(smelt.bonusRewards, [item(350006, 1), item(303004, 2)])
+    assert.deepEqual(mill.bonusRewards, [item(400101, 1)])
+    assert.equal(
+        sealProductionBonuses(tables, state, 26, () => assert.fail('rerolled')),
+        false,
+    )
+})
+
 test('pet and technology bonuses change growth, seeds, output, materials and satiety cost', () => {
     const f = fixture({
         pets: {

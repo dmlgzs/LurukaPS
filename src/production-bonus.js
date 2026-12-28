@@ -1,3 +1,4 @@
+import policy from '../configs/production-bonus-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeBuffValues } from './home-buffs.js'
@@ -43,26 +44,43 @@ function technologyMaterials(tables) {
     return ids
 }
 const handworkTypes = new Set([300, 301, 302, 305])
-// LOCAL tie break: lowest rarity, then most consumed, then lowest ID.
-function basicMaterial(tables, job, stationType) {
-    const eligible = stationType === undefined ? null : technologyMaterials(tables)
-    let best, rarity
+ensure(
+    policy.origin === 'LOCAL' && policy.userApproved && typeof policy.preferListedTalentMaterial === 'boolean',
+    'Invalid production bonus policy',
+    ErrorCode.GameConfig,
+)
+
+// LOCAL tie break within a tier: lowest rarity, then most consumed, then lowest ID.
+function prefer(best, cost, rarity, listed) {
+    if (!best) return true
+    if (listed !== best.listed) return listed
+    if (rarity !== best.rarity) return rarity < best.rarity
+    if (cost.itemnum !== best.cost.itemnum) return cost.itemnum > best.cost.itemnum
+    return cost.itemid < best.cost.itemid
+}
+
+// Scan actual per-unit costs once, including the selected ingredients.
+// The list is a preference for 2013 but a requirement for 2023.
+function returnMaterials(tables, job, stationType, hasTalent) {
+    const eligible = stationType || policy.preferListedTalentMaterial ? technologyMaterials(tables) : null
+    let technology, talent
     for (const cost of job.costs ?? []) {
-        if (cost.itemtype !== 3 || !(cost.itemnum > 0) || (eligible && !eligible.has(cost.itemid))) continue
+        if (cost.itemtype !== 3 || !(cost.itemnum > 0)) continue
+        const listed = eligible?.has(cost.itemid) ?? false
+        if (!hasTalent && !listed) continue
         const row = tables.find('common_item', cost.itemid)
-        if (eligible && !(stationType === 5 ? row?.type === 303 : handworkTypes.has(row?.type))) continue
-        const rank = row?.rarity ?? 0
+        const rarity = row?.rarity ?? 0
+        const preferred = policy.preferListedTalentMaterial && listed
+        if (hasTalent && prefer(talent, cost, rarity, preferred)) talent = { cost, rarity, listed: preferred }
         if (
-            !best ||
-            rank < rarity ||
-            (rank === rarity &&
-                (cost.itemnum > best.itemnum || (cost.itemnum === best.itemnum && cost.itemid < best.itemid)))
-        ) {
-            best = cost
-            rarity = rank
-        }
+            stationType &&
+            listed &&
+            (stationType === 5 ? row?.type === 303 : handworkTypes.has(row?.type)) &&
+            prefer(technology, cost, rarity, true)
+        )
+            technology = { cost, rarity, listed: true }
     }
-    return best
+    return { refundItem: technology?.cost, talentItem: talent?.cost }
 }
 const chanceOf = (values) =>
     Math.min(
@@ -100,8 +118,10 @@ export function sealProductionBonuses(tables, state, now, rng) {
             }
             if (from >= done || (!extra.length && !refund.length && !talent.length)) continue
             const rewards = job.bonusRewards ?? [],
-                refundItem = refund.length && type ? basicMaterial(tables, job, type) : null,
-                talentItem = talent.length ? basicMaterial(tables, job) : null,
+                { refundItem, talentItem } =
+                    refund.length || talent.length
+                        ? returnMaterials(tables, job, refund.length && type, talent.length > 0)
+                        : {},
                 extraChance = job.kind === 'accessory' ? 0 : chanceOf(extra),
                 extraCount = countOf(extra),
                 refundChance = chanceOf(refund),
