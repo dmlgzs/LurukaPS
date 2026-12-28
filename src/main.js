@@ -18,6 +18,7 @@ if (process.argv.includes('--version')) {
     let config
     try {
         config = configuration({ adminByDefault: true, recordSlowRequests: true })
+        if (process.argv.includes('--mutation-test')) config.mutationTest = true
         requireTableDirectory(config.tables)
         const { startServer } = await import('./server.js')
         const server = await startServer(config)

@@ -1166,7 +1166,8 @@ export class Game {
             giftCodeConfig = undefined,
             productionWorkPolicy = undefined,
             homeAutomationPolicy = undefined,
-            mutationSourceRuntime = undefined,
+            mutationTest = undefined,
+            mutationSourceRuntime = mutationTest?.createMutationSourceRuntime(),
             rebornDoorRuntime = undefined,
         } = {},
     ) {
@@ -1192,8 +1193,8 @@ export class Game {
             'Invalid private mutation source service',
             ErrorCode.GameConfig,
         )
-        // Private candidate dependency injection only. The running main does
-        // not install this service until its complete release gates are met.
+        // The default server has neither mutation source nor handlers.
+        // Each isolated test game, including a warm-up, has its own source.
         this.mutationSourceRuntime = mutationSourceRuntime
         // Only the newest successfully entered connection may receive an idle
         // abyss settlement. The TCP layer additionally checks the socket owner.
@@ -1229,6 +1230,7 @@ export class Game {
         registerMaterialStoryVoting(on)
         registerMaterialStory(on)
         registerGeneFruit(on)
+        if (mutationTest) mutationTest.registerPetMutations(on, this.tables, { privateEnabled: true })
         registerPetStarSoul(on)
         registerPetPotentialTraining(on, this.tables)
         registerPetSkill(on)

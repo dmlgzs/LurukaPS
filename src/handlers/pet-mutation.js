@@ -3,8 +3,8 @@ import { ensure } from './common.js'
 import { mutationPolicy } from '../pet-mutation-policy.js'
 import { generateMutation, confirmMutation } from '../pet-mutation.js'
 
-// Not registered by the current service. Explicit private fixtures exercise the
-// actual protocol/Store path while client lifecycle release gates stay open.
+// Only isolated --mutation-test servers and explicit private fixtures register
+// these handlers. Live skill replacement still needs client verification.
 export function registerPetMutations(on, tables, { privateEnabled = false } = {}) {
     if (!privateEnabled) return false
     ensure(mutationPolicy().userApproved === true, 'Mutation local rules are not approved', ErrorCode.FunctionClosed)

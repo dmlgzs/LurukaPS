@@ -92,6 +92,14 @@ function readGateHello(protocol, session, frame) {
 }
 
 export async function startServer(config, logger = console) {
+    const mutationTest = config.mutationTest === true ? await import('./mutation-test-server.js') : undefined
+    if (mutationTest) {
+        config = mutationTest.isolatedSettings(config)
+        logger.warn(
+            '[mutation-test] Isolated LOCAL server on loopback. Live skill replacement is unverified. Database: ' +
+                config.database,
+        )
+    }
     config = {
         ...config,
         hotRevision: tableHotRevision(config.tables) ?? discoveryHotRevision(config.discoveryProfile),
@@ -136,6 +144,7 @@ export async function startServer(config, logger = console) {
                 gachaPolicy: config.gachaPolicy,
                 productionWorkPolicy: config.productionWorkPolicy,
                 homeAutomationPolicy: config.homeAutomationPolicy,
+                mutationTest,
             }),
         game = createGame(store)
     game.bans = new AccountBans(store.db)
