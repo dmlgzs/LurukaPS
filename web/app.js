@@ -303,6 +303,7 @@ const editorKinds = {
     gacha: '卡池保底',
     technology: '家园科技',
     progress: '等级进度',
+    dungeons: '副本进度',
 }
 // Editors keep their edits while other pages are open, so all of them are checked by default.
 // These drafts do not belong to a player, so only leaving the page counts for them.
@@ -982,7 +983,7 @@ async function loadAssets(page = 1) {
                 el(
                     'small',
                     '',
-                    ['limits', 'technology', 'progress'].includes(kind)
+                    ['limits', 'technology', 'progress', 'dungeons'].includes(kind)
                         ? item.detail
                         : `${item.detail} · ID ${item.configId}`,
                 ),
@@ -1096,8 +1097,9 @@ async function loadAsset(id, kind, key) {
                 const details = el('details', 'asset-field-group'),
                     body = el('div', 'account-fields')
                 details.append(el('summary', '', field.group), body)
-                // These groups are the editor itself, except the long list of daily targets.
-                details.open = Object.hasOwn(editorKinds, kind) && !/^第 \d+ 天$/.test(field.group)
+                // These groups are the editor itself, except the long lists of daily targets and stages.
+                details.open =
+                    Object.hasOwn(editorKinds, kind) && kind !== 'dungeons' && !/^第 \d+ 天$/.test(field.group)
                 groups.set(field.group, { details, body })
             }
             groups.get(field.group).body.append(label)

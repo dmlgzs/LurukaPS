@@ -16,7 +16,7 @@ test('online progress edits reach the client, stay within the tables and the gam
     const pass = () => prepareBattlePass(game.tables, structuredClone(f.state(id)), game.clock()).ledger
     assert.deepEqual(
         (await f.list(id, 'progress')).items.map((row) => row.key),
-        ['battlePass', 'reputation', 'world'],
+        ['battlePass', 'home', 'reputation', 'world'],
     )
     const raised = await f.change(id, 'progress', 'battlePass', { level: 10, exp: 999 })
     assert.equal(raised.status, 200, JSON.stringify(raised.data))

@@ -367,6 +367,35 @@ export function recordCrisisVictory(tables, state, run, mask, now, fresh = false
     }
     return true
 }
+// Administrative clear. `mask` turns the stars met so far into the wanted ones;
+// without it the record goes. Victory receipts stay: they are facts of real runs.
+export function setCrisisRecord(tables, state, id, mask, now) {
+    const { dungeon } = crisisDefinition(tables, id),
+        saved = ledger(state).records[id],
+        old = saved && validateRecord(saved, id),
+        value = draft(state)
+    value.revision++
+    ensure(positive(value.revision), 'Crisis revision overflow', ErrorCode.GameConfig)
+    if (!mask) {
+        delete value.records[id]
+        return
+    }
+    const achieved_mask = mask(old?.achieved_mask ?? 0),
+        { bestSoloTime, ...rest } = old ?? {}
+    const stars = (n) => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1)
+    value.records[id] = {
+        clear_count: 1,
+        clearance_time: '0',
+        success_time: now,
+        ...rest,
+        ...(bestSoloTime?.stars <= stars(achieved_mask) ? { bestSoloTime } : {}),
+        entry_id: id,
+        dungeon_id: dungeon.id,
+        achieved_mask,
+        last_star_mask: (old?.last_star_mask ?? achieved_mask) & achieved_mask,
+        score: 0,
+    }
+}
 export function crisisDungeonSnapshot(tables, state) {
     return {
         camp: Object.entries(ledger(state).records).map(([id, saved]) => {

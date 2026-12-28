@@ -18,6 +18,7 @@ import { markAchievementSource } from './dirty-rows.js'
 import { liveAssetFieldReason } from './admin-live-edits.js'
 import { AdminActivities } from './admin-activities.js'
 import { AdminGacha } from './admin-gacha.js'
+import { AdminDungeons } from './admin-dungeons.js'
 import { AdminProgress } from './admin-progress.js'
 import { AdminTechnology } from './admin-technology.js'
 import { AdminLimits } from './admin-limits.js'
@@ -39,6 +40,7 @@ const titles = {
     gacha: '卡池保底',
     technology: '家园科技',
     progress: '等级进度',
+    dungeons: '副本进度',
 }
 const SHOWN = 30 // Entries a bulk preview names one by one.
 const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
@@ -109,6 +111,7 @@ export class AdminAssets {
             gacha: new AdminGacha(gm),
             technology: new AdminTechnology(gm),
             progress: new AdminProgress(gm),
+            dungeons: new AdminDungeons(gm),
         }
     }
     rows(state, kind) {
@@ -545,7 +548,7 @@ export class AdminAssets {
         check(reset ? changes === undefined : object(changes), `${titles[kind]}修改无效`)
         return {
             summary: this.editors[kind].apply(state, row, reset ? null : changes, context),
-            label: `${reset ? { limits: '恢复', gacha: '清零', technology: '取消', progress: '重置' }[kind] : '修改'}${titles[kind]}`,
+            label: `${reset ? { limits: '恢复', gacha: '清零', technology: '取消', progress: '重置', dungeons: '清除' }[kind] : '修改'}${titles[kind]}`,
         }
     }
     syncActors(state, kind, context, ranked) {

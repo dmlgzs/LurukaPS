@@ -1,6 +1,8 @@
 import { AdminMailError } from './admin-mail.js'
 import { battlePassExpCurve, battlePassModel, prepareBattlePass, publishBattlePassRewards } from './battle-pass.js'
 import { battlePassLevelInfo } from './battle-pass-buy-level.js'
+import { ensureHome } from './home.js'
+import { homeLevelNeeds, setHomeLevel } from './home-experience.js'
 import { reputationLevels, reputationSnapshot, setReputation } from './reputation.js'
 import { switchWorldDifficulty, worldDifficultyUnlocked } from './world-difficulty.js'
 import { selectedWorldDifficulty, worldDifficultyCatalogue } from './world-difficulty-catalogue.js'
@@ -12,8 +14,8 @@ function check(ok, message, status) {
 const number = (key, label, min, max, group) => ({ key, label, type: 'number', min, max, ...(group ? { group } : {}) })
 const option = (id, name) => ({ id, name, enabled: true })
 
-// Levels the player raises over time: the battle pass, reputations and how
-// hard the world is.
+// Levels the player raises over time: the battle pass, the home, reputations and
+// how hard the world is.
 export class AdminProgress {
     constructor(gm) {
         this.game = gm.game
@@ -25,6 +27,13 @@ export class AdminProgress {
                 set: (...args) => this.setBattlePass(...args),
                 initial: () => ({ level: battlePassModel(this.tables).initial, exp: 0 }),
                 note: '调低等级后，更高等级的领奖记录会清掉，重新达到时可以再领；已领到的奖励不收回。本周已获经验和是否购买战令不变。',
+            },
+            home: {
+                name: '家园等级',
+                fields: (state) => this.homeFields(state),
+                set: (...args) => this.setHome(...args),
+                initial: () => ({ level: 1, exp: 0 }),
+                note: '不发放升级奖励，跳过的等级以后也不会再发；调低等级不收回已领的奖励，也不拆除建筑、不撤下已派工的奇波。只改等级时，当前等级的经验从 0 开始。',
             },
             reputation: {
                 name: '声望',
@@ -89,6 +98,32 @@ export class AdminProgress {
         }
         context.pushBefore('SCProtoBattlePassLevelExpPaySync', battlePassLevelInfo(season, ledger))
         if (lowered) publishBattlePassRewards(context, ledger)
+    }
+    homeFields(state) {
+        const needs = homeLevelNeeds(this.tables),
+            level = state.home?.level ?? 1,
+            exp = state.home?.exp ?? 0
+        return {
+            values: { level, exp },
+            fields: [
+                number('level', '家园等级', 1, needs.length),
+                number('exp', `当前等级经验（升级需 ${needs[level - 1]}）`, 0, Math.max(...needs)),
+            ],
+            detail: `Lv.${level}/${needs.length}`,
+        }
+    }
+    setHome(state, values, before, context, changes) {
+        const needs = homeLevelNeeds(this.tables),
+            { level } = values,
+            exp = level !== before.level && !Object.hasOwn(changes, 'exp') ? 0 : values.exp,
+            need = needs[level - 1],
+            limit = level === needs.length ? need : need - 1
+        check(exp <= limit, `家园 ${level} 级的经验应为 0 至 ${limit}`)
+        ensureHome(this.tables, state)
+        setHomeLevel(this.tables, state, level, exp)
+        context.pushBefore('CSProtoSyncPlayerData', {
+            attr_infos: { attrs: state.player.attr_infos.attrs.filter((row) => row.attr_id === 1003) },
+        })
     }
     reputationFields(state) {
         const { infos } = reputationSnapshot(this.tables, state),
