@@ -295,6 +295,8 @@ function playerRow(player, onSelect) {
     if (selected) row.append(svgIcon('ui-check', 'icon selected-icon'))
     return row
 }
+// Save categories that list something other than owned items, with their names.
+const editorKinds = { activities: '活动', limits: '次数限制', gacha: '卡池保底', technology: '家园科技' }
 // Editors keep their edits while other pages are open, so all of them are checked by default.
 // These drafts do not belong to a player, so only leaving the page counts for them.
 const serverEditors = ['gift', 'opening']
@@ -307,7 +309,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         account: account && `基础资料：${account} 项`,
         asset:
             asset &&
-            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动', limits: '次数限制', gacha: '卡池保底' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', ...editorKinds }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailEditor.input()),
         gift: giftChanged() && giftLabel(giftInput().code),
@@ -445,7 +447,10 @@ async function restoreDraft(draft) {
                     item.values,
                     (field) =>
                         !item.canEdit ||
-                        (state.player.online && !!item.fields.find((row) => row.key === field)?.onlineReason),
+                        !!lockedReason(
+                            item.fields.find((row) => row.key === field),
+                            state.player.online,
+                        ),
                 ).map((text) => `${name} · ${text}`),
             )
         }
@@ -653,7 +658,7 @@ function renderPlayer() {
         !!state.assetSelection.item.deleteReason
     for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select')) {
         const field = state.assetSelection?.item.fields.find((field) => field.key === node.name)
-        const reason = player?.online ? field?.onlineReason : ''
+        const reason = lockedReason(field, player?.online)
         node.disabled = !player || state.accountBusy || !state.assetSelection?.item.canEdit || !!reason
         node.title = reason || ''
     }
@@ -699,10 +704,14 @@ function accountChanges() {
     }
     return changes
 }
+// Why a field cannot be edited, at all or only while its player is online.
+function lockedReason(field, online) {
+    return field?.reason || (online && field?.onlineReason) || ''
+}
 function assetChanges() {
     const changes = {}
     for (const field of state.assetSelection?.item.fields ?? []) {
-        if (state.player?.online && field.onlineReason) continue
+        if (lockedReason(field, state.player?.online)) continue
         const node = $('#asset-editor').elements.namedItem(field.key)
         const value =
             field.type === 'boolean'
@@ -965,8 +974,12 @@ async function loadAssets(page = 1) {
             row.setAttribute('aria-pressed', String(state.assetSelection?.item.key === item.key))
             row.append(
                 el('strong', '', item.name),
-                el('small', '', kind === 'limits' ? item.detail : `${item.detail} · ID ${item.configId}`),
-                ...(['activities', 'limits', 'gacha'].includes(kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
+                el(
+                    'small',
+                    '',
+                    ['limits', 'technology'].includes(kind) ? item.detail : `${item.detail} · ID ${item.configId}`,
+                ),
+                ...(Object.hasOwn(editorKinds, kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
             )
             return bulkKinds.includes(kind) ? checkedRow(row, item) : row
         }),
@@ -1015,14 +1028,14 @@ async function loadAsset(id, kind, key) {
     const item = result.item,
         form = $('#asset-editor')
     $('#asset-title').textContent = item.name
-    const activity = kind === 'activities'
-    $('#asset-identity').textContent = activity
-        ? `活动 ID ${item.configId}`
-        : kind === 'limits'
-          ? item.detail
-          : kind === 'gacha'
-            ? `卡池 ID ${item.configId} · ${item.detail}`
-            : `配置ID ${item.configId} · 实例 ${item.key}`
+    $('#asset-identity').textContent =
+        kind === 'activities'
+            ? `活动 ID ${item.configId}`
+            : kind === 'gacha'
+              ? `卡池 ID ${item.configId} · ${item.detail}`
+              : Object.hasOwn(editorKinds, kind)
+                ? item.detail
+                : `配置ID ${item.configId} · 实例 ${item.key}`
     // Nothing to edit one by one: the entry only offers its reset.
     $('#asset-save').hidden = $('#asset-revert').hidden = !item.fields.length
     $('#asset-delete').textContent = item.deleteLabel ?? '删除该实例'
@@ -1064,8 +1077,8 @@ async function loadAsset(id, kind, key) {
             input.value = String(item.values[field.key])
             input.required = true
         }
-        input.disabled = !item.canEdit || (result.online && !!field.onlineReason)
-        input.title = result.online ? field.onlineReason || '' : ''
+        input.title = lockedReason(field, result.online)
+        input.disabled = !item.canEdit || !!input.title
         if (field.type === 'boolean') label.prepend(input)
         else label.append(input)
         if (field.group) {
@@ -1074,7 +1087,7 @@ async function loadAsset(id, kind, key) {
                     body = el('div', 'account-fields')
                 details.append(el('summary', '', field.group), body)
                 // These groups are the editor itself, except the long list of daily targets.
-                details.open = ['activities', 'limits'].includes(kind) && !/^第 \d+ 天$/.test(field.group)
+                details.open = Object.hasOwn(editorKinds, kind) && !/^第 \d+ 天$/.test(field.group)
                 groups.set(field.group, { details, body })
             }
             groups.get(field.group).body.append(label)

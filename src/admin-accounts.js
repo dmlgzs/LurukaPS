@@ -9,7 +9,7 @@ import { requirePetModel } from './pet-model-eligibility.js'
 import { AdminAssets } from './admin-assets.js'
 import { upgradeInventory } from './inventory.js'
 import { AdminTasks } from './admin-tasks.js'
-import { liveAttributeEditReason, liveAssetFieldReason } from './admin-live-edits.js'
+import { liveAttributeEditReason, liveAssetFieldReason, liveKindReason } from './admin-live-edits.js'
 import { syncBattle } from './battle.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { setStamina, staminaBalance } from './stamina.js'
@@ -167,9 +167,7 @@ export class AdminAccounts {
                 reason =
                     operation.kind === 'activities' && !this.assets.activities.resettableOnline(row)
                         ? ONLINE_RESET_REASON
-                        : operation.kind === 'gacha'
-                          ? ''
-                          : liveAttributeEditReason(this.gm, state, operation.kind === 'limits' ? '次数' : '活动进度')
+                        : liveKindReason(this.gm, state, operation.kind)
             check(!reason, reason, 409)
         }
         if (kind === 'task') this.tasks.checkLive(state, operation)

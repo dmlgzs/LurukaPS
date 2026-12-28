@@ -12,6 +12,12 @@ export function liveAttributeEditReason(gm, state, label = '属性') {
     return ''
 }
 
+// What the message calls each kind; undefined kinds use the default wording.
+const labels = { limits: '次数', activities: '活动进度', technology: '家园科技' }
+export function liveKindReason(gm, state, kind) {
+    return kind === 'gacha' ? '' : liveAttributeEditReason(gm, state, labels[kind])
+}
+
 export function liveAssetFieldReason(gm, state, kind, row, field) {
     if (
         kind === 'items' ||
@@ -20,7 +26,7 @@ export function liveAssetFieldReason(gm, state, kind, row, field) {
         (kind !== 'heroes' && field === 'locked')
     )
         return ''
-    const reason = liveAttributeEditReason(gm, state, kind === 'limits' ? '次数' : '属性')
+    const reason = liveKindReason(gm, state, kind)
     if (reason) return reason
     if (kind !== 'pets') return ''
     if (
