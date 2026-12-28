@@ -39,7 +39,14 @@ test('9511 after NPC rematch restores the original party between leaving the are
     f.call('KiboDuelSurrender')
     f.call('MultiCampaignRestart')
     f.call('MultiCampaignPlayerLoaded')
+    const published = f.state().combat.npcDuel
     const out = f.call('MultiCampaignQuit')
+    const [withdraw] = f.decode(out, 'SCProtoBatchControlOwnerChangeNtf')
+    assert.deepEqual(
+        withdraw.del_data.map((row) => row.agent_uid),
+        Object.keys(published.actors),
+    )
+    assert.equal(f.decode(out, 'SCProtoBatchObjDisappearNtf')[0].obj.length, 17)
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
     const vital = out.findIndex(
         (p) => p.id === 10009 && decode(p).infos.some((v) => v.uuid === pet.guid && v.hp === 112 && v.sp === 20),
@@ -76,6 +83,9 @@ test('9511 after NPC rematch restores the original party between leaving the are
         leave = out.findIndex((p) => p.id === 9103 && decode(p).cmd === 6),
         cut = out.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
     assert(quit >= 0 && quit < leave && leave < vital && vital < cut)
+    const revoke = out.findIndex((p) => p.id === 11069),
+        disappear = out.findIndex((p) => p.id === 11065)
+    assert(leave < revoke && revoke < disappear && disappear < vital)
     assert.equal(f.state().combat.petSp[pet.guid], 20)
     assert(!f.state().combat.npcDuel)
     enter()
@@ -124,6 +134,14 @@ test('11850 reloads the same arena before ACK and waits for9596 and9602 before s
         assert.equal(freshRun.enemy_attributes.hero_info.hero_guid, trainerGuid)
         const removed = f.decode(packets, 'SCProtoBatchObjDisappearNtf').flatMap((p) => p.obj.map((o) => o.agent_uid))
         assert(removed.includes(trainerGuid))
+        const batches = f.decode(packets, 'SCProtoBatchControlOwnerChangeNtf')
+        assert.equal(batches.length, 1)
+        assert.deepEqual(
+            batches[0].del_data.map((row) => row.agent_uid),
+            Object.keys(old.actors),
+        )
+        assert(!packets.some((p) => p.id === 11068))
+        assert(packets.findIndex((p) => p.id === 11069) < packets.findIndex((p) => p.id === 11065))
         // The same NPC can send its previous OnStop during the reload.
         const late = f.call('KiboDuelPlaySummonActionFinish', { uuid: trainerGuid })
         assert(!late.some((p) => p.id === 11811))

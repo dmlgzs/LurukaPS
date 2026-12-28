@@ -138,6 +138,15 @@ function leaveSavedNpcArena(state, now, tables) {
     delete state.kiboDuelFirstConfirmedAt
     return true
 }
+// The corpse timer already withdrew retired pets. Never delete the
+// trainer's control or emit removals for a scene that was not loaded.
+function withdrawNpcArena(run, push) {
+    if (!run.entities_sent) return
+    const pets = []
+    for (const agent_uid of Object.keys(run.actors)) if (!run.aoi_retired?.[agent_uid]) pets.push({ agent_uid })
+    if (pets.length) push('SCProtoBatchControlOwnerChangeNtf', { del_data: pets })
+    push('SCProtoBatchObjDisappearNtf', { obj: [{ agent_uid: npcTrainerGuid(run) }, ...pets] })
+}
 export function ensureArenaFormationManager(state) {
     const managers = (state.player.group_mgrs ??= [])
     let arena = managers.find((m) => m.type === 6)
@@ -565,9 +574,7 @@ export function registerKiboDuel(on, tables, protocol) {
         publishDungeonMapQuit({ ...c, push: c.pushBefore })
         cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
-        const ids = [npcTrainerGuid(run), ...Object.keys(run.actors)]
-        for (const agent_uid of Object.keys(run.actors)) c.pushBefore('SCProtoControlChangeByDelNtf', { agent_uid })
-        c.pushBefore('SCProtoBatchObjDisappearNtf', { obj: ids.map((agent_uid) => ({ agent_uid })) })
+        withdrawNpcArena(run, c.pushBefore)
         const dungeon = campaign.dungeon_id
         delete c.state.multiCampaign
         delete c.state.combat
@@ -681,7 +688,10 @@ export function registerKiboDuel(on, tables, protocol) {
         ensure(previous, 'Dungeon return position unavailable')
         // 9511 returns first. Then retire the old proxy before priming the
         // permanent actors, keeping the arena's copy state out of the world.
-        if (soloNpc) publishDungeonMapQuit(c)
+        if (soloNpc) {
+            publishDungeonMapQuit(c)
+            withdrawNpcArena(run, c.push)
+        }
         Object.assign(c.state.world, previous)
         retireNpcArenaActors(c.state)
         delete c.state.combat

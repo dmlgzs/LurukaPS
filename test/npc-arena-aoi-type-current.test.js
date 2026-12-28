@@ -13,6 +13,15 @@ test('current11064 gives arena pets AgentType.Pet while preserving roster identi
             pets = appearances.filter((p) => p.obj.obj_type === 20),
             npc = appearances.find((p) => p.obj.obj_type === 23)
         assert.equal(pets.length, 16)
+        const batches = f.decode(packets, 'SCProtoBatchControlOwnerChangeNtf')
+        assert.equal(batches.length, 1)
+        assert(!packets.some((p) => p.id === 11067))
+        assert(packets.findIndex((p) => p.id === 11064) < packets.findIndex((p) => p.id === 11069))
+        assert.deepEqual(
+            batches[0].add_data.map(({ agent_uid, cli_data }) => [agent_uid, cli_data.uuid]),
+            pets.map(({ agent_uid, obj }) => [agent_uid, obj.obj_data[0].cli_battle_data.unit_id]),
+        )
+        assert.deepEqual(batches[0].del_data, [])
         assert.equal(new Set(appearances.map((p) => p.agent_uid)).size, 17)
         for (const pet of pets) {
             const actor = run.actors[pet.obj.obj_data[0].cli_battle_data.unit_id]

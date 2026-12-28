@@ -410,9 +410,15 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     })
     c.pushBefore('SCProtoKiboDuelPVPAllInfoSync', players)
     if (c.state.multiCampaign.arena_status >= 4) publishArenaPicks(c, true)
-    c.pushBefore('SCProtoBatchObjAppearNtf', npcArenaAppearances(c.state))
-    for (const uuid of Object.keys(run.actors))
-        c.pushBefore('SCProtoControlChangeByAddNtf', { agent_uid: uuid, cli_data: { uuid } })
+    const appearances = npcArenaAppearances(c.state)
+    c.pushBefore('SCProtoBatchObjAppearNtf', appearances)
+    // The agent and its combat unit are separate wire identities. Only
+    // published pets receive control here, never the display-only trainer.
+    const add_data = []
+    for (const { agent_uid, obj } of appearances.obj)
+        if (obj.obj_type === 20)
+            add_data.push({ agent_uid, cli_data: { uuid: obj.obj_data[0].cli_battle_data.unit_id } })
+    if (add_data.length) c.pushBefore('SCProtoBatchControlOwnerChangeNtf', { add_data })
 }
 
 // TryReportPlayerLoadFinish sends9602 after both rosters' entities are ready.
