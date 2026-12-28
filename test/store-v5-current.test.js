@@ -56,7 +56,14 @@ import {
     ownDamageRecord,
     sharesDamageJournal,
 } from '../src/damage-journal.js'
-import { observeRows, changedRows, writableRows, replaceCooldown, stackMaximum } from '../src/dirty-rows.js'
+import {
+    observeRows,
+    changedRows,
+    writableRows,
+    replaceCooldown,
+    stackMaximum,
+    readDraftField,
+} from '../src/dirty-rows.js'
 import { migrateStorage } from '../scripts/migrate-storage.mjs'
 import { preflight, hash, orderHash, checkMigrationManifest } from '../scripts/storage-preflight.mjs'
 import { setCurrency } from './helpers/valid-player-data.js'
@@ -5452,11 +5459,14 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
             assert.ok(Object.getOwnPropertyDescriptor(c.state.player, 'sbag_infos').get)
             assert.notEqual(c.state.achievements, base.achievements)
             assert.equal(readBag(c.state.player), bag)
-            assert.equal(c.state.achievements.entries, entries)
+            assert.equal(readDraftField(c.state.achievements, 'entries'), entries)
             writableRows(c.state.achievements, 'entries').temporary = { value: 1 }
-            assert(sharesDamageJournal(base.combat, c.state.combat))
-            assert(writeDamageRecord(c.state.combat, key(2048), { i: 2048 }))
-            assert(!sharesDamageJournal(base.combat, c.state.combat))
+            // The request reads its battle on demand; the first write detaches it.
+            assert.ok(Object.getOwnPropertyDescriptor(c.state.combat, 'breakDamageElements').get)
+            c.state.combat.breakDamageElements[key(2048)] = { i: 2048 }
+            assert.equal(Object.getOwnPropertyDescriptor(c.state.combat, 'breakDamageElements').get, undefined)
+            assert.equal(damageRecord(c.state.combat, key(2048)).i, 2048)
+            assert.equal(damageRecord(base.combat, key(2048)), undefined)
             c.state.player.sbag_infos.items.push({ guid: '900' })
             assert.notEqual(readBag(c.state.player), bag)
             throw Error('cancel control')
@@ -5465,6 +5475,9 @@ test('v5 10705 leaves validated assets untouched and rolls back a failed asset e
         assert.equal(store.pending.get(session.id).state, base)
         assert.equal(entries.temporary, undefined)
         assert(!bag.items.some((item) => item.guid === '900'))
+        assert.equal(damageRecord(base.combat, key(2048)), undefined)
+        // That write had to open the history. The real request below must not.
+        base.combat = forkCombatJournal(base.combat)
         game.handlers.set(controlId, (c, r) => {
             assert.ok(Object.getOwnPropertyDescriptor(c.state.player, 'sbag_infos').get)
             return original(c, r)

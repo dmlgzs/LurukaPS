@@ -54,12 +54,8 @@ import { currentCaptureResult } from './pet-capture-scope.js'
 import { recoverOrphanCultPresentation } from './cult-presentation-recovery.js'
 import { repairEmptyCampaignRuntime } from './campaign-runtime.js'
 import { serverBreakDue, tickServerBreaks } from './combat-break.js'
-import { forkCombatJournal, combatHeader, carryDamageJournal, sharesDamageJournal } from './damage-journal.js'
-import { reuseVerifiedCollections } from './entity-layout.js'
+import { forkCombatJournal, combatHeader, carryDamageJournal } from './damage-journal.js'
 import {
-    changedRows,
-    trackedRows,
-    registerBagView,
     registerDraftView,
     readDraftBranch,
     readBag,
@@ -614,21 +610,7 @@ const fastCombatTelemetry = new Set([
     'CSProtoPerfectDefense',
 ])
 const combatJournals = ['breakDamageElements', 'serverBreakHurtReceipts']
-const noticeCollections = [
-    'taskAfterReceipts',
-    'taskFinishReceipts',
-    'taskEvents',
-    'taskSceneReceipts',
-    'taskDeliveries',
-    'petCatchPreviews',
-    'storyWatches',
-    'petHandbook',
-    'worldObjects',
-    'playableEnemies',
-    'combatEnemyPresentations',
-]
-const noticeAssets = ['sbag_infos', 'soulessence_infos']
-const reportAssets = [...noticeAssets, 'attr_infos']
+const reportAssets = ['sbag_infos', 'soulessence_infos', 'attr_infos']
 const battleResidents = new WeakMap()
 function lazyCopy(target, key, value) {
     function install(next) {
@@ -642,36 +624,17 @@ function lazyCopy(target, key, value) {
         enumerable: true,
     })
 }
-function forkWithoutPets(base, lazy = false) {
+function forkWithoutPets(base) {
     const { pets, ...other } = base
-    // Solo notices observe achievements through the row editor. Keep the
-    // published entries and their dirty ancestry, but never share the ledger.
-    const entries = lazy && trackedRows(base.achievements?.entries) ? base.achievements.entries : null
-    if (entries) other.achievements = { ...base.achievements, entries: undefined }
-    if (lazy) {
-        for (const key of noticeCollections) if (Object.hasOwn(other, key)) other[key] = undefined
-        other.player = { ...base.player }
-        for (const key of noticeAssets) if (Object.hasOwn(other.player, key)) other.player[key] = undefined
-    }
     // Like pets, these journals detach on first write (combat-break.js).
     // Leave placeholders only for existing fields to preserve key order.
     const combat = other.combat,
         shareJournals = combat && (Object.hasOwn(combat, 'breakDamageElements') || combat.serverBreakHurtReceipts)
-    const shareSpecs = lazy && combat?.energySpecs && Object.isFrozen(combat.energySpecs)
-    const effects = lazy && combat?.elements
-    if (shareJournals || shareSpecs || effects) {
+    if (shareJournals) {
         other.combat = combatHeader(combat)
-        if (effects) other.combat.elements = undefined
-        if (shareSpecs) other.combat.energySpecs = undefined
-        if (shareJournals)
-            for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
+        for (const key of combatJournals) if (Object.hasOwn(combat, key)) other.combat[key] = undefined
     }
     const draft = deserialize(serialize(other))
-    if (entries) draft.achievements.entries = entries
-    // Removal and owner changes inspect effects and need an isolated draft.
-    // Ordinary summon creation and control switches usually never read them.
-    if (effects) lazyCopy(draft.combat, 'elements', effects)
-    if (shareSpecs) draft.combat.energySpecs = combat.energySpecs
     if (shareJournals) {
         if (Object.hasOwn(combat, 'breakDamageElements')) carryDamageJournal(combat, draft.combat)
         if (Object.hasOwn(combat, 'serverBreakHurtReceipts'))
@@ -681,7 +644,7 @@ function forkWithoutPets(base, lazy = false) {
 }
 // Keep the ordinary observers. Only in-flight solo telemetry and unfinished
 // achievement counters can wait for the existing combat flush.
-const summonRuntimeKeys = [
+const summonRuntimeKeys = new Set([
     'summons',
     'summonRequests',
     'summonSession',
@@ -702,24 +665,18 @@ const summonRuntimeKeys = [
     'energyModel',
     'energySpecs',
     'petSp',
-]
-function persistCombatNotice(draft, base, summon = false, lazy = false) {
-    if (lazy) {
-        // Install untouched fields before the existing durable-change check.
-        // A read has already detached its own draft. A deletion stays deleted.
-        if (draft.combat && Object.getOwnPropertyDescriptor(draft.combat, 'elements')?.get)
-            draft.combat.elements = base.combat.elements
-        for (const key of noticeCollections)
-            if (Object.getOwnPropertyDescriptor(draft, key)?.get) draft[key] = base[key]
-        for (const key of noticeAssets)
-            if (Object.getOwnPropertyDescriptor(draft.player, key)?.get) draft.player[key] = base.player[key]
-    }
+])
+// What a storage-5 request may leave to the timed save, besides unfinished
+// achievement totals. A lost summon goes with the fight it belonged to, so its
+// number may be given out again: no other record outside this state knows it.
+const summonFields = (name, branch) =>
+    branch === 'combat' ? summonRuntimeKeys.has(name) : !branch && name === 'nextSummonSequence'
+const controlFields = (name, branch) => branch === 'world' && name === 'control_ready'
+function persistCombatNotice(draft, base, summon = false) {
     const before = base.achievements?.entries,
         after = draft.achievements?.entries
     if (before && after && before !== after) {
-        const changed = changedRows(before, after)
-        for (const id of changed ?? Object.keys(after)) {
-            if (!Object.hasOwn(after, id)) return true
+        for (const id of Object.keys(after)) {
             const entry = after[id]
             if (
                 (entry.finishTime || entry.claimed || before[id]?.finishTime || before[id]?.claimed) &&
@@ -727,41 +684,20 @@ function persistCombatNotice(draft, base, summon = false, lazy = false) {
             )
                 return true
         }
-        if (!changed) for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
+        for (const id of Object.keys(before)) if (!Object.hasOwn(after, id)) return true
     }
     const expected = { ...base }
-    let actual = draft
-    if (lazy && base.combat && draft.combat && sharesDamageJournal(base.combat, draft.combat)) {
-        expected.combat = combatHeader(base.combat)
-        actual = { ...draft, combat: combatHeader(draft.combat) }
-    }
     if (!summon) expected.world = { ...base.world, control_ready: draft.world.control_ready }
     if (summon && draft.combat && base.combat) {
-        if (expected.combat === base.combat) expected.combat = { ...base.combat }
+        expected.combat = { ...base.combat }
         for (const key of summonRuntimeKeys)
             if (Object.hasOwn(draft.combat, key)) expected.combat[key] = draft.combat[key]
     }
     if (before && after) expected.achievements = { ...base.achievements, entries: after }
-    if (!isDeepStrictEqual(actual, expected)) return true
-    if (lazy) {
-        // The comparison above covers all these roots. Reuse only the
-        // immutable originals, never a mutable previous transaction draft.
-        for (const key of noticeCollections) if (base[key] && Object.isFrozen(base[key])) draft[key] = base[key]
-        reuseVerifiedCollections(draft, base)
-        for (const key of noticeAssets)
-            if (base.player[key] && Object.isFrozen(base.player[key])) draft.player[key] = base.player[key]
-    }
-    return false
+    return !isDeepStrictEqual(draft, expected)
 }
-function forkCombatNotice(base, lazy = false) {
-    const draft = forkWithoutPets(base, lazy)
-    if (lazy) {
-        for (const key of noticeCollections) if (Object.hasOwn(base, key)) lazyCopy(draft, key, base[key])
-        for (const key of noticeAssets)
-            if (Object.hasOwn(base.player, key)) lazyCopy(draft.player, key, base.player[key])
-        registerBagView(draft.player, base.player.sbag_infos)
-        forkAchievementSources(base, draft)
-    }
+function forkCombatNotice(base) {
+    const draft = forkWithoutPets(base)
     draft.pets = structuredClone(base.pets)
     return draft
 }
@@ -2625,8 +2561,8 @@ export class Game {
         const sceneLoaded = e.name === 'CSProtoMapLoadFinish'
         const observation = presence || ecology ? sceneObservation(this, session, now, arenaNowMs, presence) : undefined
         const summonNotice = e.name === 'CSProtoCreateSummon' || e.name === 'CSProtoRemoveSummon'
-        const pendingSolo =
-            (summonNotice || e.name === 'CSProtoSwitchGroupControlEnd') && this.store.pending.get(session.id)?.state
+        const soloNotice = summonNotice || e.name === 'CSProtoSwitchGroupControlEnd'
+        const pendingSolo = this.store.layoutVersion !== 5 && soloNotice && this.store.pending.get(session.id)?.state
         const combatNotice =
             !!pendingSolo &&
             !pendingSolo.sharedTeamRun &&
@@ -3502,7 +3438,7 @@ export class Game {
                     if ((state.ornamentRevision ?? 0) !== ornamentRevision) markAchievementSource(state, 'ornaments')
                     if (updatedTasks.length || newTasks.length) markAchievementSource(state, 'completed-task-node')
                 }
-                if (!battleReport) notifyAchievements(context, [], combatNotice && this.store.layoutVersion === 5)
+                if (!battleReport) notifyAchievements(context)
                 const collectionExploration =
                     (state.homeRevision || 0) !== homeRevision
                         ? observeCollectionExploration(this.tables, state, now)
@@ -3702,19 +3638,23 @@ export class Game {
                     dnaTreePersistence({
                         commitOwner,
                         managedRows: true,
-                        // Every observer still runs and the reply waits for the
-                        // commit. Notices during a fight fork the battle instead.
+                        // Every observer still runs and the reply waits for the commit.
                         local:
                             this.store.layoutVersion === 5 &&
                             e.name !== 'CSProtoBattleInfoReduce' &&
-                            !combatNotice &&
                             !wholeRequests.has(e.name),
+                        // A summon or a finished control switch belongs to the fight,
+                        // which is saved on a timer. Shared runs and duels are not.
+                        timedSave: soloNotice
+                            ? (state) =>
+                                  !state.sharedTeamRun &&
+                                  !state.combat?.npcDuel &&
+                                  !this.teamV2.runs.routingVersion.get(session.id)?.run_id &&
+                                  (summonNotice ? summonFields : controlFields)
+                            : undefined,
                         observation,
                         achievementSources:
-                            this.store.layoutVersion === 5 &&
-                            e.name !== 'CSProtoBattleInfoReduce' &&
-                            !combatNotice &&
-                            this.tables,
+                            this.store.layoutVersion === 5 && e.name !== 'CSProtoBattleInfoReduce' && this.tables,
                         observersComplete:
                             e.name === 'CSProtoBattleInfoReduce' || combatNotice
                                 ? undefined
@@ -3801,9 +3741,8 @@ export class Game {
                         ...(combatNotice && {
                             defer: true,
                             logDeferred: true,
-                            persistWhen: (draft, base) =>
-                                persistCombatNotice(draft, base, summonNotice, this.store.layoutVersion === 5),
-                            fork: (base) => forkCombatNotice(base, this.store.layoutVersion === 5),
+                            persistWhen: (draft, base) => persistCombatNotice(draft, base, summonNotice),
+                            fork: forkCombatNotice,
                         }),
                     }),
                 ),

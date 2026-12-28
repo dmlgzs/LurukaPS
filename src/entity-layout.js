@@ -1319,29 +1319,6 @@ export function adoptCollections(draft, index, freeze) {
 }
 const progressFields = ['journey.targets', 'achievements.entries']
 const tracked = [...progressFields, ...managedFields, 'worldObjectAoi.agents', 'tasks']
-// The combat notice validator has compared every collection except the
-// independently updated achievement entries. Preserve identity across its
-// detached draft, without sharing mutable shells or reordering string keys.
-const reusablePaths = Array.from(layouts, ([name, spec]) =>
-    name !== 'achievements.entries' && !spec.single ? spec.path : null,
-).filter(Boolean)
-export function reuseVerifiedCollections(draft, base) {
-    for (const path of reusablePaths) {
-        let from = base,
-            to = draft
-        for (let i = 0; i < path.length - 1; i++) {
-            from = from?.[path[i]]
-            to = to?.[path[i]]
-        }
-        if (!from || from === to || !to || Object.isFrozen(to)) continue
-        const key = path.at(-1),
-            before = from[key],
-            after = to[key]
-        if (!before || before === after || !Object.isFrozen(before)) continue
-        if (!Array.isArray(before) && !isDeepStrictEqual(Object.keys(before), Object.keys(after))) continue
-        to[key] = before
-    }
-}
 // The old row index stays untouched during prepare and while the worker owns
 // the batch. A successful publish transfers its ownership to the new revision.
 export function publishCollections(groups) {

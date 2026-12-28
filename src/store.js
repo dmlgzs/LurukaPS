@@ -156,23 +156,26 @@ const sameExcept = (before, after, except) =>
     Object.keys(after).every(
         (key) => Object.hasOwn(before, key) && (except.has(key) || readDraftField(after, key) === before[key]),
     )
-function onlyProgress(draft) {
-    const paths = draft.touched?.(progressFields)
+function onlyProgress(draft, more) {
+    const paths = draft.touched?.(more ? (...field) => progressFields(...field) || more(...field) : progressFields)
     // A request that changed nothing keeps its own path, which also records
-    // what a later scene refresh may skip.
-    if (!paths?.length) return false
+    // what a later scene refresh may skip. A repeated fight notice has no such
+    // use for the disk.
+    if (!paths?.length) return !!paths && !!more
     if (!paths.some(([branch]) => branch === 'achievements')) return true
     const before = draft.source.achievements,
         after = readDraftField(draft.state, 'achievements')
     if (!before || !after || !sameExcept(before, after, new Set(['entries']))) return false
     const old = readDraftField(before, 'entries'),
-        entries = readDraftField(after, 'entries'),
-        ids = Object.keys(entries)
+        entries = readDraftField(after, 'entries')
     return (
-        ids.length === Object.keys(old).length &&
-        ids.every((id) => {
-            const next = entries[id]
-            return equalData(next, old[id]) || (!!old[id] && !next.finishTime && sameExcept(old[id], next, totals))
+        Object.keys(old).every((id) => Object.hasOwn(entries, id)) &&
+        Object.keys(entries).every((id) => {
+            const prior = old[id],
+                next = entries[id]
+            // A fight notice may also be the first to count towards one.
+            if (!prior) return !!more && !next.finishTime && !next.claimed
+            return equalData(next, prior) || (!next.finishTime && sameExcept(prior, next, totals))
         })
     )
 }
@@ -1568,6 +1571,7 @@ export class Store {
             observation,
             requestSources,
             observersComplete,
+            timedSave,
         } = {},
     ) {
         // Releasing a savepoint cannot acknowledge pending generations.
@@ -1713,8 +1717,9 @@ export class Store {
             !this.db.memory &&
             !this.commitHook &&
             this.#connections.has(id)
-        if (background) this.#totalChanges ??= this.db.prepare('SELECT total_changes()').pluck()
-        if (background && this.requiresDrain(id)) this.#drain(id)
+        const tracked = background || (timedSave && local && !this.commitHook)
+        if (tracked) this.#totalChanges ??= this.db.prepare('SELECT total_changes()').pluck()
+        if (tracked && this.requiresDrain(id)) this.#drain(id)
         let unchanged = false,
             prepared,
             staged,
@@ -1726,7 +1731,7 @@ export class Store {
             written
         const result = this.db
             .transaction(() => {
-                const writes = background && this.#totalChanges.get()
+                const writes = tracked && this.#totalChanges.get()
                 const primary = this.#edit(id, skipUnchanged, managedRows, local)
                 const { state } = primary
                 if (!achievementSources) invalidateAchievementSources(state)
@@ -1790,15 +1795,18 @@ export class Store {
                 }
                 // Nothing here needs the disk before the reply: the timed save
                 // stores it together with the fight it was counted from.
+                // A fight that is already waiting for that save takes these
+                // fields along even without a writer thread.
+                const more = tracked && timedSave?.(state)
                 if (
-                    background &&
+                    (background || (more && prior)) &&
                     local &&
                     related.size === 0 &&
                     !(observed && observation.idleClock) &&
                     !state.sharedTeamRun &&
                     !this.deferredFull(id) &&
                     this.#totalChanges.get() === writes &&
-                    onlyProgress(primary)
+                    onlyProgress(primary, more)
                 ) {
                     // The comparison mode checks these requests like any other.
                     if (CombatLayout.verifyCarried && !this.#fieldSnapshot(id, primary))
@@ -1871,7 +1879,7 @@ export class Store {
             [background ? 'deferred' : 'immediate']()
         this.#blocked(written)
         if (waiting) {
-            if (!commitOwner())
+            if (commitOwner && !commitOwner())
                 throw Object.assign(Error('Player connection replaced before commit'), {
                     code: ErrorCode.PlayerNotOnline,
                 })
