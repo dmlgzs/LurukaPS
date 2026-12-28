@@ -1,0 +1,150 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-material-output-'))
+const settingsFile = path.join(artifacts, 'world-collection-multiplier.json')
+fs.writeFileSync(
+    settingsFile,
+    JSON.stringify(
+        {
+            revision: 1,
+            enabled: false,
+            multiplier: 10,
+            dungeonChestEnabled: false,
+            dungeonChestMultiplier: 10,
+            hatchSpeedEnabled: false,
+            hatchSpeedMultiplier: 10,
+        },
+        null,
+        4,
+    ) + '\n',
+)
+process.env.LURUKAPS_WORLD_COLLECTION_MULTIPLIER_FILE = settingsFile
+process.env.LURUKAPS_REWARD_SOURCE_LOG = path.join(artifacts, 'reward-source.jsonl')
+
+const [{ worldCollectionMultiplier }, { fixture: homeFixture, tables: homeTables }, { ranchFixture }, { farmHarvestFixture }] =
+    await Promise.all([
+        import('../src/world-collection-multiplier-settings.js'),
+        import('./home-collection-fixture.js'),
+        import('./ranch-fixture.js'),
+        import('./farm-harvest-fixture.js'),
+    ])
+
+function setMaterialMultiplier(enabled, multiplier) {
+    return worldCollectionMultiplier.save({ ...worldCollectionMultiplier.get(), enabled, multiplier })
+}
+
+const stock = (state, id) =>
+    state.player.sbag_infos.items.filter((item) => item.itemid === id).reduce((sum, item) => sum + item.itemnum, 0)
+const currency = (state, id) =>
+    Number(state.player.attr_infos.attrs.find((item) => item.attr_id === id)?.attr_val ?? 0)
+
+function seedHome(f, entries, guid = 100) {
+    f.edit((state) => {
+        const build = state.home.builds.find((row) => row.guid === guid)
+        build.collect_build_data = {
+            guid,
+            build_id: build.build_id,
+            pet_guid: '0',
+            start_time: 0,
+            product_infos: [],
+            items: entries.map(([id, count]) => {
+                const product = homeTables.find('products_collection', id)
+                const drop = homeTables.find('home_drop', product.homeDropId)
+                return {
+                    item_type: drop.itemType,
+                    item_id: Number(drop.itemId),
+                    item_num: count,
+                    source_product_id: id,
+                }
+            }),
+        }
+    })
+}
+
+test('real home collection claims multiply materials and currencies but leave home experience and eggs unchanged', () => {
+    const f = homeFixture()
+    try {
+        setMaterialMultiplier(true, 10)
+        seedHome(
+            f,
+            [
+                [131000101, 2],
+                [1300511450, 1],
+            ],
+            100,
+        )
+        seedHome(f, [[135000101, 3]], 103)
+        seedHome(f, [[138000401, 1]], 104)
+        const before = f.state()
+        const out = f.call('CollectGetReward', { guid: [100, 103, 104] })
+        const response = out.find((packet) => packet.id === 6529).data,
+            after = f.state()
+        assert.equal(response.rewards.find((row) => row.itemtype === 3 && row.itemid === 300000)?.itemnum, 20)
+        assert.equal(response.rewards.find((row) => row.itemtype === 10 && row.itemid === 700)?.itemnum, 30)
+        assert.equal(response.rewards.find((row) => row.itemtype === 10 && row.itemid === 1003)?.itemnum, 1)
+        assert.equal(response.rewards.filter((row) => row.itemtype === 14).length, 1)
+        assert.equal(stock(after, 300000), stock(before, 300000) + 20)
+        assert.equal(currency(after, 700), currency(before, 700) + 30)
+        assert.equal(BigInt(after.home.experienceTotal), BigInt(before.home.experienceTotal) + 1n)
+        assert.equal(after.petEggs?.length ?? 0, (before.petEggs?.length ?? 0) + 1)
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})
+
+test('real world collection building claims share material scaling and keep home experience unchanged', () => {
+    const f = homeFixture()
+    try {
+        setMaterialMultiplier(true, 10)
+        const world = homeTables.get('home_collection_world')[0]
+        const product = homeTables.find('products_collection', 131000101)
+        const drop = homeTables.find('home_drop', product.homeDropId)
+        const xpProduct = homeTables.find('products_collection', 1300511450)
+        const xpDrop = homeTables.find('home_drop', xpProduct.homeDropId)
+        const building = homeTables
+            .get('home_building_collection')
+            .find((row) => row.groupId === world.groupId && row.level === 1)
+        f.edit((state) => {
+            state.home.worldCollections = {
+                [world.id]: {
+                    collect_id: world.id,
+                    build_id: building.id,
+                    guid: 1000 + world.id,
+                    items: [
+                        {
+                            item_type: drop.itemType,
+                            item_id: Number(drop.itemId),
+                            item_num: 2,
+                            source_product_id: product.id,
+                        },
+                        {
+                            item_type: xpDrop.itemType,
+                            item_id: Number(xpDrop.itemId),
+                            item_num: 1,
+                            source_product_id: xpProduct.id,
+                        },
+                    ],
+                },
+            }
+        })
+        const before = f.state()
+        const out = f.call('CollectGetReward', { guid: [1000 + world.id] })
+        const response = out.find((packet) => packet.id === 6529).data,
+            after = f.state()
+        assert.equal(
+            response.rewards.find((row) => row.itemtype === 3 && row.itemid === Number(drop.itemId))?.itemnum,
+            20,
+        )
+        assert.equal(response.rewards.find((row) => row.itemtype === 10 && row.itemid === 1003)?.itemnum, 1)
+        assert.equal(stock(after, Number(drop.itemId)), stock(before, Number(drop.itemId)) + 20)
+        assert.equal(BigInt(after.home.experienceTotal), BigInt(before.home.experienceTotal) + 1n)
+    } finally {
+        setMaterialMultiplier(false, 10)
+        f.close()
+    }
+})

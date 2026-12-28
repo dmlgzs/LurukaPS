@@ -6,6 +6,7 @@ import { ensureCollectionData } from './home-collection.js'
 import { worldCollectionConfiguration } from './world-collection.js'
 import { collectionDropIds } from './collection-drop.js'
 import { detachedCollectionPending, collectionStockSeal, detachedCollectionDrop } from './home-production-clock.js'
+import { scaleMaterialRewards } from './world-collection-multiplier-settings.js'
 
 export function collectionClaimTargets(state, guids) {
     ensure(
@@ -136,7 +137,7 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
         const rewards = grantRewards(
             c.tables,
             c.state,
-            [{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }],
+            scaleMaterialRewards([{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }]),
             0,
             { randomInt: c.randomInt, eggConstraints },
         )
@@ -148,7 +149,7 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
         const rewards = grantRewards(
             c.tables,
             c.state,
-            [{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }],
+            scaleMaterialRewards([{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }]),
             0,
             {
                 randomInt: c.randomInt,
