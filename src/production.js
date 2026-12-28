@@ -19,8 +19,8 @@ export function completed(job, now) {
     }
     return Math.min(job.count, Math.max(0, Math.floor((now - job.start) / job.seconds)))
 }
-function hatchPhase(job, now) {
-    return now < job.start ? 1 : completed(job, now) ? 3 : 2
+function hatchPhase(job, now, done = completed(job, now)) {
+    return now < job.start ? 1 : done ? 3 : 2
 }
 export function productionDue(state, now) {
     return Object.values(state.home?.productionJobs || {}).some((jobs) =>
@@ -49,7 +49,7 @@ export function refreshProduction(state, now) {
         const wire = jobs.map((j) => {
             const done = completed(j, now)
             if (j.reportedDone !== done) j.reportedDone = done
-            return {
+            const product = {
                 product_id: j.productId,
                 product_guid: j.guid,
                 total_count: j.count - done,
@@ -62,8 +62,14 @@ export function refreshProduction(state, now) {
                           total_finish_time: j.start + j.count * j.seconds,
                       }),
             }
+            // HomeBuildData.CanReward reads products[0].state for hatcheries.
+            if (j.kind === 'hatch') {
+                product.state = hatchPhase(j, now, done)
+                if (j.reportedPhase !== product.state) j.reportedPhase = product.state
+            }
+            return product
         })
-        const status = jobs.some((j) => completed(j, now) < j.count) ? 4 : 1
+        const status = wire.some((product) => product.total_count > 0) ? 4 : 1
         const guid = build.station_pet_guid
         const pets = guid && guid !== '0' ? petView(state) : undefined
         const workerIndex = pets ? actorSlot(pets, guid) : -1
@@ -92,8 +98,7 @@ export function refreshProduction(state, now) {
         const eggs = jobs.filter((j) => j.kind === 'hatch')
         if (eggs.length || build.hatch) {
             const infos = eggs.map((j, i) => {
-                const phase = hatchPhase(j, now)
-                if (j.reportedPhase !== phase) j.reportedPhase = phase
+                const phase = j.reportedPhase
                 const inventory = readDraftField(state, 'petEggs') ?? []
                 const index = inventory.findIndex((e) => e.guid === j.eggGuid)
                 if (index >= 0 && inventory[index].hatch_state !== phase) {
