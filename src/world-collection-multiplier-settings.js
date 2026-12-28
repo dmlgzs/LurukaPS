@@ -98,8 +98,7 @@ export function accelerateHatchSeconds(seconds, multiplier = activeHatchSpeedMul
 export function scaleMaterialRewards(rewards, multiplier = activeWorldCollectionMultiplier()) {
     if (!Array.isArray(rewards) || multiplier === 1) return rewards
     return rewards.map((reward) => {
-        const scales =
-            reward?.itemtype === 3 || (reward?.itemtype === 10 && reward.itemid !== 1003)
+        const scales = reward?.itemtype === 3 || (reward?.itemtype === 10 && reward.itemid !== 1003)
         if (!scales) return reward
         const amount = reward.itemnum * multiplier
         return { ...reward, itemnum: Math.min(0xffffffff, amount) }

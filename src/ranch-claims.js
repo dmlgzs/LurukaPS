@@ -171,11 +171,7 @@ export function pickRanchDrops(tables, state, ranch, request) {
         eggs = select(ranch, eggIds, 'egg')
     // Both selections are validated before inventory mutation. Persisted egg
     // identity and affixes move intact; generating another egg would reroll it.
-    const rewards = grantRewards(
-        tables,
-        state,
-        scaleMaterialRewards(drops.map((drop) => drop.item)),
-    )
+    const rewards = grantRewards(tables, state, scaleMaterialRewards(drops.map((drop) => drop.item)))
     transferEggs(tables, state, eggs)
     for (const drop of drops) rememberRanchClaim(ranch, 'reward', drop.guid)
     for (const egg of eggs) rememberRanchClaim(ranch, 'egg', egg.guid)
