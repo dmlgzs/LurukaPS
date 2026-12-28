@@ -1,5 +1,5 @@
-import { petView } from '../roster-draft.js'
-import { actorReader } from '../roster-index.js'
+import { heroView, petView } from '../roster-draft.js'
+import { actorReader, findActor } from '../roster-index.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.js'
 import { startCultTrialBattle } from '../cult-trial.js'
@@ -261,11 +261,19 @@ export function arenaAttributePayload(tables, state) {
         hero_info: arenaTrainerInfo(tables, state, hero, group.hero_skills ?? []),
     }
 }
-function saveArenaGroup(arena, protocol, group) {
-    const serialized = protocol.encode('cs.PetDuelGroupInfo', group).toString('base64')
+function saveArenaGroup(arena, protocol, group, state) {
+    // Formation.Populate reads the trainer and main control independently
+    // of the duel blob. A trial trainer's config ID is not an owned GUID.
+    const trainer = findActor(heroView(state), group.hero)
+    const control = trainer?.guid ?? '0'
     const saved = arena.groups.find((g) => g.id === group.slot)
-    if (saved) saved.pet_duel_group_info = serialized
-    else arena.groups.push({ id: group.slot, heros: [], control: '0', pet_duel_group_info: serialized })
+    const fields = {
+        pet_duel_group_info: protocol.encode('cs.PetDuelGroupInfo', group).toString('base64'),
+        control,
+        heros: trainer ? [{ hero_id: control, pet_id: '0' }] : [],
+    }
+    if (saved) Object.assign(saved, fields)
+    else arena.groups.push({ id: group.slot, ...fields })
 }
 export function registerKiboDuel(on, tables, protocol) {
     registerDuelPresetEditing(on, tables, kiboDuelSnapshot)
@@ -315,8 +323,8 @@ export function registerKiboDuel(on, tables, protocol) {
             )
         )
             c.state.kiboDuelSlot = 1
-        saveArenaGroup(arena, protocol, arenaGroup)
-        saveArenaGroup(arena, protocol, group)
+        saveArenaGroup(arena, protocol, arenaGroup, c.state)
+        saveArenaGroup(arena, protocol, group, c.state)
         // Arena (type 6) lives in PlayerData; 10740 only populates KiBoDuelStore.
         c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [arena] })
         c.pushBefore('CSProtoKiboDuelGroupInfoSync', kiboDuelSnapshot(c.state, tables))
@@ -376,7 +384,7 @@ export function registerKiboDuel(on, tables, protocol) {
             index: prepared ? existing.index : Number(r.group.index ?? existing?.index ?? 0),
         }
         const arena = ensureArenaFormationManager(c.state)
-        saveArenaGroup(arena, protocol, group)
+        saveArenaGroup(arena, protocol, group, c.state)
         ;(c.state.kiboDuelGroups ??= {})[slot] = group
         c.pushBefore('CSProtoSyncPlayerData', { group_mgrs: [arena] })
         return {}
