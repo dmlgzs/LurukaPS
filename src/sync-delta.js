@@ -250,9 +250,20 @@ class Delta {
         const { home_builds = [], del_builds = [], ...other } = input
         const fields = this.fields('home.fields', other),
             builds = this.rows('home.builds', home_builds, 'guid', del_builds)
-        if (!this.force && !nonempty(fields) && !builds.length && !del_builds.length) return {}
-        // Home receivers have cross-field guards. Keep untouched non-building
-        // subsystems until their inner Lua merge semantics are verified.
+        if (!this.force && !nonempty(fields) && !del_builds.length && !other.del_wishlist?.length) {
+            if (!builds.length) return {}
+            // 6102 merges these full production rows by GUID. No other
+            // module changed and the receiver already has the baseline.
+            if (
+                builds.every(
+                    (row) =>
+                        (row.build_type === 24 && row.collect_build_data) || (row.build_type === 15 && row.crop_info),
+                )
+            )
+                return { home_builds: builds }
+        }
+        // Keep the full companion fields for other building kinds, deletes
+        // and changes to the hub, technology, inventory or other modules.
         const out = { ...other }
         if (builds.length) out.home_builds = builds
         if (del_builds.length) out.del_builds = del_builds
