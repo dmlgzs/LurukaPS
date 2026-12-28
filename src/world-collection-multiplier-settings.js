@@ -5,8 +5,21 @@ import { fileURLToPath } from 'node:url'
 const file =
     process.env.LURUKAPS_WORLD_COLLECTION_MULTIPLIER_FILE ||
     fileURLToPath(new URL('../configs/world-collection-multiplier.json', import.meta.url))
-const fields = ['revision', 'enabled', 'multiplier', 'dungeonChestEnabled', 'dungeonChestMultiplier']
-const dungeonChestDefaults = Object.freeze({ dungeonChestEnabled: false, dungeonChestMultiplier: 10 })
+const fields = [
+    'revision',
+    'enabled',
+    'multiplier',
+    'dungeonChestEnabled',
+    'dungeonChestMultiplier',
+    'hatchSpeedEnabled',
+    'hatchSpeedMultiplier',
+]
+const defaults = Object.freeze({
+    dungeonChestEnabled: false,
+    dungeonChestMultiplier: 10,
+    hatchSpeedEnabled: false,
+    hatchSpeedMultiplier: 10,
+})
 // The quantity-based reward families emitted by current dungeon chest pools:
 // common items, currencies/experience, and equipment generation recipes.
 const dungeonChestRewardTypes = new Set([3, 10, 33])
@@ -19,7 +32,7 @@ function check(condition, message, status = 400) {
 // multiplier is the quantity applied to itemtype 3 rewards from wild collection objects.
 export function checkedWorldCollectionMultiplier(value) {
     const normalized =
-        value && typeof value === 'object' && !Array.isArray(value) ? { ...dungeonChestDefaults, ...value } : value
+        value && typeof value === 'object' && !Array.isArray(value) ? { ...defaults, ...value } : value
     check(
         normalized &&
             typeof normalized === 'object' &&
@@ -29,8 +42,10 @@ export function checkedWorldCollectionMultiplier(value) {
             typeof normalized.enabled === 'boolean' &&
             within(normalized.multiplier, 1, 20) &&
             typeof normalized.dungeonChestEnabled === 'boolean' &&
-            [10, 20].includes(normalized.dungeonChestMultiplier),
-        '采集与副本宝箱倍数设置格式不正确',
+            [10, 20].includes(normalized.dungeonChestMultiplier) &&
+            typeof normalized.hatchSpeedEnabled === 'boolean' &&
+            [10, 20].includes(normalized.hatchSpeedMultiplier),
+        '采集、副本宝箱与孵化加速倍数设置格式不正确',
     )
     return Object.freeze({ ...normalized })
 }
@@ -66,6 +81,17 @@ export function activeWorldCollectionMultiplier() {
 export function activeDungeonChestRewardMultiplier() {
     const current = worldCollectionMultiplier.get()
     return current.dungeonChestEnabled ? current.dungeonChestMultiplier : 1
+}
+
+export function activeHatchSpeedMultiplier() {
+    const current = worldCollectionMultiplier.get()
+    return current.hatchSpeedEnabled ? current.hatchSpeedMultiplier : 1
+}
+
+export function accelerateHatchSeconds(seconds, multiplier = activeHatchSpeedMultiplier()) {
+    check(Number.isSafeInteger(seconds) && seconds > 0, '孵化时长必须为正整数')
+    check([1, 10, 20].includes(multiplier), '孵化加速倍率无效')
+    return multiplier === 1 ? seconds : Math.max(1, Math.ceil(seconds / multiplier))
 }
 
 // Only the material quantity changes. Drop selection, item identity, other reward types,

@@ -35,6 +35,8 @@ const [
         scaleWorldCollectionRewards,
         scaleDungeonChestRewards,
         activeDungeonChestRewardMultiplier,
+        activeHatchSpeedMultiplier,
+        accelerateHatchSeconds,
     },
     { materialServerFixture },
 ] = await Promise.all([
@@ -55,6 +57,14 @@ function setDungeonChest(enabled, multiplier) {
         ...worldCollectionMultiplier.get(),
         dungeonChestEnabled: enabled,
         dungeonChestMultiplier: multiplier,
+    })
+}
+
+function setHatchSpeed(enabled, multiplier) {
+    return worldCollectionMultiplier.save({
+        ...worldCollectionMultiplier.get(),
+        hatchSpeedEnabled: enabled,
+        hatchSpeedMultiplier: multiplier,
     })
 }
 
@@ -114,6 +124,12 @@ test('settings API validates values, persists revisions atomically and respects 
             { ...current.data, dungeonChestMultiplier: 1 },
             { ...current.data, dungeonChestMultiplier: 5 },
             { ...current.data, dungeonChestMultiplier: 10.5 },
+            { ...current.data, hatchSpeedEnabled: 'yes' },
+            { ...current.data, hatchSpeedEnabled: 1 },
+            { ...current.data, hatchSpeedMultiplier: 1 },
+            { ...current.data, hatchSpeedMultiplier: 5 },
+            { ...current.data, hatchSpeedMultiplier: 10.5 },
+            { ...current.data, hatchSpeedMultiplier: null },
             { ...current.data, extra: true },
         ]) {
             assert.equal((await f.request('world-collection-multiplier', invalid)).status, 400)
@@ -162,6 +178,32 @@ test('settings API validates values, persists revisions atomically and respects 
         assert.equal(chestOff.data.multiplier, 20)
         assert.equal(chestOff.data.dungeonChestEnabled, false)
         assert.equal(chestOff.data.dungeonChestMultiplier, 20)
+
+        const hatchOn = await f.request('world-collection-multiplier', {
+            ...chestOff.data,
+            hatchSpeedEnabled: true,
+            hatchSpeedMultiplier: 20,
+        })
+        assert.equal(hatchOn.status, 200, JSON.stringify(hatchOn.data))
+        assert.equal(hatchOn.data.revision, chestOff.data.revision + 1)
+        assert.equal(hatchOn.data.enabled, false)
+        assert.equal(hatchOn.data.multiplier, 20)
+        assert.equal(hatchOn.data.dungeonChestEnabled, false)
+        assert.equal(hatchOn.data.dungeonChestMultiplier, 20)
+        assert.equal(hatchOn.data.hatchSpeedEnabled, true)
+        assert.equal(hatchOn.data.hatchSpeedMultiplier, 20)
+        assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, 'utf8')), hatchOn.data)
+        assert.deepEqual((await f.request('world-collection-multiplier')).data, hatchOn.data)
+
+        const hatchOff = await f.request('world-collection-multiplier', {
+            ...hatchOn.data,
+            hatchSpeedEnabled: false,
+        })
+        assert.equal(hatchOff.status, 200)
+        assert.equal(hatchOff.data.enabled, false)
+        assert.equal(hatchOff.data.dungeonChestEnabled, false)
+        assert.equal(hatchOff.data.hatchSpeedEnabled, false)
+        assert.equal(hatchOff.data.hatchSpeedMultiplier, 20)
     } finally {
         await f.server.close()
     }
@@ -175,6 +217,16 @@ test('settings API validates values, persists revisions atomically and respects 
                     ...current,
                     dungeonChestEnabled: true,
                     dungeonChestMultiplier: 20,
+                })
+            ).status,
+            403,
+        )
+        assert.equal(
+            (
+                await disabled.request('world-collection-multiplier', {
+                    ...current,
+                    hatchSpeedEnabled: true,
+                    hatchSpeedMultiplier: 20,
                 })
             ).status,
             403,
@@ -207,6 +259,8 @@ test('dungeon chest settings default safely and reward scaling only changes stac
         multiplier: 10,
         dungeonChestEnabled: false,
         dungeonChestMultiplier: 10,
+        hatchSpeedEnabled: false,
+        hatchSpeedMultiplier: 10,
     })
     for (const invalid of [
         { dungeonChestEnabled: 'yes' },
@@ -262,6 +316,25 @@ test('dungeon chest settings default safely and reward scaling only changes stac
     assert.equal(activeDungeonChestRewardMultiplier(), 20)
     setDungeonChest(false, 10)
     assert.equal(activeDungeonChestRewardMultiplier(), 1)
+})
+
+test('hatch speed settings default safely, accept only 10x/20x and scale durations by ceiling', () => {
+    assert.equal(activeHatchSpeedMultiplier(), 1)
+    assert.equal(accelerateHatchSeconds(601, 1), 601)
+    assert.equal(accelerateHatchSeconds(601, 10), 61)
+    assert.equal(accelerateHatchSeconds(601, 20), 31)
+    assert.equal(accelerateHatchSeconds(3, 10), 1)
+    assert.equal(accelerateHatchSeconds(1, 20), 1)
+    for (const seconds of [0, -1, 1.5, NaN])
+        assert.throws(() => accelerateHatchSeconds(seconds, 10))
+    setHatchSpeed(false, 10)
+    assert.equal(activeHatchSpeedMultiplier(), 1)
+    setHatchSpeed(true, 10)
+    assert.equal(activeHatchSpeedMultiplier(), 10)
+    setHatchSpeed(true, 20)
+    assert.equal(activeHatchSpeedMultiplier(), 20)
+    setHatchSpeed(false, 20)
+    assert.equal(activeHatchSpeedMultiplier(), 1)
 })
 
 function mappedFixture(name) {
