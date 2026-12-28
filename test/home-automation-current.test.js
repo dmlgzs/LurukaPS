@@ -683,6 +683,45 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
         f.close()
     }
 })
+test('10785 publishes only due workers and never builds an unrelated battle snapshot during clock settlement', () => {
+    const f = fixture({ pets: { plant: farmers.plant, idle: farmers.water } })
+    const start = f.now(),
+        guid = f.guids.plant,
+        packet = f.game.packet
+    try {
+        f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: guid, work_type: 1001 })
+        const before = structuredClone(f.pet('idle'))
+        f.wait(720)
+        const encoded = [],
+            checkpoint = structuredClone(f.state())
+        let fail = true
+        f.game.packet = function (name, ...args) {
+            if (name === 'CSProtoPetInfoSync' && fail) throw Error('worker clock packet failed')
+            encoded.push(name)
+            return packet.call(this, name, ...args)
+        }
+        assert.throws(() => f.call('WorldTimeSync', { world_time: 2001 }), /worker clock packet failed/)
+        assert.deepEqual(f.state(), checkpoint)
+        fail = false
+        const frames = f.call('WorldTimeSync', { world_time: 2001 })
+        const pets = frames.filter((p) => p.id === 6517).flatMap((p) => p.data.pet_infos.pets)
+        assert.deepEqual(
+            pets.map((p) => p.guid),
+            [guid],
+        )
+        assert.equal(pets[0].work_start_time, start + 720)
+        assert.equal(pets[0].satiety_val, 99)
+        assert.equal(f.state().player.basic_info.world_time, 2001)
+        assert.deepEqual(f.pet('idle'), before)
+        assert(!encoded.includes('CSProtoHeroAttrInfoSync'))
+        assert(!encoded.includes('CSProtoPetBoxInfoSync'))
+        assert(!frames.some((p) => [10006, 10009, 6547].includes(p.id)))
+        assert(!f.call('WorldTimeSync', { world_time: 2002 }).some((p) => p.id === 6517))
+    } finally {
+        f.game.packet = packet
+        f.close()
+    }
+})
 test('6517 farm clock follows whole periods with savings and leaves fractional billing alone', () => {
     const f = fixture({ pets: { plant: farmers.plant }, technology: { 20071: 1 } })
     const start = f.now(),

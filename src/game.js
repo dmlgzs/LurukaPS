@@ -818,11 +818,23 @@ const workFields = new Set([
     'work_start_time',
     'satiety_val',
 ])
-function onlyWorkChanged(pet, old) {
+const timedWorkFields = new Set(['auto_state', 'work_pause', 'work_start_time', 'satiety_val'])
+function onlyWorkChanged(pet, old, allowed = workFields) {
     // A stationed mount or former carrier must take the normal battle path.
-    for (const key of Object.keys(old)) if (!workFields.has(key) && !sameData(pet[key], old[key])) return false
-    for (const key of Object.keys(pet)) if (!workFields.has(key) && !Object.hasOwn(old, key)) return false
+    for (const key of Object.keys(old)) if (!allowed.has(key) && !sameData(pet[key], old[key])) return false
+    for (const key of Object.keys(pet)) if (!allowed.has(key) && !Object.hasOwn(old, key)) return false
     return true
+}
+
+function timedWorkerProfiles(state, mount) {
+    return editedPetProfiles(
+        state,
+        (pet, old) =>
+            pet.work_build > 0 &&
+            pet.guid !== mount &&
+            (!pet.hero_id || pet.hero_id === '0') &&
+            onlyWorkChanged(pet, old, timedWorkFields),
+    )
 }
 
 // Permanent rewards append to the roster. A number of producers (notably
@@ -2954,7 +2966,9 @@ export class Game {
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && homeEmptyWorkDue(state, now))
                     refreshHomeWorkState(this.tables, state, now, session.token)
+                const handlerPetRevision = household && state.petRevision
                 const response = invokeResourceHandler(handler, context, r)
+                const handlerKeptRoster = household && handlerPetRevision === state.petRevision
                 if (battleReport) flushEntrustCorpses(context)
                 if (!unchangedReadQueries.has(e.name))
                     settleFriendlyPetLife(context, {
@@ -3261,10 +3275,23 @@ export class Game {
                     !hiddenTaskPetGuids(this.tables, state).length &&
                     petIdsBefore().length === roster.length &&
                     petIdsBefore().every((id, i) => roster[i].guid === id)
-                // Use the final sparse draft, including displaced workers and any
-                // automatic replacements. A changed battle source requires full sync.
+                // Ordinary requests can settle work around an unrelated handler.
+                // Only use the final sparse edits if the handler left the roster
+                // alone and no other battle source requires a full refresh.
+                const explicitWork = context.fedMount || stationRequests.has(e.name)
+                const timedWork =
+                    handlerKeptRoster &&
+                    (state.petRevision ?? 0) !== petRevision &&
+                    this.syncOptimization &&
+                    session.entered &&
+                    !growth &&
+                    !boxMove &&
+                    !context.equipmentAttributeSources &&
+                    (state.vehicleRevision ?? 0) === vehicleRevision &&
+                    (state.ornamentRevision ?? 0) === ornamentRevision &&
+                    (state.petSkinRevision ?? 0) === petSkinRevision
                 const workProfiles =
-                    (context.fedMount || stationRequests.has(e.name)) &&
+                    (explicitWork || timedWork) &&
                     (state.petRevision ?? 0) !== petRevision &&
                     !petViewBefore &&
                     !hiddenTaskPetGuids(this.tables, state).length &&
@@ -3276,7 +3303,9 @@ export class Game {
                     heroView(state).length === heroCountBefore &&
                     !ledgerChanged(handbookBonusesBefore, readDraftField(state, 'petHandbookBonuses')) &&
                     (hasPetDraft(state)
-                        ? editedPetProfiles(state, onlyWorkChanged)
+                        ? explicitWork
+                            ? editedPetProfiles(state, onlyWorkChanged)
+                            : timedWorkerProfiles(state, previousMount)
                         : fed &&
                             state.petRevision === petRevision + 1 &&
                             (state.homeRevision || 0) === homeRevision &&
