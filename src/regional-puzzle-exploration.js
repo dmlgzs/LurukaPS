@@ -273,13 +273,9 @@ export function observeRegionalPuzzleExploration(tables, state, now) {
         state,
         now,
         data.rules
-            .map((r) => {
-                const num = counts.get(r.id) ?? 0,
-                    old = state.exploration?.mission_info?.find((m) => m.exploration_id === r.id)
-                if ((old?.num ?? 0) > num) warn(tables, 'legacy:' + r.id, 'legacy-count-without-bound-source')
-                return { id: r.id, num, total: data.totals.get(r.id) ?? 0 }
-            })
+            .map((r) => ({ id: r.id, num: counts.get(r.id) ?? 0, total: data.totals.get(r.id) ?? 0 }))
             .filter((r) => r.total > 0),
+        (id) => warn(tables, 'legacy:' + id, 'legacy-count-without-bound-source'),
     )
     if (changed) state.regionalPuzzleExploration = book
     return delta
