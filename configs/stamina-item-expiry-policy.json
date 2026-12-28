@@ -1,0 +1,7 @@
+{
+    "origin": "LOCAL",
+    "enabled": true,
+    "overflow": "credit-full-replacement",
+    "legacy": "preserve-undated",
+    "todo": "LOCAL 15A: automatic expiry credits the entire table replacement. 16A: manual batches share the single-item cap. Verify overflow and 5106 presentation against an official settlement."
+}

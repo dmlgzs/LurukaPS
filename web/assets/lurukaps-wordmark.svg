@@ -1,0 +1,31 @@
+<svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="475"
+    height="115"
+    viewBox="0 0 475 115"
+    role="img"
+    aria-labelledby="title"
+>
+    <title id="title">LurukaPS</title>
+    <g
+        font-family="Arial Rounded MT Bold, Segoe UI, Arial, sans-serif"
+        font-size="100"
+        font-weight="900"
+        font-style="italic"
+        stroke="#fff"
+        stroke-width="10"
+        stroke-linejoin="round"
+        paint-order="stroke fill"
+    >
+        <text x="9" y="91" fill="#ff70a1" textLength="306" lengthAdjust="spacingAndGlyphs">Luruka</text>
+        <text x="316" y="91" fill="#202b3c" textLength="148" lengthAdjust="spacingAndGlyphs">PS</text>
+    </g>
+    <g transform="translate(289 67)" fill="#ff70a1">
+        <circle r="11" fill="#fff" />
+        <ellipse cx="-6" cy="-3" rx="2.3" ry="3.2" transform="rotate(-25 -6 -3)" />
+        <ellipse cx="-2" cy="-6" rx="2.3" ry="3.2" />
+        <ellipse cx="3" cy="-6" rx="2.3" ry="3.2" />
+        <ellipse cx="7" cy="-2" rx="2.3" ry="3.2" transform="rotate(25 7 -2)" />
+        <path d="M-5 6C-9 4-3-2 0-2s9 6 5 8C3 8 1 6 0 6s-3 2-5 0Z" />
+    </g>
+</svg>

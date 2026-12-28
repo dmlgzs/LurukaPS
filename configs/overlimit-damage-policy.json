@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "condition": 15052,
+    "damageType": 10,
+    "source": "accepted-hostile-hp-loss-with-current-correlated-damage-element",
+    "count": "one-per-applied-positive-index-hurt-target",
+    "batch": "once-per-battle-report",
+    "history": "new-qualified-hurts-only",
+    "TODO": [
+        "The official backend predicate is not recovered. This uses current StackOverLimit damageType10 and its configured elemental type, not ordinary elemental damage or client real_damage totals.",
+        "Shield-only or zero-HP-loss events, missing element provenance, legacy unsequenced reports, NPC arena and shared multiplayer remain outside this source. AoE targets count as their separate accepted hurt events.",
+        "Existing damage receipts and enemy generation checks are reused; the legacy wire has no scene nonce and does not prove every client-side collision or damage formula. Do not backfill old damage or reaction history."
+    ]
+}

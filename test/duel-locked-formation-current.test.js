@@ -1,0 +1,83 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture } from './pet-model-fixture.js'
+import { grantRewards } from '../src/rewards.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('10751 projects the actual fixed prefix and active trainer slots for 501 and 1003', () => {
+    const f = petModelFixture('duel-lock-prefix')
+    try {
+        const ids = [500156, 500213, 500297, 500072, 500258]
+        const owned = f.store.transact(f.session.id, 0, (s) =>
+            grantRewards(
+                f.tables,
+                s,
+                ids.map((itemid) => ({ itemtype: 5, itemid, itemnum: 1 })),
+            ).map((p) => p.guid),
+        )
+        const prepare = (id) => {
+            const packets = f.call('KiboDuelGetGroup', { u32: id })
+            const decode = (code) =>
+                f.protocol.decode(f.protocol.byId.get(code).rsp, packets.find((p) => p.id === code).payload)
+            const arena = decode(5008).group_mgrs.find((m) => m.type === 6)
+            const data = arena.groups.find((g) => g.id === 0).pet_duel_group_info
+            const group = f.protocol.decode('cs.PetDuelGroupInfo', Buffer.from(data, 'base64'))
+            assert.deepEqual(
+                decode(10740).groups.find((g) => g.slot === 0),
+                group,
+            )
+            return group
+        }
+        // 20261211002946:161. Three trial members followed by five owned members.
+        const full = prepare(501)
+        assert.equal(full.index, 8)
+        assert.deepEqual(
+            full.pet_guids.map((p) => p.id),
+            ['500135', '10383', '10384', ...owned],
+        )
+        assert.deepEqual(
+            full.hero_skills.map((s) => s.skill_id),
+            [19999903, 19999905],
+        )
+        // 20261211220900:27,47. Selecting own members must not grow the prefix.
+        const mixed = prepare(1003)
+        assert.equal(mixed.index, 4)
+        assert.deepEqual(
+            mixed.pet_guids.map((p) => p.id),
+            ['10031', '10032', '10033', '10034', '0', '0', '0', '0'],
+        )
+        assert.deepEqual(
+            mixed.hero_skills.map((s) => s.skill_id),
+            [19999901, 19999902],
+        )
+        const defaults = structuredClone(mixed)
+        for (let i = 4; i < 8; i++) mixed.pet_guids[i] = { id: owned[i - 4], is_trial: false }
+        const invalid = structuredClone(mixed)
+        invalid.index = 1
+        invalid.pet_guids[3] = { id: owned[4] }
+        assert.throws(() => f.call('KiboDuelGroupChange', { type: 6, group: invalid }), {
+            code: ErrorCode.InvalidArgument,
+        })
+        mixed.hero_skills = []
+        f.call('KiboDuelGroupChange', { type: 6, group: mixed })
+        assert.equal(f.state().kiboDuelGroups[0].index, 4)
+        assert.deepEqual(
+            f.state().kiboDuelGroups[0].pet_guids.map((p) => p.id),
+            mixed.pet_guids.map((p) => p.id),
+        )
+        f.call('KiboDuelGroupChange', { type: 6, group: { ...mixed, slot: 1, index: 0 } })
+        const ordinary = f.state().kiboDuelGroups[1]
+        // Also cover the previous local save with kiboLock=1 copied to index.
+        f.store.transact(f.session.id, 0, (s) => {
+            s.kiboDuelGroups[0].index = 1
+            s.kiboDuelGroups[98].index = 1
+        })
+        assert.deepEqual(prepare(1003), defaults)
+        const groups = f.state().kiboDuelGroups
+        assert.equal(groups[0].index, 4)
+        assert.equal(groups[98].index, 4)
+        assert.deepEqual(groups[1], ordinary)
+    } finally {
+        f.store.close()
+    }
+})

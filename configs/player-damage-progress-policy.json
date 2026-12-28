@@ -1,0 +1,21 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 13088,
+    "selector": 0,
+    "amount": "accepted-effective-hostile-hp-loss",
+    "attribution": "existing-player-damage-source-owner-chain",
+    "batch": "once-per-accepted-battle-report",
+    "publication": "current-achievement-threshold-crossings-and-normal-snapshots",
+    "durability": "milestones-immediate-otherwise-existing-deferred-combat-checkpoint",
+    "history": "new-accepted-damage-only",
+    "TODO": [
+        "LOCAL: reuse the existing solo entrust damage contribution amount: effective enemy HP loss, including owned companions and verified owner chains. Official DamageAll backend attribution is not recovered.",
+        "Overkill beyond accepted HP, raw cur_hp/real_damage, shield-only loss, immune hits, corpse retries, scripted kills and enemy damage to the player do not create this fact. Official shield/overkill inclusion remains unverified.",
+        "NPC duel and shared multiplayer have separate statistics and are excluded. Unknown nonzero selectors are not inferred.",
+        "Do not backfill from inventory, current HP, old bounded battle logs or individual dungeon contribution totals. Existing completed achievement receipts remain preserved.",
+        "Progress below a milestone is published by normal achievement snapshots and retained through existing deferred combat persistence. It is not a per-hit SQL commit or per-hit9900 stream."
+    ]
+}

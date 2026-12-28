@@ -1,0 +1,6 @@
+{
+    "schemaVersion": 1,
+    "origin": "LOCAL",
+    "duplicateRule": "existing-self-choice-grade-item-without-gacha-additions",
+    "todo": "The current selector exposes all configured heroes and sends type/id. Its official owned-hero and max-grade overflow settlement is not present in client data. Reuse the existing non-random self-choice policy: grant the table grade item for duplicates, including overflow; do not grant gacha_add_reward currency. Do not infer historical counts from current grade or currency."
+}

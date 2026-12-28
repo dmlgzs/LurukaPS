@@ -1,0 +1,20 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16061,
+    "conditionName": "PengpengHit",
+    "heroId": 101007,
+    "skillId": 10100704,
+    "damageElements": [101007017, 101007116, 101007152, 101007185, 101007204],
+    "source": "current-fourth-normal-stage-correlated-damage-hit",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-accepted-native-hit-on-live-hostile-target",
+    "history": "new-accepted-reports-only",
+    "TODO": [
+        "Official private16061 predicate is unrecovered. Current normal attack description identifies its fourth stage as repeated attacks; this LOCAL binding counts actual hits from its current continuous-attack damage tracks, including a hit with no HP loss, rather than all normal attacks, starts or damage amounts.",
+        "The current fourth-stage control contains Skill0_6, Skill0_7 and Skill0_8 tracks. Whether the private backend excludes a particular starting or finishing hit remains unverified. No old hits or generic damage totals are backfilled.",
+        "Unknown clothing/control layouts, indirect actors, missing element provenance and unsequenced hits are skipped without blocking normal combat. Natural client skill/hit reports and achievement display remain to be verified."
+    ]
+}

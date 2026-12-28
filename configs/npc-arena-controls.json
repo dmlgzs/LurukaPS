@@ -1,0 +1,1971 @@
+{
+    "schema": 1,
+    "origin": "CURRENT_CLIENT_STATIC",
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    },
+    "azurconfig_sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+    "vstring_sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+    "schema_sha256": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+    "hotfix_sha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+    "generator_sha256": "8e64d50f3edd080c3d805e0133eefc2cd8304e5606e9701edc00cb9ef5b34fe2",
+    "collector_sha256": "47fb68d61232fab16a90363c98c0553ed5f79ec513ab62fc952cd4d7cf1a942e",
+    "policy_il_sha256": {
+        "ControlElement.il": "cd3057da9418314591fbc1a040322510d8ddb64bce5e8dc97146415c44a641ce",
+        "ControlPropertyUtility.il": "019ff45d967170e0941ef08cd39096b129dba9ad3ab81060a873955ab4d976d0",
+        "ChangeLockTargetElement.il": "a4f99731a3bb9adac1626c82b2038a3d53a9287642be69a9bb06482ea1323612"
+    },
+    "elements": {
+        "394": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_394.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "398": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_398.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "14005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_14005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "14007": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_14007.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "5102001": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_5102001.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 10000,
+            "priority": 0,
+            "pet_types": -1,
+            "only_select": false,
+            "immediate": true
+        },
+        "5102010": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_5102010.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 0,
+            "pet_types": 48,
+            "only_select": true,
+            "immediate": true
+        },
+        "19999908": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_19999908.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8193,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "30300003": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_30300003.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "30300202": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_30300202.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "30300203": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_30300203.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "30300302": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_30300302.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "50300011": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_50300011.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "50300012": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_50300012.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "50302202": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_50302202.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "50900902": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_50900902.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "50900903": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_50900903.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "51000119": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51000119.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "51000124": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51000124.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "51020001": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020001.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 10000,
+            "priority": 0,
+            "pet_types": -1,
+            "only_select": false,
+            "immediate": true
+        },
+        "51020050": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020050.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 0,
+            "pet_types": 48,
+            "only_select": true,
+            "immediate": true
+        },
+        "51020062": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020062.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "51020064": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020064.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "51020066": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020066.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "51020152": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020152.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 0,
+            "pet_types": 48,
+            "only_select": true,
+            "immediate": true
+        },
+        "51020154": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020154.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 0,
+            "pet_types": 48,
+            "only_select": true,
+            "immediate": true
+        },
+        "51020156": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020156.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 0,
+            "pet_types": 48,
+            "only_select": true,
+            "immediate": true
+        },
+        "51020193": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_51020193.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 0,
+            "pet_types": 48,
+            "only_select": true,
+            "immediate": true
+        },
+        "55010102": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_55010102.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 12272,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": false,
+            "block_skill": true,
+            "blocked_slots": [
+                2,
+                3,
+                4
+            ]
+        },
+        "55010109": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_55010109.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8960,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "60000201": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_60000201.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "101014095": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_101014095.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8215,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "108002103": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_108002103.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 1,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "199003017": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_199003017.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8199,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "310283045": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_310283045.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "310670005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_310670005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "310963000": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_310963000.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 1,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "310963002": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_310963002.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 1,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "311109005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_311109005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8,
+            "preset": 1,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "320021002": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_320021002.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "400011170": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400011170.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 9207,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "400011181": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400011181.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 9216,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "400075529": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400075529.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "400075813": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400075813.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 16,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": false,
+            "block_skill": true,
+            "blocked_slots": []
+        },
+        "400085025": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400085025.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 64503,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "400086041": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400086041.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 12050,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": []
+        },
+        "400086067": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400086067.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 9728,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "400093160": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400093160.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": -1,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "400111013": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400111013.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "400111022": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400111022.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "480144000": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_480144000.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "480151000": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_480151000.asset",
+            "kind": "lock",
+            "apply_to": 1,
+            "property": 0,
+            "priority": 1,
+            "pet_types": 8,
+            "only_select": false,
+            "immediate": false
+        },
+        "480153001": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_480153001.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 1,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500026065": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500026065.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500026066": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500026066.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500035027": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500035027.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500039115": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500039115.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500042215": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500042215.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500053047": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500053047.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500055005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500055005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500070009": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500070009.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11255,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500070010": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500070010.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11255,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500072011": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500072011.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 12279,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500072014": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500072014.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 12279,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500079005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500079005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500079006": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500079006.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500081053": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500081053.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500081054": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500081054.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500083042": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500083042.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500084042": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500084042.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500085043": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500085043.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500085046": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500085046.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500085047": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500085047.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500098007": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500098007.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500098010": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500098010.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500116050": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500116050.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500116054": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500116054.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500116055": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500116055.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500135030": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500135030.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500137036": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500137036.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500147003": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500147003.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500147005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500147005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500148004": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500148004.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500148006": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500148006.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500149004": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500149004.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500149006": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500149006.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500173017": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500173017.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500174008": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500174008.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500175001": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500175001.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500207003": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500207003.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500208003": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500208003.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500209002": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500209002.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500209009": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500209009.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500213009": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500213009.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500213016": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500213016.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500263040": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500263040.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500321000": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500321000.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11031,
+            "preset": 2,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500356008": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500356008.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500356011": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500356011.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500602012": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500602012.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500611006": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500611006.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500639001": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500639001.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11031,
+            "preset": 2,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "500715027": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500715027.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500751008": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500751008.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 11010,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "500814011": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500814011.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "500871003": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500871003.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 12279,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "503053002": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_503053002.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "503054002": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_503054002.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "506008103": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_506008103.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "509002103": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002103.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002105": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002105.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002107": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002107.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002109": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002109.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002111": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002111.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002113": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002113.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002115": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002115.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002117": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002117.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002119": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002119.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002121": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002121.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002123": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002123.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002125": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002125.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002127": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002127.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002129": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002129.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002131": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002131.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "509002133": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_509002133.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "510131502": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_510131502.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "510162402": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_510162402.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "510162404": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_510162404.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8983,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1
+            ]
+        },
+        "510202201": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_510202201.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 1000,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "510225601": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_510225601.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "520059005": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_520059005.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 8200,
+            "preset": 0,
+            "frozen_cd": 0,
+            "taunt": true,
+            "block_move": false,
+            "block_skill": false,
+            "blocked_slots": []
+        },
+        "520201006": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_520201006.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 10231,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "520201029": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_520201029.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 12279,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        },
+        "1999993009": {
+            "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_1999993009.asset",
+            "kind": "control",
+            "apply_to": 1,
+            "flags": 1073741815,
+            "preset": 3,
+            "frozen_cd": 0,
+            "taunt": false,
+            "block_move": true,
+            "block_skill": true,
+            "blocked_slots": [
+                1,
+                2,
+                3,
+                4
+            ]
+        }
+    }
+}

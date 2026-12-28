@@ -1,0 +1,1240 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package cs;
+import "CommonMsg.proto";
+import "ExOptions.proto";
+import "Home.proto";
+import "Battle.proto";
+import "Pet.proto";
+option go_package = "GmServer/bridge/csproto;csproto";
+enum WorldLastMapType {
+  WLT_Watching = 1;
+  WLT_BigWorld = 2;
+  WLT_HomeScene = 3;
+}
+enum WorldMapSceneType {
+  WMST_WORLD = 1;
+  WMST_CAMPAIGN = 2;
+  WMST_HOME = 3;
+  WMST_PUBLIC_WORLD = 4;
+  WMST_ROGUE = 5;
+  WMST_PBULIC_DORM = 6;
+  WMST_PRI_DORM = 7;
+  WMST_OTAKU = 10;
+  WMST_INTERIM = 11;
+  WMST_MULTI_CAMPAIGN = 12;
+  WMST_KIBODUEL = 13;
+  WMST_PUBLIC_WORLD_SHADOW = 14;
+  WMST_PHOTO_GRAPH = 20;
+  WMST_HOME_DORM = 21;
+  WMST_NEST_COOP = 22;
+  WMST_KIBODUEL_PVP = 23;
+  WMST_POPPER_PARTY = 24;
+  WMST_KIBODUEL_ARENA = 25;
+  WMST_ABYSS = 26;
+  WMST_CULT_TRIAL = 27;
+  WMST_HOME_STORY = 28;
+  WMST_GROWUP_ACTIVITY = 29;
+  WMST_WHITE_BOX = 100;
+  WMST_INIT = 101;
+}
+enum WorldMapItemState {
+  WMIS_SHOW = 0;
+  WMIS_HIDE = 1;
+  WMIS_HOME_BUILD_LVUP = 110;
+}
+enum WorldMapDefine {
+  WM_UPDATE_INTERVAL = 1;
+  WM_SAVE_INTERVAL = 5000;
+  WM_PLAYER_EXPIRE_TIME = 300;
+  WM_EXPIRE_TIME = 360000;
+  WM_MAX_PLAYER_NUM = 4;
+  WM_MAX_CMD_NUM = 256;
+}
+enum WorldMapInstanceStatusType {
+  WMIST_CREATE = 0;
+  WMIST_LOADING = 1;
+  WMIST_LOADED = 2;
+}
+enum WorldMapPlayerStatusType {
+  WMPST_NORMAL = 0;
+  WMPST_MOUNT = 1;
+  WMPST_FISH = 2;
+  WMPST_ACTION = 3;
+  WMPST_HOME = 4;
+  WMPST_SIGHTSEE = 5;
+  WMPST_COUNT = 6;
+}
+enum WorldMapPlayerMountStatusType {
+  WMPMST_DEFAULT = 0;
+  WMPMST_GROUND = 1;
+  WMPMST_FLY = 2;
+  WMPMST_WATER_SURFACE = 3;
+  WMPMST_WATER_UNDER = 4;
+  WMPMST_GLIDE = 5;
+  WMPMST_HOOKFLY = 6;
+  WMPMST_COUNT = 7;
+}
+enum WorldMapTriggerType {
+  WMTT_NONE = 0;
+  WMTT_BATTLE = 1;
+  WMTT_QUEST_START = 2;
+  WMTT_QUEST_FINISH = 3;
+  WMTT_INTERACT = 4;
+  WMTT_STEP = 5;
+}
+enum WorldMapCmdType {
+  WMCT_MOVE = 1;
+  WMCT_INTERACT = 2;
+  WMCT_BATTLE_START = 3;
+  WMCT_BATTLE_FINISH = 4;
+  WMCT_RESET = 5;
+  WMCT_QUIT = 6;
+  WMCT_BUILD_LOCATE = 7;
+  WMCT_BUILD_UNLOCATE = 8;
+  WMCT_BUILD_CREATE = 9;
+  WMCT_BUILD_CREATE_FINISH = 10;
+  WMCT_QUEST_START = 11;
+  WMCT_QUEST_FINISH = 12;
+  WMCT_UNLOCK_POINT = 13;
+  WMCT_CROP_LOCATE = 14;
+  WMCT_CROP_UNLOCATE = 15;
+  WMCT_CROP_TAKE = 16;
+  WMCT_MOUNT = 17;
+  WMCT_GROUP = 18;
+  WMCT_PLAYER = 19;
+  WMCT_NAME = 20;
+  WMCT_FACE = 21;
+  WMCT_HOME_LEVEL = 22;
+  WMCT_CHAT = 23;
+  WMCT_KICK = 24;
+  WMCT_PLAYER_STATUS = 25;
+  WMCT_PRODUCT_START = 26;
+  WMCT_PRODUCT_FINISH = 27;
+  WMCT_PRODUCT_CANCEL = 28;
+  WMCT_FIELD_OPEN = 29;
+  WMCT_FIELD_CLOSE = 30;
+  WMCT_FIELD_PLANT = 31;
+  WMCT_FIELD_WATER = 32;
+  WMCT_FIELD_HARVEST = 33;
+  WMCT_FIELD_UNPLANT = 34;
+  WMCT_FIELD_AUTO_WATER = 35;
+  WMCT_HOUSE_REFRESH = 36;
+  WMCT_RECORD = 37;
+  WMCT_TIMER = 38;
+  WMCT_PET_CANTEEN_REFRESH = 39;
+  WMCT_HATCH_REFRESH = 40;
+  WMCT_COLLECT_BUILD = 41;
+  WMCT_SPECIAL = 42;
+  WMCT_RETRACT = 43;
+  WMCT_HOME_INIT = 44;
+  WMCT_HOME_REFRESH = 45;
+  WMCT_ACED = 46;
+  WMCT_DYNAMIC_REFRESH = 47;
+  WMCT_BLUE_PRINT = 48;
+  WMCT_RELOAD_WORLD_FLOW = 49;
+  WMCT_MONSTER_INFO_CHANGE = 50;
+  WMCT_GM_RESET_ITEM = 255;
+  WMCT_ENTER = 256;
+  WMCT_BOSS_REFRESH = 257;
+}
+enum WorldMapQuestStatusType {
+  WMQST_NONE = 0;
+  WMQST_START = 1;
+  WMQST_FINISH = 2;
+}
+enum WorldMapPlayerDirtyType {
+  WMPDT_MOVE = 0;
+  WMPDT_STATUS = 1;
+  WMPDT_PET = 2;
+  WMPDT_MOUNT = 3;
+  WMPDT_GROUP = 4;
+  WMPDT_NAME = 5;
+  WMPDT_FACE = 6;
+  WMPDT_PLATFORM = 7;
+}
+enum WorldMapItemType {
+  WMIT_PRIVATE = 0;
+  WMIT_PUBLIC = 1;
+}
+enum CatchPetType {
+  CPT_SINGLE = 1;
+  CPT_MUILT = 2;
+}
+enum WorldMapChangeStatusReason {
+  WMCSR_NORMAL = 0;
+  WMCSR_DIE = 1;
+}
+enum WorldObjType {
+  WOT_NONE = 0;
+  WOT_NPC = 1;
+  WOT_ENEMY = 2;
+  WOT_ITEM = 3;
+  WOT_ENVIRONMENT = 4;
+  WOT_DESTROY = 12;
+  WOT_PUZZLE_ITEM = 13;
+  WOT_PUZZLE_OBJECT = 18;
+  WOT_Elevator = 19;
+  WOT_TELEPORT_SMALL = 21;
+  WOT_TELEPORT_BIG = 22;
+  WOT_TELEPORT_EDGE = 23;
+  WOT_TREASURE_CHEST = 30;
+  WOT_PET_EGG = 31;
+  WOT_OCULUS = 37;
+  WOT_MONSTER = 50;
+  WOT_RANDOM_MONSTER = 51;
+  WOT_CHEST_MONSTER = 52;
+  WOT_AFFIX_BOSS = 53;
+  WOT_INVISIBLE_WALL = 71;
+  WOT_TRIGGER = 73;
+  WOT_PUZZLE = 101;
+  WOT_PUZZLE_PROPERTY = 161;
+  WOT_PUZZLE_SKILL = 162;
+  WOT_PUZZLE_WUMI = 163;
+  WOT_HOME_ITEM = 201;
+  WOT_BATTLE_CAMPAIGN = 301;
+  WOT_WORLD_COLLET_BUILD = 302;
+  WOT_DUNGEON_TELEPORT = 303;
+  WOT_DUNGEON_REWARD = 304;
+  WOT_DUNGEON_DROP_AREA = 305;
+  WOT_DUNGEON_ACTIVE = 306;
+  WOT_RANDOM_TASK_AREA = 307;
+  WOT_WEEK_BOSS = 308;
+  WOT_FISH = 309;
+  WOT_KIBO_AREA = 500;
+  WOT_ACTIVE_DOOR = 600;
+  WOT_REBORN_DOOR = 601;
+}
+enum WorldObjRefreshType {
+  WORT_FINISH = 1;
+  WORT_DAILY = 2;
+  WORT_GROUP_DAILY = 4;
+  WORT_WEEKLY = 5;
+  WORT_FINISH_DAILY = 6;
+}
+enum WorldMonsterSettleType {
+  WMST_NORMAL = 0;
+  WMST_ROUNDS = 1;
+}
+enum WorldMapTransportType {
+  WMTT_MINIMAP = 0;
+  WMTT_TRANSDOOR = 1;
+}
+enum DynamicObjSourceType {
+  DOST_UNKNOWN = 0;
+  DOST_WORLD = 1;
+  DOST_MASS_KIBO = 2;
+  DOST_WORLD_REFRESH = 3;
+  DOST_MASS_KIBO_CIRCLE = 4;
+}
+enum EnterWorldMapAction {
+  EWMA_INVALID = 0;
+  EWMA_LEAVE_AREA_LINE = 1;
+}
+enum WorldObjInteractType {
+  INTERACT_NORMAL = 0;
+  INTERACT_COLLECT_TOOL = 1;
+  INTERACT_ATTACKED = 2;
+}
+enum ExtContextType {
+  ECT_QIBO_PUZZLE = 1;
+}
+enum BreakableDropType {
+  BREAKABLE_NONE = 0;
+  BREAKABLE_GOOD = 1;
+  BREAKABLE_BAD = 2;
+}
+enum PlayerActiveBehavior {
+  PAB_FALL = 1;
+  PAB_REVIVE_LAST_POINT = 2;
+  PAB_NEAR_TRANS_POINT = 3;
+}
+enum PlayableStatusType {
+  PST_NONE = 0;
+  PST_START = 1;
+  PST_COMPLETE = 2;
+  PST_FINISH = 3;
+}
+enum WorldVotingType {
+  WorldVotingType_None = 0;
+  WorldVotingType_TimeLine = 1;
+  WorldVotingType_Transfer = 2;
+}
+enum WorldVotingVal {
+  WorldVotingVal_None = 0;
+  WorldVotingVal_Waiver = 1;
+  WorldVotingVal_No = 2;
+  WorldVotingVal_Yes = 3;
+}
+enum WorldObjSearchType {
+  WOST_PET_EGG = 1;
+  WOST_PET_SPECIAL = 2;
+  WOST_PET_ALL = 3;
+}
+enum QueryObjState {
+  QueryObjState_Invalid = 0;
+  QueryObjState_UnComplete = 1;
+  QueryObjState_Complete = 2;
+}
+message WorldMapGroup {
+  repeated uint64 heros = 1 [json_name = "heros"];
+  optional uint64 control = 2 [json_name = "control"];
+  repeated uint64 hero_mid = 3 [json_name = "heroMid"];
+  repeated uint64 pets = 4 [json_name = "pets"];
+  repeated uint32 pet_cfgid = 6 [json_name = "petCfgid"];
+}
+message WorldMapPlayer {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  repeated .cs.MoveInfo move = 2 [json_name = "move"];
+  optional uint32 status = 3 [json_name = "status"];
+  optional bool host = 4 [json_name = "host"];
+  optional uint32 zone = 5 [json_name = "zone"];
+  optional .cs.WardrobeInfo face = 6 [json_name = "face"];
+  optional bytes name = 7 [json_name = "name"];
+  optional .cs.WorldMapGroup group = 8 [json_name = "group"];
+  optional uint64 mount = 9 [json_name = "mount"];
+  optional uint32 mount_status = 10 [json_name = "mountStatus"];
+  optional uint32 reason = 11 [json_name = "reason"];
+  optional .cs.MoveInfo mount_move = 12 [json_name = "mountMove"];
+  optional .cs.MoveInfo pet_move = 13 [json_name = "petMove"];
+  optional .cs.ApparelInfo apparel_info = 14 [json_name = "apparelInfo"];
+  optional .cs.ClothesInfo clothes_info = 15 [json_name = "clothesInfo"];
+  optional uint32 skin_id = 16 [json_name = "skinId"];
+  optional uint32 platform_type = 17 [json_name = "platformType"];
+  optional string platform_account_id = 18 [json_name = "platformAccountId"];
+  optional string platform_online_id = 19 [json_name = "platformOnlineId"];
+}
+message SCMultiPlayerSync {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 creator_id = 2 [json_name = "creatorId"];
+  repeated .cs.WorldMapPlayer add_players = 3 [json_name = "addPlayers"];
+  repeated uint32 rm_players = 5 [json_name = "rmPlayers"];
+}
+message WorldMapChat {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional uint32 time = 2 [json_name = "time"];
+  optional bytes msg = 3 [json_name = "msg"];
+  optional uint32 type = 4 [json_name = "type"];
+}
+message WorldMapExtra {
+  optional .cs.FightAttr activity_attr = 1 [json_name = "activityAttr"];
+}
+message BossRefreshInfo {
+  optional uint32 boss_id = 1 [json_name = "bossId"];
+  optional uint32 refresh_count = 2 [json_name = "refreshCount"];
+  optional uint64 last_refresh_time = 3 [json_name = "lastRefreshTime"];
+}
+message WorldObj {
+  message BattleGroup {
+    repeated .cs.FObjInfo monsters = 1 [json_name = "monsters"];
+    repeated uint32 world_indexes = 2 [json_name = "worldIndexes"];
+    optional uint32 special_index = 3 [json_name = "specialIndex"];
+    optional uint32 special_type = 4 [json_name = "specialType"];
+    optional uint32 color = 5 [json_name = "color"];
+    optional uint32 colorful = 6 [json_name = "colorful"];
+  }
+  message RandomBattleGroup {
+    message GroupWithType {
+      optional uint32 type = 1 [json_name = "type"];
+      optional uint32 group_id = 2 [json_name = "groupId"];
+    }
+    repeated .cs.WorldObj.RandomBattleGroup.GroupWithType random_groups = 1 [json_name = "randomGroups"];
+    optional uint32 record_group_id = 2 [json_name = "recordGroupId"];
+    repeated .cs.FObjInfo monsters = 3 [json_name = "monsters"];
+    repeated uint32 world_indexes = 4 [json_name = "worldIndexes"];
+    optional uint32 special_index = 5 [json_name = "specialIndex"];
+    optional uint32 special_type = 6 [json_name = "specialType"];
+    optional uint32 color = 7 [json_name = "color"];
+    optional uint32 colorful = 8 [json_name = "colorful"];
+  }
+  message StateData {
+    optional uint32 step = 1 [json_name = "step"];
+    optional bool complete = 2 [json_name = "complete"];
+    repeated .cs.WorldObj.StateData children = 3 [json_name = "children"];
+    optional uint32 cur_hp = 4 [json_name = "curHp"];
+  }
+  message BattleCampaignEntry {
+    message Box {
+      optional uint32 start_time = 1 [json_name = "startTime"];
+      optional uint32 dungeon_id = 2 [json_name = "dungeonId"];
+      optional uint32 box_id = 3 [json_name = "boxId"];
+    }
+    optional .cs.WorldObj.BattleCampaignEntry.Box box = 1 [json_name = "box"];
+    optional bool open = 2 [json_name = "open"];
+  }
+  message CollectBuild {
+    optional uint32 build_level = 1 [json_name = "buildLevel"];
+    optional uint32 build_id = 2 [json_name = "buildId"];
+  }
+  message DynamicObjInfo {
+    optional uint32 refresh_pos_id = 1 [json_name = "refreshPosId"];
+    optional uint32 spawner_id = 2 [json_name = "spawnerId"];
+    optional uint32 expand_id = 3 [json_name = "expandId"];
+    optional .cs.DynamicObjSourceType source_type = 4 [json_name = "sourceType"];
+    optional uint32 area_id = 5 [json_name = "areaId"];
+    optional uint32 rule_id = 6 [json_name = "ruleId"];
+    optional uint32 reborn_pos_id = 7 [json_name = "rebornPosId"];
+    optional uint32 refresh_id = 8 [json_name = "refreshId"];
+  }
+  message ExpandData {
+    optional .cs.WorldObj.BattleGroup battle_group = 1 [json_name = "battleGroup"];
+    optional .cs.WorldObj.StateData state_data = 2 [json_name = "stateData"];
+    optional .cs.WorldObj.RandomBattleGroup random_battle_group = 3 [json_name = "randomBattleGroup"];
+    optional .cs.WorldObj.BattleCampaignEntry battle_entry = 4 [json_name = "battleEntry"];
+    optional .cs.WorldObj.CollectBuild collect_build = 5 [json_name = "collectBuild"];
+    optional .cs.WorldObj.DynamicObjInfo dynamic_obj = 6 [json_name = "dynamicObj"];
+  }
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional bool active = 2 [json_name = "active"];
+  optional bool complete = 3 [json_name = "complete"];
+  optional uint32 time = 4 [json_name = "time"];
+  optional uint32 next_time = 5 [json_name = "nextTime"];
+  optional .cs.WorldObj.ExpandData expand_data = 6 [json_name = "expandData"];
+  optional .cs.WorldObj.StateData state_data = 7 [json_name = "stateData"];
+  optional uint32 last_reward_step = 8 [json_name = "lastRewardStep"];
+  optional .cs.Position pos = 9 [json_name = "pos"];
+  optional bool across_day = 10 [json_name = "acrossDay"];
+  optional uint32 gm_level = 11 [json_name = "gmLevel"];
+  optional uint32 gm_dungeon_id = 12 [json_name = "gmDungeonId"];
+  optional uint32 gm_dungeon_group_idx = 13 [json_name = "gmDungeonGroupIdx"];
+}
+message WolrdMapElement {
+  message ElementInfo {
+    repeated uint32 all = 1 [json_name = "all"];
+    repeated uint32 add = 2 [json_name = "add"];
+    repeated uint32 del = 3 [json_name = "del"];
+  }
+  optional .cs.WolrdMapElement.ElementInfo monster_ele = 1 [json_name = "monsterEle"];
+  optional .cs.WolrdMapElement.ElementInfo hero_ele = 2 [json_name = "heroEle"];
+  optional .cs.WolrdMapElement.ElementInfo pet_ele = 3 [json_name = "petEle"];
+}
+message WorldMap {
+  optional uint32 creator_id = 1 [json_name = "creatorId"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional bool exist = 3 [json_name = "exist"];
+  repeated .cs.WorldMapPlayer players = 4 [json_name = "players"];
+  repeated .cs.WorldObj objs = 9 [json_name = "objs"];
+  repeated uint32 default_objs = 10 [json_name = "defaultObjs"];
+  repeated uint32 del_objs = 11 [json_name = "delObjs"];
+  optional uint32 area_id = 12 [json_name = "areaId"];
+  optional uint32 area_line = 13 [json_name = "areaLine"];
+  optional .cs.CSCampaignStart campaign_start = 14 [json_name = "campaignStart"];
+  optional .cs.WolrdMapElement map_ele = 15 [json_name = "mapEle"];
+}
+message CSCampaignStart {
+  optional uint32 group_id = 1 [json_name = "groupId"];
+  optional uint32 difficulty = 2 [json_name = "difficulty"];
+}
+message WorldMapNotify {
+  optional uint32 cmd = 1 [json_name = "cmd"];
+  optional uint32 creator_id = 2 [json_name = "creatorId"];
+  optional uint32 map_id = 3 [json_name = "mapId"];
+  optional uint32 notify_id = 4 [json_name = "notifyId"];
+  optional uint32 player_id = 5 [json_name = "playerId"];
+  optional .cs.WorldMap map_info = 6 [json_name = "mapInfo"];
+  repeated .cs.WorldMapChat chats = 9 [json_name = "chats"];
+  optional uint32 zone_id = 10 [json_name = "zoneId"];
+  optional uint32 client_trans_data = 11 [json_name = "clientTransData"];
+  optional uint32 area_id = 13 [json_name = "areaId"];
+  optional uint32 area_line = 14 [json_name = "areaLine"];
+  optional .cs.WorldMapExtra extra_data = 15 [json_name = "extraData"];
+  repeated .cs.BossRefreshInfo boss_refresh_infos = 16 [json_name = "bossRefreshInfos"];
+}
+message WorldMapPoseInvite {
+  optional uint32 pose_id = 1 [json_name = "poseId"];
+  repeated .cs.WorldMapPlayer target_info = 2 [json_name = "targetInfo"];
+}
+message WorldMapPoseResult {
+  optional uint32 error_code = 1 [json_name = "errorCode"];
+  optional string player_name = 2 [json_name = "playerName"];
+}
+message WorldMapPose {
+  optional uint32 pose_id = 1 [json_name = "poseId"];
+  repeated .cs.WorldMapPlayer target_info = 2 [json_name = "targetInfo"];
+}
+message CSEnterWorldMap {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 creator_id = 2 [json_name = "creatorId"];
+  optional int32 point_id = 3 [json_name = "pointId"];
+  optional int32 gate_id = 4 [json_name = "gateId"];
+  optional uint32 trans_type = 5 [json_name = "transType"];
+  optional uint32 client_trans_data = 6 [json_name = "clientTransData"];
+  optional bool reconnect = 7 [json_name = "reconnect"];
+  optional uint32 area_id = 8 [json_name = "areaId"];
+  optional uint32 area_line = 9 [json_name = "areaLine"];
+  optional .cs.EnterWorldMapAction action = 10 [json_name = "action"];
+  optional uint32 bi_reason = 11 [json_name = "biReason"];
+  optional uint32 task_id = 12 [json_name = "taskId"];
+  optional uint32 node_id = 13 [json_name = "nodeId"];
+}
+message CSSwitchLine {
+  optional uint32 line_id = 1 [json_name = "lineId"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional int32 point_id = 3 [json_name = "pointId"];
+}
+message CSWorldMapChat {
+  optional bytes msg = 1 [json_name = "msg"];
+  optional uint32 type = 2 [json_name = "type"];
+}
+message SCLevelSync {
+  optional uint32 cur_level = 1 [json_name = "curLevel"];
+  optional uint32 free_set = 2 [json_name = "freeSet"];
+  optional uint32 set_time = 3 [json_name = "setTime"];
+}
+message ExplorationMissionInfo {
+  optional uint32 exploration_id = 1 [json_name = "explorationId"];
+  optional uint32 num = 2 [json_name = "num"];
+  optional bool complete = 3 [json_name = "complete"];
+}
+message ExplorationMapInfo {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 lv = 2 [json_name = "lv"];
+  optional uint32 exp = 3 [json_name = "exp"];
+  optional uint32 time = 4 [json_name = "time"];
+  repeated uint32 rewards = 5 [json_name = "rewards"];
+}
+message SCExplorationSync {
+  repeated .cs.ExplorationMapInfo map_info = 1 [json_name = "mapInfo"];
+  repeated .cs.ExplorationMissionInfo mission_info = 2 [json_name = "missionInfo"];
+  optional bool login = 3 [json_name = "login"];
+}
+message SCEnterWorldAreaLineResult {
+  optional uint32 error_code = 1 [json_name = "errorCode"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional uint32 area_id = 3 [json_name = "areaId"];
+  optional uint32 area_line = 4 [json_name = "areaLine"];
+}
+message WordBuffInfo {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional uint32 buff_id = 2 [json_name = "buffId"];
+  optional uint32 add_time = 3 [json_name = "addTime"];
+  optional uint32 last_time = 4 [json_name = "lastTime"];
+  optional uint32 trigger_time = 5 [json_name = "triggerTime"];
+  optional uint64 target_id = 6 [json_name = "targetId"];
+}
+message CSWordBuffSync {
+  repeated .cs.WordBuffInfo update_buffs = 1 [json_name = "updateBuffs"];
+  repeated uint32 del_buffs = 2 [json_name = "delBuffs"];
+  optional bool forece_refresh = 3 [json_name = "foreceRefresh"];
+}
+message MapPlayerWorldBuffSync {
+  repeated .cs.MapPlayerWorldBuffUpdate update_list = 1 [json_name = "updateList"];
+}
+message MapPlayerWorldBuffUpdate {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional uint32 delete_guid = 2 [json_name = "deleteGuid"];
+  optional .cs.WordBuffInfo info = 3 [json_name = "info"];
+}
+message MapPlayerWorldBuff {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.WordBuffInfo info = 2 [json_name = "info"];
+}
+message MapMarkInfo {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional uint32 mark_id = 3 [json_name = "markId"];
+  optional string pos = 4 [json_name = "pos"];
+  optional string notes = 5 [json_name = "notes"];
+  optional int32 pos_x = 6 [json_name = "posX"];
+  optional int32 pos_y = 7 [json_name = "posY"];
+  optional uint32 state = 8 [json_name = "state"];
+  optional int32 pos_z = 9 [json_name = "posZ"];
+  optional uint32 area_id = 10 [json_name = "areaId"];
+  optional bool is_set_pos_y = 11 [json_name = "isSetPosY"];
+}
+message WorldMapMarkDel {
+  repeated uint32 guids = 1 [json_name = "guids"];
+}
+message WorldMapMarkUpdate {
+  repeated .cs.MapMarkInfo infos = 1 [json_name = "infos"];
+}
+message WorldObjDiscoveryMark {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 obj_id = 2 [json_name = "objId"];
+}
+message WorldSpecialMonster {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 obj_id = 2 [json_name = "objId"];
+  optional uint32 special_type = 3 [json_name = "specialType"];
+  optional uint64 expire_time = 4 [json_name = "expireTime"];
+  optional uint32 index = 5 [json_name = "index"];
+  optional bool init = 6 [json_name = "init"];
+  optional bool is_random_monster = 7 [json_name = "isRandomMonster"];
+  optional uint32 group_id = 8 [json_name = "groupId"];
+  optional uint32 pet_id = 9 [json_name = "petId"];
+  optional .cs.Position pos = 10 [json_name = "pos"];
+}
+message WorldMapArea {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  repeated uint32 area_ids = 2 [json_name = "areaIds"];
+  repeated uint32 pet_group_ids = 3 [json_name = "petGroupIds"];
+  optional uint64 special_refresh_time = 4 [json_name = "specialRefreshTime"];
+}
+message CSWorldMapMark {
+  repeated .cs.MapMarkInfo marks = 1 [json_name = "marks"];
+  optional uint32 trace = 2 [json_name = "trace"];
+  repeated .cs.WorldObjDiscoveryMark objs = 3 [json_name = "objs"];
+  repeated .cs.WorldSpecialMonster special_monsters = 4 [json_name = "specialMonsters"];
+  repeated uint32 collect_ids = 5 [json_name = "collectIds"];
+  repeated .cs.WorldMapArea map_area = 6 [json_name = "mapArea"];
+  repeated uint32 del_mark_list = 7 [json_name = "delMarkList"];
+  repeated .cs.ActiveDoorScene active_door_scene = 8 [json_name = "activeDoorScene"];
+  repeated uint32 del_active_door_scene_list = 9 [json_name = "delActiveDoorSceneList"];
+}
+message CSWorldEventTrigger {
+  optional uint32 cfg_id = 1 [json_name = "cfgId"];
+}
+message CSWorldZoneStateChange {
+  optional uint32 cfg_id = 1 [json_name = "cfgId"];
+  optional bool state = 2 [json_name = "state"];
+}
+message SCWorldEventInfo {
+  repeated .cs.WorldEventStepInfo infos = 1 [json_name = "infos"];
+}
+message CSWorldEventStep {
+  optional uint32 cfg_id = 1 [json_name = "cfgId"];
+  optional uint32 step = 2 [json_name = "step"];
+  optional uint32 event_type = 3 [json_name = "eventType"];
+  optional .cs.Position3f pos = 4 [json_name = "pos"];
+  optional bool reset_start = 5 [json_name = "resetStart"];
+}
+message WorldEventStepInfo {
+  optional uint32 cfg_id = 1 [json_name = "cfgId"];
+  optional uint32 step = 2 [json_name = "step"];
+  optional uint32 next_trigger_time = 3 [json_name = "nextTriggerTime"];
+  optional uint32 begin_time = 4 [json_name = "beginTime"];
+}
+message WorldDungeonEventTriggerCD {
+  optional uint32 id = 1 [json_name = "id"];
+  optional uint32 cd_end_time = 2 [json_name = "cdEndTime"];
+}
+message WorldDynamicObjInfo {
+  message RefreshObjItem {
+    optional uint32 obj_id = 1 [json_name = "objId"];
+    optional uint32 spawner_id = 2 [json_name = "spawnerId"];
+    optional uint32 expand_id = 3 [json_name = "expandId"];
+  }
+  optional uint32 group_id = 1 [json_name = "groupId"];
+  repeated .cs.WorldDynamicObjInfo.RefreshObjItem objs = 2 [json_name = "objs"];
+  optional uint32 refresh_time = 3 [json_name = "refreshTime"];
+}
+message SCWorldAllEventInfoNtf {
+  repeated .cs.WorldEventStepInfo all_event_info = 1 [json_name = "allEventInfo"];
+}
+message CSWorldMapPointTransport {
+  optional uint32 point_id = 1 [json_name = "pointId"];
+  optional uint32 trans_type = 2 [json_name = "transType"];
+  optional bool is_stuck = 3 [json_name = "isStuck"];
+  optional uint32 client_trans_data = 4 [json_name = "clientTransData"];
+  optional bool is_keep_playable = 5 [json_name = "isKeepPlayable"];
+}
+message CSWorldMapPointTrackSet {
+  optional uint32 type = 1 [json_name = "type"];
+  optional uint32 id = 2 [json_name = "id"];
+}
+message WorldCheckpointArgsInfo {
+  optional uint32 checkpoint_type = 1 [json_name = "checkpointType"];
+  repeated int32 args = 2 [json_name = "args"];
+}
+message CSWorldCheckpointOpen {
+  optional uint32 checkpoint_id = 1 [json_name = "checkpointId"];
+  repeated .cs.WorldCheckpointArgsInfo checkpoint_infos = 2 [json_name = "checkpointInfos"];
+}
+message CSWorldCheckpointClose {
+  optional uint32 checkpoint_id = 1 [json_name = "checkpointId"];
+  optional .cs.WorldCheckpointArgsInfo checkpoint_info = 2 [json_name = "checkpointInfo"];
+}
+message WorldCheckpointInfo {
+  optional uint32 checkpoint_id = 1 [json_name = "checkpointId"];
+  repeated .cs.WorldCheckpointArgsInfo checkpoint_args = 2 [json_name = "checkpointArgs"];
+}
+message SCWorldCheckpointSync {
+  repeated uint32 checkpoint_ids = 1 [json_name = "checkpointIds"];
+}
+message PuzzleMonster {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  optional uint32 index = 3 [json_name = "index"];
+  optional uint32 enemy_group = 4 [json_name = "enemyGroup"];
+}
+message PuzzleBattleInfo {
+  repeated .cs.PuzzleMonster monsters = 1 [json_name = "monsters"];
+}
+message DestructibleAttack {
+  optional uint64 boss_uuid = 4 [json_name = "bossUuid"];
+}
+message ExtWorldContext {
+  optional uint32 ext_uint32_1 = 1 [json_name = "extUint321"];
+  optional uint64 ext_uint64_1 = 2 [json_name = "extUint641"];
+  optional uint32 ext_type = 3 [json_name = "extType"];
+}
+message CSWorldMapObjInteract {
+  message WorldMapObjInteract {
+    optional .cs.WorldObj obj = 1 [json_name = "obj"];
+    optional .cs.Position pos = 2 [json_name = "pos"];
+    optional uint32 interact_type = 3 [json_name = "interactType"];
+    optional uint32 interact_id = 4 [json_name = "interactId"];
+    optional int32 tool_type = 5 [json_name = "toolType"];
+    optional .cs.DestructibleAttack role_attack = 6 [json_name = "roleAttack"];
+    optional uint32 tool_cfg_id = 7 [json_name = "toolCfgId"];
+    optional .cs.ExtWorldContext ext_context = 8 [json_name = "extContext"];
+    optional uint32 element_id = 9 [json_name = "elementId"];
+    optional uint32 drop_type = 10 [json_name = "dropType"];
+  }
+  repeated .cs.CSWorldMapObjInteract.WorldMapObjInteract objs = 1 [json_name = "objs"];
+}
+message SCWorldMapObjInteract {
+  message WorldMapObjInteract {
+    optional .cs.WorldObj obj = 1 [json_name = "obj"];
+    optional .cs.Position pos = 2 [json_name = "pos"];
+    optional .cs.Rewards rewards = 3 [json_name = "rewards"];
+    repeated uint32 drop_ids = 4 [json_name = "dropIds"];
+    optional uint32 interact_type = 5 [json_name = "interactType"];
+    optional int32 tool_type = 6 [json_name = "toolType"];
+  }
+  repeated .cs.SCWorldMapObjInteract.WorldMapObjInteract objs = 1 [json_name = "objs"];
+}
+message CSWorldMapTakeElevator {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional uint32 floor = 2 [json_name = "floor"];
+}
+message SCWorldMapTakeElevator {
+  optional .cs.WorldObj obj = 1 [json_name = "obj"];
+}
+message CSWorldMapCommonRepair {
+  optional uint32 repair_id = 1 [json_name = "repairId"];
+  optional uint32 obj_id = 2 [json_name = "objId"];
+}
+message SCWorldMapCommonRepair {
+  optional .cs.WorldObj obj = 1 [json_name = "obj"];
+  optional .cs.Rewards rewards = 24 [json_name = "rewards"];
+}
+message CSActiveBehavior {
+  optional uint32 type = 1 [json_name = "type"];
+}
+message WorldMapItem {
+  optional uint32 item_id = 1 [json_name = "itemId"];
+  optional uint32 done_step = 2 [json_name = "doneStep"];
+  optional uint32 done_step_index = 3 [json_name = "doneStepIndex"];
+  optional uint32 curStep = 4 [json_name = "curStep"];
+  optional uint32 count = 5 [json_name = "count"];
+  optional uint32 status = 6 [json_name = "status"];
+  optional uint32 trigger_time = 7 [json_name = "triggerTime"];
+  optional uint32 next_reset_time = 8 [json_name = "nextResetTime"];
+}
+message WorldMapPetItem {
+  option (msg_to_server) = true;
+  optional uint32 item_id = 1 [json_name = "itemId"];
+  optional uint32 pet_id = 2 [json_name = "petId"];
+  optional uint32 start_time = 3 [json_name = "startTime"];
+  optional bool finish = 4 [json_name = "finish"];
+  optional .cs.MoveInfo move = 5 [json_name = "move"];
+  optional uint32 like = 6 [json_name = "like"];
+  optional uint32 hate = 7 [json_name = "hate"];
+  optional bool init = 8 [json_name = "init"];
+  optional uint32 fast = 9 [json_name = "fast"];
+  optional uint32 hate_value = 10 [json_name = "hateValue"];
+  optional uint32 like_value = 11 [json_name = "likeValue"];
+  optional uint32 key_node = 12 [json_name = "keyNode"];
+}
+message CSDayWeatherSync {
+  optional uint32 weather = 1 [json_name = "weather"];
+}
+message SCDayWeatherSync {
+  optional uint32 weather = 1 [json_name = "weather"];
+}
+message CSWorldObjEnemyInfo {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional uint32 obj_id = 2 [json_name = "objId"];
+}
+message SCWorldObjEnemyInfo {
+  optional .cs.PuzzleBattleInfo monster_info = 1 [json_name = "monsterInfo"];
+  optional uint32 play_id = 2 [json_name = "playId"];
+}
+message CSWorldObjAIHeroInfoReq {
+  optional uint32 enemy_pack_id = 1 [json_name = "enemyPackId"];
+}
+message SCWorldObjAIHeroInfoRsp {
+  optional uint32 enemy_pack_id = 1 [json_name = "enemyPackId"];
+  optional uint64 uuid = 2 [json_name = "uuid"];
+}
+message CSWorldTimeSync {
+  optional uint32 world_time = 1 [json_name = "worldTime"];
+}
+message CSGamePauseReq {
+  optional uint64 game_time = 1 [json_name = "gameTime"];
+  optional bool operate = 2 [json_name = "operate"];
+}
+message CSGamePauseRsp {
+  optional uint64 game_time = 1 [json_name = "gameTime"];
+  optional bool operate = 2 [json_name = "operate"];
+}
+message SCPausableClockSync {
+  optional uint64 sync_time_ms = 1 [json_name = "syncTimeMs"];
+  optional string name = 2 [json_name = "name"];
+  optional int64 now_ms = 3 [json_name = "nowMs"];
+  optional int64 total_paused_ms = 4 [json_name = "totalPausedMs"];
+  optional bool paused = 5 [json_name = "paused"];
+}
+message PlayableSubData {
+  optional uint32 sub_id = 1 [json_name = "subId"];
+  optional uint32 finish_step = 3 [json_name = "finishStep"];
+  optional bool complete = 4 [json_name = "complete"];
+}
+message CSPlayableScoreRewardReq {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional uint64 reward_info = 2 [json_name = "rewardInfo"];
+}
+message SCPlayableScoreRewardRsp {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional .cs.Rewards rewards = 2 [json_name = "rewards"];
+  repeated uint32 drop_id = 3 [json_name = "dropId"];
+}
+message PlayableData {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional uint32 finish_step = 3 [json_name = "finishStep"];
+  repeated .cs.PlayableSubData sub_datas = 4 [json_name = "subDatas"];
+  optional uint32 status = 5 [json_name = "status"];
+  optional uint32 time = 6 [json_name = "time"];
+}
+message PlayableFinish {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional uint32 score = 2 [json_name = "score"];
+  optional uint32 reward_info = 3 [json_name = "rewardInfo"];
+}
+message PlayableStepRewardFlag {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional uint64 flag = 2 [json_name = "flag"];
+}
+message PlayableSync {
+  repeated uint32 finish_plays = 3 [json_name = "finishPlays"];
+  repeated uint32 del_finish_plays = 4 [json_name = "delFinishPlays"];
+  repeated .cs.PlayableData plays = 5 [json_name = "plays"];
+  optional bool all_sync = 6 [json_name = "allSync"];
+  repeated .cs.PlayableFinish finish = 7 [json_name = "finish"];
+  repeated .cs.PlayableStepRewardFlag step_flags = 8 [json_name = "stepFlags"];
+}
+message CSPlayableResetPosition {
+  optional uint32 play_id = 1 [json_name = "playId"];
+  optional uint32 object_id = 2 [json_name = "objectId"];
+}
+message CSPlayableCancel {
+  optional uint32 playId = 1 [json_name = "playId"];
+}
+message CSPlayableFinish {
+  optional uint32 playId = 1 [json_name = "playId"];
+  optional uint32 index = 2 [json_name = "index"];
+  optional uint32 score = 3 [json_name = "score"];
+  optional .cs.ExtWorldContext ext_context = 4 [json_name = "extContext"];
+  optional .cs.Position pos = 5 [json_name = "pos"];
+}
+message SCPlayableFinish {
+  optional uint32 playId = 1 [json_name = "playId"];
+  optional .cs.Rewards reward = 2 [json_name = "reward"];
+  repeated uint32 drop_id = 3 [json_name = "dropId"];
+  optional .cs.Position pos = 4 [json_name = "pos"];
+}
+message CSPlayableStep {
+  optional bool is_step = 2 [json_name = "isStep"];
+  optional uint32 finish_step = 3 [json_name = "finishStep"];
+  optional .cs.Position pos = 4 [json_name = "pos"];
+  repeated .cs.PlayableSubData sub_datas = 5 [json_name = "subDatas"];
+  optional uint32 playId = 6 [json_name = "playId"];
+}
+message SCPlayableStep {
+  optional .cs.PlayableData play = 1 [json_name = "play"];
+  optional .cs.Position pos = 2 [json_name = "pos"];
+  optional .cs.Rewards rewards = 3 [json_name = "rewards"];
+  repeated uint32 drop_id = 4 [json_name = "dropId"];
+}
+message CSPlayableUploadSaveDataReq {
+  repeated .cs.PlayableSaveData save_data = 1 [json_name = "saveData"];
+  required uint32 key_id = 2 [json_name = "keyId"];
+}
+message SCPlayableUploadSaveDataRsp {
+  required uint32 key_id = 1 [json_name = "keyId"];
+}
+message CSPlayableGetSaveDataReq {
+  repeated uint32 play_ids = 1 [json_name = "playIds"];
+}
+message SCPlayableGetSaveDataRsp {
+  repeated .cs.PlayableSaveData save_data = 1 [json_name = "saveData"];
+}
+message CSTransformSync {
+  optional uint32 cur_tran_id = 1 [json_name = "curTranId"];
+  optional uint32 cur_level = 2 [json_name = "curLevel"];
+  optional .cs.GroupHero detail_data = 3 [json_name = "detailData"];
+  optional .cs.FightAttr attrs = 4 [json_name = "attrs"];
+  repeated .cs.UnitSkillInfo skills = 5 [json_name = "skills"];
+}
+message CSTransformStart {
+  optional uint32 tran_id = 1 [json_name = "tranId"];
+}
+message CSTransformEnd {
+}
+message SCRandomSeedSync {
+  optional uint32 seed = 1 [json_name = "seed"];
+}
+message TimeScaleInfo {
+  optional uint64 entity_uuid = 1 [json_name = "entityUuid"];
+  optional float time_scale = 2 [json_name = "timeScale"];
+}
+message CSTimeScaleSync {
+  optional float player_scale = 1 [json_name = "playerScale"];
+  repeated .cs.TimeScaleInfo entity_scale = 2 [json_name = "entityScale"];
+  optional uint64 time = 3 [json_name = "time"];
+}
+message CSSpawnerInteractSync {
+  repeated .cs.SpawnerInteractInfo infos = 1 [json_name = "infos"];
+}
+message CSSpawnerInteractNtf {
+  repeated .cs.SpawnerInteractInfo infos = 1 [json_name = "infos"];
+}
+message MapViewEnterInfo {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.Position pos = 2 [json_name = "pos"];
+}
+message MapViewSync {
+  repeated .cs.MapViewEnterInfo enter_infos = 1 [json_name = "enterInfos"];
+  repeated uint32 leave_ids = 2 [json_name = "leaveIds"];
+}
+message MapViewPlayerIdList {
+  repeated uint32 player_ids = 1 [json_name = "playerIds"];
+}
+message MapViewOtherPlayerInfo {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.WorldMapPlayer player_info = 2 [json_name = "playerInfo"];
+  optional .cs.HeroItemInfo hero = 3 [json_name = "hero"];
+  optional .cs.MountItemInfo mount = 4 [json_name = "mount"];
+  optional .cs.HeroAttrInfo hero_attr = 5 [json_name = "heroAttr"];
+  optional .cs.HeroAttrInfo pet_attr = 6 [json_name = "petAttr"];
+  optional .cs.HeroAttrInfo mount_attr = 7 [json_name = "mountAttr"];
+  optional .cs.ObjBattleInfo hero_battle_info = 8 [json_name = "heroBattleInfo"];
+  optional .cs.ObjBattleInfo pet_battle_info = 9 [json_name = "petBattleInfo"];
+  optional .cs.ObjBattleInfo mount_battle_info = 10 [json_name = "mountBattleInfo"];
+  optional .cs.PetAttrInfo pet_full_attr = 11 [json_name = "petFullAttr"];
+  optional .cs.PetAttrInfo mount_full_attr = 12 [json_name = "mountFullAttr"];
+  optional .cs.BattleEntitySyncInfo pet_battle_data = 13 [json_name = "petBattleData"];
+  optional .cs.BattleEntitySyncInfo hero_battle_data = 14 [json_name = "heroBattleData"];
+  optional .cs.PetbaseInfo pet_base_info = 15 [json_name = "petBaseInfo"];
+  optional .cs.PetbaseInfo mount_base_info = 16 [json_name = "mountBaseInfo"];
+}
+message MapViewPlayerInfoList {
+  repeated .cs.MapViewOtherPlayerInfo players = 1 [json_name = "players"];
+}
+message MapViewStatusChange {
+}
+message CSEnterMapMode {
+  optional bool single_mode = 1 [json_name = "singleMode"];
+}
+message SwitchGroupControlBC {
+  optional uint32 type = 1 [json_name = "type"];
+  optional uint64 leave_uuid = 2 [json_name = "leaveUuid"];
+  optional uint64 enter_uuid = 3 [json_name = "enterUuid"];
+  optional .cs.Position pos = 4 [json_name = "pos"];
+  optional int32 angle = 5 [json_name = "angle"];
+  optional .cs.MapViewOtherPlayerInfo player_info = 6 [json_name = "playerInfo"];
+  optional int32 switch_type = 7 [json_name = "switchType"];
+}
+message SwitchAppearBC {
+  optional .cs.MapViewOtherPlayerInfo player_info = 1 [json_name = "playerInfo"];
+}
+message PetChangeBC {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.HeroAttrInfo pet_attr = 2 [json_name = "petAttr"];
+  optional .cs.PetAttrInfo pet_full_attr = 3 [json_name = "petFullAttr"];
+}
+message SceneModeChange {
+  optional int32 mode = 1 [json_name = "mode"];
+}
+message SCWorldHatredSync {
+  repeated .cs.HatredData obj_info = 1 [json_name = "objInfo"];
+  repeated .cs.HatredData player_info = 2 [json_name = "playerInfo"];
+}
+message PlayerWorldStatusChangeBC {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional uint32 status = 2 [json_name = "status"];
+  optional .cs.MountItemInfo mount = 3 [json_name = "mount"];
+  optional .cs.HeroAttrInfo mount_attr = 4 [json_name = "mountAttr"];
+  optional .cs.PetAttrInfo mount_full_attr = 5 [json_name = "mountFullAttr"];
+}
+message AttributeUpdate {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.AttributeEntry attributes = 2 [json_name = "attributes"];
+}
+message AttributeUpdateList {
+  repeated .cs.AttributeUpdate infos = 1 [json_name = "infos"];
+}
+message WorldObjCommonValueSync {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.WorldSyncCommonValue value = 2 [json_name = "value"];
+}
+message WorldObjCommonValueListSync {
+  repeated .cs.WorldObjCommonValueSync objs = 1 [json_name = "objs"];
+}
+message ObjControl {
+  repeated uint32 add_obj_ids = 1 [json_name = "addObjIds"];
+  repeated uint32 del_obj_ids = 2 [json_name = "delObjIds"];
+}
+message SwitchGroupControlEnd {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+}
+message SwitchPetAction {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  optional int32 type = 2 [json_name = "type"];
+}
+message ObjAppearIndexData {
+  optional uint32 obj_index = 1 [json_name = "objIndex"];
+  optional .cs.BattleEntitySyncInfo cli_battle_data = 2 [json_name = "cliBattleData"];
+}
+message ObjAppearData {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional .cs.FightObjType obj_type = 2 [json_name = "objType"];
+  repeated .cs.ObjAppearIndexData obj_data = 3 [json_name = "objData"];
+}
+message SCObjAppear {
+  optional uint64 agent_uid = 4 [json_name = "agentUid"];
+  optional uint32 agent_type = 5 [json_name = "agentType"];
+  optional .cs.ObjAppearData obj = 6 [json_name = "obj"];
+  optional .cs.MapViewOtherPlayerInfo player = 7 [json_name = "player"];
+  optional uint32 lv = 8 [json_name = "lv"];
+  optional bool is_client_create = 9 [json_name = "isClientCreate"];
+}
+message SCObjDisappear {
+  optional uint64 agent_uid = 3 [json_name = "agentUid"];
+  optional bool is_client_create = 4 [json_name = "isClientCreate"];
+}
+message SCBatchObjAppear {
+  repeated .cs.SCObjAppear obj = 1 [json_name = "obj"];
+}
+message CSObjAppearReq {
+  repeated uint64 agent_uids = 1 [json_name = "agentUids"];
+}
+message SCBatchObjDisappear {
+  repeated .cs.SCObjDisappear obj = 1 [json_name = "obj"];
+}
+message SummonControlData {
+  optional .cs.CliSummonControlData cli_data = 1 [json_name = "cliData"];
+  optional .cs.BattleVerifyInfo verify_info = 2 [json_name = "verifyInfo"];
+  optional uint64 op_time = 3 [json_name = "opTime"];
+  optional uint64 alive_duration_time = 4 [json_name = "aliveDurationTime"];
+}
+message SkillControlData {
+  optional uint32 curr_skill_id = 1 [json_name = "currSkillId"];
+  optional bool curr_skill_effect_done = 2 [json_name = "currSkillEffectDone"];
+  optional uint32 curr_skill_sub_index = 4 [json_name = "currSkillSubIndex"];
+}
+message MonsterControlData {
+  optional uint64 break_stage_begin_trigger_time = 4 [json_name = "breakStageBeginTriggerTime"];
+}
+message ClientControlData {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.BlackboardValue values = 2 [json_name = "values"];
+  repeated .cs.HateInfo info = 3 [json_name = "info"];
+  optional .cs.SummonControlData summon_data = 4 [json_name = "summonData"];
+  repeated .cs.SkillCD skill_cds = 5 [json_name = "skillCds"];
+  optional .cs.SkillControlData skill_data = 6 [json_name = "skillData"];
+  optional .cs.MonsterControlData monster_data = 7 [json_name = "monsterData"];
+}
+message SCControlChangeByAdd {
+  optional uint64 agent_uid = 1 [json_name = "agentUid"];
+  optional .cs.ClientControlData cli_data = 2 [json_name = "cliData"];
+}
+message SCControlChangeByDel {
+  optional uint64 agent_uid = 1 [json_name = "agentUid"];
+}
+message SCBatchControlOwnerChange {
+  repeated .cs.SCControlChangeByAdd add_data = 1 [json_name = "addData"];
+  repeated .cs.SCControlChangeByDel del_data = 2 [json_name = "delData"];
+}
+message CSWorldCheckAreaBuff {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional bool bIn = 2 [json_name = "bIn"];
+}
+message EntityReviveInfo {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  optional uint32 hp = 2 [json_name = "hp"];
+  optional uint32 hp_percent = 3 [json_name = "hpPercent"];
+}
+message CSEntityRevive {
+  repeated .cs.EntityReviveInfo infos = 1 [json_name = "infos"];
+}
+message CSWorldVotingStartReq {
+  optional .cs.WorldVotingType type = 1 [json_name = "type"];
+  repeated uint64 params = 2 [json_name = "params"];
+}
+message SCWorldVotingSync {
+  optional uint32 id = 1 [json_name = "id"];
+  optional .cs.WorldVotingType type = 2 [json_name = "type"];
+  optional uint64 voting_val = 3 [json_name = "votingVal"];
+  optional uint32 voting_num = 4 [json_name = "votingNum"];
+  optional uint64 start_sec = 5 [json_name = "startSec"];
+  optional uint32 duration = 6 [json_name = "duration"];
+  optional uint32 curr_voting = 7 [json_name = "currVoting"];
+}
+message CSWorldVotingReq {
+  optional uint32 id = 1 [json_name = "id"];
+  optional .cs.WorldVotingVal val = 2 [json_name = "val"];
+}
+message SCWorldVotingCloseSync {
+  optional uint32 id = 1 [json_name = "id"];
+}
+message CSWorldMapPlayerPlayerAction {
+  optional uint32 action = 1 [json_name = "action"];
+}
+message EcologyGroup {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 group_id = 2 [json_name = "groupId"];
+  optional uint32 next_time = 3 [json_name = "nextTime"];
+  repeated uint32 id_list = 4 [json_name = "idList"];
+}
+message EcologyEvent {
+  optional uint32 id = 1 [json_name = "id"];
+  optional uint32 template_id = 2 [json_name = "templateId"];
+  optional uint32 step = 3 [json_name = "step"];
+  optional uint32 status = 4 [json_name = "status"];
+  optional uint32 timestamp = 5 [json_name = "timestamp"];
+  optional uint32 triggertimes = 6 [json_name = "triggertimes"];
+}
+message SCWorldEcologySync {
+  repeated .cs.EcologyGroup group_data = 1 [json_name = "groupData"];
+  repeated .cs.EcologyEvent event_data = 2 [json_name = "eventData"];
+  repeated uint64 del_group = 3 [json_name = "delGroup"];
+  repeated uint32 del_event = 4 [json_name = "delEvent"];
+}
+message CSWorldEcologyStep {
+  optional uint32 id = 1 [json_name = "id"];
+  optional uint32 step = 2 [json_name = "step"];
+}
+message CSWorldEcologyGetReward {
+  optional uint32 id = 1 [json_name = "id"];
+}
+message CSWorldObjSearchReq {
+  optional uint32 search_type = 1 [json_name = "searchType"];
+  optional uint32 attribute_filter = 2 [json_name = "attributeFilter"];
+  optional uint32 search_count = 3 [json_name = "searchCount"];
+  optional uint32 search_range = 4 [json_name = "searchRange"];
+}
+message WorldObjSearchResult {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional .cs.Position pos = 2 [json_name = "pos"];
+  optional uint32 search_type = 3 [json_name = "searchType"];
+  optional uint32 special_type = 4 [json_name = "specialType"];
+  optional uint32 pet_id = 5 [json_name = "petId"];
+  optional uint32 color = 6 [json_name = "color"];
+}
+message SCWorldObjSearchRsp {
+  repeated .cs.WorldObjSearchResult results = 1 [json_name = "results"];
+  optional uint32 search_type = 2 [json_name = "searchType"];
+  optional uint32 duration = 3 [json_name = "duration"];
+}
+message StateUpdate {
+  optional .cs.MoveMsg move_msg = 1 [json_name = "moveMsg"];
+  optional .cs.AttributeUpdateList attribute_list = 2 [json_name = "attributeList"];
+  optional .cs.CSFsmInfo fsm_info = 3 [json_name = "fsmInfo"];
+  optional .cs.AceAntiData4 ace_data_4 = 4 [json_name = "aceData4"];
+  optional bool ace_data_4_flag = 5 [json_name = "aceData4Flag"];
+}
+message CSFindUnCompletedWorldObj {
+  optional uint32 item_id = 1 [json_name = "itemId"];
+  optional uint32 filter = 2 [json_name = "filter"];
+}
+message SCFindUnCompletedWorldObj {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+}
+message SCServerDamageModeSync {
+  optional bool is_server_damage = 1 [json_name = "isServerDamage"];
+}
+message CSWorldGetMaxArealineReq {
+  optional uint32 area_id = 1 [json_name = "areaId"];
+}
+message CSWorldMaxArealineSync {
+  optional uint32 area_id = 1 [json_name = "areaId"];
+  optional uint32 max_arealine = 2 [json_name = "maxArealine"];
+}
+message CSTrackPetReq {
+  optional uint32 pet_id = 1 [json_name = "petId"];
+  optional uint32 ts = 2 [json_name = "ts"];
+}
+message CSTrackPetRsp {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 obj_id = 2 [json_name = "objId"];
+  optional uint32 ts = 3 [json_name = "ts"];
+  optional .cs.Position pos = 4 [json_name = "pos"];
+}
+message OculusAreaInfo {
+  optional uint32 area_id = 1 [json_name = "areaId"];
+  optional uint32 submitted_count = 2 [json_name = "submittedCount"];
+  optional uint32 claimed_stage = 3 [json_name = "claimedStage"];
+}
+message SCOculusSync {
+  repeated .cs.OculusAreaInfo areas = 1 [json_name = "areas"];
+}
+message CSOculusSubmit {
+  optional uint32 area_id = 1 [json_name = "areaId"];
+  optional uint32 count = 2 [json_name = "count"];
+}
+message SCOculusSubmitRsp {
+  optional .cs.OculusAreaInfo area = 1 [json_name = "area"];
+}
+message CSTryCreateWorldObj {
+  repeated uint64 objs = 1 [json_name = "objs"];
+}
+message TryCreateWorldObjRsp {
+  optional uint64 guid = 1 [json_name = "guid"];
+  optional uint64 agent_uid = 2 [json_name = "agentUid"];
+  optional bool is_new = 3 [json_name = "isNew"];
+}
+message SCTryCreateWorldObj {
+  repeated .cs.TryCreateWorldObjRsp objs = 1 [json_name = "objs"];
+}
+message MassKiboUseItemReq {
+  optional uint32 item_id = 1 [json_name = "itemId"];
+  repeated uint32 used_pos_list = 2 [json_name = "usedPosList"];
+}
+message MassKiboUsedPosReq {
+  optional uint32 req_key = 1 [json_name = "reqKey"];
+}
+message MassKiboUsedPosRes {
+  optional uint32 req_key = 1 [json_name = "reqKey"];
+  repeated uint32 used_pos_list = 2 [json_name = "usedPosList"];
+}
+message MassKiboProgress {
+  optional uint32 caught_count = 1 [json_name = "caughtCount"];
+  optional uint32 generated_count = 2 [json_name = "generatedCount"];
+  optional uint64 client_target_id = 3 [json_name = "clientTargetId"];
+}
+message MassKiboObjToExpand {
+  optional uint32 object_id = 1 [json_name = "objectId"];
+  optional uint32 expand_id = 2 [json_name = "expandId"];
+}
+message MassKiboRecord {
+  optional uint32 area_id = 1 [json_name = "areaId"];
+  optional uint32 rule_id = 2 [json_name = "ruleId"];
+  optional uint32 reborn_pos_id = 3 [json_name = "rebornPosId"];
+  optional uint32 pre_start_time_stamp = 4 [json_name = "preStartTimeStamp"];
+  optional uint32 start_time_stamp = 5 [json_name = "startTimeStamp"];
+  optional uint32 spawner_object_id = 6 [json_name = "spawnerObjectId"];
+  repeated .cs.MassKiboObjToExpand kibo_objects = 7 [json_name = "kiboObjects"];
+  optional .cs.MassKiboProgress progress = 8 [json_name = "progress"];
+}
+message MassKiboSync {
+  repeated .cs.MassKiboRecord records = 1 [json_name = "records"];
+}
+message DynamicQueryExtra {
+  repeated .cs.BossRefreshInfo boss_refresh_infos = 1 [json_name = "bossRefreshInfos"];
+}
+message SCDynamicObjInfosSync {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  repeated .cs.WorldObj objs = 2 [json_name = "objs"];
+  optional .cs.DynamicQueryExtra extra = 3 [json_name = "extra"];
+}
+message CSClientQueryObjInfo {
+  repeated uint32 obj_id = 1 [json_name = "objId"];
+}
+message ClientQueryData {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional .cs.QueryObjState state = 2 [json_name = "state"];
+}
+message SCClientQueryObjInfo {
+  repeated .cs.ClientQueryData data_list = 1 [json_name = "dataList"];
+}

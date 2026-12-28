@@ -1,0 +1,630 @@
+import {
+    compileCurrentFinishCondition,
+    evaluateCurrentFinishCondition,
+    currentFinishEvaluator,
+} from './finish-condition-service.js'
+import { ndayRule, readNday } from './nday-conditions.js'
+import { finishConditionLeaves, finishConditionHasKind } from './finish-condition-engine.js'
+import { KiboTourSystem } from './kibo-tours.js'
+import { createHash, randomInt } from 'node:crypto'
+import { configTime } from './shops.js'
+import { TaskGraphs, nodeConditions, asList, acceptTask, taskUnlocked } from './tasks.js'
+import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
+import { scopedCultRankSnapshot } from './cult-rank-context.js'
+import { activityTables } from './activity-tables.js'
+import { productionTables } from './production-tables.js'
+import { GrowupSystem } from './growup.js'
+import { growupRewardDisplay } from './growup-score.js'
+import { publishGrowupCredit } from './growup-finance.js'
+import { publishGrowupShop } from './growup-shop.js'
+import { growupPresentation } from './growup-status-presentation.js'
+import { activityAbyssStarValue } from './activity-abyss-star.js'
+import { activityRepeatStarValue } from './activity-repeat-star.js'
+import { staticTimeRows, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
+import { mallCommonTimeDefinitions } from './mall-time-policy.js'
+import {
+    activityWindow,
+    activityTableWindow,
+    activityUnlocked,
+    activitySystemUnlocked,
+    activityGuideIssues,
+} from './activity-access.js'
+import { readDraftField, readDraftBranch } from './dirty-rows.js'
+import { editStatePath } from './borrowed-state.js'
+import { teachingRewardSource } from './activity-teaching.js'
+import { conditionCommonTimes } from './condition-time.js'
+import { attendanceSnapshot, closeCompletedAttendance } from './activity-version-sign.js'
+import { followActivitySnapshot, paidFollowReward } from './activity-follow.js'
+import { activityLoginDayValue } from './activity-login-days.js'
+import { kiboSurveySnapshot } from './activity-kibo-survey.js'
+import { activitySubmissionSnapshot } from './activity-submit-items.js'
+
+export class ActivityCatalog {
+    constructor(tables, { tourPolicy, cultRankReader, trialRandomInt = randomInt } = {}) {
+        this.trialRandomInt = trialRandomInt
+        this.cultRankReader = cultRankReader
+        this.commonTimeSources = []
+        this.external = tables
+        this.graphs = new TaskGraphs(tables)
+        tables = activityTables(productionTables(tables))
+        this.tables = tables
+        this.growup = new GrowupSystem(tables)
+        this.rows = tables.get('game_events')
+        this.tours = new KiboTourSystem(tables, this.rows, tourPolicy)
+        this.rewards = tables.get('game_events_reward')
+        this.productionRewards = this.rewards.some((row) => finishConditionHasKind(row.finishCondition, 13025))
+        this.rewardById = new Map(this.rewards.map((row) => [row.id, row]))
+        this.rewardsByGroup = new Map()
+        for (const row of this.rewards) {
+            if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
+            this.rewardsByGroup.get(row.groupId).push(row)
+        }
+        this.levelEvents = this.rows.filter((row) =>
+            this.rewardsByGroup.get(row.id)?.some((reward) => finishConditionHasKind(reward.finishCondition, 2004)),
+        )
+        this.resetHour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
+        this.productionTargets = new Map()
+        this.guideIssues = new Map()
+        for (const row of this.rows) {
+            const issues = activityGuideIssues(tables, row)
+            if (issues.length) {
+                this.guideIssues.set(row.id, issues)
+                console.warn(
+                    '[activities]',
+                    JSON.stringify({ event: 'unavailable-guide-config', activity: row.id, issues }),
+                )
+            }
+        }
+    }
+    day(now) {
+        return Math.floor((now + (8 - this.resetHour) * 3600) / 86400)
+    }
+    window(row, now) {
+        return activityWindow(this.tables, row, now)
+    }
+    // Without the panel's opening settings.
+    tableWindow(row, now) {
+        return activityTableWindow(this.tables, row, now)
+    }
+    unlocked(row, state, systemGate) {
+        return activityUnlocked(row, state, this.tables, systemGate)
+    }
+    taskDone(state, id) {
+        return (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === id && r.count > 0)
+    }
+    // Which guides are open; the only thing below that changes with time alone.
+    guidePeriod(now) {
+        return this.rows
+            .filter((row) => row.guideTaskId)
+            .map((row) => {
+                const w = this.window(row, now)
+                return Number(now >= w.start_time && now <= w.end_time)
+            })
+            .join('')
+    }
+    ensureGuideTasks(state, now) {
+        const added = []
+        for (const row of this.rows) {
+            if (
+                !row.guideTaskId ||
+                this.guideIssues.has(row.id) ||
+                !this.active(row, state, now) ||
+                this.taskDone(state, row.guideTaskId) ||
+                (readDraftField(state, 'tasks') ?? []).some((t) => t.task_id === row.guideTaskId)
+            )
+                continue
+            const graph = this.graphs.get(row.guideTaskId)
+            if (!taskUnlocked(graph, state)) continue
+            acceptTask(graph, state, now)
+            added.push(row.guideTaskId)
+        }
+        return added
+    }
+    guideReturnPoint(state, now, dungeonId) {
+        for (const row of this.rows) {
+            if (!row.guideTaskId || this.guideIssues.has(row.id) || !this.active(row, state, now)) continue
+            const task = state.tasks?.find((x) => x.task_id === row.guideTaskId)
+            if (!task || this.taskDone(state, row.guideTaskId)) continue
+            const graph = this.graphs.get(row.guideTaskId)
+            for (const current of task.nodes) {
+                const node = graph.nodes.get(current.node_id)
+                const cleared = asList(node.prevNodeIdList).some(
+                    (id) =>
+                        task.finish_nodes.includes(id) &&
+                        nodeConditions(graph.nodes.get(id)).some((condition) => {
+                            const required = condition.__type_TaskConditionBaseData?.__type_TaskCondDungeonData
+                            const receipt = state.storyCampaignClears?.[required?.dungeonId]
+                            return (
+                                (required?.isOver === true || required?.isOver === 1) &&
+                                (!dungeonId || required.dungeonId === dungeonId) &&
+                                receipt?.count >= Math.max(1, required.count ?? 1) &&
+                                receipt.task_proof
+                            )
+                        }),
+                )
+                if (!cleared) continue
+                for (const condition of nodeConditions(node)) {
+                    const base = condition.__type_TaskConditionBaseData
+                    const target = base?.__type_TaskCondInSceneData?.sceneId
+                    const point = this.external.find('world_borthpos', base?.mapData?.birthId)
+                    if (
+                        condition.conditionId === 2519 &&
+                        point?.cityId === target &&
+                        target === base.mapData.sceneId &&
+                        target !== state.world.map_id
+                    )
+                        return point
+                }
+            }
+        }
+        return null
+    }
+    active(row, state, now, systemGate) {
+        const w = this.window(row, now)
+        return now >= w.start_time && now <= w.end_time && this.unlocked(row, state, systemGate)
+    }
+    entry(state, id) {
+        return ((state.activities ??= {})[id] ??= {
+            opened: 0,
+            claims: [],
+            sign: { count: 0, time: 0, reward_count: 0 },
+        })
+    }
+    rankFacts(c, ids = []) {
+        if (!this.cultRankReader || !Number.isSafeInteger(c?.id) || c.id < 1) return new Map()
+        let cache = c.cultRankReadCache
+        if (
+            !cache ||
+            cache.state !== c.state ||
+            cache.id !== c.id ||
+            cache.now !== c.now ||
+            cache.revision !== (c.state.cultRankRevision ?? 0)
+        ) {
+            cache = { state: c.state, id: c.id, now: c.now, revision: c.state.cultRankRevision ?? 0, facts: new Map() }
+            c.cultRankReadCache = cache
+        }
+        for (const id of ids)
+            if (!cache.facts.has(id))
+                cache.facts.set(id, scopedCultRankSnapshot(this.cultRankReader, c.state, c.id, id, c.now))
+        return cache.facts
+    }
+    resolveFinishLeaf(tokens) {
+        const kind = tokens[0]
+        const shapes = { 16083: 3, 13123: 3, 81002: 3, 61014: 3, 80004: 3, 80006: 3, 13044: 3, 12046: 3, 13025: 4 }
+        if (tokens.length !== shapes[kind]) return null
+        if (!tokens.slice(1).every((n) => Number.isSafeInteger(n) && n >= 0)) return null
+        const target = [13123, 61014, 80004].includes(kind) ? 1 : tokens.at(-1)
+        return target > 0 ? { sourceKey: 'event-leaf', target } : null
+    }
+    finishConditionResult(text, state, activityId, rankFacts, now, strict = false, target, facts) {
+        const program = compileCurrentFinishCondition(this.external, text, {
+            scope: 'event-reward',
+            activityId,
+            target,
+            resolveScoped: (tokens) => this.resolveFinishLeaf(tokens),
+        })
+        const value = evaluateCurrentFinishCondition(program, {
+            tables: this.external,
+            state,
+            now,
+            activityId,
+            rankFacts,
+            facts,
+            readScoped: (_, leaf) => this.readFinishLeaf(leaf.tokens, state, activityId, rankFacts, now, strict),
+        })
+        const tokens = program.ast?.type === 'leaf' ? program.ast.tokens : null
+        let wireValue = value.rawValue
+        if (tokens?.[0] === 80008 && value.complete !== null) wireValue = value.complete ? tokens[2] : 0
+        // The 350 rows use para=1 for completion. 10400 carries actual
+        // window login days, capped at the individual reward's threshold.
+        if (tokens?.[0] === 16083 && value.complete !== null) wireValue = Math.min(tokens[2], value.rawValue)
+        return { ...value, wireValue, program }
+    }
+    condition(text, state, activityId, rankFacts, now, strict = false, target) {
+        return this.finishConditionResult(text, state, activityId, rankFacts, now, strict, target).wireValue
+    }
+    conditionRewardRows(tokens, activityId) {
+        if (!this.finishRewardIndex) {
+            this.finishRewardIndex = new Map()
+            for (const reward of this.rewards)
+                for (const leaf of finishConditionLeaves(reward.finishCondition)) {
+                    const key = leaf.join('#')
+                    if (!this.finishRewardIndex.has(key)) this.finishRewardIndex.set(key, [])
+                    this.finishRewardIndex.get(key).push(reward)
+                }
+        }
+        return (this.finishRewardIndex.get(tokens.join('#')) ?? []).filter((row) => row.groupId === activityId)
+    }
+    readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false, facts = new Map()) {
+        const [kind, a, b] = tokens
+        if (kind === 16083) return activityLoginDayValue(this, state, tokens, activityId, now, strict)
+        if (kind === 13123) return activityAbyssStarValue(this.external, state, tokens)
+        if (kind === 81002) return activityRepeatStarValue(this.external, state, tokens, activityId)
+        if ([80004, 80006].includes(kind)) {
+            const row = this.rows.find((x) => x.type === 60 && x.systemId === a)
+            const ends = (row && state.activities?.[row.id]?.growup?.end_data?.complete_end) || []
+            if (kind === 80004) return Number(ends.some((x) => x.id === b))
+            return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
+        }
+        if (kind === 61014) return Number(!!teachingRewardSource(this.external, state, a, b, activityId))
+        if (kind === 13044) return (readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
+        if (kind === 12046) {
+            if (!facts.has(kind))
+                facts.set(
+                    kind,
+                    new Set(
+                        Object.values(readDraftField(state, 'petCaptureResults') ?? {})
+                            .map((x) => x.pet_id)
+                            .filter((id) => this.tables.find('pet', id)),
+                    ).size,
+                )
+            return facts.get(kind)
+        }
+        if (kind === 13025) {
+            const key = `${a}:${b}`
+            if (!this.productionTargets.has(key)) {
+                const buildings = this.tables.get('home_building').filter((x) => x.groupId === a)
+                const groups = new Set(
+                    buildings.map((x) => this.tables.find('home_building_production', x.id)?.groupId).filter(Boolean),
+                )
+                this.productionTargets.set(
+                    key,
+                    this.tables
+                        .get('products')
+                        .filter((x) =>
+                            String(x.group)
+                                .split('|')
+                                .some((g) => groups.has(Number(g))),
+                        )
+                        .map((x) => ({
+                            id: x.id,
+                            count: String(x.rewardId)
+                                .split('|')
+                                .reduce((sum, token) => {
+                                    const [type, id, count] = token.split('#').map(Number)
+                                    return sum + (type === 3 && id === b ? count : 0)
+                                }, 0),
+                        }))
+                        .filter((x) => x.count > 0),
+                )
+            }
+            return this.productionTargets
+                .get(key)
+                .reduce(
+                    (n, x) =>
+                        n + (readDraftField(readDraftBranch(state, 'home'), 'craftCounts')?.[x.id] ?? 0) * x.count,
+                    0,
+                )
+        }
+        // TODO: cumulative activity gameplay conditions require authoritative event counters.
+        return null
+    }
+    commonTimes(now, state = undefined) {
+        const times = new Map(),
+            definitions = staticTimeRows(this.tables)
+        for (const row of this.rows) {
+            if (!row.timelimit) continue
+            const w = this.tours.presentationWindow(this.window(row, now), state, row)
+            mergeCommonTime(times, {
+                time_id: row.timelimit,
+                start_time: String(w.start_time),
+                end_time: String(w.end_time),
+            })
+        }
+        if (definitions) {
+            // Keep the existing explicit activity extension policy above; seed
+            // unrelated static IDs without reverting those presentation windows.
+            for (const row of definitions)
+                if (!times.has(row.id))
+                    mergeCommonTime(times, {
+                        time_id: row.id,
+                        start_time: configTime(row.startTime),
+                        end_time: configTime(row.endTime),
+                    })
+        } else {
+            for (const row of shopTimeDefinitions(this.tables)) mergeCommonTime(times, row)
+        }
+        for (const source of this.commonTimeSources)
+            for (const row of source(now).data_list) mergeCommonTime(times, row)
+        for (const row of mallCommonTimeDefinitions(this.tables)) mergeCommonTime(times, row)
+        for (const row of conditionCommonTimes(this.tables, now)) mergeCommonTime(times, row)
+        // Unknown mall IDs still need explicit policy or authorized definitions.
+        return { data_list: [...times.values()] }
+    }
+    // Admission needs the selected activity's ledger, not a projection of
+    // every activity and reward. Only a wire snapshot supplies reward facts.
+    prepareEntry(state, row, now, facts) {
+        // A combat reward can open a card for the first time on a shared
+        // account snapshot. Existing read-only cards need no copy.
+        if (!readDraftField(state, 'activities')?.[row.id]?.opened) editStatePath(state, ['activities', row.id])
+        const entry = this.entry(state, row.id)
+        entry.opened ||= now
+        const data = {}
+        if (row.type === 1) {
+            const days = this.tables.get('game_events_day_attendance').filter((x) => x.eventId === row.systemId)
+            if ((!entry.sign.time || this.day(entry.sign.time) < this.day(now)) && entry.sign.count < days.length) {
+                entry.sign.count++
+                entry.sign.time = now
+                entry.sign.hidden = false
+            }
+            data.sign = { count: entry.sign.count, time: entry.sign.time, show: !entry.sign.hidden }
+        } else if (row.type === 3 || row.type === 4) {
+            data[row.type === 3 ? 'daily_sign' : 'version_sign'] = attendanceSnapshot(
+                this.tables,
+                entry,
+                row,
+                now,
+                (time) => this.day(time),
+            )
+        } else if (row.type === 30) {
+            data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
+        } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
+        else if (row.type === 60) {
+            const g = this.growup.ensure(entry, row.systemId)
+            if (facts) data.grow_up = growupPresentation(this.tables, g, row.systemId)
+        } else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
+        else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
+        else if (row.type === 130 && facts)
+            data.kibo_survey = kiboSurveySnapshot(this.external, state, row.id, now, facts)
+        return { entry, data }
+    }
+    activityRow(state, row, now, rankFacts, freshEntry = false) {
+        const facts = new Map()
+        const { entry, data } = this.prepareEntry(state, row, now, facts)
+        if (row.type === 3 && closeCompletedAttendance(this.tables, entry, row, freshEntry)) return null
+        const paidFollow = row.type === 150 ? paidFollowReward(this.tables, row, data.activity_follow) : undefined
+        const rewards = (this.rewardsByGroup.get(row.id) ?? []).map((x) => {
+            if (x.id === paidFollow) return { id: x.id, val: 0, state: 2, flag: 1 }
+            const result = this.finishConditionResult(
+                    x.finishCondition,
+                    state,
+                    row.id,
+                    rankFacts,
+                    now,
+                    false,
+                    x.para,
+                    facts,
+                ),
+                val = row.type === 60 ? growupRewardDisplay(entry, result) : (result.wireValue ?? 0)
+            const status = entry.claims.includes(x.id) ? 2 : result.complete === true ? 1 : 0
+            const tokens = result.program.ast?.tokens
+            const direct =
+                status === 1 &&
+                tokens?.[0] === 61014 &&
+                teachingRewardSource(this.external, state, tokens[1], tokens[2], row.id) === 'course'
+            return { id: x.id, val, state: status, flag: Number(direct) }
+        })
+        return { id: row.id, time: entry.opened, data, rewards, quick_unlock_status: entry.quick_unlock_status ?? 0 }
+    }
+    snapshot(state, now, context) {
+        const rankFacts = this.rankFacts(
+            context?.state === state && context.now === now ? context : { state, now, id: context?.id },
+        )
+        state.activityDay = this.day(now)
+        const confs = this.rows
+                .filter((row) => !this.guideIssues.has(row.id))
+                .map((row) => this.tours.presentationWindow(this.window(row, now), state, row)),
+            activitys = [],
+            removed = [...this.guideIssues.keys()]
+        // This synchronous observation only initializes activity data; it
+        // never changes the prepared system ledger. Keep the common gate
+        // local to this pass, with ordinary per-row conditions still fresh.
+        let checkedSystem = false,
+            systemOpen
+        const systemGate = () => {
+            // Preserve the existing pre-bootstrap fallback without memoizing
+            // a decision based on raw player/task fields.
+            if (readDraftField(state, 'systemUnlockProgress') === undefined)
+                return activitySystemUnlocked(this.tables, state)
+            if (!checkedSystem) {
+                systemOpen = activitySystemUnlocked(this.tables, state)
+                checkedSystem = true
+            }
+            return systemOpen
+        }
+        for (const row of this.rows) {
+            // GameEventStore creates entries only from ActivitySync.confs.
+            // Neither a current static row nor CommonTime creates the card.
+            if (this.guideIssues.has(row.id)) continue
+            if (
+                !this.active(row, state, now, systemGate) &&
+                !(row.type === 80 && this.tours.hasRuns(state.activities?.[row.id]))
+            )
+                continue
+            // Do not dereference null subtype data in the client's specialized stores.
+            if ([8, 20, 40, 50].includes(row.type)) {
+                this.prepareEntry(state, row, now)
+                continue
+            }
+            const activity = this.activityRow(state, row, now, rankFacts, context?.freshEntry)
+            if (activity) activitys.push(activity)
+            else removed.push(row.id)
+        }
+        // 10400's del_activitys also evicts a card cached before this capability
+        // restriction. This is a client projection, never deletion of save data.
+        return { confs, activitys, del_activitys: removed }
+    }
+    due(state, now) {
+        return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
+    }
+    // Use only for actions local to one event. The client already knows
+    // its config from login. Keep calendar rollover on the full path.
+    notifyOne(c, row, forceExtras = false) {
+        if (this.due(c.state, c.now)) return this.notify(c, true)
+        const activity = this.activityRow(c.state, row, c.now, this.rankFacts(c))
+        // Do not let a prior full snapshot suppress a later return to that state.
+        delete c.state.activitySyncSignature
+        c.pushBefore('CSProtoActivitySync', activity ? { activitys: [activity] } : { del_activitys: [row.id] })
+        if (row.type === 60) {
+            publishGrowupCredit(c, this, forceExtras, [row])
+            publishGrowupShop(c, this, forceExtras, [row])
+        }
+    }
+    notifyLevelChange(c) {
+        if (this.due(c.state, c.now)) return this.notify(c, true)
+        for (const row of this.levelEvents) {
+            if (!this.guideIssues.has(row.id) && this.active(row, c.state, c.now)) this.notifyOne(c, row)
+        }
+        this.nday(c.state, c.now, (snapshot) => c.pushBefore('SCProtoNDayInfoSync', snapshot))
+    }
+    notify(c, force = false) {
+        // Calendar rollover may advance unrelated sign-in and cultivation
+        // ledgers. Only detach them when a full combat-time refresh is due.
+        if (c.state.activities && Object.isFrozen(c.state.activities))
+            c.state.activities = structuredClone(c.state.activities)
+        this.syncGrowupHistory(c)
+        const activity = this.snapshot(c.state, c.now, c),
+            nday = this.nday(c.state, c.now)
+        const signature = createHash('sha256')
+            .update(JSON.stringify([activity, nday]))
+            .digest('hex')
+        if (force || signature !== c.state.activitySyncSignature) {
+            c.state.activitySyncSignature = signature
+            const tourTimes = JSON.stringify(
+                activity.confs.filter((conf) =>
+                    this.rows.some((row) => row.id === conf.activity_id && row.type === 80),
+                ),
+            )
+            if (tourTimes !== c.state.kiboTourPresentationSignature) {
+                c.state.kiboTourPresentationSignature = tourTimes
+                c.pushBefore('CSProtoSyncCommonTimeConf', this.commonTimes(c.now, c.state))
+            }
+            c.pushBefore('CSProtoActivitySync', activity)
+            if (nday) c.pushBefore('SCProtoNDayInfoSync', nday)
+        }
+        publishGrowupCredit(c, this, force)
+        publishGrowupShop(c, this, force)
+    }
+    growupHistorySnapshots(state, now) {
+        return this.rows
+            .filter((x) => x.type === 60 && !this.guideIssues.has(x.id) && this.active(x, state, now))
+            .map((row) => this.growup.endQuery(this.growup.ensure(this.entry(state, row.id), row.systemId), row.id))
+    }
+    syncGrowupHistory(c, force = false) {
+        for (const payload of this.growupHistorySnapshots(c.state, c.now)) {
+            const entry = this.entry(c.state, payload.activity_id)
+            const signature = createHash('sha256').update(JSON.stringify(payload)).digest('hex')
+            if (force || entry.growupHistorySyncSignature !== signature) {
+                entry.growupHistorySyncSignature = signature
+                c.pushBefore('CSProtoActivityGrowUpEndQuerySync', payload)
+            }
+        }
+    }
+    ndayModel(row) {
+        if (this.sevenDayModel) return this.sevenDayModel
+        const days = new Map(
+            this.tables
+                .get('seven_day_target_group')
+                .filter((g) => g.event_id === row.id)
+                .map((g) => [g.group, g.day]),
+        )
+        const targets = this.tables
+            .get('seven_day_target')
+            .filter((x) => days.has(x.group))
+            .map((x) => ({
+                ...x,
+                day: days.get(x.group),
+                program: x.isTop
+                    ? null
+                    : compileCurrentFinishCondition(this.external, x.condition, {
+                          scope: 'event-reward',
+                          activityId: row.id,
+                          target: x.param,
+                          resolveScoped: (tokens) => ndayRule(this.external, tokens) ?? this.resolveFinishLeaf(tokens),
+                      }),
+            }))
+        this.sevenDayModel = { targets, lastDay: Math.max(...days.values()) }
+        return this.sevenDayModel
+    }
+    nday(state, now, onChange) {
+        const row = this.rows.find((x) => x.type === 70)
+        if (!row || !this.active(row, state, now)) return null
+        const activities = readDraftField(state, 'activities')
+        const old = activities?.[row.id]
+        const entry = {
+            ...(old ?? { claims: [], sign: { count: 0, time: 0, reward_count: 0 } }),
+            opened: old?.opened || now,
+            nday_claims: old?.nday_claims ?? [],
+            nday_totals: old?.nday_totals ?? [],
+            nday_finished: [...(old?.nday_finished ?? [])],
+            nday_progress: { ...old?.nday_progress },
+        }
+        let changed = !old?.opened || !old.nday_progress || !old.nday_finished || !old.nday_claims || !old.nday_totals
+        const { targets, lastDay } = this.ndayModel(row)
+        const unlock_day = Math.min(lastDay, this.day(now) - this.day(entry.opened) + 1)
+        const evaluate = currentFinishEvaluator(
+            {
+                tables: this.external,
+                state,
+                activityId: row.id,
+                now,
+                readScoped: (ctx, leaf) =>
+                    leaf.sourceKey === 'nday'
+                        ? readNday(ctx, leaf.tokens)
+                        : this.readFinishLeaf(leaf.tokens, state, row.id, undefined, now, false, ctx.facts),
+            },
+            'event-reward',
+        )
+        const target_infos = targets.map((x) => {
+            const unlocked = x.day <= unlock_day
+            const done = entry.nday_finished.includes(x.id)
+            const value = unlocked && !done && !x.isTop ? evaluate(x.program).rawValue : null
+            const previous = entry.nday_progress[x.id] ?? 0
+            const progress = unlocked ? Math.max(previous, value ?? 0) : 0
+            if (progress > previous) {
+                entry.nday_progress[x.id] = progress
+                changed = true
+            }
+            if (value !== null && progress >= x.param) entry.nday_finished.push(x.id)
+            return {
+                id: x.id,
+                progress,
+                state: entry.nday_claims.includes(x.id) ? 2 : entry.nday_finished.includes(x.id) ? 1 : 0,
+            }
+        })
+        for (const x of targets.filter((x) => x.isTop)) {
+            const siblings = targets.filter((s) => s.group === x.group && !s.isTop)
+            const complete = siblings.length > 0 && siblings.every((s) => entry.nday_finished.includes(s.id))
+            if (complete && !entry.nday_finished.includes(x.id)) entry.nday_finished.push(x.id)
+            const wire = target_infos.find((t) => t.id === x.id)
+            wire.progress = complete ? x.param : 0
+            wire.state = entry.nday_claims.includes(x.id) ? 2 : complete ? 1 : 0
+        }
+        const total_count = targets.filter((x) => !x.isTop && entry.nday_finished.includes(x.id)).length
+        const total_infos = this.tables
+            .get('seven_day_target_reward')
+            .map((x) => ({ id: x.id, state: entry.nday_totals.includes(x.id) ? 2 : total_count >= x.count ? 1 : 0 }))
+        const snapshot = { unlock_day, total_count, target_infos, total_infos }
+        if (changed || old.nday_finished.length !== entry.nday_finished.length) {
+            // Open the writable branch before publishing the row. Spreading
+            // the borrowed view would leave sibling activity records frozen.
+            state.activities = { ...state.activities, [row.id]: entry }
+            onChange?.(snapshot)
+        }
+        return snapshot
+    }
+    requireGuideConfiguration(row) {
+        const issues = this.guideIssues.get(row.id) ?? []
+        ensure(
+            !issues.some((x) => x.table === 'task'),
+            'Activity guide task configuration unavailable',
+            ErrorCode.TaskConfFail,
+        )
+        ensure(
+            !issues.some((x) => x.table === 'dungeon'),
+            'Activity guide dungeon configuration unavailable',
+            ErrorCode.DungeonConfNotExist,
+        )
+        ensure(!issues.length, 'Activity cultivation configuration unavailable', ErrorCode.GrowUpConfNoExist)
+    }
+    require(state, now, id, types) {
+        const row = this.rows.find((x) => x.id === id)
+        ensure(row, 'Unknown activity', ErrorCode.ActivityNotFond)
+        ensure(this.active(row, state, now), 'Activity is locked or outside its time window', ErrorCode.ActivityNotOpen)
+        this.requireGuideConfiguration(row)
+        if (types) ensure(types.includes(row.type), 'Wrong activity type', ErrorCode.ActivityTypeNotEqual)
+        const { entry, data } = this.prepareEntry(state, row, now)
+        return { row, entry, data }
+    }
+}

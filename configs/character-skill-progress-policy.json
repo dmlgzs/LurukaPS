@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "model": "accepted-equipped-character-tag-start",
+    "actors": "active-formation-heroes-including-active-trials",
+    "history": "new-accepted-starts-only",
+    "entries": [{ "condition": 16053, "conditionName": "ShalleUseSkill", "heroId": 109002, "tag": 2 }],
+    "TODO": [
+        "Current ESkillTagType2 is WhackAttack. This local model counts accepted equipped Shalle starts, reusing the existing native counter and actor/layout admission; the official backend predicate is not recovered.",
+        "Backup-only internal heavy stages are not additional equipped releases. Published grade/clothing bindings remain authoritative. Real client cast chains still require validation.",
+        "No previous skill inventory or generic tag counters are backfilled into character-specific history; shared multiplayer and NPC arena sources remain excluded."
+    ]
+}

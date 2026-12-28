@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "condition": 15018,
+    "predicateName": "ShopClear",
+    "sourceModel": "fixed-unconditional-finite-purchase-quota",
+    "periodicSource": "current-goods-reset-window",
+    "permanentSource": "all-time-purchase-count",
+    "legacyHistory": "do-not-infer-earlier-reset-windows",
+    "officiallyVerified": false,
+    "TODO": [
+        "The private official ShopClear predicate is not recovered. Current finite ordinary goods use max(0,goodsNum-buyTimes) in Native GetShopItemStockNum; the local goal reads the same canonical quota with the server's current reset window.",
+        "A valid current sold-out cohort proves the current state, including already saved quotas. Earlier refreshed-away clears are not reconstructed; a valid achievement terminal retains an earned result after later restocking.",
+        "Random/replaced, conditional or scheduled goods and ownership-based clothing/skin/vehicle stocks require separate source models and are not silently omitted.",
+        "Unknown optional quota evidence is diagnosed and skipped, not treated as complete or used to reject unrelated ordinary rewards. This does not repair malformed mandatory shop storage.",
+        "Actual wandering-shop UI, stock refresh and achievement presentation still need real-client verification."
+    ]
+}

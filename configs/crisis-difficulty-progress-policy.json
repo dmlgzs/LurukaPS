@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "officiallyVerified": false,
+    "comparison": "at-least",
+    "source": "committed-victory-difficulty-snapshot",
+    "legacyWithoutDifficulty": "ignore",
+    "TODO": [
+        "Official backend difficulty comparison is not recovered; the user selected minimum-difficulty matching.",
+        "Use each committed instance once; never infer old difficulty from today's entry table or aggregate clear_count.",
+        "Keep completed targets, zero-filter counts, star rewards and chest rewards unchanged."
+    ]
+}

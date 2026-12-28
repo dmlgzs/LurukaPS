@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "condition": 15065,
+    "requiredKills": 8,
+    "source": "accepted-hp-statistics-per-runtime-pet-at-natural-npc-settlement",
+    "backfill": false,
+    "TODO": [
+        "Official backend predicate timing is not recovered. Current NPC rosters contain eight enemies; their accepted deaths naturally terminate the match, where this implementation seals the fact.",
+        "Do not merge identical species or different instances, import old wins, credit active surrender, or infer kills from lineup membership. Other modes and multiplayer remain separate."
+    ]
+}

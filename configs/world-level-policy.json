@@ -1,0 +1,10 @@
+{
+    "version": 1,
+    "source": "LOCAL",
+    "initialLevel": 1,
+    "initialFree": 0,
+    "cooldownMinutes": "game.WORLD_DIFFICULT_CD",
+    "freeSet": "one-per-new-task-maximum",
+    "freePreservesPaidTime": true,
+    "TODO": "核对官服首次选级、免费次数来源以及免费切换时的旧冷却。登录样本中的已选2级不能证明新号初值。当前第3至7档依赖的任务未在任务表中找到，不补造完成记录。"
+}

@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "enabled": true,
+    "condition": 15091,
+    "clock": "continuous-server-work-including-proven-offline",
+    "satiety": "exact-zero",
+    "unit": "hours",
+    "history": "longest-same-permanent-pet-interval-no-backfill",
+    "TODO": [
+        "User approved continuous24h, including offline time only while the accepted server job actually continues; official private15091 predicate is not recovered.",
+        "Follow the current validated production, collection, farm and ranch execution model. No client animation or unimplemented autonomous AI is synthesized.",
+        "Food, actual pause/stop, reassignment and a real job gap interrupt continuity. A disconnect alone does not interrupt a durable ongoing home job.",
+        "Read thresholds from finishCondition and preserve completed rewards; do not sum short intervals, different pets or old unobserved work history."
+    ]
+}

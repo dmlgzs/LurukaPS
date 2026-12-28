@@ -1,0 +1,12 @@
+{
+    "schema": 1,
+    "origin": "LOCAL: official 11101/11103 timing and current arena AI cast lifecycle",
+    "campaignLimitMs": 10000,
+    "pausedFrameTimeout": {
+        "enabled": false,
+        "graceMs": 3000,
+        "fps": 60,
+        "todo": "LOCAL candidate only. Four stops during world pause. Do not extend to resumed casts: identical tracks can finish normally after the threshold."
+    },
+    "todo": "Only one long skill has reached this boundary in the captured matches. Verify other long casts and the official backend scope."
+}

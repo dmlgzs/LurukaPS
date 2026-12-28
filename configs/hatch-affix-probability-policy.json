@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "enabled": true,
+    "officiallyVerified": false,
+    "model": "independent-permyriad-per-affix",
+    "entropy": "accepted-seed-isolated-affix-stream-v1",
+    "preserveAcceptedParameters": true,
+    "TODO": [
+        "User approved option3A on2026-12-05. The official type1 effectvalue1 formula was not recovered; current affix7 is interpreted as3000/10000 independently.",
+        "Only probability appearance types2/3/4 with empty effectvalue2 are supported. Aptitude, rare appearance and parental inheritance remain unsupported.",
+        "Never upgrade already accepted v1/v2 eggs into the new probability model or reroll after cancellation/reconnect. Keep every species candidate and validate required resources.",
+        "Validate final hatch animation, appearance and triggered-affix display in the actual client separately."
+    ]
+}

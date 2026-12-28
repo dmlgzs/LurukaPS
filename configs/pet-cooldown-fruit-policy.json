@@ -1,0 +1,11 @@
+{
+    "enabled": false,
+    "origin": "LOCAL",
+    "mode": "experimental-world-cooldown-base",
+    "items": [1750014, 1750048, 1750082],
+    "todo": [
+        "Experimental. Restart server and client together when changing this setting. Never switch while native passives remain loaded.",
+        "Verify the next skill cast on a summoned pet, after replacement and after resummoning. Check mounts, other modifiers and multiple grades in the client.",
+        "Only the CD_SKILL term is modeled. Keep unrelated live passive replacements and public mutation protocols gated."
+    ]
+}

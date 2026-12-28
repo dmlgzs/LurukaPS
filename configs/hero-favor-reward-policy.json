@@ -1,0 +1,9 @@
+{
+    "allocation": "entry-favor-roster-each-v1",
+    "scope": "verified-local-dungeon-entry",
+    "enabledRunKinds": ["repeat", "material", "entrust", "weekly"],
+    "maximumLevelOverflow": "discard-with-receipt",
+    "legacyGlobalBalance": "do-not-migrate",
+    "missingContext": "warn-and-preserve-legacy-global-outside-entry-context",
+    "note": "Explicit user-selected LOCAL policy: every qualified permanent owned entry hero gets the full configured amount. This is not a proven official sharing or daily-limit rule. TODO: replace from official allocation evidence; migrate other reward callers with explicit participant contexts."
+}

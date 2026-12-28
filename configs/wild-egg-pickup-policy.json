@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "enabled": true,
+    "officiallyVerified": false,
+    "mode": "direct-worldItemId-then-full-prefab-path",
+    "selection": "uniform-per-egg-config",
+    "quantity": 1,
+    "legacyHistoryBackfill": false,
+    "invalidPool": "diagnose-and-reject-without-reweighting",
+    "progress": "successful-world-object-egg-award-only",
+    "locationFilters": "zero-only",
+    "TODO": [
+        "Replace LOCAL candidate selection only when the official region, difficulty and rarity contract is recovered.",
+        "Nonzero13008 world/area filters require independently verified location semantics.",
+        "No old empty receipt or inventory-based egg acquisition history is reconstructed."
+    ]
+}

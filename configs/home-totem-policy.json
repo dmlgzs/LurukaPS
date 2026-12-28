@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "officiallyVerified": false,
+    "stacking": "highest-level-per-building-id",
+    "instances": "placed-ready-and-stored-ready",
+    "uninstantiatedInventory": false,
+    "recipients": "owned-permanent-heroes-and-pets",
+    "trialRecipients": false,
+    "heroToPetInheritance": "keep-existing-pipeline",
+    "existingInstanceSnapshots": "do-not-rewrite",
+    "todo": "Official duplicate aggregation and recipient scope are not recovered. Storage effectiveness is confirmed by current words. Inheritance follows the existing server path; copied instance snapshots are not retroactively changed."
+}

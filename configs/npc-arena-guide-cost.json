@@ -1,0 +1,136 @@
+{
+    "schema": 1,
+    "origin": "CURRENT_CLIENT_STATIC",
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "3217420",
+            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+        },
+        "vstring": {
+            "packageVersion": "3217420",
+            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+        }
+    },
+    "generator_sha256": "c98b4d1f871816b1d7581ca2d9c909525554ef1023936995b9d1e82a25d07927",
+    "schema_sha256": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+    "policy_il_sha256": {
+        "AddBuffByEntityType.il": "bac5922a05de08c47b426d28343663c05f91806a03bf7836431dccbeece8cbc9",
+        "ChangeKiBoVersusCostElement.il": "ae979fd8a9d45c2e61a8c4191e2789211ccf4d5f5a50c6c3e4a82d4853f27e11",
+        "PlayerInputControl.il": "1de0d4653ec5164f68eff075905bc38688ab4c551d1b2fe6f394c4c21244894a"
+    },
+    "graphs": {
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_501.asset": {
+            "bundle_sha256": "2bd12b7dacf7119819c39609edf4f5e1957df630cfeeebbf150c26fbd41748bf",
+            "graph_sha256": "e0a9910c6eed1b6dfcb8837050e61d77760e219c7d6944869ecdaea9b3b3ced2"
+        },
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_502.asset": {
+            "bundle_sha256": "ad0a67e9c6bbadb4de8bdbc0d3adc74c49f508fa65e8f3606837ede87a2471c0",
+            "graph_sha256": "6f182e6f5fc31fb59e88fcf3d1e6c6682bd5f99ae9e76c6421b4c7f4224d83e5"
+        },
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_503.asset": {
+            "bundle_sha256": "be2fd792777b2245f33e959de7635c7a4a2ad2fb95e6758afe1c068da6420873",
+            "graph_sha256": "35b502da748aba67f55bc82159498958af27d88b5ea1dfb7c589bdf298949acb"
+        },
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_504.asset": {
+            "bundle_sha256": "da05271e59c172ef2fdc434f3616dc7a3b305448332dc158f2adf877b588fcf3",
+            "graph_sha256": "21c5cb8fb83eaac99a5b845016a974467e3e41ec3f954d1b5806a41277890ddb"
+        },
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_505.asset": {
+            "bundle_sha256": "1b3e7a12d0c1bec3c3ca15a0c774c51d1af527a36cf33d8974a1416876a720fa",
+            "graph_sha256": "97d8b8c30e39afb5710f7a4cc881ec6bb8fcbf5dae157ad461858a8ab1e4ad43"
+        }
+    },
+    "verify": {
+        "source_type": 6,
+        "source_id": "9"
+    },
+    "bindings": {
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_501.asset": [
+            {
+                "node": "13",
+                "config_id": 520201014,
+                "target": "own_player",
+                "requirements": {
+                    "guides": [20001, 20002, 20003],
+                    "dead": [
+                        {
+                            "camp": 2,
+                            "config": 500020
+                        }
+                    ],
+                    "summoned": [
+                        {
+                            "camp": 2,
+                            "config": 500072
+                        }
+                    ],
+                    "minimum_ms": 2000,
+                    "npc_control": 1
+                }
+            }
+        ],
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_502.asset": [
+            {
+                "node": "6",
+                "config_id": 520201014,
+                "target": "own_player",
+                "requirements": {
+                    "guides": [20009],
+                    "dead": [],
+                    "summoned": [],
+                    "minimum_ms": 0,
+                    "npc_control": 1
+                }
+            }
+        ],
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_503.asset": [
+            {
+                "node": "6",
+                "config_id": 520201014,
+                "target": "own_player",
+                "requirements": {
+                    "guides": [20013],
+                    "dead": [],
+                    "summoned": [],
+                    "minimum_ms": 0,
+                    "npc_control": 1
+                }
+            }
+        ],
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_504.asset": [
+            {
+                "node": "6",
+                "config_id": 520201014,
+                "target": "own_player",
+                "requirements": {
+                    "guides": [20017],
+                    "dead": [],
+                    "summoned": [],
+                    "minimum_ms": 0,
+                    "npc_control": 1
+                }
+            }
+        ],
+        "Config/Battle/KiBoFsm/GuideFsm/ast_guide_fsm_kiboArena_505.asset": [
+            {
+                "node": "6",
+                "config_id": 520201014,
+                "target": "own_player",
+                "requirements": {
+                    "guides": [20019],
+                    "dead": [],
+                    "summoned": [],
+                    "minimum_ms": 0,
+                    "npc_control": 1
+                }
+            }
+        ]
+    },
+    "elements": {
+        "520201014": {
+            "value_formula": 5,
+            "parameters": [3, 0, 0, 0, 0, 0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            "type": "ConfigTChangeKiBoVersusCostParams"
+        }
+    }
+}

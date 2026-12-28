@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "model": "accepted-selected-pet-signature-start",
+    "signatureSlot": 206,
+    "actors": "active-party-or-mounted-pets-including-active-trials",
+    "history": "seal-qualified-handbook-lower-bound-once",
+    "TODO": [
+        "LOCAL: current selected inherent slot206 is the signature-skill source, shared with handbook interpretation. Official12262 backend attribution and nonzero selectors are not recovered.",
+        "The old accepted-handbook counters are a recorded lower bound, not total lifetime uses after their per-species cap. Seal once before future handbook updates and never infer missing casts from completed tasks or current pets.",
+        "Native-counter wrap and late packets without a new lifecycle nonce retain the shared accepted-skill-use limitations. Do not invent animation, cooldown or hit authority.",
+        "NPC duel and shared multiplayer actors remain separate source contracts."
+    ]
+}

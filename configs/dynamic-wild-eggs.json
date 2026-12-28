@@ -1,0 +1,6 @@
+{
+    "origin": "LOCAL",
+    "cycleAnchor": "2026-12-07T00:00:00+08:00",
+    "nextId": 10000000,
+    "TODO": "Verify uniform positions and cycle phase for other maps. Freeze the generated source across difficulty changes. No missed cycles."
+}

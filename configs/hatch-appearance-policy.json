@@ -1,0 +1,9 @@
+{
+    "baseMode": "table-special-enum",
+    "missingAppearance": "fallback-normal",
+    "baseFlashExclusion": {
+        "origin": "LOCAL",
+        "descriptionMarker": "无法孵化出闪光奇波",
+        "todo": "当前 pet_egg 仅在 desc 中声明禁闪，沿用不可用外观转普通的处理。核对其他语言、文案变更及未来可能出现的强制闪光词条冲突。"
+    }
+}

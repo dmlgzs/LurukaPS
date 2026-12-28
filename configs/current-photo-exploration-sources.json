@@ -1,0 +1,220 @@
+{
+    "schemaVersion": 1,
+    "clientVersion": "1.0.0",
+    "packageVersion": "3217420",
+    "origin": "CURRENT_CLIENT_STATIC",
+    "conditionId": 13059,
+    "manifestSha256": "ce7bb0118ed6c1e0d71d0728f7fd0236d156a0f6a497908bc2b7fe5af02ba361",
+    "graphs": [
+        {
+            "id": 362041,
+            "path": "Assets/ResourcesAssets/Config/World/Graph/Blueprint/ast_playable_pictures_point_entrance.asset",
+            "sha256": "cac3ad9ba3c3524203d4ade16e64c41030391245ef4b64f1ed4d2c2b5f6cd6b4"
+        },
+        {
+            "id": 362042,
+            "path": "Assets/ResourcesAssets/Config/World/Graph/Blueprint/ast_playable_pictures_point_playble.asset",
+            "sha256": "b100d404a611cf5363f624f98e891d7f3bf8f10341d87f59f30143ce71c64769"
+        }
+    ],
+    "sources": [
+        {
+            "mission_id": 100001401,
+            "map_id": 100,
+            "obj_id": 400310,
+            "play_id": 12032,
+            "spawner_id": 6040000,
+            "position": "8.681|139.737|-342.83",
+            "world_area_ids": "100016",
+            "blueprint_id": 362042,
+            "asset_sha256": "73cb3ba49e3318acd1c45a2b7a31bb179456a8e831c907dfcacd20a66e88a86e"
+        },
+        {
+            "mission_id": 100001402,
+            "map_id": 100,
+            "obj_id": 400343,
+            "play_id": 12060,
+            "spawner_id": 6040000,
+            "position": "-9.493|120.253|-517.659",
+            "world_area_ids": "100017",
+            "blueprint_id": 362042,
+            "asset_sha256": "895015607385ad6c6f7b47f4eaf5f60fc8b4a355e835fe92a27fee8595f15a6f"
+        },
+        {
+            "mission_id": 100002401,
+            "map_id": 100,
+            "obj_id": 400314,
+            "play_id": 12033,
+            "spawner_id": 6040000,
+            "position": "-574.594|191.698|-22.87",
+            "world_area_ids": "100022",
+            "blueprint_id": 362042,
+            "asset_sha256": "c9be5d370892db96de1ad01199312515387896a714948e13dd7fd8d83c8ef934"
+        },
+        {
+            "mission_id": 100002402,
+            "map_id": 100,
+            "obj_id": 400340,
+            "play_id": 12057,
+            "spawner_id": 6040000,
+            "position": "-391.437|173.099|52.554",
+            "world_area_ids": "100020",
+            "blueprint_id": 362042,
+            "asset_sha256": "646311d565b8313624dd9a26d5697ce88017bdad47029a2f22d1f24421292dec"
+        },
+        {
+            "mission_id": 100003401,
+            "map_id": 100,
+            "obj_id": 400305,
+            "play_id": 12031,
+            "spawner_id": 6040000,
+            "position": "434.874|152.197|-189.349",
+            "world_area_ids": "100023",
+            "blueprint_id": 362042,
+            "asset_sha256": "892c47e1ce673530129424b4257cc292e5eadb0017607cb1391c96174029df46"
+        },
+        {
+            "mission_id": 100004401,
+            "map_id": 100,
+            "obj_id": 400296,
+            "play_id": 11028,
+            "spawner_id": 6040000,
+            "position": "-116.638|172.733|-789.865",
+            "world_area_ids": "100004",
+            "blueprint_id": 362042,
+            "asset_sha256": "b07b1d3cead49d1d2533ecf4ce72511477e99f7ffac200f92ad7657aa4c02636"
+        },
+        {
+            "mission_id": 100004402,
+            "map_id": 100,
+            "obj_id": 400300,
+            "play_id": 12030,
+            "spawner_id": 6040000,
+            "position": "-232.581|113.423|-401.771",
+            "world_area_ids": "100014",
+            "blueprint_id": 362042,
+            "asset_sha256": "20c94e4ae6e81b8169a1ef47da029b81b829392aa1590d6a46112d9ba571cfae"
+        },
+        {
+            "mission_id": 100005401,
+            "map_id": 100,
+            "obj_id": 400339,
+            "play_id": 12034,
+            "spawner_id": 6040000,
+            "position": "-258.397|196.919|309.199",
+            "world_area_ids": "100028",
+            "blueprint_id": 362042,
+            "asset_sha256": "20c68c8eef4ea998379259e16672d9bf91e3f247f1956e47ed47042ea30eecfa"
+        },
+        {
+            "mission_id": 100005402,
+            "map_id": 100,
+            "obj_id": 400342,
+            "play_id": 12059,
+            "spawner_id": 6040000,
+            "position": "-118.84|249.129|584.771",
+            "world_area_ids": "100029",
+            "blueprint_id": 362042,
+            "asset_sha256": "8ea408b3d7d9a26185fd117626b4062675bdcef6987eb69f4391436216a2853d"
+        },
+        {
+            "mission_id": 100005403,
+            "map_id": 100,
+            "obj_id": 400341,
+            "play_id": 12058,
+            "spawner_id": 6040000,
+            "position": "436.773|335.321|373.72",
+            "world_area_ids": "100028",
+            "blueprint_id": 362042,
+            "asset_sha256": "5bb1ecbd5fcebd953bfbcfccf847c22f6ef47b341d1073ccc480ec31bc0cfe5f"
+        },
+        {
+            "mission_id": 101001401,
+            "map_id": 101,
+            "obj_id": 400294,
+            "play_id": 20107,
+            "spawner_id": 6040000,
+            "position": "640.16|210.064|555.48",
+            "world_area_ids": "101013",
+            "blueprint_id": 362042,
+            "asset_sha256": "4aef48e22bc3fc1d8ccdc48ee69de0ccae6ccffcf07c9a3ae250cdb9d6220715"
+        },
+        {
+            "mission_id": 101002401,
+            "map_id": 101,
+            "obj_id": 400290,
+            "play_id": 20103,
+            "spawner_id": 6040000,
+            "position": "456.29|246.886|1310.54",
+            "world_area_ids": "",
+            "blueprint_id": 362042,
+            "asset_sha256": "1d694ade3a51399ee1a020e8be0370d88617ac71d9fcc42c63f83703be430104"
+        },
+        {
+            "mission_id": 101002402,
+            "map_id": 101,
+            "obj_id": 400291,
+            "play_id": 20104,
+            "spawner_id": 6040000,
+            "position": "737.315|260.113|955.296",
+            "world_area_ids": "101022",
+            "blueprint_id": 362042,
+            "asset_sha256": "d13120e3c993de19688b0203cbe5226a0ebab9669bb479b6a83e4c7a3a4b72b6"
+        },
+        {
+            "mission_id": 101003401,
+            "map_id": 101,
+            "obj_id": 400296,
+            "play_id": 20109,
+            "spawner_id": 6040000,
+            "position": "-421.26|251.264|549.861",
+            "world_area_ids": "101016",
+            "blueprint_id": 362042,
+            "asset_sha256": "aed967f66d29c89e28bf2f86ec5c0c75faa068b54126368cadb013d0017f1abb"
+        },
+        {
+            "mission_id": 101003402,
+            "map_id": 101,
+            "obj_id": 400292,
+            "play_id": 20105,
+            "spawner_id": 6040000,
+            "position": "-107.455|267.19|378.761",
+            "world_area_ids": "101016",
+            "blueprint_id": 362042,
+            "asset_sha256": "8ae06bfae02b828705dace94183410ae762a5f7369f7ab5322c536aa993d0d00"
+        },
+        {
+            "mission_id": 101003403,
+            "map_id": 101,
+            "obj_id": 400293,
+            "play_id": 20106,
+            "spawner_id": 6040000,
+            "position": "-403.83|233.195|-133.84",
+            "world_area_ids": "101020",
+            "blueprint_id": 362042,
+            "asset_sha256": "3f96b9012808d293caf4de6d35ee0ced44f88646c72ff283f8b3b8bcba3d68bd"
+        },
+        {
+            "mission_id": 101004401,
+            "map_id": 101,
+            "obj_id": 400297,
+            "play_id": 20110,
+            "spawner_id": 6040000,
+            "position": "776.95|225.147|132.79",
+            "world_area_ids": "101025",
+            "blueprint_id": 362042,
+            "asset_sha256": "639469557bc330522f5be37326d2789da03d4bba1cd783a882d1d032193bbe8c"
+        },
+        {
+            "mission_id": 101004402,
+            "map_id": 101,
+            "obj_id": 400295,
+            "play_id": 20108,
+            "spawner_id": 6040000,
+            "position": "758.55|245.622|9.81",
+            "world_area_ids": "101025",
+            "blueprint_id": 362042,
+            "asset_sha256": "bfaf4edbc971c8a877c0ce9f8dd44728105980ef4cb443d0ea576e2f3c05138d"
+        }
+    ]
+}

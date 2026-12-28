@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "approved": true,
+    "enabled": true,
+    "model": "builder-best-of-candidates-v1",
+    "parameterScale": 10000,
+    "maximumCandidates": 64,
+    "range": "builder-talentRange-per-dimension",
+    "tie": "keep-earlier-candidate",
+    "TODO": [
+        "The user selected LOCAL model A. The official effectvalue2 operator was not recovered; 20000/30000 means 2/3 candidates here, not a claim about official code.",
+        "Type1 uses effectvalue1 permyriad once; type2 always applies. Current second parameters are 0; nonzero operators need an explicit interpretation.",
+        "New hatch jobs honor builder talentRange as a per-dimension range. Legacy jobs retain the previously accepted ordinary path; existing owned pets are not regenerated.",
+        "Candidates use the same statusProb and six-level-sum talent constraints. A fixed or already best distribution may tie; no unknown official S/SS threshold is invented.",
+        "Seal affix parameters and decisions, isolate extra draws from appearance/gene streams, and preserve accepted plans across cancellation and reentry."
+    ]
+}

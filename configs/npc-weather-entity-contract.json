@@ -1,0 +1,8 @@
+{
+    "version": 1,
+    "objectId": 1000014,
+    "guidKind": 26,
+    "source": "KiboDuelAPI.GetWeatherEntity 0600e0ed and KiboDuelArenaManager.FindWeatherEntity 0602e15c",
+    "note": "Current client world-item identity; GUID kind26 is distinct from entity type62. Validate the current map row and spawner, never invent a roster actor or base properties.",
+    "TODO": "Current observed WeatherControl skill0 and configured Trigger descendants use config parameters. Weather source attributes, future skill0 level overrides and real Unity numerical presentation remain unverified; this contract does not enable guessed properties or server-authoritative HP settlement."
+}

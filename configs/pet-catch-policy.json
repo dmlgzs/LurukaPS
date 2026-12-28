@@ -1,0 +1,24 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "notOfficial": true,
+    "clientVersion": "1.0.0",
+    "strategy": "current-client",
+    "probability": 10000,
+    "probabilityUnit": "basis-points",
+    "cardRecovery": {
+        "origin": "LOCAL",
+        "userApproved": true,
+        "merge": "highest-matching-rate",
+        "trigger": "settled-paid-hit",
+        "todo": "官服 5025 的叠加和返还时点待核实。对可制作卡取同卡最高万分比，命中实际结算时判定一次，成败均可触发。预扣取消及重放不再抽取，不补历史。"
+    },
+    "currentModel": {
+        "approved": true,
+        "roll": "integer-basis-points",
+        "history": "current-admitted-spawn",
+        "randRate": "draw-percent-realtime"
+    },
+    "description": "按当前客户端公式和服务端实际输入计算捕捉概率，查询与结算共用；GM可仅对当前会话开启后续合法捕捉必成。",
+    "todo": "官服 20261212034611 的两次实时 10714 分别返回 97.63 和 53.57。按现有整数万分比抽样折算百分数，沿用本地生成期计数。官服端点和无抽样结果未确认，必成与必败仍沿用 1 和 0，不改旧回执。"
+}

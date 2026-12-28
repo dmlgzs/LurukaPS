@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "approved": true,
+    "enabled": true,
+    "condition": 15067,
+    "requiredKills": 3,
+    "windowMs": 3000,
+    "time": "native-operation-or-missing-operation-client-batch",
+    "pause": "same-accepted-pause-segment-only",
+    "backfill": false,
+    "TODO": [
+        "User approved the native-operation-first, missing-operation client-batch fallback on2026-12-07; a batch timestamp is a local approximation, not proven execution time.",
+        "Current text has no victory requirement: record once when three real accepted opposing kills occur within an inclusive3000ms window; subsequent surrender does not erase an already achieved event.",
+        "Invalid operation timestamps do not fall back. Legacy rows without pause-segment evidence, previous generations, paused reports and unsupported modes are excluded without blocking normal damage or rewards."
+    ]
+}

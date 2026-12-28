@@ -1,0 +1,19 @@
+{
+    "version": 1,
+    "approved": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "sources": ["capture", "hatch", "evolution", "ordinary-reward", "current-gm-command"],
+    "history": "trusted-handbook-obtains-or-paid-report-lower-bound",
+    "inventoryBackfill": false,
+    "approval": "用户选择侦查活动沿用图鉴取得来源；旧新号自动全宠发放、试用及没有可信事实的旧库存不计",
+    "TODO": [
+        "Official acquisition-source filtering is unverified; this is the explicitly approved local policy.",
+        "Legacy handbook report counts prove only a lower bound; missing acquisition history is not reconstructed from inventory.",
+        "Activity dates use the existing offline activity-window policy, not an inferred official calendar.",
+        "81012 task 1001310 references missing activity100014 in showCondition. Preserve that visibility gate; do not alias it to7001.",
+        "PetHandbookInfo.survey_count has no confirmed current consumer in the checked Lua; do not infer its meaning from the activity name.",
+        "The checked current consumer uses KiboSurvey.data; optional refresh_time/day_count meanings are not recovered and are omitted.",
+        "Real client page, notification and claim presentation still require validation."
+    ]
+}

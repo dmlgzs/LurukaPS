@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16060,
+    "conditionName": "LilyUseSkill",
+    "heroId": 102001,
+    "markerId": 62,
+    "parentIds": [102001110, 102001420],
+    "willIds": [102001421, 102001424],
+    "source": "native-will-trigger-success-marker-add",
+    "actors": "active-lily-owner-and-active-hero-recipient",
+    "amount": "one-per-native-automatic-guard-execution",
+    "history": "new-accepted-executions-only",
+    "TODO": [
+        "Official private16060 predicate is unrecovered. LOCAL follows the two current BeforeReceiveDamage will triggers, each emitting one Cover success marker. Generic marker62, PerfectDefense and sustained/manual blocking alone do not prove automatic guarding.",
+        "Will can be inherited by another active hero. Credit the active Lily source owner, rather than hardcoding the receiver as Lily. Unknown ownership, missing parent receipts or unreported paths skip statistics without blocking the underlying effect.",
+        "Config102001110 is ambiguous in the global unqualified catalogue. Resolve the current will-buff to trigger to marker chain through extracted asset references and same-connection instance receipts; do not choose an arbitrary global variant or trust a bare marker62.",
+        "Native execution counters retain same-connection continuity across scene epochs. Counter recycling and unknown clothing/layouts remain TODO; do not backfill old defenses or passive buffs.",
+        "Natural automatic guard, inheritance and achievement display remain unverified; finite declared roots also retain five missing controls10200143/44/45/46/47."
+    ]
+}

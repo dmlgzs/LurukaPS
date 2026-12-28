@@ -1,0 +1,67 @@
+{
+    "finalOnly": [
+        {
+            "collectionId": 4003,
+            "itemId": 400401,
+            "dropId": 45003,
+            "source": "9103-map100-9133-20261206054800-lines4-10"
+        },
+        {
+            "collectionId": 4001,
+            "itemId": 400101,
+            "dropId": 45001,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4002,
+            "itemId": 400301,
+            "dropId": 45002,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4004,
+            "itemId": 400201,
+            "dropId": 45004,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4005,
+            "itemId": 400701,
+            "dropId": 45005,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4006,
+            "itemId": 400501,
+            "dropId": 45006,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4007,
+            "itemId": 400601,
+            "dropId": 45008,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4009,
+            "itemId": 400901,
+            "dropId": 45010,
+            "source": "LOCAL"
+        },
+        {
+            "collectionId": 4010,
+            "itemId": 400801,
+            "dropId": 45007,
+            "source": "LOCAL"
+        }
+    ],
+    "localRewardAliases": {
+        "10570": 11593,
+        "10571": 11593,
+        "10572": 11593,
+        "10573": 11593,
+        "11550": 11552,
+        "11592": 10640
+    },
+    "TODO": "Verify the eight inferred crop drop groups and map 101 reward-only aliases with server samples. Do not expand tracking."
+}

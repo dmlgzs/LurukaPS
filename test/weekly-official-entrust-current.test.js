@@ -1,0 +1,210 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createWeeklyStoryFixture } from './weekly-story-current-fixture.js'
+import { materialCampaignClockSnapshot } from '../src/material-campaign-clock.js'
+import { sceneModePayload } from '../src/scene-mode.js'
+
+test('official24935 weekly102 route35751 admits current intro, accepted kill and one chest claim', () => {
+    const artifact = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-official-24935-')),
+        keys = ['LURUKAPS_WEEKLY_STORY_TRACE_DIR', 'LURUKAPS_REWARD_SOURCE_LOG'],
+        prior = keys.map((key) => process.env[key])
+    process.env[keys[0]] = path.join(artifact, 'trace')
+    process.env[keys[1]] = path.join(artifact, 'reward-source.jsonl')
+    let f
+    try {
+        f = createWeeklyStoryFixture('official24935-weekly102-current')
+        f.store.transact(f.session().id, 0, (s) => {
+            // Qualify only the real prior-difficulty unlock; do not replay101
+            // or invent any victory/claim for the102 route under acceptance.
+            const previous = f.tables.find('dungeon_weekly', 101),
+                box = f.tables.get('stamina_chest_drop').find((b) => b.worldFilter === `4|${previous.dungeonId}`)
+            s.weeklyDungeonRecords = {
+                101: {
+                    weekly_id: 101,
+                    dungeon_id: previous.dungeonId,
+                    map_id: box.worldmapcityid,
+                    star: 1,
+                    success_count: 1,
+                    success_time: '1790000000',
+                    clearance_time: '1000',
+                },
+            }
+        })
+        const opening = f.enter(102)
+        assert.equal(f.run().dungeon_id, 35751)
+        assert.equal(f.run().kind, 'weekly')
+        assert(
+            opening.some((p) => p.id === 9513),
+            'one-way9510 publishes current dungeon information via9513',
+        )
+        f.positionForTrigger()
+        const modes = f.decode(opening).filter((p) => p.id === 11055)
+        assert(modes.length > 0 && modes.every((p) => p.data.mode === 12), 'official single-player weekly mode')
+        assert.equal(sceneModePayload(f.tables, { ...f.state(), sharedTeamRun: {} }).mode, 13)
+        const packets = f.trigger()
+        f.assertBossPublishedBeforeStory(packets)
+        assert.equal(f.run().materialStory.phase, 'playing')
+        f.call('PlayerStoryStop', { story_id: f.plan().story_id, op: 1 })
+        assert.equal(f.run().materialStory.phase, 'done')
+        assert(f.run().battle_start_time > 0)
+        f.advanceMs(2000)
+        const paused = f.call('GamePause', { operate: true, game_time: String(f.nowMs()) }),
+            anchor = f.packet(paused, 'SCProtoPausableClockSync')
+        assert.equal(anchor.paused, true)
+        f.advanceMs(5000)
+        const stopped = materialCampaignClockSnapshot(f.tables, f.state(), f.now(), f.nowMs())
+        assert.equal(stopped.paused, true)
+        assert.equal(stopped.now_ms, anchor.now_ms)
+        const beforeResume = f.protectedState(),
+            encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(9205).rsp) throw Error('weekly-clock-codec')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(
+                () => f.call('GamePause', { operate: false, game_time: String(f.nowMs()) }),
+                /weekly-clock-codec/,
+            )
+            assert.deepEqual(f.protectedState(), beforeResume)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const resumed = f.packet(
+            f.call('GamePause', { operate: false, game_time: String(f.nowMs()) }),
+            'SCProtoPausableClockSync',
+        )
+        assert.equal(resumed.paused, false)
+        assert.equal(resumed.total_paused_ms, '5000')
+        assert.equal(resumed.now_ms, anchor.now_ms)
+        const alive = f.hp()
+        assert(alive.length > 0 && alive.every((r) => r.hp > 0))
+        f.hurt(true)
+        for (const previous of alive) assert.equal(f.hp().find((r) => r.uuid === previous.uuid).hp, previous.hp - 1)
+        f.advanceMs(2)
+        const victory = []
+        const initialGold = f.state().player.basic_info.gold
+        for (let phase = 0; !f.run().battle_complete && phase < 8; phase++) {
+            f.advanceMs(2)
+            victory.push(...f.hurt())
+        }
+        const stars = f.packet(victory, 'CSProtoEntrustOverStarRewardSync')
+        assert.deepEqual(
+            stars.data.map(({ star, rewards }) => [
+                star,
+                rewards.src,
+                rewards.rewards[0].itemid,
+                rewards.rewards[0].itemnum,
+            ]),
+            [
+                [1, 107, 2, 2000],
+                [2, 107, 400001, 3],
+                [3, 107, 1505002, 4],
+            ],
+        )
+        assert.equal(f.state().player.basic_info.gold, initialGold + 2000)
+        assert(victory.findIndex((p) => p.id === 9518) < victory.findIndex((p) => p.id === 9512))
+        assert(f.run().battle_complete)
+        assert(f.hp().every((r) => r.hp === 0 && r.alive_state === 1))
+        assert.equal(f.state().weeklyDungeonRecords[102].success_count, 1)
+        assert.equal(f.state().weeklyDungeonRecords[102].clearance_time, '2000')
+        const result = f.packet(f.call('MultiCampaignPlayerLoadFinish'), 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(result.clearance_time, '2000')
+        assert.equal(BigInt(result.end_time) - BigInt(result.start_time), 2000n)
+        const box = f.chest(),
+            oldReturn = structuredClone(f.run().return_world),
+            stamina = f.balance(3),
+            quota = f.balance(104)
+        assert.equal(box.id, 1510102, 'exact official capture chest')
+        const beforeClaim = f.protectedState(),
+            beforeClaimSQL = f.rawSQL().player,
+            claimEncode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(9513).rsp) throw Error('weekly-claim-state-codec')
+                return claimEncode.call(this, type, ...args)
+            }
+            assert.throws(() => f.call('StaminaBoxGet', { box_id: box.id, times: 1 }), /weekly-claim-state-codec/)
+            assert.deepEqual(f.protectedState(), beforeClaim)
+            assert.deepEqual(f.rawSQL().player, beforeClaimSQL)
+        } finally {
+            f.protocol.encode = claimEncode
+        }
+        const claimed = f.call('StaminaBoxGet', { box_id: box.id, times: 1 }),
+            reward = f.reply('StaminaBoxGet', claimed),
+            current = f.packet(claimed, 'CSProtoCurMultiCampaignInfoSync'),
+            history = f.packet(claimed, 'CSProtoMultiCampaignInfoSync').camp[0]
+        assert.equal(current.status, 4, 'claiming keeps the current native settlement; idle would enter Exit')
+        assert.equal(current.stage_id, 102)
+        assert.equal(history.stage_id, 102)
+        assert.deepEqual(
+            claimed.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
+            [9609, 9606, 9974],
+        )
+        assert.equal(f.packet(claimed, 'SCProtoMultiCampaignRewardClaimedNtf').player_id, f.session().id)
+        assert.equal(current.star, 7)
+        assert.equal(current.reward_claimed_num, 1, 'native IsChestOpened reads this field')
+        assert.equal(f.packet(claimed, 'SCProtoMultiCampaignFinishInfoSync').reward_claimed_num, 1)
+        assert(
+            claimed.findIndex((p) => p.id === 9609) < claimed.findIndex((p) => p.id === 9974),
+            'native claimed-count notification precedes the reward reply',
+        )
+        assert(
+            !claimed.some(
+                (p) => p.id === 9513 && f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 1,
+            ),
+            'no transient idle frame can tear down the loaded manager',
+        )
+        assert.equal(history.status, 4)
+        assert.equal(history.star, 7, 'claiming does not erase historical star facts')
+        assert(reward.reward.rewards.length > 0)
+        assert.equal(reward.extra_reward.src ?? 0, 0)
+        for (const item of reward.reward.rewards) {
+            const [card] = item.display_items
+            assert.equal(item.display_items.length, 1)
+            assert.deepEqual([card.itemtype, card.itemid, card.itemnum], [item.itemtype, item.itemid, item.itemnum])
+            const sort =
+                item.itemtype === 10
+                    ? [2, 0]
+                    : [f.tables.find('common_item', item.itemid).rarity, f.tables.find('common_item', item.itemid).type]
+            assert.deepEqual([item.sort_arg1, item.sort_arg2], sort)
+            assert.deepEqual([card.sort_arg1, card.sort_arg2], sort)
+        }
+        assert(f.run().rewards.every((item) => item.display_items === undefined))
+        assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 2).itemnum, 3200)
+        assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 10).itemnum, 400)
+        assert.equal(reward.reward.rewards.find((r) => r.itemtype === 10 && r.itemid === 11).itemnum, 200)
+        assert.equal(f.state().player.basic_info.exp - beforeClaim.player.basic_info.exp, 400)
+        assert.equal(f.state().player.basic_info.gold, initialGold + 2000 + 3200)
+        assert(!claimed.some((p) => p.id === 9518))
+        assert.equal(f.balance(3), stamina - 40n)
+        assert.equal(f.balance(104), quota - 1n)
+        const paid = f.assets()
+        const retry = f.call('StaminaBoxGet', { box_id: box.id, times: 1 })
+        assert(!retry.some((p) => p.id === 9609 || p.id === 9606))
+        assert.deepEqual(f.reply('StaminaBoxGet', retry).reward.rewards, [])
+        assert.deepEqual(f.assets(), paid, 'claim retry cannot charge or grant twice')
+        const reconnect = [...f.login(), ...f.ready()]
+        const restored = f.packet(reconnect, 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(restored.status, 4, 'a paid-run reconnect must still initialize the current dungeon data')
+        assert.equal(restored.star, 7)
+        assert.equal(restored.reward_claimed_num, 1)
+        assert.equal(restored.stage_id, 102)
+        const restarted = f.call('MultiCampaignRestart'),
+            fresh = f.packet(restarted, 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(fresh.reward_claimed_num, 0, 'explicit0 clears an opened flag from the previous run')
+        assert.equal(fresh.star, 0)
+        assert.equal(f.balance(3), stamina - 40n)
+        assert.equal(f.balance(104), quota - 1n)
+        const quit = f.call('MultiCampaignQuit'),
+            exited = f.packet(quit, 'CSProtoCurMultiCampaignInfoSync')
+        assert.equal(exited.status, 1, 'only explicit quit releases the current native dungeon')
+        assert.equal(f.state().world.map_id, oldReturn.map_id)
+    } finally {
+        f?.close()
+        keys.forEach((key, i) => (prior[i] === undefined ? delete process.env[key] : (process.env[key] = prior[i])))
+    }
+})

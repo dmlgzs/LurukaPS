@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "rosterSize": 8,
+    "sameElements": "nonempty-intersection-of-all-eight-element-sets",
+    "differentElements": "pairwise-disjoint-element-sets",
+    "completion": "existing-natural-npc-settlement-win-loss-draw",
+    "quit": "exclude",
+    "legacy": "no-entry-element-snapshot-no-credit",
+    "TODO": "15060官方后台未恢复；按当前携带/完成文案及pet完整属性列表推导。复用既有NPC自然结算参与口径，不要求全员出场或胜利；双属性按完整集合，同属性有共同元素、全不同两两无交集。无属性0及未知快照不猜计数，多人/排位暂缓，不从旧首胜或当前库存补历史。"
+}

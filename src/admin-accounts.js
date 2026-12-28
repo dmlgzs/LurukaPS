@@ -1,0 +1,756 @@
+import { createHash, randomBytes } from 'node:crypto'
+import { AdminError } from './admin-gm.js'
+import { planPlayerRename, validatePlayerSignBytes } from './player-text.js'
+import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
+import { parsePetGuid, petGuidAllocationFloor, petProvenanceEntries } from './pet-guid.js'
+import { tableExportManifest } from './table-source.js'
+import { petBoxCount, lockedPetBoxes } from './pet-box-locks.js'
+import { requirePetModel } from './pet-model-eligibility.js'
+import { AdminAssets } from './admin-assets.js'
+import { upgradeInventory } from './inventory.js'
+import { AdminTasks } from './admin-tasks.js'
+import { liveAttributeEditReason, liveAssetFieldReason } from './admin-live-edits.js'
+import { syncBattle } from './battle.js'
+import { markAchievementSource } from './dirty-rows.js'
+import { setStamina, staminaBalance } from './stamina.js'
+
+const ONLINE_RESET_REASON = '该活动的进度要在玩家离线后才能重置'
+export const ACCOUNT_BACKUP_LIMIT = 16 * 1024 * 1024
+const hash = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+const check = (condition, message, status = 400) => {
+    if (!condition) throw new AdminError(status, message)
+}
+const integer = (value, max = 0x7fffffff) => Number.isSafeInteger(value) && value >= 0 && value <= max
+const labels = {
+    name: '昵称',
+    sign: '签名',
+    level: '等级',
+    experience: '经验',
+    gold: '尤尼',
+    diamond: '秘虹晶',
+    stamina: '体力',
+}
+
+// Imported JSON never becomes executable configuration or a prototype-bearing patch.
+function validateTree(root) {
+    const stack = [[root, 0]]
+    let nodes = 0
+    while (stack.length) {
+        const [value, depth] = stack.pop()
+        check(++nodes <= 500000 && depth <= 80, '备份结构过大或嵌套过深')
+        if (typeof value === 'number')
+            check(Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value)), '备份含无效数值')
+        if (value && typeof value === 'object')
+            for (const [key, child] of Object.entries(value)) {
+                check(!['__proto__', 'prototype', 'constructor'].includes(key), '备份含不支持的对象字段')
+                stack.push([child, depth + 1])
+            }
+    }
+}
+
+export class AdminAccounts {
+    constructor(gm) {
+        this.gm = gm
+        this.previews = new Map()
+        this.assets = new AdminAssets(gm)
+        this.tasks = new AdminTasks(gm)
+        this.source = {
+            clientVersion: gm.protocol.clientVersion,
+            tables: hash(tableExportManifest(gm.game.tables) ?? {}),
+        }
+    }
+    snapshot(id) {
+        check(Number.isSafeInteger(id) && id > 0 && this.gm.store.hasPlayer(id), '玩家不存在', 404)
+        return this.gm.store.load(id).state
+    }
+    binding(id) {
+        const account = this.gm.store.db.prepare('SELECT open_id FROM accounts WHERE id=?').get(id)
+        return hash([id, account.open_id])
+    }
+    values(state) {
+        const b = state.player.basic_info,
+            stamina = this.stamina(state)
+        return {
+            name: Buffer.from(b.name ?? '', 'base64').toString('utf8'),
+            sign: Buffer.from(b.sign ?? '', 'base64').toString('utf8'),
+            level: b.lv,
+            experience: b.exp ?? 0,
+            gold: b.gold ?? 0,
+            diamond: b.diamond ?? 0,
+            ...(stamina ? { stamina: stamina.amount } : {}),
+        }
+    }
+    // The first login creates the balance; until then there is nothing to edit.
+    stamina(state) {
+        if (!state.player.attr_infos?.attrs?.some((row) => row.attr_id === 3)) return null
+        return staminaBalance(this.gm.game.tables, state, this.gm.game.clock())
+    }
+    editVersion(state, kind, operation) {
+        if (kind === 'edit') {
+            // Stamina recovers by itself; editTarget still checks it when it is edited.
+            const { stamina, ...values } = this.values(state)
+            return hash(values)
+        }
+        if (kind === 'task')
+            return hash({
+                tasks: state.tasks,
+                epochs: state.taskEpochs,
+                records: state.taskRecords,
+                overrides: state.taskGoalOverrides,
+                guards: state.taskLiveEditGuards,
+            })
+        if (operation.kind === 'activities')
+            return hash(
+                this.assets
+                    .rows(state, 'activities')
+                    .map(({ id }) => [id, this.assets.snapshot(state, 'activities', String(id))]),
+            )
+        // A full bag holds thousands of souls or items, so read their editable fields directly.
+        if (operation.kind === 'ornaments')
+            return hash(
+                this.assets
+                    .rows(state, 'ornaments')
+                    .map((row) => [row.guid, row.id, row.lv ?? 0, row.quality ?? 0, row.grade ?? 0, !!row.lock]),
+            )
+        if (operation.kind === 'souls')
+            return hash(
+                this.assets.rows(state, 'souls').map((row) => [row.guid, row.id, row.lv, row.advance || 1, !!row.lock]),
+            )
+        return hash(
+            this.assets.rows(state, operation.kind).map((row, index) => {
+                const key = this.assets.key(row, index, state, operation.kind)
+                const detail = this.assets.detail(state, operation.kind, key)
+                return [key, detail.configId, detail.values]
+            }),
+        )
+    }
+    editTarget(state, kind, changes) {
+        if (kind === 'asset') return hash(this.assets.snapshot(state, changes.kind, changes.key))
+        if (kind === 'task') return hash(this.tasks.liveTarget(state, changes.taskId))
+        const keys = new Set(Object.keys(changes))
+        if (keys.has('level') || keys.has('experience')) {
+            keys.add('level')
+            keys.add('experience')
+        }
+        const values = this.values(state)
+        return hash([...keys].sort().map((key) => [key, values[key]]))
+    }
+    allowLiveEdit(id, kind, operation, state, changes) {
+        check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
+        const live = this.gm.connection(id)
+        if (!live) return null
+        const reset = kind === 'asset' && operation?.kind === 'activities' && operation.action === 'delete'
+        check(
+            kind === 'edit' || kind === 'task' || reset || (kind === 'asset' && operation?.action === 'update'),
+            '删除资产和存档恢复仍要求玩家离线',
+            409,
+        )
+        if (reset) {
+            const { row } = this.assets.find(state, operation.kind, operation.key),
+                reason = this.assets.activities.resettableOnline(row)
+                    ? liveAttributeEditReason(this.gm, state, '活动进度')
+                    : ONLINE_RESET_REASON
+            check(!reason, reason, 409)
+        }
+        if (kind === 'task') this.tasks.checkLive(state, operation)
+        else if (kind === 'edit') {
+            if (Object.keys(changes ?? {}).some((key) => ['level', 'experience'].includes(key))) {
+                const reason = liveAttributeEditReason(this.gm, state)
+                check(!reason, reason, 409)
+            }
+        } else {
+            const { row } = this.assets.find(state, operation.kind, operation.key)
+            for (const field of Object.keys(operation.changes ?? {})) {
+                const reason = liveAssetFieldReason(this.gm, state, operation.kind, row, field)
+                check(!reason, reason, 409)
+            }
+        }
+        return live
+    }
+    profile(id) {
+        const state = this.snapshot(id)
+        return {
+            playerId: id,
+            version: this.gm.online(id) ? this.editVersion(state, 'edit') : hash(state),
+            online: this.gm.online(id),
+            values: this.values(state),
+            fieldReasons: this.gm.online(id)
+                ? {
+                      level: liveAttributeEditReason(this.gm, state),
+                      experience: liveAttributeEditReason(this.gm, state),
+                  }
+                : {},
+            maxLevel: Math.max(...this.gm.game.tables.get('player_level').map((r) => r.id)),
+            staminaCap: this.stamina(state)?.cap ?? null,
+        }
+    }
+    assetList(id, kind, query, page, key) {
+        const state = this.snapshot(id)
+        const online = this.gm.online(id)
+        const result =
+            key === null ? this.assets.list(state, kind, query, page) : { item: this.assets.detail(state, kind, key) }
+        if (online && result.item) {
+            const { row } = this.assets.find(state, kind, key)
+            result.item.fields = result.item.fields.map((field) => ({
+                ...field,
+                onlineReason: liveAssetFieldReason(this.gm, state, kind, row, field.key),
+            }))
+            if (result.item.onlineDelete === false) result.item.deleteReason = ONLINE_RESET_REASON
+        }
+        return {
+            playerId: id,
+            version: online ? this.editVersion(state, 'asset', { kind }) : hash(state),
+            online,
+            ...result,
+        }
+    }
+    taskList(id, options, taskId) {
+        const state = this.snapshot(id)
+        const online = this.gm.online(id)
+        return {
+            playerId: id,
+            version: online ? this.editVersion(state, 'task') : hash(state),
+            online,
+            ...(taskId === null
+                ? this.tasks.list(state, options)
+                : { item: online ? this.tasks.liveDetails(state, taskId) : this.tasks.detail(state, taskId) }),
+        }
+    }
+    backup(id, state = this.snapshot(id)) {
+        const saved = structuredClone(state)
+        delete saved.player.basic_info.account
+        const backup = {
+            format: 'LurukaPS.player-backup',
+            formatVersion: 1,
+            playerId: id,
+            accountBinding: this.binding(id),
+            exportedAt: new Date().toISOString(),
+            source: this.source,
+            state: saved,
+        }
+        const result = { ...backup, checksum: hash(backup) }
+        check(Buffer.byteLength(JSON.stringify(result)) <= ACCOUNT_BACKUP_LIMIT, '存档超过单文件16 MiB限制', 413)
+        return result
+    }
+    offline(id) {
+        check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)
+        check(!this.gm.online(id), '资料、资产修改和存档恢复要求玩家离线，请退出游戏后重新预览', 409)
+    }
+    independent(id, state) {
+        check(
+            !this.gm.game.teamV2.roomFor(id) && !this.gm.game.legacyMatchTeams.roomFor(id),
+            '请先退出组队，再修改或恢复存档',
+            409,
+        )
+        check(!state.multiCampaign, '存档包含进行中的战斗／共享运行，请先回到普通世界再操作', 409)
+    }
+    patch(state, changes) {
+        check(
+            object(changes) &&
+                Object.keys(changes).length > 0 &&
+                Object.keys(changes).every((key) => Object.hasOwn(labels, key)),
+            '没有修改或包含不支持的字段',
+        )
+        const b = state.player.basic_info,
+            tables = this.gm.game.tables
+        for (const key of ['name', 'sign'])
+            if (Object.hasOwn(changes, key)) {
+                check(typeof changes[key] === 'string' && changes[key].length <= 512, '文本格式无效')
+                const encoded = Buffer.from(changes[key]).toString('base64')
+                if (encoded === b[key]) continue
+                if (key === 'name')
+                    Object.assign(b, planPlayerRename(tables, state, { name: encoded }, this.gm.game.clock()))
+                else b.sign = validatePlayerSignBytes(tables, encoded)
+            }
+        for (const key of ['level', 'experience', 'gold', 'diamond', 'stamina'])
+            if (Object.hasOwn(changes, key)) {
+                check(integer(changes[key]), `${labels[key]}必须是有效非负整数`)
+                if (key === 'level') {
+                    check(changes[key] > 0 && tables.find('player_level', changes[key]), '等级不存在')
+                    b.lv = changes[key]
+                    if (!Object.hasOwn(changes, 'experience')) b.exp = 0
+                } else if (key === 'stamina') {
+                    check(this.stamina(state), '玩家首次登录后才能修改体力', 409)
+                    setStamina(tables, state, changes[key], this.gm.game.clock())
+                } else b[key === 'experience' ? 'exp' : key] = changes[key]
+            }
+        const level = tables.find('player_level', b.lv)
+        check(
+            level && integer(b.exp) && (level.exp > 0 ? b.exp < level.exp : b.exp === 0),
+            '经验必须小于当前等级的升级需求；满级经验为0',
+        )
+        syncCurrencyMirrors(state.player)
+        syncLinkPower(tables, state)
+    }
+    validateState(state, id, schema) {
+        validateTree(state)
+        const tables = this.gm.game.tables,
+            b = state?.player?.basic_info
+        check(object(state) && state.schema === schema && object(b) && b.id === id, '存档结构或玩家UID不匹配')
+        check(
+            typeof b.name === 'string' &&
+                typeof b.sign === 'string' &&
+                [b.gold, b.diamond, b.exp, b.lv].every((n) => integer(n)),
+            '玩家基础数据损坏',
+        )
+        check(
+            tables.find('player_level', b.lv) &&
+                Number.isInteger(state.world?.map_id) &&
+                tables.find('world_city', state.world.map_id),
+            '存档等级或地图配置不可用',
+        )
+        const lists = [
+            state.player.heros_info?.heros,
+            state.player.sbag_infos?.items,
+            state.player.soulessence_infos?.soulessences,
+            state.player.attr_infos?.attrs,
+            state.player.group_mgrs,
+            state.pets,
+            state.petBoxes,
+        ]
+        check(lists.every(Array.isArray), '存档缺少角色、背包、编队或奇波列表')
+        const unique = (rows, key) => {
+            const ids = rows.map((row) => row?.[key])
+            check(
+                ids.every((v) => v !== undefined) && new Set(ids.map(String)).size === ids.length,
+                '存档实例标识缺失或重复',
+            )
+        }
+        const heroes = lists[0],
+            items = lists[1],
+            essences = lists[2],
+            pets = lists[5],
+            boxes = lists[6]
+        for (const [rows, key] of [
+            [heroes, 'guid'],
+            [essences, 'guid'],
+            [pets, 'guid'],
+            [boxes, 'id'],
+        ])
+            unique(rows, key)
+        check(items.every(object), '背包记录格式无效')
+        const itemGuids = items.filter((row) => row.guid !== undefined)
+        unique(itemGuids, 'guid')
+        for (const item of itemGuids)
+            check(
+                typeof item.guid === 'string' &&
+                    /^[1-9]\d{0,19}$/.test(item.guid) &&
+                    BigInt(item.guid) <= 0xffffffffffffffffn,
+                '背包实例编号无效',
+            )
+        if (state.inventoryVersion === 1) check(itemGuids.length === items.length, '背包实例编号缺失')
+        const heroIds = new Set(heroes.map((row) => row.guid)),
+            petIds = new Set(pets.map((row) => row.guid))
+        const ref = (value, set) => value === undefined || String(value) === '0' || set.has(String(value))
+        for (const hero of heroes) {
+            check(typeof hero.guid === 'string' && /^\d{1,20}$/.test(hero.guid), '角色实例编号无效')
+            const guid = BigInt(String(hero.guid))
+            check(
+                guid <= 0xffffffffffffffffn &&
+                    tables.find('hero', hero.conf_id) &&
+                    Number(guid & 0xffffffffn) === id &&
+                    ref(hero.pet_id, petIds),
+                '角色配置、所有者或关联奇波无效',
+            )
+        }
+        for (const item of items)
+            check(tables.find('common_item', item.itemid) && integer(item.itemnum, 0xffffffff), '物品配置或数量无效')
+        check(essences.length <= 10000, '灵子背包容量无效')
+        for (const row of essences)
+            check(
+                tables.find('soulessence', row.id) &&
+                    integer(row.guid, 0xffffffff) &&
+                    row.guid > 0 &&
+                    ref(row.wear_hero, heroIds),
+                '灵子配置、实例或装备角色无效',
+            )
+        const boxIds = new Set(boxes.map((row) => row.id)),
+            slots = new Set()
+        const boxCount = petBoxCount(tables),
+            boxSize = Number(tables.get('game').find((row) => row.title === 'PET_BOX_LIMIT')?.value)
+        check(
+            Number.isInteger(boxSize) && boxSize > 0 && boxSize < 100 && pets.length <= boxCount * boxSize,
+            '奇波盒子容量配置或数量无效',
+        )
+        check(
+            boxes.every((row) => Number.isInteger(row.id) && row.id >= 1 && row.id <= boxCount),
+            '奇波盒子编号无效',
+        )
+        lockedPetBoxes(tables, state)
+        for (const row of pets) {
+            requirePetModel(tables, row)
+            const guid = parsePetGuid(row.guid)
+            check(
+                guid.type === 2 &&
+                    guid.ownerId === id &&
+                    tables.find('pet', row.config_id) &&
+                    ref(row.hero_id, heroIds),
+                '奇波配置、所有者或关联角色无效',
+            )
+            if (row.box_id) {
+                check(
+                    Number.isInteger(row.box_id) &&
+                        boxIds.has(Math.floor(row.box_id / 100)) &&
+                        row.box_id % 100 >= 1 &&
+                        row.box_id % 100 <= boxSize &&
+                        !slots.has(row.box_id),
+                    '奇波盒子位置无效或重复',
+                )
+                slots.add(row.box_id)
+            }
+        }
+        petProvenanceEntries(state)
+        const floor = petGuidAllocationFloor(tables, state)
+        if (state.petGuidAllocation)
+            check(
+                state.petGuidAllocation.version === 1 &&
+                    state.petGuidAllocation.ownerId === id &&
+                    integer(state.petGuidAllocation.nextIndex, 0x1000000) &&
+                    state.petGuidAllocation.nextIndex >= floor,
+                '奇波实例分配记录无效',
+            )
+        if (state.nextEssenceGuid !== undefined)
+            check(
+                integer(state.nextEssenceGuid, 0x100000000) &&
+                    state.nextEssenceGuid >= Math.max(1, ...essences.map((row) => row.guid + 1)),
+                '灵子实例分配记录无效',
+            )
+        for (const manager of state.player.group_mgrs) {
+            check(Array.isArray(manager?.groups), '编队结构无效')
+            for (const group of manager.groups) {
+                check(Array.isArray(group?.heros) && ref(group.control, heroIds), '编队控制角色无效')
+                for (const slot of group.heros)
+                    check(
+                        object(slot) && ref(slot.hero_id, heroIds) && ref(slot.pet_id, petIds),
+                        '编队引用了不存在的角色或奇波',
+                    )
+            }
+        }
+        try {
+            this.gm.protocol.encode(this.gm.protocol.byName.get('CSProtoEnterGame').rsp, { data: state.player })
+        } catch {
+            throw new AdminError(400, '存档中的玩家协议结构无效')
+        }
+    }
+    prune(owner) {
+        for (const [token, preview] of this.previews)
+            if (Date.now() >= preview.expiresAt || (owner && preview.owner === owner)) this.previews.delete(token)
+    }
+    preview(id, kind, input, owner) {
+        const current = this.snapshot(id),
+            live = this.allowLiveEdit(id, kind, input.operation, current, input.changes),
+            online = !!live,
+            version = online ? this.editVersion(current, kind, input.operation) : hash(current)
+        const randomDraws = []
+        const rng = (max) => {
+            const value = this.gm.game.rng(max)
+            randomDraws.push({ max, value })
+            return value
+        }
+        let replacement,
+            summary,
+            warnings = [],
+            changes,
+            actionLabel
+        check(input.version === version, '玩家数据已变化，请重新读取资料或预览', 409)
+        if (kind === 'edit') {
+            changes = structuredClone(input.changes)
+            replacement = structuredClone(current)
+            this.patch(replacement, changes)
+            const before = this.values(current),
+                after = this.values(replacement)
+            summary = Object.keys(changes).map((key) => [labels[key], `${before[key]} → ${after[key]}`])
+        } else if (kind === 'task') {
+            if (!online) this.independent(id, current)
+            replacement = structuredClone(current)
+            changes = structuredClone(input.operation)
+            const result = online ? this.tasks.applyLive(replacement, changes) : this.tasks.apply(replacement, changes)
+            summary = result.summary
+            warnings = result.warnings
+            actionLabel = result.label
+        } else if (kind === 'asset') {
+            if (!online) this.independent(id, current)
+            replacement = structuredClone(current)
+            changes = structuredClone(input.operation)
+            const result = this.assets.apply(replacement, changes, null, online ? rng : undefined)
+            this.validateState(replacement, id, current.schema)
+            summary = result.summary
+            actionLabel = result.label
+        } else {
+            const backup = input.backup
+            validateTree(backup)
+            check(
+                object(backup) && backup.format === 'LurukaPS.player-backup' && backup.formatVersion === 1,
+                '不是受支持的账号备份文件',
+            )
+            const { checksum, ...content } = backup
+            check(typeof checksum === 'string' && checksum === hash(content), '备份校验失败，文件可能已损坏')
+            check(backup.playerId === id && backup.accountBinding === this.binding(id), '备份不属于当前UID或登录账号')
+            check(Number.isFinite(Date.parse(backup.exportedAt)) && object(backup.source), '备份时间或来源信息无效')
+            replacement = structuredClone(backup.state)
+            this.independent(id, current)
+            if (replacement?.inventoryVersion !== 1 && Array.isArray(replacement?.player?.sbag_infos?.items))
+                try {
+                    check(replacement.player.sbag_infos.items.every(object), '旧背包记录格式无效')
+                    upgradeInventory(replacement)
+                } catch (error) {
+                    if (error.status || Number.isInteger(error.code)) throw error
+                    throw new AdminError(400, '旧背包实例记录损坏，无法迁移')
+                }
+            this.validateState(replacement, id, current.schema)
+            this.independent(id, replacement)
+            replacement.player.basic_info.account = current.player.basic_info.account
+            if (current.nextItemGuid !== undefined || replacement.nextItemGuid !== undefined) {
+                const values = [
+                    current.nextItemGuid ?? '1',
+                    replacement.nextItemGuid ?? '1',
+                    ...current.player.sbag_infos.items.map((row) => String(BigInt(row.guid ?? '0') + 1n)),
+                ].map(BigInt)
+                replacement.nextItemGuid = String(values.reduce((a, b) => (a > b ? a : b)))
+            }
+            // Never reuse instance identifiers issued after the backup was made.
+            if (current.nextPetSequence !== undefined || replacement.nextPetSequence !== undefined)
+                replacement.nextPetSequence = Math.max(current.nextPetSequence ?? 1, replacement.nextPetSequence ?? 1)
+            replacement.nextEssenceGuid = Math.max(
+                current.nextEssenceGuid ?? 1,
+                replacement.nextEssenceGuid ?? 1,
+                ...current.player.soulessence_infos.soulessences.map((row) => row.guid + 1),
+            )
+            replacement.petGuidAllocation = {
+                version: 1,
+                ownerId: id,
+                nextIndex: Math.max(
+                    current.petGuidAllocation?.nextIndex ?? 1,
+                    replacement.petGuidAllocation?.nextIndex ?? 1,
+                    petGuidAllocationFloor(this.gm.game.tables, current),
+                    petGuidAllocationFloor(this.gm.game.tables, replacement),
+                ),
+            }
+            delete replacement.pendingTaskStorySync
+            if (replacement.world) {
+                delete replacement.world.mountActionLifecycle
+                delete replacement.world.eventRuntime
+            }
+            if (replacement.storyCampaign) delete replacement.storyCampaign.task_context_loaded_map
+            if (hash(backup.source) !== hash(this.source))
+                warnings.push('备份来源与当前服务不同，请核对资源和玩法配置；来源标记将按备份保留。')
+            summary = [
+                ['备份时间', new Date(backup.exportedAt).toLocaleString('zh-CN')],
+                ['昵称', this.values(replacement).name],
+                ...['level', 'gold', 'diamond'].map((key) => [
+                    labels[key],
+                    `${this.values(current)[key]} → ${this.values(replacement)[key]}`,
+                ]),
+                [
+                    '角色 / 奇波 / 灵子',
+                    `${current.player.heros_info.heros.length} / ${current.pets.length} / ${current.player.soulessence_infos.soulessences.length} → ${replacement.player.heros_info.heros.length} / ${replacement.pets.length} / ${replacement.player.soulessence_infos.soulessences.length}`,
+                ],
+                ['覆盖范围', '当前UID的个人存档；共享组队、聊天与全局记录不回滚'],
+            ]
+        }
+        const rollbackBackup = kind !== 'edit' || online ? this.backup(id, current) : undefined
+        this.prune(owner)
+        const bytes = Buffer.byteLength(JSON.stringify(replacement))
+        check(bytes <= ACCOUNT_BACKUP_LIMIT, '存档过大', 413)
+        const used = [...this.previews.values()].reduce((n, row) => n + row.bytes, 0)
+        check(this.previews.size < 16 && used + bytes <= 32 * 1024 * 1024, '待确认操作过多，请稍后重试', 429)
+        const token = randomBytes(32).toString('base64url'),
+            expiresAt = Date.now() + 5 * 60 * 1000
+        this.previews.set(token, {
+            owner,
+            id,
+            kind,
+            version,
+            binding: this.binding(id),
+            replacement: online ? undefined : replacement,
+            online,
+            session: live?.session,
+            target: online ? this.editTarget(current, kind, changes) : undefined,
+            randomDraws,
+            changes,
+            actionLabel,
+            expiresAt,
+            bytes,
+        })
+        return {
+            token,
+            playerId: id,
+            kind,
+            expiresAt,
+            summary,
+            warnings,
+            online,
+            ...(actionLabel ? { actionLabel } : {}),
+            ...(rollbackBackup ? { rollbackBackup } : {}),
+        }
+    }
+    commit(id, input, owner) {
+        check(
+            typeof input.requestId === 'string' &&
+                /^[a-zA-Z0-9-]{16,80}$/.test(input.requestId) &&
+                typeof input.token === 'string',
+            '请求ID或预览标识无效',
+        )
+        const fingerprint = JSON.stringify(['account', id, input.token, input.confirmed === true])
+        const previous = this.gm.find.get(input.requestId)
+        if (previous) {
+            check(previous.fingerprint === fingerprint, '请求ID已用于其他操作', 409)
+            return { ...JSON.parse(previous.result), repeated: true }
+        }
+        this.prune()
+        const preview = this.previews.get(input.token)
+        check(preview && preview.owner === owner && preview.id === id, '预览已失效，请重新预览', 409)
+        check(input.confirmed === true, '请确认目标与覆盖内容')
+        const live = this.gm.connection(id)
+        check(
+            !!live === preview.online && (!live || live.session === preview.session),
+            '玩家在线状态或连接已变化，请重新预览',
+            409,
+        )
+        if (live) return this.commitOnline(id, input, preview, fingerprint, live)
+        this.offline(id)
+        const current = this.snapshot(id)
+        check(hash(current) === preview.version, '玩家数据已变化，请刷新后重新预览', 409)
+        if (preview.kind !== 'edit') {
+            this.independent(id, current)
+            this.independent(id, preview.replacement)
+            if (preview.kind === 'task') this.tasks.validate(preview.replacement)
+            else this.validateState(preview.replacement, id, current.schema)
+        }
+        const result = {
+            requestId: input.requestId,
+            playerId: id,
+            persisted: true,
+            sync: 'next-login',
+            mode: 'offline',
+            message:
+                preview.kind === 'edit'
+                    ? '玩家资料已修改'
+                    : ['asset', 'task'].includes(preview.kind)
+                      ? `${preview.actionLabel}已保存`
+                      : '个人存档已恢复',
+        }
+        this.gm.store.withCommitHook(
+            id,
+            () =>
+                this.gm.insert.run(
+                    input.requestId,
+                    fingerprint,
+                    id,
+                    'offline',
+                    'account-' + preview.kind,
+                    JSON.stringify(
+                        preview.kind !== 'restore' ? [JSON.stringify(preview.changes)] : [hash(preview.replacement)],
+                    ),
+                    Date.now(),
+                    200,
+                    JSON.stringify(result),
+                ),
+            () =>
+                this.gm.store.transact(id, 0, (state) => {
+                    check(
+                        hash(state) === preview.version && this.binding(id) === preview.binding,
+                        '玩家数据或登录绑定已变化，请重新预览',
+                        409,
+                    )
+                    this.offline(id)
+                    if (preview.kind !== 'edit') this.independent(id, state)
+                    if (preview.kind === 'edit') this.patch(state, preview.changes)
+                    else {
+                        for (const key of Object.keys(state)) delete state[key]
+                        Object.assign(state, structuredClone(preview.replacement))
+                    }
+                }),
+        )
+        this.previews.delete(input.token)
+        return result
+    }
+    commitOnline(id, input, preview, fingerprint, live) {
+        const result = {
+            requestId: input.requestId,
+            playerId: id,
+            persisted: true,
+            sync: 'pending',
+            mode: 'online',
+            message: preview.kind === 'edit' ? '玩家资料已修改' : `${preview.actionLabel}已保存`,
+        }
+        let packets
+        try {
+            packets = this.gm.store.withCommitHook(
+                id,
+                () =>
+                    this.gm.insert.run(
+                        input.requestId,
+                        fingerprint,
+                        id,
+                        'online',
+                        'account-' + preview.kind,
+                        JSON.stringify([JSON.stringify(preview.changes)]),
+                        Date.now(),
+                        200,
+                        JSON.stringify(result),
+                    ),
+                () =>
+                    this.gm.game.dispatchAdminEdit(live.session, (context) => {
+                        check(
+                            this.gm.connection(id)?.session === preview.session && this.binding(id) === preview.binding,
+                            '玩家连接或登录绑定已变化，请重新预览',
+                            409,
+                        )
+                        this.allowLiveEdit(id, preview.kind, preview.changes, context.state, preview.changes)
+                        check(
+                            this.editTarget(context.state, preview.kind, preview.changes) === preview.target,
+                            '目标资料或实例已变化，请重新预览',
+                            409,
+                        )
+                        if (preview.kind === 'edit') {
+                            this.patch(context.state, preview.changes)
+                            if (Object.hasOwn(preview.changes, 'level')) {
+                                markAchievementSource(context.state, 'level')
+                                syncBattle(context)
+                            }
+                        } else if (preview.kind === 'task') {
+                            this.tasks.applyLive(context.state, preview.changes, context)
+                        } else {
+                            let draw = 0
+                            this.assets.apply(context.state, preview.changes, context, (max) => {
+                                const saved = preview.randomDraws[draw++]
+                                check(saved?.max === max, '配色配置已变化，请重新预览', 409)
+                                return saved.value
+                            })
+                            check(draw === preview.randomDraws.length, '配色配置已变化，请重新预览', 409)
+                            this.validateState(context.state, id, context.state.schema)
+                        }
+                    }),
+            )
+        } catch (error) {
+            if (!this.gm.find.get(input.requestId)) throw error
+            result.sync = 'failed'
+        }
+        this.previews.delete(input.token)
+        if (packets) {
+            try {
+                const command = this.gm.protocol.byName.get('CSProtoGMCommand').id
+                check(
+                    this.gm.deliver(
+                        live,
+                        packets.filter((packet) => packet.id !== command),
+                    ),
+                    '在线连接不可用',
+                    409,
+                )
+                result.sync = 'enqueued'
+            } catch {
+                result.sync = 'failed'
+            }
+        }
+        if (result.sync === 'failed') result.message += '\n已保存，同步失败；请重新登录，勿重复执行。'
+        try {
+            this.gm.update.run(JSON.stringify(result), input.requestId)
+        } catch {
+            result.sync = 'unknown'
+        }
+        return result
+    }
+}

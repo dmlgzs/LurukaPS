@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "officiallyVerified": false,
+    "condition": 81000,
+    "zeroSelector": "sum-current-parent-configured-single-normal-level-victories",
+    "window": "parent-activity-and-start-time",
+    "source": "existing-validated-recordRepeatClear-tuple-and-revision",
+    "history": "new-victories-only-no-old-win-count-backfill",
+    "TODO": [
+        "User selected A: two distinct levels won five times each give progress ten; official wildcard semantics remain unverified.",
+        "Keep existing battle-pass per-level and season rules unchanged.",
+        "Future loop activities, multiple enabled modes and nonzero wildcard filters require their actual contracts."
+    ]
+}

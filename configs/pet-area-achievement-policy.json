@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "userApproved": true,
+    "officiallyVerified": false,
+    "source": "completed-pet-exploration-missions",
+    "missionTypes": [5, 9],
+    "zeroArea": "all-pet-missions-in-map",
+    "existingTerminalRecords": "preserve-and-read",
+    "inventoryBackfill": false,
+    "todo": "Replace the local16014 interpretation when official backend source filtering is recovered."
+}

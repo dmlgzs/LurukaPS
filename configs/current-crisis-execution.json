@@ -1,0 +1,323 @@
+{
+    "schemaVersion": 1,
+    "kind": "current-crisis-serial-tags-v1",
+    "clientVersion": "1.0.0",
+    "packageVersion": "3217420",
+    "source": {
+        "front": {
+            "declaredPath": "Config/World/Graph/Blueprint/ast_multiplayer_dungeon_front_common.asset",
+            "resourcePath": "Config/World/Graph/Blueprint/ast_multiplayer_dungeon_front_common.asset",
+            "bundleSha256": "beeb9a34b454bbb66cc515b7367bf0dc8a0000366480681a5a4a75d7dc46fa0c",
+            "graphSha256": "d262019db7e06aa111183368aff0ade18b26b1cdfdb7a1afb5b2fb84d8413700",
+            "assetPathId": 281652
+        },
+        "server": {
+            "declaredPath": "Config/World/Graph/Blueprint/ast_multiplayer_dungeon/multiplayer_dungeon_common.asset",
+            "resourcePath": "Config/World/Graph/Blueprint/MultiPlayerDungeon/ast_multiplayer_dungeon_common.asset",
+            "bundleSha256": "70525bf2c01d280440870e66b74cd4964fdb3029b5ff8e85f7b55829fb99ec2e",
+            "graphSha256": "4cc29c3472c543dcd145f6bc0732a968f5433bec866dc548ee306615242c97e3",
+            "assetPathId": 281455
+        },
+        "chest": {
+            "declaredPath": "Config/World/Graph/Blueprint/ast_stamina_chest_spawn_common.asset",
+            "resourcePath": "Config/World/Graph/Blueprint/ast_stamina_chest_spawn_common.asset",
+            "bundleSha256": "125eee958a42b8015f55a1779c74c00acd5eb9f0740557a73b6a79dfbecac047",
+            "graphSha256": "55412c1cb3e8a4dc36e3f687752950ca82f2870bf0ef290bf82b20023be33c6a",
+            "assetPathId": 281751
+        }
+    },
+    "policy": {
+        "origin": "LOCAL",
+        "resourceAlias": "single-current-manifest-resource-candidate; native-alias-not-proven",
+        "storyTransport": "11270-to-11271; current MultipleStoryComponent; official-server-graph-wire-not-recovered",
+        "storyPreload": "load-boss-without-combat-control-before-11270",
+        "historyBackfill": false
+    },
+    "model": {
+        "variables": {
+            "npcID": {
+                "type": "int",
+                "default": 0
+            },
+            "enemyTag1": {
+                "type": "int",
+                "default": 1
+            },
+            "enemyTag2": {
+                "type": "int",
+                "default": 2
+            },
+            "enemyTag3": {
+                "type": "int",
+                "default": 3
+            },
+            "enemyTag4": {
+                "type": "int",
+                "default": 4
+            },
+            "enemyTag5": {
+                "type": "int",
+                "default": 5
+            },
+            "enemyTag6": {
+                "type": "int",
+                "default": 6
+            },
+            "enemyTag7": {
+                "type": "int",
+                "default": 7
+            },
+            "enemyTag8": {
+                "type": "int",
+                "default": 8
+            },
+            "enemyTag9": {
+                "type": "int",
+                "default": 9
+            },
+            "airWallTag1": {
+                "type": "int",
+                "default": 10
+            },
+            "airWallTag2": {
+                "type": "int",
+                "default": 20
+            },
+            "airWallTag3": {
+                "type": "int",
+                "default": 30
+            },
+            "airWallTag4": {
+                "type": "int",
+                "default": 40
+            },
+            "airWallTag5": {
+                "type": "int",
+                "default": 50
+            },
+            "airWallTag6": {
+                "type": "int",
+                "default": 60
+            },
+            "airWallTag7": {
+                "type": "int",
+                "default": 70
+            },
+            "airWallTag8": {
+                "type": "int",
+                "default": 80
+            },
+            "airWallTag9": {
+                "type": "int",
+                "default": 90
+            },
+            "bossTag": {
+                "type": "int",
+                "default": 0
+            },
+            "bossTriggerID": {
+                "type": "int",
+                "default": 0
+            },
+            "bossTriggerTag": {
+                "type": "int",
+                "default": 10001
+            },
+            "bossStoryID": {
+                "type": "int",
+                "default": 0
+            },
+            "bossAirWallID": {
+                "type": "int",
+                "default": 10002
+            },
+            "portalID": {
+                "type": "int",
+                "default": 10003
+            },
+            "bossTransferID": {
+                "type": "int",
+                "default": 0
+            },
+            "bossID": {
+                "type": "int",
+                "default": 0
+            },
+            "musicDefault": {
+                "type": "int",
+                "default": 800
+            },
+            "musicIDBattle1": {
+                "type": "int",
+                "default": 810
+            },
+            "musicIDBattle2": {
+                "type": "int",
+                "default": 820
+            },
+            "musicIDBattle3": {
+                "type": "int",
+                "default": 830
+            },
+            "musicIDBoss": {
+                "type": "int",
+                "default": 900
+            },
+            "musicIDWin": {
+                "type": "int",
+                "default": 1000
+            },
+            "timeLimit": {
+                "type": "int",
+                "default": 3600
+            },
+            "isBossOnly": {
+                "type": "bool",
+                "default": false
+            }
+        },
+        "serial": [
+            {
+                "tag": "enemyTag1",
+                "wall": "airWallTag1",
+                "timerStartAfter": true,
+                "sourceNodes": {
+                    "wall": 3,
+                    "create": 4,
+                    "wait": 5,
+                    "remove": 7
+                }
+            },
+            {
+                "tag": "enemyTag2",
+                "wall": "airWallTag2",
+                "music": "musicIDBattle1",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 8,
+                    "create": 10,
+                    "wait": 11,
+                    "remove": 12,
+                    "music": 9
+                }
+            },
+            {
+                "tag": "enemyTag3",
+                "wall": "airWallTag3",
+                "music": "musicIDBattle2",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 13,
+                    "create": 15,
+                    "wait": 16,
+                    "remove": 17,
+                    "music": 14
+                }
+            },
+            {
+                "tag": "enemyTag4",
+                "wall": "airWallTag4",
+                "music": "musicIDBattle2",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 18,
+                    "create": 20,
+                    "wait": 21,
+                    "remove": 22,
+                    "music": 19
+                }
+            },
+            {
+                "tag": "enemyTag5",
+                "wall": "airWallTag5",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 23,
+                    "create": 24,
+                    "wait": 25,
+                    "remove": 26
+                }
+            },
+            {
+                "tag": "enemyTag6",
+                "wall": "airWallTag6",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 27,
+                    "create": 28,
+                    "wait": 29,
+                    "remove": 30
+                }
+            },
+            {
+                "tag": "enemyTag7",
+                "wall": "airWallTag7",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 31,
+                    "create": 32,
+                    "wait": 33,
+                    "remove": 34
+                }
+            },
+            {
+                "tag": "enemyTag8",
+                "wall": "airWallTag8",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 35,
+                    "create": 36,
+                    "wait": 37,
+                    "remove": 38
+                }
+            },
+            {
+                "tag": "enemyTag9",
+                "wall": "airWallTag9",
+                "timerStartAfter": false,
+                "sourceNodes": {
+                    "wall": 39,
+                    "create": 40,
+                    "wait": 41,
+                    "remove": 42
+                }
+            }
+        ],
+        "boss": {
+            "enabled": "bossTag",
+            "triggerTag": "bossTriggerTag",
+            "triggerId": "bossTriggerID",
+            "pointId": "bossTransferID",
+            "storyId": "bossStoryID",
+            "relativeId": "bossID",
+            "enemyTag": "bossTag",
+            "wallTag": "bossAirWallID",
+            "portalTag": "portalID",
+            "musicWin": "musicIDWin",
+            "sourceNodes": {
+                "branch": 43,
+                "trigger": 44,
+                "wait": 45,
+                "transfer": 46,
+                "story": 47,
+                "enemy": 48,
+                "wall": 49,
+                "complete": 50
+            }
+        },
+        "timer": {
+            "type": 1,
+            "mode": 2,
+            "startNode": 6,
+            "stopNode": 52,
+            "totalTime": "timeLimit",
+            "unit": "seconds",
+            "expireFlow": null
+        },
+        "groupObjectTypes": [50, 51, 53],
+        "markerObjectType": 13,
+        "chestObjectType": 33,
+        "markerInteractAction": 10019,
+        "tagWithoutObjects": "immediate-complete"
+    }
+}

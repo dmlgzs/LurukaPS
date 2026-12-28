@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 16070,
+    "conditionName": "MapleUseSkillSecond",
+    "heroId": 199008,
+    "source": "reported-second-stage-self-marker",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-native-second-stage-entry",
+    "history": "new-accepted-executions-only",
+    "todo": [
+        "The official private16070 predicate is unrecovered. LOCAL attribution counts the current second subplayer's frame-zero self-marker execution, not a requested index, completed animation or hit count.",
+        "Unreported sources, unknown future aliases and natural input/cancellation/hero-switch behavior remain unverified. Missing current controls are retained in the extraction report.",
+        "The native marker changes immunity locally; this statistic does not create, remove or simulate that effect. No old casts, buffs or damage are backfilled."
+    ]
+}

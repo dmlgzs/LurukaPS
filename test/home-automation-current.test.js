@@ -1,0 +1,1450 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
+import { Protocol } from '../src/protocol.js'
+import { Store } from '../src/store.js'
+import { Game } from '../src/game.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { grantRewards } from '../src/rewards.js'
+import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
+import { gridAnchor } from '../src/home-grid.js'
+import { farmHarvestProgressValue } from '../src/farm-harvest-progress.js'
+import { retimeCollections, settleCollections } from '../src/home-collection.js'
+import { settleHomeAutomation } from '../src/home-automation.js'
+import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { committedPlayer } from './helpers/committed-player.js'
+
+const config = configuration(),
+    tables = new Tables(config.tables),
+    protocol = new Protocol(config.base),
+    HOME = Number(tables.get('game').find((row) => row.title === 'HOME_ID').value),
+    WHEAT = 310001,
+    stationOf = (type) => tables.get('home_building_production').find((row) => row.type === type),
+    SMELTER = stationOf(5),
+    LUMBER = tables.get('home_building_homecollection').find((row) => row.groupId === 13001)
+
+function fixture({
+    pets = {},
+    food = 0,
+    seeds = 0,
+    builds = [],
+    fields = 3,
+    technology = {},
+    legacyPause = false,
+} = {}) {
+    let now = 1800000000,
+        seq = 1,
+        roll = 9999
+    const store = new Store(':memory:', { layoutVersion: 5 }),
+        rng = (min, max) => (max === undefined ? Math.min(roll, min - 1) : min + Math.min(roll, max - min - 1)),
+        game = new Game(protocol, store, tables, {
+            clock: () => now,
+            rng,
+            productionWorkPolicy: config.productionWorkPolicy,
+            homeAutomationPolicy: legacyPause
+                ? {
+                      ...config.homeAutomationPolicy,
+                      satiety: { ...config.homeAutomationPolicy.satiety, empty: 'pause-until-food' },
+                  }
+                : config.homeAutomationPolicy,
+        })
+    let session = {}
+    const decode = (packets) =>
+        packets.map((p) => ({ id: p.id, data: protocol.decode(protocol.byId.get(p.id).rsp, p.payload) }))
+    const call = (name, data = {}) => {
+        const entry = protocol.byName.get('CSProto' + name)
+        return decode(
+            game.dispatch(session, {
+                id: entry.id,
+                seq: seq++,
+                payload: entry.req ? protocol.encode(entry.req, data) : Buffer.alloc(0),
+            }),
+        )
+    }
+    call('EnterGame', { open_id: 'home-automation' })
+    const id = session.id,
+        guids = {}
+    const edit = (fn) => store.transact(id, 0, fn)
+    edit((s) => {
+        s.world.map_id = HOME
+        s.player.basic_info.lv = 30
+        s.home.level = 30
+        s.tasks = []
+        s.taskRecords = tables
+            .get('task')
+            .filter((row) => row.type === 1)
+            .map((row) => ({ task_id: row.id, count: 1, time: 1 }))
+        delete s.pendingTaskScene
+        delete s.pendingTaskStorySync
+        s.home.builds.push({
+            guid: 20,
+            build_id: 20171,
+            build_type: 16,
+            status: 1,
+            locate: { block_id: 101, anchor: gridAnchor(-50, -10), direction: 0 },
+        })
+        for (let i = 0; i < fields; i++)
+            s.home.builds.push({
+                guid: 100 + i,
+                build_id: 20161,
+                build_type: 15,
+                status: 1,
+                locate: { block_id: 102, anchor: gridAnchor(-50 + i * 2, 10), direction: 0 },
+                crop_info: { field_type: 1, water_num: 360, water_max: 360 },
+            })
+        const table = tables
+            .get('home_building')
+            .find((row) =>
+                tables.get('home_building_group').some((group) => group.groupId === row.groupId && group.type === 6),
+            )
+        s.home.builds.push({
+            guid: 30,
+            build_id: table.id,
+            build_type: 6,
+            status: 1,
+            locate: { block_id: 101, anchor: gridAnchor(-40, -10), direction: 0 },
+        })
+        s.home.builds.push(...builds.map((build) => structuredClone(build)))
+        ensureHomeFarmHouses(tables, s)
+        ensureHomeCanteens(tables, s)
+        const names = Object.keys(pets)
+        for (const name of names) {
+            const before = new Set(s.pets.map((pet) => pet.guid))
+            grantRewards(tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 1 }])
+            const pet = s.pets.find((row) => !before.has(row.guid))
+            guids[name] = pet.guid
+            Object.assign(pet, {
+                work_status: 7,
+                work_build: 0,
+                capacity_id: 0,
+                hero_id: '0',
+                talent_id: [],
+                satiety_val: 100,
+                labor_infos: [{ labor_id: 1, labor_grade: 1 }],
+                ...pets[name],
+            })
+        }
+        s.home.stationPets = names.map((name) => guids[name])
+        s.home.technology.levels ??= {}
+        for (const [type, level] of Object.entries(technology)) s.home.technology.levels[type] = { level }
+        if (seeds) grantRewards(tables, s, [{ itemtype: 3, itemid: WHEAT, itemnum: seeds }])
+        if (food) {
+            const table = s.home.builds.find((build) => build.guid === 30)
+            table.pet_canteen.foods = [{ itemtype: 3, itemid: 306000, itemnum: food }]
+            table.pet_canteen.food_value = food
+        }
+    })
+    const state = () => store.load(id).state,
+        build = (guid) => state().home.builds.find((row) => row.guid === guid),
+        pet = (name) => state().pets.find((row) => row.guid === guids[name])
+    return {
+        store,
+        call,
+        edit,
+        state,
+        build,
+        pet,
+        game,
+        guids,
+        now: () => now,
+        wait: (n) => (now += n),
+        tick: () => decode(game.tick(id, session)),
+        disconnect: () => game.closeFoodSession(session, now),
+        luck: (value) => (roll = value),
+        relogin: () => {
+            session = {}
+            return call('EnterGame', { open_id: 'home-automation' })
+        },
+        farmers: () => {
+            for (const [work_type, name] of [
+                [1001, 'plant'],
+                [1002, 'water'],
+                [1003, 'harvest'],
+            ])
+                call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: guids[name], work_type })
+        },
+        stock: () => call('QuickOperateSeedStore', { build_guid: 20, items: [seed(seeds)] }),
+        close: () => store.close(),
+    }
+}
+const seed = (itemnum) => ({ itemtype: 3, itemid: WHEAT, itemnum })
+const farmers = {
+    plant: { labor_infos: [{ labor_id: 5, labor_grade: 1 }] },
+    water: { labor_infos: [{ labor_id: 6, labor_grade: 1 }] },
+    harvest: { labor_infos: [{ labor_id: 5, labor_grade: 1 }] },
+}
+const smelter = {
+    guid: 200,
+    build_id: SMELTER.id,
+    build_type: 2,
+    status: 1,
+    locate: { block_id: 101, anchor: gridAnchor(-30, -10), direction: 0 },
+}
+const total = (items, id) =>
+    (items ?? []).filter((item) => item.itemid === id).reduce((sum, item) => sum + item.itemnum, 0)
+const lastHome = (packets) => packets.findLast((p) => p.id === 6102)?.data
+test('6118 confirms removal before the empty 6102 snapshot for a worker-sown field', (t) => {
+    const f = fixture({ seeds: 2, fields: 1, pets: { plant: farmers.plant } })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    f.stock()
+    const plant = f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+    assert.deepEqual(
+        plant.filter((p) => [6115, 6102].includes(p.id)).map((p) => p.id),
+        [6102, 6115],
+    )
+    assert.equal(f.build(100).crop_info.seed_id, 1)
+    const crop = lastHome(plant).home_builds.find((b) => b.guid === 100).crop_info
+    assert.equal(crop.main_build_guid, 100)
+    assert.deepEqual(crop.follower_build_guids, [])
+    assert.equal(f.build(100).crop_info.main_build_guid, undefined)
+    const frames = f.call('FieldUnplant', { u32: 100 })
+    assert.deepEqual(
+        frames.filter((p) => [6118, 6102].includes(p.id)).map((p) => p.id),
+        [6118, 6102],
+    )
+    const empty = lastHome(frames).home_builds.find((b) => b.guid === 100).crop_info
+    assert(!empty.seed_id)
+    assert(!empty.main_build_guid)
+    assert(!f.build(100).crop_info.seed_id)
+    assert.throws(() => f.call('FieldUnplant', { u32: 100 }), { code: ErrorCode.HomeFieldNoCrop })
+})
+
+test('6118 protects only the uprooted cell against worker requests until the exact deadline', (t) => {
+    const f = fixture({ seeds: 3, fields: 2, pets: { plant: farmers.plant, other: farmers.plant } })
+    t.after(() => f.close())
+    const worker = (pet_guid) => f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid })
+    const plant = (...guids) =>
+        f.call('FieldPlant', { is_pet: true, plant_info: guids.map((build_guid) => ({ build_guid, seed_id: 0 })) })
+    worker(f.guids.plant)
+    f.stock()
+    const left = () => total(f.build(20).auto_info.seeds, WHEAT)
+    plant(100)
+    f.call('FieldUnplant', { u32: 100 })
+    const deadline = f.now() + 60
+    f.store.flushPending()
+    const saved = committedPlayer(f.store, f.state().player.basic_info.id).persisted
+    assert.equal(saved.home.petPlantAfter[100], deadline)
+    f.wait(1)
+    worker(f.guids.other)
+    plant(100, 101)
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(f.build(101).crop_info.seed_id, 1)
+    assert.equal(left(), 1)
+    f.wait(58)
+    plant(100)
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(left(), 1)
+    f.wait(1)
+    plant(100)
+    assert.equal(f.build(100).crop_info.state_start_time, deadline)
+    assert.equal(left(), 0)
+})
+
+test('offline sowing honors 6118 across login and does not backdate planting', (t) => {
+    const f = fixture({ seeds: 2, fields: 1, pets: { plant: farmers.plant } })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    f.stock()
+    f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+    f.call('FieldUnplant', { u32: 100 })
+    const deadline = f.now() + 60
+    f.wait(59)
+    f.relogin()
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 1)
+    f.wait(11)
+    f.relogin()
+    assert.equal(f.build(100).crop_info.state_start_time, deadline)
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
+})
+
+function orchardField(guid, x = 0, z = 0) {
+    const type = tables.find('home_fieldtype', 3)
+    return {
+        guid,
+        build_id: type.homeBuildingId,
+        build_type: 15,
+        status: 1,
+        locate: { block_id: 102, anchor: gridAnchor(-50 + x * 2, 10 + z * 2), direction: 0 },
+        crop_info: { field_type: type.id, water_num: type.waterMax, water_max: type.waterMax },
+    }
+}
+
+test('a swing over mixed crops harvests the ripe ones and ignores the rest', () => {
+    const f = fixture({ seeds: 2 })
+    try {
+        f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: WHEAT }] })
+        f.call('FieldWater', { build_guid: 100 })
+        f.wait(900)
+        f.call('FieldPlant', { plant_info: [{ build_guid: 101, seed_id: WHEAT }] })
+        // Ripe, freshly planted and empty fields in one attack.
+        const reply = f.call('FieldHarvestList', { build_guids: [100, 101, 102] }).find((p) => p.id === 6119).data
+        assert.deepEqual(
+            reply.results.map((row) => row.build_guid),
+            [100],
+        )
+        assert(!f.build(100).crop_info.seed_id)
+        assert.equal(f.build(101).crop_info.seed_id, 1)
+        const again = f.call('FieldHarvestList', { build_guids: [101, 102] }).find((p) => p.id === 6119)
+        assert.equal((again.data.results ?? []).length, 0)
+        assert.throws(
+            () => f.call('FieldHarvest', { build_guid: 101 }),
+            (error) => error.code === ErrorCode.HomeFieldHarvestTimeLimit,
+        )
+    } finally {
+        f.close()
+    }
+})
+
+test('a finished growth stage is published as the pre-harvest stage while the crop ripens', () => {
+    const f = fixture({ seeds: 1 })
+    try {
+        f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: WHEAT }] })
+        f.call('FieldWater', { build_guid: 100 })
+        const crop = f.build(100).crop_info,
+            wire = (packets) => lastHome(packets)?.home_builds.find((row) => row.guid === 100).crop_info
+        f.wait(crop.grow_cost_time - 1)
+        assert.equal(wire(f.tick()), undefined)
+        f.wait(1)
+        const shown = wire(f.tick())
+        assert.equal(shown.state, 3)
+        assert.equal(shown.state_finish_time, crop.state_finish_time + crop.pre_cost_time)
+        assert.equal(shown.main_build_guid, 100)
+        assert.equal(f.build(100).crop_info.main_build_guid, undefined)
+        // Only the presentation changes; harvesting keeps its own clock.
+        assert.equal(f.build(100).crop_info.state, 2)
+        f.wait(crop.pre_cost_time)
+        f.call('FieldHarvest', { build_guid: 100 })
+        assert(!f.build(100).crop_info.seed_id)
+    } finally {
+        f.close()
+    }
+})
+
+test('first fruit growth publishes state 3 and keeps it on subsequent watering deltas without rerolling', () => {
+    const f = fixture({ fields: 0, builds: [orchardField(100)] })
+    try {
+        const item = tables.get('common_item').find((r) => r.type === 310 && r.subId === 88)
+        const wire = (packets) => lastHome(packets)?.home_builds.find((row) => row.guid === 100)?.crop_info
+        const water = () => f.call('FieldWater', { build_guid: 100 })
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: item.id, itemnum: 1 }]))
+        f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: item.id }] })
+        water()
+        f.call('WaterFinish', { build_guid: 100 })
+        const original = structuredClone(f.state().home.cropOutcomes[100])
+        f.wait(original.grow - 1)
+        assert.throws(water, /does not need watering/)
+        f.wait(1)
+        const shown = wire(f.tick())
+        assert.equal(shown.state, 3)
+        assert.equal(shown.state_finish_time, original.ready)
+        const [interval, amount] = tables.find('home_seeds', 88).needWaterCycle.split('|').map(Number)
+        assert.equal(wire(water()).fruit_grow_water_num, amount)
+        f.call('WaterFinish', { build_guid: 100 })
+        f.wait(interval + 1)
+        const reset = wire(f.tick())
+        assert.equal(reset.state, 3)
+        assert.equal(reset.fruit_grow_water_num, 0)
+        assert.equal(reset.main_build_guid, 100)
+        assert.equal(f.build(100).crop_info.main_build_guid, undefined)
+        assert.equal(reset.state_finish_time, original.ready)
+        assert.deepEqual(f.state().home.cropOutcomes[100], original)
+    } finally {
+        f.close()
+    }
+})
+
+test('1049 rolls each source fruit product once and preserves the sealed award when technology changes', () => {
+    const f = fixture({ fields: 0, builds: [orchardField(100)], technology: { 22050: 1, 20075: 1 } })
+    try {
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 311914, itemnum: 1 }]))
+        f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: 311914 }] })
+        const draws = [999, 1000, 0]
+        const rng = f.game.rng
+        f.game.rng = (min, max) => (max === undefined && min === 10000 && draws.length ? draws.shift() : rng(min, max))
+        f.call('FieldWater', { build_guid: 100 })
+        f.game.rng = rng
+        assert.equal(draws.length, 0)
+        f.call('WaterFinish', { build_guid: 100 })
+        const round = structuredClone(f.state().home.cropOutcomes[100])
+        assert.deepEqual(round.modifiers, { extraChance: 1000, extraCount: 2 })
+        assert.deepEqual(
+            round.rewards.map((r) => r.itemnum),
+            [8, 4, 3],
+        )
+        assert.deepEqual(round.drop_ids, [1310051, 1310052, 1310053])
+        f.edit((s) => {
+            s.home.technology.levels = {}
+        })
+        f.relogin()
+        assert.deepEqual(f.state().home.cropOutcomes[100], round)
+        f.wait(round.ready - f.now())
+        const count = (id) => total(f.state().player.sbag_infos.items, id)
+        const before = round.rewards.map((r) => count(r.itemid))
+        f.call('FieldHarvest', { build_guid: 100 })
+        assert.deepEqual(
+            round.rewards.map((r, i) => count(r.itemid) - before[i]),
+            [8, 4, 3],
+        )
+        assert.deepEqual(
+            f.state().home.cropOutcomes[100].rewards.map((r) => r.itemnum),
+            [6, 4, 1],
+        )
+    } finally {
+        f.close()
+    }
+})
+
+test('tree surprise progresses at harvest by seed, keeps the ordinary yield, and credits stored fruit only at claim', () => {
+    const f = fixture({
+        fields: 0,
+        builds: [orchardField(100), orchardField(101, 1), orchardField(102, 2)],
+        pets: { harvest: farmers.harvest },
+    })
+    const encode = protocol.encode
+    const pity = () => f.state().home.treeSurprise?.chances
+    const golden = () => farmHarvestProgressValue(tables, f.state(), [15090, 10])
+    const item = (id) => total(f.state().player.sbag_infos.items, id)
+    const harvest = (build_guid, is_pet = false) =>
+        f
+            .call('FieldHarvest', { build_guid, is_pet })
+            .find((p) => p.id === protocol.byName.get('CSProtoFieldHarvest').id).data
+    try {
+        f.edit((s) =>
+            grantRewards(tables, s, [
+                { itemtype: 3, itemid: 311914, itemnum: 2 },
+                { itemtype: 3, itemid: 310975, itemnum: 1 },
+            ]),
+        )
+        f.call('FieldPlant', {
+            plant_info: [100, 101, 102].map((build_guid) => ({
+                build_guid,
+                seed_id: build_guid === 102 ? 310975 : 311914,
+            })),
+        })
+        for (const [build_guid, roll] of [
+            [100, 9999],
+            [101, 238],
+            [102, 0],
+        ]) {
+            f.luck(roll)
+            f.call('FieldWater', { build_guid })
+            f.call('WaterFinish', { build_guid })
+        }
+        const before = structuredClone(f.state().home.cropOutcomes)
+        assert.equal(pity(), undefined)
+        f.luck(9999)
+        f.relogin()
+        assert.deepEqual(f.state().home.cropOutcomes, before)
+        f.wait(before[100].ready - f.now())
+        assert.deepEqual(harvest(100).drop_ids, before[100].drop_ids)
+        assert.deepEqual(pity(), { 88: 523 })
+        assert.equal(golden(), 0)
+        const oldItem = item(1700006)
+        protocol.encode = function (type, ...args) {
+            if (type === protocol.byName.get('CSProtoFieldHarvest').rsp) throw Error('tree-award-encode')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => harvest(101), /tree-award-encode/)
+        protocol.encode = encode
+        assert.deepEqual(pity(), { 88: 523 })
+        assert.equal(item(1700006), oldItem)
+        const won = harvest(101)
+        assert.deepEqual(won.drop_ids, [...before[101].drop_ids, 1310106])
+        assert.deepEqual(
+            won.reward.rewards.map((r) => r.itemnum),
+            [6, 4, 1, 1],
+        )
+        assert.equal(item(1700006), oldItem + 1)
+        assert.deepEqual(pity(), { 88: 238 })
+        assert.equal(golden(), 1)
+        assert.throws(() => harvest(101), /not ready/)
+        f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1003, pet_guid: f.guids.harvest })
+        const stored = harvest(102, true)
+        assert.deepEqual(stored.drop_ids, [...before[102].drop_ids, 1310101])
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+        assert.equal(total(f.build(20).auto_info.crops, 1700001), 1)
+        assert.equal(golden(), 1)
+        f.call('GetAutoWorkCropReward', { u32: 20 })
+        assert.equal(golden(), 2)
+        f.call('FieldUnplant', { u32: 102 })
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+        // Historical cycles sealed before this feature have no private draw.
+        f.edit((s) => {
+            delete s.home.cropOutcomes[100].surprise
+        })
+        f.wait(f.state().home.cropOutcomes[100].ready - f.now())
+        harvest(100)
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+        // A high roll misses just below the maximum. It cannot miss when
+        // the next harvest reaches the per-seed cap, even after login.
+        f.edit((s) => {
+            s.home.treeSurprise.chances[88] = 9999
+        })
+        const round = f.state().home.cropOutcomes[101]
+        assert.equal(round.surprise.roll, 9999)
+        harvest(101)
+        assert.equal(pity()[88], 10000)
+        f.relogin()
+        f.wait(f.state().home.cropOutcomes[101].ready - f.now())
+        assert.equal(harvest(101).drop_ids.at(-1), 1310106)
+        assert.deepEqual(pity(), { 58: 119, 88: 238 })
+    } finally {
+        protocol.encode = encode
+        f.close()
+    }
+})
+
+function orchard(food, legacyPause = false) {
+    const f = fixture({
+        legacyPause,
+        fields: 0,
+        pets: { water: farmers.water, harvest: farmers.harvest },
+        food,
+        builds: [
+            orchardField(100),
+            orchardField(101, 1),
+            orchardField(102, 0, 1),
+            orchardField(103, 1, 1),
+            orchardField(104, 3),
+        ],
+    })
+    f.edit((s) =>
+        grantRewards(
+            tables,
+            s,
+            [310970, 311914].map((itemid) => ({ itemtype: 3, itemid, itemnum: 1 })),
+        ),
+    )
+    f.call('FieldPlant', {
+        plant_info: [
+            { build_guid: 100, seed_id: 310970, follower_build_guids: [101, 102, 103] },
+            { build_guid: 104, seed_id: 311914 },
+        ],
+    })
+    for (const build_guid of [100, 104]) {
+        f.call('FieldWater', { build_guid })
+        f.call('WaterFinish', { build_guid })
+    }
+    for (const [name, work_type] of [
+        ['water', 1002],
+        ['harvest', 1003],
+    ])
+        f.call('ChoseAutoWorkPet', { build_guid: 20, work_type, pet_guid: f.guids[name] })
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    return f
+}
+test('orchard workers water away from home and harvest two sealed rounds offline without duplicating storage', () => {
+    const f = orchard(1000)
+    try {
+        const base = f.now(),
+            ready = base + 48 * 3600
+        const dna = () => f.state().home.dnaTrees.roots[100]
+        const ordinary = () => f.state().home.cropOutcomes[104]
+        const stored = () => f.build(20).auto_info.crops ?? []
+        const dnaCount = () =>
+            stored()
+                .filter((r) => tables.find('pet_feed_item', r.itemid)?.type === 3)
+                .reduce((sum, r) => sum + r.itemnum, 0)
+        const sealed = structuredClone(ordinary())
+        assert.equal(dna().ready, ready)
+        assert.equal(sealed.ready, ready)
+        f.wait(24 * 3600 + 21)
+        f.tick()
+        assert.equal(f.build(100).crop_info.fruit_grow_finish_water_time, base + 86400)
+        assert.equal(f.build(104).crop_info.fruit_grow_finish_water_time, base + 86420)
+        assert.equal(f.build(100).crop_info.water_pet, '0')
+        assert.deepEqual(ordinary(), sealed)
+        assert.equal(dna().generated, undefined)
+        assert.equal(stored().length, 0)
+        f.wait(ready + 86400 + 6 - f.now())
+        f.relogin()
+        assert.equal(dna().cycle, 3)
+        assert.equal(ordinary().cycle, 3)
+        assert.equal(dna().ready, ready + 2 * 86400)
+        assert.equal(ordinary().ready, ready + 2 * 86400 + 5)
+        assert.equal(dnaCount(), 2)
+        assert.equal(f.state().home.dnaTrees.revision, 2)
+        for (const item of sealed.rewards) assert(total(stored(), item.itemid) >= item.itemnum)
+        for (const id of [100, 104]) assert.equal(f.state().home.fruitTreeStars.roots[id].last_cycle, 2)
+        for (const id of [101, 102, 103]) assert.equal(f.build(id).crop_info.main_build_guid, 100)
+        assert(f.build(30).pet_canteen.food_value < 1000)
+        const saved = structuredClone(stored())
+        f.relogin()
+        assert.deepEqual(stored(), saved)
+        f.call('GetAutoWorkCropReward', { u32: 20 })
+        assert.equal(stored().length, 0)
+    } finally {
+        f.close()
+    }
+})
+test('a timed farmer meal protects the active dish target through tick, rollback and relog', () => {
+    const f = fixture({ pets: { plant: { ...farmers.plant, satiety_val: 11 } } })
+    const request = { task_id: 106010, node_id: 195 }
+    const graph = new TaskGraphs(tables).get(request.task_id)
+    const encode = protocol.encode
+    try {
+        f.edit((s) => {
+            s.tasks = [
+                {
+                    task_id: request.task_id,
+                    nodes: [makeNode(graph, request.node_id, s)],
+                    finish_nodes: [194],
+                    reward_nodes: [],
+                    client_trace: true,
+                    start_time: f.now(),
+                },
+            ]
+            s.taskRecords = s.taskRecords.filter((r) => r.task_id !== request.task_id)
+            s.taskEpochs[request.task_id] = 1
+            grantRewards(tables, s, [{ itemtype: 3, itemid: 9002901, itemnum: 4 }])
+        })
+        f.call('TaskClientBefore', request)
+        f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.plant, work_type: 1001 })
+        f.call('AddPetFood', { build_guid: 30, operate_type: 1, items: [{ itemtype: 3, itemid: 9002901, itemnum: 4 }] })
+        const before = f.state()
+        assert.equal(before.taskWorkFoodWitnesses, undefined)
+        f.wait(720)
+        protocol.encode = function (type, ...args) {
+            if (type === protocol.byId.get(9853).rsp) throw Error('meal-task-sync')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => f.tick(), /meal-task-sync/)
+        protocol.encode = encode
+        assert.deepEqual(f.state(), before)
+        const meal = f.tick()
+        assert.equal(meal.filter((p) => p.id === 6551).length, 1)
+        assert.equal(f.build(30).pet_canteen.foods[0].itemnum, 3)
+        assert.equal(f.pet('plant').satiety_val, 60)
+        const saved = Object.values(f.state().taskWorkFoodWitnesses)[0]
+        assert.equal(saved.source.kind, 'timed-labor-feeding')
+        assert.equal(saved.value, 4)
+        f.relogin()
+        f.call('TaskClientCondAfter', { ...request, indexes: [0] })
+        f.call('TaskClientAfter', request)
+        assert(
+            f
+                .state()
+                .tasks.find((t) => t.task_id === request.task_id)
+                .finish_nodes.includes(request.node_id),
+        )
+        assert.equal(f.state().taskWorkFoodWitnesses, undefined)
+    } finally {
+        protocol.encode = encode
+        f.close()
+    }
+})
+
+test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 once and retain their meal on login', () => {
+    const pets = Object.fromEntries(Object.entries(farmers).map(([name, data]) => [name, { ...data, satiety_val: 11 }]))
+    const f = fixture({ pets })
+    try {
+        f.edit((s) => {
+            const canteen = s.home.builds.find((b) => b.guid === 30).pet_canteen
+            canteen.foods = [{ itemtype: 3, itemid: 9002901, itemnum: 6 }]
+            canteen.food_value = 300
+        })
+        f.farmers()
+        f.wait(719)
+        f.tick()
+        assert.equal(f.build(30).pet_canteen.food_value, 300)
+        assert.equal(f.pet('plant').satiety_val, 10, 'wire is floored before the exact threshold')
+        f.wait(1)
+        const out = f.tick()
+        const food = lastHome(out).home_builds.find((b) => b.guid === 30).pet_canteen
+        assert.equal(food.food_value, 150)
+        assert.equal(food.foods[0].itemnum, 3)
+        const notices = out.filter((p) => p.id === 6551)
+        assert.equal(notices.length, 3)
+        assert.deepEqual(notices.map((p) => p.data.pet_guid).sort(), Object.values(f.guids).sort())
+        assert(notices.every((p) => p.data.food_id === 9002901))
+        for (const id of [6102, 6517]) assert(out.findIndex((p) => p.id === id) < out.indexOf(notices[0]))
+        const wire = out.filter((p) => p.id === 6517).flatMap((p) => p.data.pet_infos.pets)
+        for (const guid of Object.values(f.guids)) {
+            const pet = wire.find((p) => p.guid === guid)
+            assert.equal(pet.satiety_val, 60)
+            assert(!pet.work_hungry && !pet.work_pause)
+            assert(!f.state().home.automation.labor[guid].emptySince)
+        }
+        assert(!f.tick().some((p) => p.id === 6551))
+        assert(!f.relogin().some((p) => p.id === 6551))
+        assert.equal(f.build(30).pet_canteen.food_value, 150)
+        f.wait(50 * 720)
+        assert(
+            !f.relogin().some((p) => p.id === 6551),
+            'offline catch-up consumes meals without replaying notifications',
+        )
+        assert.equal(f.build(30).pet_canteen.food_value, 0)
+        assert.equal(f.pet('water').satiety_val, 60)
+    } finally {
+        f.close()
+    }
+})
+test('6517 farm clock follows whole periods with savings and leaves fractional billing alone', () => {
+    const f = fixture({ pets: { plant: farmers.plant }, technology: { 20071: 1 } })
+    const start = f.now(),
+        guid = f.guids.plant
+    const profile = (out) =>
+        out
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => p.data.pet_infos?.pets ?? [])
+            .find((p) => p.guid === guid)
+    try {
+        const assigned = f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: guid, work_type: 1001 })
+        assert.equal(profile(assigned).work_start_time, start)
+        f.wait(719)
+        f.tick()
+        assert.equal(f.pet('plant').work_start_time, start)
+        assert.equal(f.pet('plant').satiety_val, 99)
+        f.wait(1)
+        const boundary = f.tick()
+        assert.equal(profile(boundary).work_start_time, start + 720)
+        assert(!boundary.some((p) => p.id === 6102))
+        assert(!profile(f.tick()))
+        f.wait(9 * 720 + 17)
+        const login = profile(f.relogin())
+        assert.equal(login.work_start_time, start + 10 * 720)
+        assert.equal(login.satiety_val, 90)
+        f.wait(720 - 17)
+        const response = f.call('SetHomeName', { name: Buffer.from('clock').toString('base64') })
+        assert.equal(profile(response).work_start_time, start + 11 * 720)
+        const removed = f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: '0', work_type: 1001 })
+        assert.equal(profile(removed).work_start_time, 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('empty timed farm work keeps the true depletion time across login, threshold and automatic harvest', () => {
+    const f = orchard(0)
+    const base = f.now(),
+        start = base + 720 * 100
+    const check = (out) => {
+        const hub = out.find((p) => p.id === 6102 && p.data.home_hub)?.data.home_hub
+        const wire = out.find((p) => p.id === 6517 && p.data.pet_infos?.pets?.length)?.data.pet_infos.pets
+        for (const name of ['water', 'harvest']) {
+            const pet = wire.find((p) => p.guid === f.guids[name])
+            assert.equal(pet.work_hungry, true)
+            assert.equal(pet.auto_state, 1)
+            assert.equal(!!pet.work_pause, false)
+            assert.equal(pet.work_start_time, base + Math.floor((f.now() - base) / 720) * 720)
+            assert.equal(hub.satiety_zero_work_pets.find((r) => r.pet_guid === pet.guid).start_time, start)
+        }
+    }
+    try {
+        f.wait(25 * 3600)
+        check(f.relogin())
+        assert.equal(f.state().homeEmptyWorkProgress.nextAt, start + 86400)
+        assert(!f.state().achievements.entries[2060021]?.finishTime)
+        f.wait(start + 86400 - f.now())
+        f.tick()
+        assert(f.state().achievements.entries[2060021].finishTime)
+        assert.equal(f.state().homeEmptyWorkProgress.nextAt, null)
+        f.wait(base + 49 * 3600 - f.now())
+        check(f.relogin())
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 2)
+        assert.equal(f.state().home.cropOutcomes[104].cycle, 2)
+        assert(f.build(20).auto_info.crops.length > 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('official lumber cadence preserves separate XP, stock counts and the fraction of an old running clock', () => {
+    const f = fixture({
+        pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
+    })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const job = () => f.state().home.collectionProduction[wood]
+        const clocks = () => Object.fromEntries(job().clocks.map((c) => [c.product, c.seconds]))
+        // Official 20261208022645 lines 1,555,650,728,3680.
+        assert.deepEqual(clocks(), {
+            131000101: 99,
+            131000201: 166,
+            136000101: 531,
+            136000201: 531,
+            136000301: 531,
+            1300511450: 360,
+        })
+        const wire = (packets) =>
+            packets
+                .filter((p) => p.id === 6102)
+                .flatMap((p) => p.data.home_builds ?? [])
+                .find((b) => b.guid === wood).collect_build_data
+        const count = (data, id) => data.product_infos.find((c) => c.product_id === id).collect_num
+        f.wait(531)
+        const stock = wire(f.tick())
+        assert(stock.product_infos.every((c) => c.last_collect_time === 0))
+        assert.equal(count(stock, 131000101), 35)
+        assert.equal(count(stock, 131000201), 12)
+        assert.equal(count(stock, 136000101), 1)
+        assert.equal(count(stock, 1300511450), 6)
+        const claimed = wire(f.call('CollectGetReward', { guid: [wood] }))
+        assert(claimed.product_infos.every((c) => c.collect_num === 0))
+        f.edit((s) => {
+            const old = s.home.collectionProduction[wood].clocks.find((c) => c.product === 131000101)
+            old.seconds = 1000
+            old.next = f.now() + 500
+        })
+        const restored = wire(f.relogin())
+        assert.equal(restored.product_infos.find((c) => c.product_id === 131000101).next_collect_time, f.now() + 50)
+        assert.equal(count(restored, 131000101), 0)
+        f.wait(50)
+        assert.equal(count(wire(f.tick()), 131000101), 7)
+    } finally {
+        f.close()
+    }
+})
+
+test('6102 full wood and fiber stacks keep their cadence while fruit and XP continue', () => {
+    const f = fixture({
+        pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
+    })
+    try {
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const state = f.state()
+        const build = state.home.builds.find((row) => row.build_id === LUMBER.id)
+        const job = state.home.collectionProduction[build.guid]
+        // Same station in 20261210234144:526 and 20261211000513:95.
+        const offset = f.now() - 1796917300
+        const rows = [
+            [131000101, 300000, 24000, 1796917372, 24000, 1796918758],
+            [131000201, 317001, 10000, 1796917494, 10000, 1796918822],
+            [136000101, 306006, 791, 1796917576, 794, 1796919169],
+            [136000201, 306000, 791, 1796917576, 794, 1796919169],
+            [136000301, 306004, 791, 1796917576, 794, 1796919169],
+            [1300511450, 1003, 7001, 1796917701, 7019, 1796918781],
+        ]
+        build.collect_build_data.items = rows.map(([source_product_id, item_id, item_num, due]) => {
+            job.clocks.find((c) => c.product === source_product_id).next = due + offset
+            return { source_product_id, item_type: item_id === 1003 ? 10 : 3, item_id, item_num }
+        })
+        const fixed = () => assert.fail('sealed or fixed output must not reroll')
+        settleCollections(tables, state, 1796918700 + offset, fixed)
+        assert.equal(job.blocked, false)
+        for (const [id, , , , count, due] of rows) {
+            const info = build.collect_build_data.product_infos.find((row) => row.product_id === id)
+            assert.equal(info.collect_num, count)
+            assert.equal(info.next_collect_time, due + offset)
+        }
+        assert.deepEqual(
+            job.clocks.filter((c) => c.pending).map((c) => c.pending),
+            [7, 4],
+        )
+        // Resume old partial-storage pauses without backpay or rerolling.
+        job.blocked = true
+        for (const c of job.clocks) c.remaining = (c.next - offset - 1796918700) / c.seconds
+        const resume = offset + 1796918700 + 86400
+        retimeCollections(tables, state, resume)
+        assert.equal(job.blocked, false)
+        assert.equal(job.clocks.find((c) => c.product === 136000101).next, resume + 469)
+        assert.equal(settleCollections(tables, state, resume, fixed), false)
+    } finally {
+        f.close()
+    }
+})
+
+test('offline fixed collection matches ordered rolls through the first full second and sealed remainder', () => {
+    const f = fixture({
+        pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },
+    })
+    try {
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        const bulk = structuredClone(f.state()),
+            ordered = structuredClone(bulk)
+        const job = (s) => s.home.collectionProduction[wood]
+        const storage = (s) => s.home.builds.find((b) => b.guid === wood).collect_build_data
+        const rng = () => assert.fail('fixed drops must not consume random rolls')
+        let now = f.now()
+        const advance = (elapsed, blocked) => {
+            const to = f.now() + elapsed
+            // Never reach the batch threshold on the reference path.
+            while (now < to && !job(ordered).blocked) {
+                now = Math.min(to, now + 500)
+                settleCollections(tables, ordered, now, rng)
+            }
+            settleCollections(tables, bulk, to, rng)
+            assert.equal(job(bulk).blocked, blocked)
+            assert.deepEqual(job(bulk), job(ordered))
+            assert.deepEqual(storage(bulk), storage(ordered))
+        }
+        advance(3 * 86400, false)
+        // Keep the six-day full-storage case by seeding the last three
+        // stacks. Their last free unit now determines the actual stop time.
+        for (const s of [bulk, ordered])
+            for (const item of storage(s).items)
+                if ([306000, 306004, 306006].includes(item.item_id)) item.item_num += 1100
+        advance(900 * 531 - 1, false)
+        assert(job(bulk).clocks.some((c) => c.pending > 0))
+        advance(900 * 531, true)
+        advance(6 * 86400, true)
+        assert(job(bulk).clocks.some((c) => c.pending > 0))
+        assert(job(bulk).clocks.every((c) => c.remaining >= 0 && c.remaining <= 1))
+    } finally {
+        f.close()
+    }
+})
+
+test('6156 moves an elemental collector directly to watering and preserves collection progress', (t) => {
+    const f = fixture({
+        builds: [
+            {
+                guid: 205,
+                build_id: 130041,
+                build_type: 24,
+                status: 1,
+                locate: { block_id: 101, anchor: gridAnchor(-32, -9), direction: 0 },
+            },
+        ],
+    })
+    t.after(() => f.close())
+    const guid = f.edit((s) => {
+        grantRewards(tables, s, [{ itemtype: 5, itemid: 500002, itemnum: 1 }])
+        const pet = s.pets.find((row) => row.config_id === 500002)
+        assert.deepEqual(
+            pet.labor_infos.map((l) => l.labor_id),
+            [4, 6],
+        )
+        return pet.guid
+    })
+    f.call('PetStationed', { build_guid: 205, build_type: 1, pet_guid: guid })
+    const job = () => f.state().home.collectionProduction[205]
+    const worker = () => f.state().pets.find((p) => p.guid === guid)
+    assert.equal(job().pet, guid)
+    const old = structuredClone(job().clocks)
+    f.wait(5)
+    const req = { build_guid: 20, work_type: 1002, pet_guid: guid, out_hub: false }
+    const packets = f.call('ChoseAutoWorkPet', req)
+    assert.equal(f.build(205).station_pet_guid, '0')
+    assert.equal(job().pet, '0')
+    assert.equal(f.build(20).auto_info.water_pet, guid)
+    assert.equal(worker().work_build, 20)
+    assert.equal(worker().work_status, 5)
+    assert.equal(worker().capacity_id, 1002)
+    assert.equal(f.state().home.stationPets.filter((id) => id === guid).length, 1)
+    assert.equal(job().clocks.length, old.length)
+    for (const [i, clock] of job().clocks.entries())
+        assert.equal(clock.remaining, (old[i].next - f.now()) / old[i].seconds)
+    assert(packets.some((p) => p.id === 6156))
+})
+
+test('6517 precise gathering starts at dispatch and clears when the worker leaves the hub', () => {
+    const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        const guid = f.guids.cutter
+        const assigned = f.call('PetStationed', { build_guid: wood, build_type: 1, pet_guid: guid })
+        const worker = assigned.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === guid)
+        assert.equal(worker.work_start_time, f.now())
+        f.wait(580)
+        f.tick()
+        assert.equal(f.pet('cutter').work_start_time, f.now() - 4)
+        f.call('PetStationInHomeHub', { type: 1, pet_guid: guid })
+        assert.equal(f.pet('cutter').work_start_time, 0)
+        assert.equal(f.state().home.automation.labor[guid], undefined)
+    } finally {
+        f.close()
+    }
+})
+
+test('full gathering storage does not charge idle hours on individual and aggregate collection', () => {
+    const f = fixture({ pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        const job = () => f.state().home.collectionProduction[wood]
+        const labor = () => f.state().home.automation.labor[f.guids.cutter]
+        const stream = () => job().clocks.find((c) => c.product === 131000101)
+        const full = LUMBER.collectionlimit * LUMBER.collectionlatticelimit
+        const partial = structuredClone(f.state())
+        const worker = partial.pets.find((p) => p.guid === f.guids.cutter)
+        const initial = worker.satiety_val
+        partial.home.builds.find((b) => b.guid === wood).collect_build_data.items = [
+            {
+                item_id: 300000,
+                item_type: 3,
+                item_num: full - LUMBER.collectionlatticelimit,
+                source_product_id: 131000101,
+            },
+            { item_id: 317001, item_type: 3, item_num: 1, source_product_id: 131000201 },
+        ]
+        settleHomeAutomation(tables, partial, f.now() + 576, f.game.rng, config.homeAutomationPolicy)
+        assert.equal(partial.home.collectionProduction[wood].blocked, false)
+        assert.equal(partial.pets.find((p) => p.guid === worker.guid).satiety_val, initial - 1)
+        const fill = () => {
+            // Set up the last free unit immediately before the next wood roll,
+            // after any faster intervening non-wood clocks have been settled.
+            f.wait(Math.max(0, Math.ceil(stream().next - f.now()) - 1))
+            f.tick()
+            f.edit((s) => {
+                const build = s.home.builds.find((r) => r.guid === wood)
+                build.collect_build_data.items = [
+                    { item_id: 300000, item_type: 3, item_num: full - 1, source_product_id: 131000101 },
+                ]
+            })
+            f.wait(Math.ceil(stream().next - f.now()))
+            f.tick()
+            assert.equal(job().blocked, true)
+            assert.equal(stream().pending, 6)
+            assert.equal(f.pet('cutter').auto_state, 3)
+        }
+        const stock = () => f.build(wood).collect_build_data.items.find((i) => i.item_id === 300000)?.item_num ?? 0
+        const resume = (claim) => {
+            const balance = f.pet('cutter').satiety_val
+            const frozen = f.pet('cutter').work_start_time
+            assert(frozen > 0)
+            assert.equal(stock(), full)
+            f.wait(8 * 3600)
+            // Probe an offline settlement on a copy. The live claim must still
+            // resume directly, with no intervening tick or login.
+            const copy = structuredClone(f.state())
+            settleHomeAutomation(tables, copy, f.now(), f.game.rng, config.homeAutomationPolicy)
+            assert.equal(copy.home.automation.labor[f.guids.cutter].displayAt, frozen)
+            claim()
+            assert.equal(job().blocked, false)
+            assert.equal(f.pet('cutter').auto_state, 1)
+            assert.equal(labor().from, f.now())
+            assert.equal(f.pet('cutter').work_start_time, f.now())
+            assert.equal(stock(), 0)
+            f.wait(1)
+            f.tick()
+            assert.equal(f.pet('cutter').satiety_val, balance)
+            assert.equal(stock(), 6)
+            f.tick()
+            assert.equal(stock(), 6)
+            f.wait(576)
+            f.tick()
+            assert.equal(f.pet('cutter').satiety_val, balance - 1)
+            assert.equal(f.pet('cutter').work_start_time, f.now() - 1)
+        }
+        fill()
+        resume(() => f.call('CollectGetReward', { guid: [wood] }))
+        fill()
+        resume(() => f.call('GetAllBuildReward', { build_guid: [wood] }))
+    } finally {
+        f.close()
+    }
+})
+
+test('empty timed gathering resumes a legacy pause only from now and removes its hub timer on refill', () => {
+    const f = fixture({
+        legacyPause: true,
+        pets: { cutter: { satiety_val: 0, labor_infos: [{ labor_id: 3, labor_grade: 1 }] } },
+    })
+    try {
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        assert.equal(f.pet('cutter').work_pause, true)
+        f.wait(90000)
+        f.game.homeAutomationPolicy = config.homeAutomationPolicy
+        const first = f.relogin(),
+            guid = f.guids.cutter,
+            start = f.now()
+        const hub = (out) => out.find((p) => p.id === 6102 && p.data.home_hub)?.data.home_hub
+        assert.equal(f.pet('cutter').work_pause, false)
+        assert.equal(f.pet('cutter').work_start_time, start)
+        assert.deepEqual(hub(first).satiety_zero_work_pets, [{ pet_guid: guid, start_time: start }])
+        assert.equal(f.state().homeEmptyWorkProgress.active[guid].start, start)
+        assert.equal(f.build(wood).collect_build_data.items.length, 0)
+        const clock = f.state().home.collectionProduction[wood].clocks[0]
+        f.wait(Math.ceil(clock.next - start) + 1)
+        f.relogin()
+        assert(f.build(wood).collect_build_data.items.length > 0)
+        assert.equal(f.state().homeEmptyWorkProgress.active[guid].start, start)
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 306000, itemnum: 40 }]))
+        const after = f.call('AddPetFood', {
+            build_guid: 30,
+            operate_type: 1,
+            items: [{ itemid: 306000, itemnum: 40 }],
+        })
+        assert.equal(f.pet('cutter').satiety_val, 40)
+        assert.equal(
+            after.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === guid).work_hungry,
+            false,
+        )
+        assert.deepEqual(hub(after).satiety_zero_work_pets, [])
+        assert.equal(f.state().homeEmptyWorkProgress.active[guid], undefined)
+        assert(!f.state().achievements.entries[2060021]?.finishTime)
+    } finally {
+        f.close()
+    }
+})
+test('legacy pause policy does not employ hungry orchard workers or backfill a legacy cursor', () => {
+    const f = orchard(0, true)
+    try {
+        f.wait(72 * 3600)
+        f.relogin()
+        assert(f.pet('water').work_pause && f.pet('harvest').work_pause)
+        const root = f.state().home.dnaTrees.roots[100]
+        assert(root.generated)
+        assert.equal(root.cycle, 1)
+        assert.equal(f.state().home.cropOutcomes[104].cycle, 1)
+        assert.equal(f.build(20).auto_info.crops?.length ?? 0, 0)
+        f.edit((s) => {
+            delete s.home.automation.treeFrom
+            grantRewards(tables, s, [{ itemtype: 3, itemid: 306000, itemnum: 200 }])
+        })
+        f.call('AddPetFood', { build_guid: 30, operate_type: 1, items: [{ itemid: 306000, itemnum: 200 }] })
+        f.edit((s) => {
+            delete s.home.automation.treeFrom
+        })
+        f.wait(3600)
+        f.relogin()
+        assert.equal(f.state().home.automation.treeFrom, f.now())
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 2)
+        assert.equal(
+            f.state().home.dnaTrees.roots[100].ready,
+            f.now() + 86400,
+            'a pre-update fruit is picked now, not at its old maturity',
+        )
+        assert.equal(
+            f.state().home.cropOutcomes[104].cycle,
+            1,
+            'second root still waits for the shared harvest cooldown',
+        )
+        assert.equal(f.state().home.dnaTrees.revision, 1)
+    } finally {
+        f.close()
+    }
+})
+
+test('orchard catch-up resumes from a capped pass and rolls back a failed home sync', () => {
+    const f = orchard(1000),
+        encode = protocol.encode
+    try {
+        const policy = f.game.homeAutomationPolicy
+        f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: 1 } }
+        f.wait(48 * 3600 + 15)
+        const before = structuredClone(f.state().home)
+        protocol.encode = function (name, ...args) {
+            if (name === protocol.byId.get(6102).rsp) throw Error('orchard-home-sync')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(() => f.tick(), /orchard-home-sync/)
+        assert.deepEqual(f.state().home, before)
+        protocol.encode = encode
+        f.tick()
+        assert(f.state().home.automation.farm.behind)
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 1)
+        assert.equal(f.state().home.automation.farm.from, before.dnaTrees.roots[100].ready - 86400)
+        assert(
+            Object.values(f.state().home.automation.labor).every(
+                (row) => row.from <= f.state().home.automation.farm.from,
+            ),
+        )
+        f.game.homeAutomationPolicy = policy
+        f.wait(1)
+        f.tick()
+        assert(!f.state().home.automation.farm.behind)
+        assert.equal(f.state().home.dnaTrees.roots[100].cycle, 2)
+        assert.equal(f.state().home.cropOutcomes[104].cycle, 2)
+        assert.equal(f.state().home.dnaTrees.revision, 1)
+    } finally {
+        protocol.encode = encode
+        f.close()
+    }
+})
+
+test('6156 withdrawal during watering releases both references and a late pet finish leaves manual watering intact', (t) => {
+    const f = fixture({ pets: farmers, seeds: 2 })
+    t.after(() => f.close())
+    f.farmers()
+    f.stock()
+    const water = (build_guid) => f.call('FieldWater', { is_pet: true, build_guid })
+    const finish = (build_guid) => f.call('WaterFinish', { is_pet: true, build_guid })
+    f.call('FieldPlant', {
+        is_pet: true,
+        plant_info: [
+            { build_guid: 100, seed_id: 0 },
+            { build_guid: 101, seed_id: 0 },
+        ],
+    })
+    water(100)
+    assert.equal(f.build(20).auto_info.water_target, 100)
+    const crop = structuredClone(f.build(100).crop_info)
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.water, work_type: 1002, out_hub: false })
+    assert.equal(f.build(20).auto_info.water_pet, '0')
+    assert.equal(f.build(20).auto_info.water_target, 0)
+    assert.deepEqual(f.build(100).crop_info, { ...crop, water_pet: '0' })
+    finish(100)
+    f.call('FieldWater', { build_guid: 101, is_pet: false })
+    finish(101)
+    assert.equal(f.build(101).crop_info.is_player_water, true)
+    f.call('WaterFinish', { build_guid: 101, is_pet: false })
+    assert.equal(f.build(101).crop_info.is_player_water, false)
+    assert.equal(f.state().home.manualWaterCount, 1)
+})
+
+test('a sowing pet sends no seed and gets one from the farm house', () => {
+    const f = fixture({ pets: farmers, seeds: 1 })
+    try {
+        f.farmers()
+        const sow = (build_guid) => f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid, seed_id: 0 }] })
+        sow(100)
+        assert(!f.build(100).crop_info.seed_id, 'an empty seed box is not an error')
+        f.stock()
+        sow(100)
+        assert.equal(f.build(100).crop_info.seed_id, 1)
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
+        f.call('FieldWater', { is_pet: true, build_guid: 100 })
+        const crop = f.build(100).crop_info
+        assert.equal(crop.water_pet, f.guids.water)
+        f.call('WaterFinish', { is_pet: true, build_guid: 100 })
+        assert.equal(f.build(100).crop_info.water_pet, '0')
+        f.wait(crop.state_finish_time + crop.pre_cost_time - f.now())
+        f.call('FieldHarvest', { is_pet: true, build_guid: 100 })
+        assert.equal(total(f.build(20).auto_info.crops, 400101), 4)
+        assert(!f.build(100).crop_info.seed_id)
+    } finally {
+        f.close()
+    }
+})
+
+test('assigned farmers keep working while the player is offline', () => {
+    const f = fixture({ pets: farmers, seeds: 5 })
+    try {
+        f.farmers()
+        f.stock()
+        // At home the client drives the pets; the server must not double them.
+        f.wait(3600)
+        f.tick()
+        assert(!f.build(100).crop_info.seed_id)
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.wait(6 * 3600)
+        f.relogin()
+        const house = f.build(20).auto_info
+        assert.equal(total(house.seeds, WHEAT), 0)
+        assert(house.crops.length > 0)
+        for (const guid of [100, 101, 102]) assert(!f.build(guid).crop_info.seed_id)
+        assert(f.pet('harvest').satiety_val < 100)
+        const reward = f.call('GetAutoWorkCropReward', { u32: 20 }).find((p) => p.id === 6157).data
+        assert(reward.reward.rewards.length > 0)
+        assert.equal(f.build(20).auto_info.crops.length, 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('disconnect starts background farming at departure without replaying time in the home scene', () => {
+    const f = fixture({ pets: farmers, seeds: 3, fields: 1 })
+    try {
+        f.farmers()
+        f.stock()
+        f.wait(3600)
+        f.tick()
+        assert(!f.build(100).crop_info.seed_id)
+        f.wait(1800)
+        const left = f.now()
+        f.disconnect()
+        f.wait(5)
+        f.relogin()
+        assert.equal(f.build(100).crop_info.state_start_time, left)
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 2)
+        assert.equal(f.build(20).auto_info.crops?.length ?? 0, 0)
+    } finally {
+        f.close()
+    }
+})
+
+test('remote seed deposit cannot retroactively fund a background crop', () => {
+    const f = fixture({ pets: farmers, seeds: 3, fields: 1 })
+    try {
+        f.farmers()
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.wait(1)
+        f.tick()
+        f.wait(300)
+        const stocked = f.now()
+        f.stock()
+        f.wait(60)
+        f.tick()
+        assert.equal(f.build(100).crop_info.state_start_time, stocked)
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 2)
+    } finally {
+        f.close()
+    }
+})
+
+test('farm house and pet table pages work from another scene', () => {
+    const f = fixture({ pets: farmers, seeds: 2, food: 5 })
+    try {
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.farmers()
+        f.stock()
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 2)
+        f.call('AddPetFood', { build_guid: 30, operate_type: 0, items: [{ itemid: 306000, itemnum: 1 }] })
+        assert.equal(f.build(30).pet_canteen.food_value, 4)
+        f.call('HomeFieldOptionSet', { option_setting: 2 })
+        assert.throws(
+            () => f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: WHEAT }] }),
+            (error) => error.code === ErrorCode.PlayerNotInHome,
+        )
+    } finally {
+        f.close()
+    }
+})
+
+test('idle hub pets staff a running queue, follow the client ranking and leave when it ends', () => {
+    const f = fixture({
+        pets: {
+            weak: { labor_infos: [{ labor_id: 1, labor_grade: 2 }] },
+            strong: { labor_infos: [{ labor_id: 1, labor_grade: 9 }] },
+            other: { labor_infos: [{ labor_id: 3, labor_grade: 30 }] },
+        },
+        builds: [smelter],
+        food: 50,
+    })
+    try {
+        f.edit((s) =>
+            grantRewards(tables, s, [
+                { itemtype: 3, itemid: 303000, itemnum: 30 },
+                { itemtype: 3, itemid: 350006, itemnum: 30 },
+            ]),
+        )
+        const recipe = tables.find('products', 304001)
+        const locked = (packets, guid) =>
+            packets
+                .filter((p) => p.id === 6517)
+                .flatMap((p) => p.data.pet_infos?.pets ?? [])
+                .findLast((pet) => pet.guid === guid)?.station_lock
+        f.edit((s) => {
+            s.taskRecords.push({ task_id: 11010, count: 1, time: 1 })
+            s.home.productionJobs = {
+                200: [
+                    {
+                        guid: 1,
+                        productId: recipe.id,
+                        count: 2,
+                        claimed: 0,
+                        start: f.now(),
+                        seconds: recipe.time,
+                        costs: [{ itemtype: 3, itemid: 303000, itemnum: 3 }],
+                        rewards: [{ itemtype: 3, itemid: 353000, itemnum: 1 }],
+                        reportedDone: 0,
+                    },
+                ],
+            }
+            s.home.nextProductGuid = 2
+        })
+        const packets = f.call('SetHomeName', { name: Buffer.from('a').toString('base64') })
+        assert.equal(f.build(200).station_pet_guid, f.guids.strong)
+        assert.equal(f.pet('strong').work_build, 200)
+        assert.equal(locked(packets, f.guids.strong), false)
+        // Choosing the same pet pins it; choosing it again unpins it.
+        const pinned = f.call('PetStationed', { build_type: 1, build_guid: 200, pet_guid: f.guids.strong })
+        assert.equal(locked(pinned, f.guids.strong), true)
+        assert.equal(f.state().home.automation.free[200], undefined)
+        f.call('PetStationed', { build_type: 1, build_guid: 200, pet_guid: f.guids.strong })
+        assert.equal(f.state().home.automation.free[200], f.guids.strong)
+        f.wait(3600)
+        f.tick()
+        assert.equal(f.build(200).station_pet_guid, '0')
+        assert.equal(f.pet('strong').work_status, 7)
+    } finally {
+        f.close()
+    }
+})
+
+test('legacy pause policy uses satiety, eats from the table, stops when hungry and resumes after feeding', () => {
+    const f = fixture({ legacyPause: true, pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }] } } })
+    try {
+        // Every new home already owns a wood station.
+        const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+        f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+        assert.equal(f.build(wood).station_pet_guid, f.guids.cutter)
+        const rate = Number(
+            String(
+                tables.get('home_labor_capacity').find((row) => row.laborCapacityId === LUMBER.petCapacity)
+                    .satietyScore,
+            ).split('|')[0],
+        )
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.wait(rate * 10)
+        f.tick()
+        assert.equal(f.pet('cutter').satiety_val, 90)
+        f.wait(rate * 200)
+        f.relogin()
+        assert.equal(f.pet('cutter').satiety_val, 0)
+        assert.equal(f.pet('cutter').work_pause, true)
+        const stopped = f.build(wood).collect_build_data.items.reduce((sum, item) => sum + item.item_num, 0)
+        f.wait(rate * 20)
+        f.relogin()
+        assert.equal(
+            f.build(wood).collect_build_data.items.reduce((sum, item) => sum + item.item_num, 0),
+            stopped,
+        )
+        f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 306000, itemnum: 40 }]))
+        f.call('AddPetFood', { build_guid: 30, operate_type: 1, items: [{ itemid: 306000, itemnum: 40 }] })
+        assert.equal(f.pet('cutter').work_pause, false)
+        assert.equal(f.pet('cutter').satiety_val, 40)
+        assert.equal(f.build(30).pet_canteen.food_value, 0)
+        f.wait(rate * 5)
+        f.relogin()
+        assert(f.build(wood).collect_build_data.items.reduce((sum, item) => sum + item.item_num, 0) > stopped)
+    } finally {
+        f.close()
+    }
+})
+
+test('pet and technology bonuses change growth, seeds, output, materials and satiety cost', () => {
+    const f = fixture({
+        pets: {
+            ...farmers,
+            plant: { ...farmers.plant, talent_id: [10010330] },
+            water: { ...farmers.water, talent_id: [10020330] },
+            smith: { labor_infos: [{ labor_id: 1, labor_grade: 1 }], talent_id: [30030230] },
+        },
+        seeds: 2,
+        builds: [smelter],
+        technology: { 10024: 1, 11052: 1 },
+    })
+    try {
+        f.farmers()
+        f.stock()
+        f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+        f.call('FieldWater', { is_pet: true, build_guid: 100 })
+        // 300 s and 600 s, less 10% (sower), 10% (waterer) and 1% (ability).
+        const crop = f.build(100).crop_info
+        assert.deepEqual([crop.grow_cost_time, crop.pre_cost_time], [237, 474])
+        f.luck(0)
+        f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 101, seed_id: 0 }] })
+        assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 1, 'the lucky sower keeps the seed')
+        f.edit((s) => {
+            s.home.productionJobs = {
+                200: [
+                    {
+                        guid: 1,
+                        productId: 304001,
+                        count: 1,
+                        claimed: 0,
+                        start: f.now(),
+                        seconds: 3,
+                        costs: [
+                            { itemtype: 3, itemid: 303000, itemnum: 3 },
+                            { itemtype: 3, itemid: 350006, itemnum: 1 },
+                        ],
+                        rewards: [{ itemtype: 3, itemid: 353000, itemnum: 1 }],
+                        reportedDone: 0,
+                    },
+                ],
+            }
+            s.home.nextProductGuid = 2
+        })
+        f.call('SetHomeName', { name: Buffer.from('c').toString('base64') })
+        f.wait(60)
+        f.tick()
+        const reward = f.call('ProductFinish', { guid: 200, is_all: true }).find((p) => p.id === 6111).data
+            .reward.rewards
+        // One product, one extra from technology, one material from technology
+        // and one from the pet that worked at the smelter.
+        assert.equal(total(reward, 353000), 2)
+        assert.equal(total(reward, 303000), 2)
+    } finally {
+        f.close()
+    }
+})

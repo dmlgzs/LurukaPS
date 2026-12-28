@@ -1,0 +1,9 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "model": "current-nonzero-boss-intro-v1",
+    "missingBossTrigger": "unique-initial-interaction-marker",
+    "TODO": "Reuse the audited current front/server nonzero-boss branch for material boss scenes. A missing bossTriggerID uses the unique initial interaction marker, as an explicit LOCAL inference; the official backend mapping and resource alias transformation remain unverified."
+}

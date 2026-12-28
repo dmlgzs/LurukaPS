@@ -1,0 +1,212 @@
+import { ErrorCode } from './error-codes.js'
+import { ensure } from './handlers/common.js'
+import { preparedSystemAccess } from './system-access.js'
+import { taskStaticRecoveryPoint } from './task-scenes.js'
+import { storyCampaignConfig } from './story-campaign.js'
+
+const positive = (value) => Number.isInteger(value) && value > 0 && value <= 0xffffffff
+const transferKinds = new Map([
+    [21, 2],
+    [22, 44],
+])
+const recoveryScenes = new WeakMap()
+function recoverySceneIds(tables, dungeon) {
+    let cache = recoveryScenes.get(tables)
+    if (!cache) recoveryScenes.set(tables, (cache = new Map()))
+    if (!cache.has(dungeon.id)) {
+        const config = storyCampaignConfig(tables, dungeon.groupId, dungeon.dungeonGroupOrder)
+        ensure(config.dungeon.id === dungeon.id, 'Recovery campaign identity differs', ErrorCode.GameConfig)
+        cache.set(dungeon.id, new Set(config.scenes.map(({ scene }) => scene.id)))
+    }
+    return cache.get(dungeon.id)
+}
+function rows(tables, name) {
+    const value = tables.get(name)
+    ensure(Array.isArray(value), 'World point source table is malformed: ' + name, ErrorCode.GameConfig)
+    return value
+}
+function one(tables, name, id, code = ErrorCode.GameConfig) {
+    const found = rows(tables, name).filter((row) => row?.id === id)
+    ensure(found.length <= 1, 'World point source identity is duplicated: ' + name, ErrorCode.GameConfig)
+    ensure(found.length === 1, 'World point source identity is unavailable: ' + name, code)
+    return found[0]
+}
+// Read-only default-point admission for the current same-scene transport.
+// It grants no point, reward, discovery, system or GM/map-open permission.
+export function currentDefaultTransferPoint(tables, state, point) {
+    const map = state.world?.map_id
+    ensure(
+        positive(map) &&
+            positive(point?.id) &&
+            positive(point.cityId) &&
+            Number.isInteger(point.type) &&
+            [0, 1].includes(point.lockPoint),
+        'World point source identity is malformed',
+        ErrorCode.GameConfig,
+    )
+    if (point.cityId !== map || point.type !== 2 || point.lockPoint !== 0) return null
+    const current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint)
+    one(tables, 'world_city', map, ErrorCode.NoWorldCityConf)
+    ensure(
+        current.cityId === point.cityId && current.type === point.type && current.lockPoint === point.lockPoint,
+        'World point destination source changed',
+        ErrorCode.GameConfig,
+    )
+    const marks = rows(tables, 'world_filter_mark').filter(
+            (mark) => mark?.worldId === map && mark.posId === point.id && [2, 44].includes(mark.markType),
+        ),
+        candidates = []
+    for (const mark of marks) {
+        ensure(
+            positive(mark.id) && positive(mark.worldmapId),
+            'World point map marker is malformed',
+            ErrorCode.GameConfig,
+        )
+        one(tables, 'world_filter_mark', mark.id)
+        const object = one(tables, 'worldmap_' + map, mark.worldmapId),
+            spawner = one(tables, 'world_spawner', object.spawnerId, ErrorCode.SpawnerConfIsNull)
+        if (!transferKinds.has(spawner.objectType)) continue
+        ensure(
+            transferKinds.get(spawner.objectType) === mark.markType &&
+                object.cityId === map &&
+                object.filterMark === mark.id &&
+                object.expandId === current.id,
+            'World point marker/entity/destination binding differs',
+            ErrorCode.GameConfig,
+        )
+        candidates.push({
+            pointId: current.id,
+            mapId: map,
+            markerId: mark.id,
+            objectId: object.id,
+            spawnerId: spawner.id,
+            objectType: spawner.objectType,
+        })
+    }
+    ensure(candidates.length <= 1, 'Default world point has ambiguous current source bindings', ErrorCode.GameConfig)
+    return candidates[0] ?? null
+}
+
+// Current GetAllAbbysNode/MapAbbysNode use system1700 and markType201;
+// PageBigMap.ExecuteNodeFunction transports to the marker's configured posId.
+// This is a read-only entrance admission, not an activated waypoint grant.
+export function currentAbyssEntranceTransferPoint(tables, state, point) {
+    const map = state.world?.map_id
+    if (!point || point.cityId !== map || point.type !== 2 || point.lockPoint !== 0) return null
+    const marks = rows(tables, 'world_filter_mark').filter(
+        (mark) => mark?.markType === 201 && mark.worldId === map && mark.posId === point.id,
+    )
+    ensure(marks.length <= 1, 'Abyss entrance point has ambiguous map markers', ErrorCode.GameConfig)
+    if (!marks.length) return null
+    const mark = marks[0]
+    ensure(
+        positive(map) && positive(point.id) && positive(mark.id) && positive(mark.worldmapId),
+        'Abyss entrance point source is malformed',
+        ErrorCode.GameConfig,
+    )
+    one(tables, 'world_filter_mark', mark.id)
+    one(tables, 'world_city', map, ErrorCode.NoWorldCityConf)
+    const current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint),
+        object = one(tables, 'worldmap_' + map, mark.worldmapId)
+    ensure(
+        current.cityId === map &&
+            current.type === point.type &&
+            current.lockPoint === point.lockPoint &&
+            object.cityId === map &&
+            object.filterMark === mark.id,
+        'Abyss entrance marker/entity/destination binding differs',
+        ErrorCode.GameConfig,
+    )
+    const access = preparedSystemAccess(tables, state, 1700)
+    ensure(access !== undefined, 'Abyss system authority has not been initialized', ErrorCode.GameConfig)
+    ensure(access, 'Abyss system is locked', ErrorCode.AbyssSysLock)
+    return { pointId: current.id, mapId: map, markerId: mark.id, objectId: object.id }
+}
+
+// dungeon_task pairs taskIds with taskTeleportIds by index (current native
+// TDDungeonTaskTable.GetTaskTeleportId06023872). These are stage-local points,
+// not public waypoints. Admission neither unlocks a point nor witnesses clear.
+export function currentCampaignTaskTransferPoint(tables, state, point) {
+    const run = state.storyCampaign,
+        map = state.world?.map_id
+    if (!point || point.cityId !== map || run?.status !== 2 || run.map_id !== map || !run.scenes?.includes(map))
+        return null
+    const mappings = rows(tables, 'dungeon_task').filter((row) => row.dungeonId === run.dungeon_id)
+    ensure(mappings.length <= 1, 'Campaign task point source is duplicated', ErrorCode.GameConfig)
+    if (!mappings.length) return null
+    const ids = String(mappings[0].taskIds).split('|').map(Number),
+        points = String(mappings[0].taskTeleportIds).split('|').map(Number)
+    ensure(
+        ids.length === points.length && ids.length > 0 && ids.every(positive) && points.every(positive),
+        'Campaign task point mapping is malformed',
+        ErrorCode.GameConfig,
+    )
+    const active = new Set(
+        (state.tasks ?? [])
+            .filter((task) => task.nodes?.length && run.task_ids?.includes(task.task_id))
+            .map((task) => task.task_id),
+    )
+    if (!ids.some((id, index) => active.has(id) && points[index] === point.id)) return null
+    const dungeon = one(tables, 'dungeon', run.dungeon_id, ErrorCode.DungeonConfNotExist),
+        scene = one(tables, 'dungeon_scene', map, ErrorCode.InstanceSceneConfNotExist),
+        current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint)
+    ensure(
+        dungeon.groupId === run.group_id &&
+            dungeon.dungeonGroupOrder === run.difficulty &&
+            scene.mapId === map &&
+            current.cityId === map &&
+            current.id === point.id,
+        'Campaign task point source binding changed',
+        ErrorCode.GameConfig,
+    )
+    return point
+}
+
+// FallStepTransportAction sends only point_id. Its useTaskConfigPoint route
+// selects the first executing task in dungeon_task order, then that task's
+// first matching540020 static source. Do not union future/previous checkpoints.
+export function currentCampaignTaskRecoveryPoint(tables, state, point, request = {}) {
+    const run = state.storyCampaign,
+        map = state.world?.map_id
+    if (
+        !point ||
+        state.sharedTeamRun ||
+        run?.status !== 2 ||
+        run.map_id !== map ||
+        !run.task_ids?.length ||
+        request.is_stuck === true ||
+        (request.client_trans_data ?? 0) !== 0 ||
+        (request.is_keep_playable ?? false) !== false
+    )
+        return null
+    const mappings = rows(tables, 'dungeon_task').filter((row) => row.dungeonId === run.dungeon_id)
+    ensure(mappings.length <= 1, 'Recovery task mapping is duplicated', ErrorCode.GameConfig)
+    if (!mappings.length) return null
+    const ids = String(mappings[0].taskIds).split('|').map(Number)
+    ensure(ids.length > 0 && ids.every(positive), 'Recovery task list is malformed', ErrorCode.GameConfig)
+    const active = new Map(
+            (state.tasks ?? [])
+                .filter((task) => task.nodes?.length && run.task_ids.includes(task.task_id))
+                .map((task) => [task.task_id, task]),
+        ),
+        task = ids.map((id) => active.get(id)).find(Boolean),
+        recovery = task && taskStaticRecoveryPoint(tables, task)
+    if (!recovery || recovery.point.id !== point.id) return null
+    const dungeon = one(tables, 'dungeon', run.dungeon_id, ErrorCode.DungeonConfNotExist),
+        scenes = recoverySceneIds(tables, dungeon),
+        from = one(tables, 'dungeon_scene', map, ErrorCode.InstanceSceneConfNotExist),
+        to = one(tables, 'dungeon_scene', point.cityId, ErrorCode.InstanceSceneConfNotExist),
+        current = one(tables, 'world_borthpos', point.id, ErrorCode.NotFoundBirthPoint)
+    ensure(
+        dungeon.groupId === run.group_id &&
+            dungeon.dungeonGroupOrder === run.difficulty &&
+            scenes.has(map) &&
+            scenes.has(point.cityId) &&
+            from.mapId === map &&
+            to.mapId === point.cityId &&
+            current.cityId === point.cityId,
+        'Recovery task scene binding differs',
+        ErrorCode.GameConfig,
+    )
+    return { task_id: task.task_id, node_id: recovery.node_id, point_id: current.id, map_id: current.cityId }
+}

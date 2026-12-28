@@ -1,0 +1,22 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "userApproved": true,
+    "officialPredicateVerified": false,
+    "selectedOption": "A",
+    "condition": 15088,
+    "conditionName": "HaveFriends",
+    "source": "accepted-mutual-friend-additions-for-both-owners",
+    "amount": "distinct-new-successfully-added-peers",
+    "deletion": "retain-count",
+    "readdition": "no-extra-count-for-same-peer",
+    "history": "new-acceptances-only-no-backfill",
+    "capacity": "current-condition-target",
+    "maximumTrackedPeers": 1024,
+    "TODO": [
+        "用户明确选择累计新成功添加的不同好友，删除后仍计、同人重加不多计；不补旧历史。该累计口径为LOCAL，不冒充已恢复的官服后台谓词。",
+        "只消费实际接受后双方Add2FriendList变化，不计申请、查询、登录、当前库存、拒绝或历史聊天。",
+        "按双方账号分别保存，不因一方可选统计损坏而阻止正常好友关系建立；坏统计保留并诊断。"
+    ]
+}

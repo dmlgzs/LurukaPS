@@ -1,0 +1,26 @@
+{
+    "format": 1,
+    "heroId": 107003,
+    "sources": {
+        "clientVersion": "1.0.0",
+        "packageVersion": "35418184",
+        "azurconfigSha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+        "vstringSha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+        "schemaSha256": "2763cd1ac6e5e203b4001de91eafb93b5bd2abfcdb5d3ece0fe0d8d57a715f15"
+    },
+    "controls": [
+        {
+            "skillId": 10700313,
+            "battleInfoId": 10700300,
+            "slot": 4,
+            "elements": [107003084, 107003150, 107003424]
+        },
+        {
+            "skillId": 1070030113,
+            "battleInfoId": 10700301,
+            "slot": 4,
+            "elements": [107003084, 107003150, 107003424]
+        }
+    ],
+    "boundary": "Configured current dragon-breath damage only; not a proof of official backend16063 semantics"
+}

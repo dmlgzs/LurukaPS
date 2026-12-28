@@ -1,0 +1,8 @@
+{
+    "origin": "LOCAL",
+    "wildBuilders": [1001, 1002, 1003, 1004, 1005, 1006, 1007],
+    "talents": "uniform-group-then-level",
+    "lockRare": "PET_LOCK_RARE",
+    "lockStage": "PET_LOCK_STARSOUL_STAGE",
+    "TODO": "Verify wild difficulty mapping, ordinary home talent weights and initial lock criteria. Never migrate existing locks or reroll sealed previews."
+}

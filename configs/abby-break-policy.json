@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16063,
+    "conditionName": "AbbyBreak",
+    "heroId": 107003,
+    "slot": 4,
+    "source": "equipped-dragon-breath-damage-to-full-server-break",
+    "amount": "one-per-full-break-edge",
+    "history": "new-accepted-edges-only",
+    "TODO": [
+        "The private official16063 predicate is unrecovered. LOCAL counts one real full server Break caused by currently equipped Abby dragon breath and an exact current configured damage element.",
+        "No casts, small stagger, client is_break flags, borrowed damage of another skill, shared-mode events or old Break history are counted. Natural client and achievement display still need verification.",
+        "Unknown future dragon breath controls or indirect damage sources require configuration/source adaptation; version labels do not block unrelated gameplay."
+    ]
+}

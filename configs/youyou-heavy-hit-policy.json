@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "userApproved": true,
+    "officiallyVerified": false,
+    "selectedOption": "C",
+    "selectionReason": "更快一点达成",
+    "condition": 16058,
+    "conditionName": "YouyouHitEnemyWityBuff",
+    "heroId": 101003,
+    "markerId": 101003079,
+    "amount": "each-accepted-qualified-native-hit-including-multi-target-and-multi-hit",
+    "source": "configured-heavy-damage-or-current-registered-created-item",
+    "presence": "current-target-positive-receiver-layers-not-incoming-combine",
+    "history": "new-accepted-reports-only",
+    "TODO": [
+        "用户选择5C的原因原文：更快一点达成。按每条合格命中累计，属于本地便于达成的规则，不是已确认的官服谓词。",
+        "Keep original native hurt receipt and actor/generation/connection admission; do not count retries, empty casts or unrelated elemental side effects.",
+        "Use current receiver state and native mutation order; do not guess refreshed Buff expiry from an initial duration.",
+        "Verify actual direct and created-item heavy attacks in the current client."
+    ]
+}

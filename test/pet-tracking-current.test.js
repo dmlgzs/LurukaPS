@@ -1,0 +1,118 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture } from './pet-model-fixture.js'
+import { WorldObjectCatalog } from '../src/world-objects.js'
+import { PetTrackingCatalog, recordTrackingDeath } from '../src/pet-tracking.js'
+import { enemyDefinition } from '../src/enemy-state.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('current new-species tracking uses current habitats, echoes the token and preserves read-only query semantics', () => {
+    const f = petModelFixture('current-pet-tracking'),
+        petId = 500932,
+        objectId = 4500084,
+        world = new WorldObjectCatalog(f.tables),
+        location = world.object(100, objectId),
+        actor = String((3n << 56n) | BigInt(objectId)),
+        call = (name, request) =>
+            f.call(name, request).map((packet) => ({
+                ...packet,
+                data: f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload),
+            }))
+    try {
+        assert.equal(f.tables.find('pet', petId).IsCatch, 1)
+        assert.equal(location.row.expandId, 5186)
+        f.store.transact(f.session.id, 0, (s) => {
+            s.tasks = []
+            s.world.map_id = 100
+            s.world.pos = { ...location.pos }
+            s.worldObjects = {}
+            delete s.combat
+        })
+        const before = structuredClone(f.state()),
+            revision = f.store.playerById.get(f.session.id).revision,
+            replies = call('TrackPetReq', { pet_id: petId, ts: 0xffffffff }),
+            tracked = replies.find((p) => p.id === 18053).data
+        assert.equal(replies[0].id, 18052)
+        assert.equal(replies[0].payload.length, 0)
+        assert.equal(tracked.ts, 0xffffffff)
+        assert.equal(tracked.map_id, 100)
+        assert.equal(tracked.obj_id, objectId)
+        assert.deepEqual(tracked.pos, location.pos)
+        assert.deepEqual(f.state(), before)
+        assert.equal(f.store.playerById.get(f.session.id).revision, revision)
+        const definition = enemyDefinition(f.tables, f.state(), actor)
+        assert.equal(f.tables.find('enemy', definition.config_id).petId, petId)
+        const preview = call('GetCatchPetInfo', { tar_id: [actor], day_weather: 2, reason: 1 }).find(
+            (p) => p.id === 11031,
+        ).data
+        assert.equal(preview.pets.length, 1)
+
+        const catalog = new PetTrackingCatalog(f.tables)
+        const remote = {
+            ...f.state(),
+            world: { ...f.state().world, map_id: 101 },
+            petCaptureResults: { [actor]: { map_id: 100, guid: 'previous-capture', time: 1799999999 } },
+        }
+        assert(
+            !catalog
+                .targets(remote, petId, 1800000000)
+                .some((target) => target.map_id === 100 && target.obj_id === objectId && target.slot === 0),
+            'cross-map searches retain the captured slot receipt',
+        )
+        assert.equal(
+            catalog.source.packs.get(310369).pet,
+            500297,
+            'customized enemies index under their current base species',
+        )
+        assert(!catalog.maps.has(904), 'a worldmap absent from the complete current export is not fabricated')
+        f.store.transact(f.session.id, 0, (s) => {
+            assert.equal(
+                recordTrackingDeath(
+                    f.tables,
+                    s,
+                    { uuid: actor, pack_id: definition.pack_id, object_id: objectId, slot: 0 },
+                    1800000000,
+                ),
+                true,
+            )
+            for (const candidate of catalog.byPet.get(petId))
+                if (candidate.map !== 100 || candidate.row.id !== objectId)
+                    s.worldObjects[candidate.map + ':' + candidate.row.id] = { active: false }
+            // This source group has three slots. The supplied live snapshot
+            // admits only slot zero; no static fallback may refill the others.
+            s.worldObjects['100:' + objectId] = {
+                expand_data: {
+                    battle_group: {
+                        world_indexes: [0],
+                        monsters: [
+                            {
+                                uid: actor,
+                                enemy_pack: definition.pack_id,
+                                obj_key: { obj_index: 0 },
+                                hp: 0,
+                                alive_state: 1,
+                            },
+                        ],
+                    },
+                },
+            }
+        })
+        const blocked = call('TrackPetReq', { pet_id: petId, ts: 8 }).find((p) => p.id === 18053).data
+        assert.equal(blocked.ts, 8)
+        assert.equal(blocked.map_id ?? 0, 0)
+        assert.throws(
+            () => f.call('TrackPetReq', { pet_id: 500189, ts: 9 }),
+            (e) => e.code === ErrorCode.PetConfNotExist,
+        )
+
+        const damaged = Object.create(f.tables)
+        damaged.get = (name) => {
+            if (name === 'worldmap_100')
+                throw Object.assign(new Error('Declared current map file missing'), { code: 'ENOENT' })
+            return f.tables.get(name)
+        }
+        assert.throws(() => new PetTrackingCatalog(damaged), /Declared current map file missing/)
+    } finally {
+        f.store.close()
+    }
+})

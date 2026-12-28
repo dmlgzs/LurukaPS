@@ -1,0 +1,11 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "countSource": "successful-FieldPlant-root-after-cost-and-write",
+    "countMode": "cumulative-retained-after-removal",
+    "species": "home_seeds.cropID",
+    "history": "new-successes-only-no-old-tree-or-inventory-backfill",
+    "upgrade": "not-a-new-planting",
+    "todo": "User-approved local count policy; this does not unlock perennial production or recover an official backend formula."
+}

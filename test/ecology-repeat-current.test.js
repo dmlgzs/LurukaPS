@@ -1,0 +1,116 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fixture, tables } from './ecology-progress-fixture.js'
+
+const snapshots = (packets) => packets.filter((p) => p.id === 9190).map((p) => p.data)
+function finish(f, id) {
+    const template = tables.find('world_eep_template', f.state().ecology.events[id].template_id)
+    for (let i = 1; i <= template.stepMax; i++) f.step(id, i)
+    f.step(id, template.stepMax)
+}
+function claim(f, id) {
+    return f.call('WorldEcologyGetReward', { id }).find((p) => p.id === 9192).data.rewards
+}
+
+test('ecology login supplies the current group before 5001, quiet polls only ACK and due polls replace exactly one paid event', () => {
+    const f = fixture(),
+        id = 100031,
+        row = tables.find('world_eep', id)
+    try {
+        f.edit((s) => {
+            s.world.map_id = row.worldMapID
+        })
+        const login = f.reload()
+        assert(
+            login.findIndex((p) => p.id === 9190) >= 0 &&
+                login.findIndex((p) => p.id === 9190) < login.findIndex((p) => p.id === 5001),
+        )
+        const [initial] = snapshots(login),
+            group = initial.group_data[0]
+        assert.equal(group.map_id, row.worldMapID)
+        assert.equal(group.group_id, row.group)
+        assert.deepEqual(
+            group.id_list,
+            initial.event_data.map((e) => e.id),
+        )
+        assert.equal(initial.event_data.find((e) => e.id === id).timestamp, 0)
+        assert.equal(f.state().ecology.events[id].template_id, 3004)
+        const entry = f.call('EnterWorldMap', { map_id: row.worldMapID })
+        assert(
+            entry.findIndex((p) => p.id === 9103) >= 0 &&
+                entry.findIndex((p) => p.id === 9190) > entry.findIndex((p) => p.id === 9103),
+        )
+        assert.deepEqual(snapshots(entry), [initial])
+        finish(f, id)
+        f.setTime(f.now + row.cd)
+        assert.deepEqual(snapshots(f.reset()), [])
+        assert.equal(f.state().ecology.progress[id].ready, true)
+        assert.deepEqual(claim(f, id), [])
+        f.setTime(f.now + row.cd - 1)
+        f.store.flushPending()
+        const changes = () => f.store.db.prepare('SELECT total_changes() AS n').get().n
+        const before = changes()
+        for (let n = 0; n < 2; n++)
+            assert.deepEqual(
+                f.reset().map((p) => p.id),
+                [9193],
+            )
+        assert.equal(changes(), before)
+        f.setTime(f.now + 1)
+        f.game.rng = (n) => n - 1
+        const paid = f.state().ecology,
+            encode = f.p.encode
+        f.p.encode = function (name, data, ...args) {
+            if (name === f.p.byId.get(9190).rsp && data.event_data?.length) throw Error('ecology reopen codec rollback')
+            return encode.call(this, name, data, ...args)
+        }
+        try {
+            assert.throws(() => f.reset(), /ecology reopen codec rollback/)
+        } finally {
+            f.p.encode = encode
+        }
+        assert.deepEqual(f.state().ecology, paid)
+        const [remove, add] = snapshots(f.reset())
+        assert.deepEqual(remove.del_event, [id])
+        assert.deepEqual(
+            add.event_data.map((e) => [e.id, e.template_id, e.status, e.step]),
+            [[id, 3005, 0, 0]],
+        )
+        assert.deepEqual(claim(f, id), [])
+        assert.equal(f.state().ecology.progress[id].claim_count, 1)
+        assert.deepEqual(snapshots(f.reset()), [])
+    } finally {
+        f.close()
+    }
+})
+
+test('ecology legacy receipt counts once, cancelled attempts do not count, table limit survives refresh', () => {
+    const f = fixture(),
+        id = 996003,
+        row = tables.find('world_eep', id)
+    try {
+        f.reset()
+        f.step(id, 1)
+        f.step(id, 0)
+        finish(f, id)
+        assert.equal(claim(f, id).length, 1)
+        f.edit((s) => {
+            delete s.ecology.progress[id].claim_count
+        })
+        for (let n = 2; n <= row.repeatLimit; n++) {
+            f.setTime(f.now + row.cd)
+            f.reset()
+            assert.equal(f.state().ecology.events[id].status, 0)
+            finish(f, id)
+            assert.equal(claim(f, id).length, 1)
+            assert.deepEqual(claim(f, id), [])
+            assert.equal(f.state().ecology.progress[id].claim_count, n)
+        }
+        f.setTime(f.now + row.cd)
+        f.reset()
+        assert.equal(f.state().ecology.events[id].status, 1)
+        assert.deepEqual(claim(f, id), [])
+    } finally {
+        f.close()
+    }
+})

@@ -1,0 +1,13 @@
+{
+    "enabled": true,
+    "kind": "LOCAL",
+    "humanApproved": true,
+    "source": "current-server-execution-intervals",
+    "states": { "normal": 0, "work": 1, "pause": 3 },
+    "unknownLegacyState": "preserve-unless-owned-by-this-projection",
+    "todo": [
+        "Official backend timing of pet auto_state is not recovered; this projects existing accepted server jobs only.",
+        "Eat2, Hub4, movement, atomic planting/harvest animations and automatic AI scheduling are not synthesized.",
+        "Current ranch production clocks have no explicit blocked phase; do not invent one from full ground storage."
+    ]
+}

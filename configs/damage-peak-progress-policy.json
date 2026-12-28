@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 13087,
+    "eligibility": "accepted-owned-hostile-hit-with-positive-hp-loss",
+    "amount": "negative-expected-delta-with-effective-hp-lower-bound",
+    "aggregation": "independent-native-and-effective-peaks",
+    "history": "new-accepted-hurt-only",
+    "TODO": [
+        "LOCAL: on an admitted hostile hit with real accepted HP loss, read negative signed real_damage as the current native ExpectedHpChange before zero-HP truncation. Official DamageOnce backend attribution is not recovered.",
+        "Keep the expected magnitude and the accepted HP-loss lower bound separately. Missing, positive or contradictory native fields cannot create an expected-damage peak; never infer a single hit from a cumulative total.",
+        "Use the shared engine's configured numeric thresholds without adding1 from prose. The official backend's exact comparison remains unverified.",
+        "No credit from healing, zero applied HP loss, corpses, raw cur_hp, dummy hits or shared/NPC-arena reports. Official shield-only, training-target and other-mode inclusion remains unverified.",
+        "This is not full server damage-formula or anti-cheat authority. Reuse existing current-life, actor ownership and hurt-receipt checks; preserve old completed receipts without inventing missing history."
+    ]
+}

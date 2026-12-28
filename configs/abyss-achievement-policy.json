@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "model": "saved-configured-mode-ordinal-stars",
+    "rotation": "known-started-season-by-saved-id",
+    "history": "existing-passed-level-properties-only",
+    "todo": [
+        "官方15055后台谓词未恢复；模式、层序和星级按当前条件与成就表解释。",
+        "永久成就允许读取仍在当前时间表定义中的已开始历史赛季；未知退役赛季保留原数据但不推断层序。",
+        "不重建已被轮换覆盖的旧层记录，不把永久成就进度作为当前赛季通关或奖励依据。"
+    ]
+}

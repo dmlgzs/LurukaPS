@@ -1,0 +1,73 @@
+{
+    "format": 1,
+    "tag": 203,
+    "sources": {
+        "clientVersion": "1.0.0",
+        "packageVersion": "35418184",
+        "azurconfigSha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+        "vstringSha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+        "schemaSha256": "2763cd1ac6e5e203b4001de91eafb93b5bd2abfcdb5d3ece0fe0d8d57a715f15"
+    },
+    "buffs": [
+        {
+            "id": 600030,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_600030.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 600088,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_600088.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400011218,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400011218.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400064451,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400064451.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400070012,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400070012.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400075812,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400075812.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400086005,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400086005.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400086018,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400086018.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 400086019,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400086019.asset",
+            "family": "ConfigTBuffElementParams"
+        },
+        {
+            "id": 500069002,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500069002.asset",
+            "family": "ConfigTBuffElementParams"
+        }
+    ],
+    "excluded": [
+        {
+            "id": 400075520,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_400075520.asset",
+            "family": "ConfigTImmuneElementParams",
+            "reason": "native rageCounter updated by BuffElement family only"
+        }
+    ],
+    "inspected": 28552,
+    "boundary": "configured native BuffElement rage flag; private16026 predicate unrecovered"
+}

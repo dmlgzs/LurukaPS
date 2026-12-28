@@ -1,0 +1,171 @@
+{
+    "format": 1,
+    "heroId": 109001,
+    "resourceId": 250,
+    "model": "direct-hit-confirmed-consume-pack-source",
+    "sources": {
+        "azurconfig": {
+            "packageVersion": "35418184",
+            "sha256": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102"
+        },
+        "vstring": {
+            "packageVersion": "35418184",
+            "sha256": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192"
+        }
+    },
+    "schemaSha256": "2763cd1ac6e5e203b4001de91eafb93b5bd2abfcdb5d3ece0fe0d8d57a715f15",
+    "assemblySha256": "f1210c3b4f47ca1112ab0287de037cfcabf911ef2b966e50883fb1c478a99dcc",
+    "policyIlSha256": {
+        "ConsumePackElement.il": "5373a437741223c30123a84410b73e980c76f5572585475906c139ee79c82e1b",
+        "ConfigureOwnElement.il": "a9211bb911eb6cfb25f077b20f1aa7faf770960072eda135d8fa1084f83d2c3b",
+        "SkillPlayer-Initialize.il": "01cf7a1e512b03c3a17617d6cb2e6a7e23825377e33ac6988ca9a642a16e35c3",
+        "AddSkillBehaviorClass.il": "7b107bc00f7ff6422b2529bc9f3ec8ea2d222d351b2894b87c8bb365bccfa229",
+        "BuffService-MultipleSyncElement.il": "16cffa0a15c9b3403a575721149efad1d01f2ef7f8059b87afdbcd8f8766ed51"
+    },
+    "generatorSha256": "236b1df063d1cb7f0b87ce4117b31a30c48719681cf26f1a39967df698cc67d3",
+    "roots": [
+        10900101, 10900102, 10900103, 10900104, 10900105, 10900110, 10900111, 10900112, 10900113, 10900114, 10900115,
+        10900116, 10900117, 10900121, 10900124, 10900125, 10900126, 10900127, 10900141, 10900142, 10900143, 10900144,
+        10900145, 10900146, 10900147, 10900148, 10900149, 10900161, 10900162, 19996298, 19996798, 19999992, 19999994,
+        19999995, 19999996, 19999997
+    ],
+    "direct": [
+        {
+            "skillId": 10900104,
+            "controlId": 10900104,
+            "wireSkillIndex": 0,
+            "behaviorId": 871512484,
+            "frame": 29,
+            "frameCount": 1,
+            "elementId": 109001362,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001362.asset",
+            "resourceIds": [250],
+            "consume": true,
+            "maximum": 1
+        },
+        {
+            "skillId": 10900113,
+            "controlId": 10900113,
+            "wireSkillIndex": 0,
+            "behaviorId": 673003812,
+            "frame": 183,
+            "frameCount": 1,
+            "elementId": 109001360,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001360.asset",
+            "resourceIds": [250],
+            "consume": true,
+            "maximum": 2
+        },
+        {
+            "skillId": 10900143,
+            "controlId": 10900143,
+            "wireSkillIndex": 0,
+            "behaviorId": -1201340974,
+            "frame": 13,
+            "frameCount": 1,
+            "elementId": 109001359,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001359.asset",
+            "resourceIds": [250],
+            "consume": true,
+            "maximum": 1
+        },
+        {
+            "skillId": 10900149,
+            "controlId": 10900149,
+            "wireSkillIndex": 1,
+            "behaviorId": -863904558,
+            "frame": 29,
+            "frameCount": 1,
+            "elementId": 109001362,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001362.asset",
+            "resourceIds": [250],
+            "consume": true,
+            "maximum": 1
+        }
+    ],
+    "excluded": [
+        {
+            "skillId": 10900110,
+            "controlId": 10900110,
+            "wireSkillIndex": 0,
+            "behaviorId": -682428814,
+            "frame": 5,
+            "frameCount": 1,
+            "elementId": 109001286,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001286.asset",
+            "resourceIds": [250],
+            "consume": false,
+            "maximum": 1
+        },
+        {
+            "skillId": 10900110,
+            "controlId": 10900110,
+            "wireSkillIndex": 0,
+            "behaviorId": -1034681850,
+            "frame": 20,
+            "frameCount": 1,
+            "elementId": 109001286,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001286.asset",
+            "resourceIds": [250],
+            "consume": false,
+            "maximum": 1
+        },
+        {
+            "skillId": 10900110,
+            "controlId": 10900110,
+            "wireSkillIndex": 0,
+            "behaviorId": 729202646,
+            "frame": 60,
+            "frameCount": 1,
+            "elementId": 109001286,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001286.asset",
+            "resourceIds": [250],
+            "consume": false,
+            "maximum": 1
+        },
+        {
+            "skillId": 10900113,
+            "controlId": 10900113,
+            "wireSkillIndex": 0,
+            "behaviorId": 673003812,
+            "frame": 183,
+            "frameCount": 1,
+            "elementId": 109001361,
+            "runOnRemote": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_109001361.asset",
+            "resourceIds": [750],
+            "consume": true,
+            "maximum": 2
+        }
+    ],
+    "issues": [
+        {
+            "skillId": 10900144,
+            "controlId": 10900144,
+            "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_10900144.asset', 0)"
+        },
+        {
+            "skillId": 10900145,
+            "controlId": 10900145,
+            "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_10900145.asset', 0)"
+        },
+        {
+            "skillId": 10900146,
+            "controlId": 10900146,
+            "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_10900146.asset', 0)"
+        },
+        {
+            "skillId": 10900147,
+            "controlId": 10900147,
+            "error": "('assets/resourcesassets/config/battle/skilllist/skill_control_10900147.asset', 0)"
+        }
+    ],
+    "boundary": "Direct target-keyframe to-own sources only; no execution or debit inferred"
+}

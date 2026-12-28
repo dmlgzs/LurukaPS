@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "enabled": true,
+    "condition": 15062,
+    "scope": "current-npc-pve-type1-mode1",
+    "source": "both-accepted-first-pets-deployed-after-entry-presentation",
+    "relation": "independent-positive-native-restraint-classes-in-each-direction",
+    "elements": "current-admitted-pet-config-element-sets",
+    "history": "new-first-deployments-only",
+    "TODO": [
+        "The official backend15062 predicate is not recovered. Both RestraintAll1 and RestraintSingle2 are treated as positive in the corresponding attack direction; a dual-element pair may satisfy both opposite achievement selectors.",
+        "Current table element sets classify the admitted first pair, not temporary in-battle elemental changes. Selection previews and an unfinished entry movie are not deployed first pets.",
+        "This is a first-deployment event, not a match victory or participation condition. A later active quit does not undo it; old victories or completed battles do not reconstruct unrecorded first choices. Other modes and multiplayer remain separate."
+    ]
+}

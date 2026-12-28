@@ -1,0 +1,9 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "officiallyVerified": false,
+    "debtSpent": "future-accepted-event-shortfalls-only-no-history-backfill",
+    "skillLevel": "distinct-current-run-attributes-at-table-SSS-threshold",
+    "todo": "16044/16045 are server-side conditions in the current client. These user-approved local interpretations await official condition evidence."
+}

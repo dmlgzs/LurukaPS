@@ -1,0 +1,6 @@
+{
+    "origin": "LOCAL",
+    "enabled": false,
+    "displaySeconds": 15,
+    "TODO": "Experiment only. Verify walking and eating in the client before enabling. No arrival acknowledgement exists. The timeout is not the animation duration."
+}

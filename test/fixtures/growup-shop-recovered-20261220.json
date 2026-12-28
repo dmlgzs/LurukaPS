@@ -1,0 +1,761 @@
+{
+    "authority": "official-capture-user-confirmed",
+    "source": "20261219150650.jsonl",
+    "sourceSha256": "1982a40df34484aea0e2a851fb9358e778ac23a84f2fbe5feec04425296ce7ac",
+    "activityId": 60002,
+    "purchases": [
+        {
+            "goodId": 153,
+            "requestLine": 4188,
+            "before": {
+                "growup": {
+                    "curStage": 3,
+                    "curGrowupStage": 8,
+                    "curGrowupTrailStage": 2,
+                    "curStartingId": 201,
+                    "curCostExpeditionCount": 3,
+                    "actionCount": 0,
+                    "growupStamina": {
+                        "stamina": 60,
+                        "maxStamina": 100
+                    },
+                    "growupMood": {
+                        "moodLevel": 3
+                    },
+                    "growupStatus": [
+                        {
+                            "statusId": 20090,
+                            "curDurationTime": 6,
+                            "curEnableTime": 2,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20011,
+                            "curDurationTime": 5,
+                            "curEnableTime": 6,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20001,
+                            "curDurationTime": 4,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20118,
+                            "curDurationTime": 4,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        }
+                    ],
+                    "growupTrainAttrs": [
+                        {
+                            "attrId": 201,
+                            "attrValue": 623,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 202,
+                            "attrValue": 241,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 203,
+                            "attrValue": 176,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 204,
+                            "attrValue": 270,
+                            "curNode": 0
+                        }
+                    ],
+                    "trainOptions": [
+                        {
+                            "trainOptionId": 1,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 2,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 3,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 4,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        }
+                    ],
+                    "growupTrainExp": 0,
+                    "curStartingDifficultLv": 0
+                },
+                "money": 53840
+            },
+            "notifications": [
+                {
+                    "id": 10429,
+                    "line": 4189,
+                    "error": 0
+                },
+                {
+                    "id": 10434,
+                    "line": 4190,
+                    "error": 0
+                },
+                {
+                    "id": 10400,
+                    "line": 4193,
+                    "error": 0
+                },
+                {
+                    "id": 10435,
+                    "line": 4194,
+                    "error": 0
+                }
+            ],
+            "after": {
+                "growup": {
+                    "curStage": 3,
+                    "curGrowupStage": 8,
+                    "curGrowupTrailStage": 2,
+                    "curStartingId": 201,
+                    "curCostExpeditionCount": 3,
+                    "actionCount": 0,
+                    "growupStamina": {
+                        "stamina": 60,
+                        "maxStamina": 100
+                    },
+                    "growupMood": {
+                        "moodLevel": 3
+                    },
+                    "growupStatus": [
+                        {
+                            "statusId": 20090,
+                            "curDurationTime": 6,
+                            "curEnableTime": 2,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20011,
+                            "curDurationTime": 5,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20001,
+                            "curDurationTime": 4,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20118,
+                            "curDurationTime": 4,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20076,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        }
+                    ],
+                    "growupTrainAttrs": [
+                        {
+                            "attrId": 201,
+                            "attrValue": 623,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 202,
+                            "attrValue": 241,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 203,
+                            "attrValue": 176,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 204,
+                            "attrValue": 270,
+                            "curNode": 0
+                        }
+                    ],
+                    "trainOptions": [
+                        {
+                            "trainOptionId": 1,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 2,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 3,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 4,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        }
+                    ],
+                    "growupTrainExp": 0,
+                    "curStartingDifficultLv": 0
+                },
+                "money": 50990
+            }
+        },
+        {
+            "goodId": 148,
+            "requestLine": 4225,
+            "before": {
+                "growup": {
+                    "curStage": 3,
+                    "curGrowupStage": 8,
+                    "curGrowupTrailStage": 2,
+                    "curStartingId": 201,
+                    "curCostExpeditionCount": 3,
+                    "actionCount": 0,
+                    "growupStamina": {
+                        "stamina": 60,
+                        "maxStamina": 100
+                    },
+                    "growupMood": {
+                        "moodLevel": 3
+                    },
+                    "growupStatus": [
+                        {
+                            "statusId": 20090,
+                            "curDurationTime": 6,
+                            "curEnableTime": 2,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20011,
+                            "curDurationTime": 5,
+                            "curEnableTime": 11,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20001,
+                            "curDurationTime": 4,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20118,
+                            "curDurationTime": 4,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20076,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20072,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20070,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        }
+                    ],
+                    "growupTrainAttrs": [
+                        {
+                            "attrId": 201,
+                            "attrValue": 623,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 202,
+                            "attrValue": 241,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 203,
+                            "attrValue": 202,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 204,
+                            "attrValue": 296,
+                            "curNode": 0
+                        }
+                    ],
+                    "trainOptions": [
+                        {
+                            "trainOptionId": 1,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 2,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 3,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 4,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        }
+                    ],
+                    "growupTrainExp": 0,
+                    "curStartingDifficultLv": 0
+                },
+                "money": 45100
+            },
+            "notifications": [
+                {
+                    "id": 10429,
+                    "line": 4226,
+                    "error": 0
+                },
+                {
+                    "id": 10434,
+                    "line": 4227,
+                    "error": 0
+                },
+                {
+                    "id": 10400,
+                    "line": 4230,
+                    "error": 0
+                },
+                {
+                    "id": 10435,
+                    "line": 4231,
+                    "error": 0
+                }
+            ],
+            "after": {
+                "growup": {
+                    "curStage": 3,
+                    "curGrowupStage": 8,
+                    "curGrowupTrailStage": 2,
+                    "curStartingId": 201,
+                    "curCostExpeditionCount": 3,
+                    "actionCount": 0,
+                    "growupStamina": {
+                        "stamina": 60,
+                        "maxStamina": 100
+                    },
+                    "growupMood": {
+                        "moodLevel": 3
+                    },
+                    "growupStatus": [
+                        {
+                            "statusId": 20090,
+                            "curDurationTime": 6,
+                            "curEnableTime": 2,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20011,
+                            "curDurationTime": 5,
+                            "curEnableTime": 12,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20001,
+                            "curDurationTime": 4,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20118,
+                            "curDurationTime": 4,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20076,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20072,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20070,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20071,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        }
+                    ],
+                    "growupTrainAttrs": [
+                        {
+                            "attrId": 201,
+                            "attrValue": 623,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 202,
+                            "attrValue": 241,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 203,
+                            "attrValue": 202,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 204,
+                            "attrValue": 296,
+                            "curNode": 0
+                        }
+                    ],
+                    "trainOptions": [
+                        {
+                            "trainOptionId": 1,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 2,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 3,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 4,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        }
+                    ],
+                    "growupTrainExp": 0,
+                    "curStartingDifficultLv": 0
+                },
+                "money": 44150
+            }
+        },
+        {
+            "goodId": 92,
+            "requestLine": 4274,
+            "before": {
+                "growup": {
+                    "curStage": 3,
+                    "curGrowupStage": 8,
+                    "curGrowupTrailStage": 2,
+                    "curStartingId": 201,
+                    "curCostExpeditionCount": 3,
+                    "actionCount": 0,
+                    "growupStamina": {
+                        "stamina": 100,
+                        "maxStamina": 100
+                    },
+                    "growupMood": {
+                        "moodLevel": 3
+                    },
+                    "growupStatus": [
+                        {
+                            "statusId": 20090,
+                            "curDurationTime": 6,
+                            "curEnableTime": 2,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20011,
+                            "curDurationTime": 5,
+                            "curEnableTime": 17,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20001,
+                            "curDurationTime": 4,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20118,
+                            "curDurationTime": 4,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20076,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20072,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20070,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20071,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20135,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20137,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        }
+                    ],
+                    "growupTrainAttrs": [
+                        {
+                            "attrId": 201,
+                            "attrValue": 623,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 202,
+                            "attrValue": 241,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 203,
+                            "attrValue": 202,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 204,
+                            "attrValue": 296,
+                            "curNode": 0
+                        }
+                    ],
+                    "trainOptions": [
+                        {
+                            "trainOptionId": 1,
+                            "trainLv": 3,
+                            "trainExp": 5
+                        },
+                        {
+                            "trainOptionId": 2,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 3,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 4,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        }
+                    ],
+                    "growupTrainExp": 0,
+                    "curStartingDifficultLv": 0
+                },
+                "money": 35886
+            },
+            "notifications": [
+                {
+                    "id": 10429,
+                    "line": 4275,
+                    "error": 0
+                },
+                {
+                    "id": 10429,
+                    "line": 4276,
+                    "error": 0
+                },
+                {
+                    "id": 10429,
+                    "line": 4277,
+                    "error": 0
+                },
+                {
+                    "id": 10434,
+                    "line": 4278,
+                    "error": 0
+                },
+                {
+                    "id": 10434,
+                    "line": 4279,
+                    "error": 0
+                },
+                {
+                    "id": 10400,
+                    "line": 4282,
+                    "error": 0
+                },
+                {
+                    "id": 10435,
+                    "line": 4283,
+                    "error": 0
+                }
+            ],
+            "after": {
+                "growup": {
+                    "curStage": 3,
+                    "curGrowupStage": 8,
+                    "curGrowupTrailStage": 2,
+                    "curStartingId": 201,
+                    "curCostExpeditionCount": 3,
+                    "actionCount": 0,
+                    "growupStamina": {
+                        "stamina": 100,
+                        "maxStamina": 100
+                    },
+                    "growupMood": {
+                        "moodLevel": 3
+                    },
+                    "growupStatus": [
+                        {
+                            "statusId": 20090,
+                            "curDurationTime": 6,
+                            "curEnableTime": 2,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20011,
+                            "curDurationTime": 5,
+                            "curEnableTime": 18,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20001,
+                            "curDurationTime": 4,
+                            "curEnableTime": 7,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20118,
+                            "curDurationTime": 4,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20076,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20072,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20070,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20071,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20135,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        },
+                        {
+                            "statusId": 20137,
+                            "curDurationTime": 0,
+                            "curEnableTime": 0,
+                            "curCount": 0
+                        }
+                    ],
+                    "growupTrainAttrs": [
+                        {
+                            "attrId": 201,
+                            "attrValue": 623,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 202,
+                            "attrValue": 241,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 203,
+                            "attrValue": 202,
+                            "curNode": 0
+                        },
+                        {
+                            "attrId": 204,
+                            "attrValue": 296,
+                            "curNode": 0
+                        }
+                    ],
+                    "trainOptions": [
+                        {
+                            "trainOptionId": 1,
+                            "trainLv": 3,
+                            "trainExp": 5
+                        },
+                        {
+                            "trainOptionId": 2,
+                            "trainLv": 3,
+                            "trainExp": 5
+                        },
+                        {
+                            "trainOptionId": 3,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        },
+                        {
+                            "trainOptionId": 4,
+                            "trainLv": 2,
+                            "trainExp": 2
+                        }
+                    ],
+                    "growupTrainExp": 0,
+                    "curStartingDifficultLv": 0
+                },
+                "money": 34746
+            }
+        }
+    ]
+}

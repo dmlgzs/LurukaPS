@@ -1,0 +1,84 @@
+name: Build Bun AOT server artifacts
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: bun-aot-${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    build:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: windows-latest
+                      platform: windows-x64
+                      runtime: win32
+                      arch: x64
+                      executable: LurukaPS-server.exe
+                    - os: ubuntu-24.04
+                      platform: linux-x64
+                      runtime: linux
+                      arch: x64
+                      executable: LurukaPS-server
+                    - os: ubuntu-24.04-arm
+                      platform: linux-arm64
+                      runtime: linux
+                      arch: arm64
+                      executable: LurukaPS-server
+                    - os: macos-15-intel
+                      platform: macos-x64
+                      runtime: darwin
+                      arch: x64
+                      executable: LurukaPS-server
+                    - os: macos-15
+                      platform: macos-arm64
+                      runtime: darwin
+                      arch: arm64
+                      executable: LurukaPS-server
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v5
+            - uses: actions/setup-node@v6
+              with:
+                  node-version: '24'
+                  architecture: ${{ matrix.arch }}
+                  cache: npm
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: '1.5.0'
+            - name: Verify native build architecture
+              run: |
+                  node -e "if (process.platform !== '${{ matrix.runtime }}' || process.arch !== '${{ matrix.arch }}') throw Error('Node runner architecture mismatch')"
+                  bun -e "if (process.platform !== '${{ matrix.runtime }}' || process.arch !== '${{ matrix.arch }}') throw Error('Bun runner architecture mismatch')"
+            - run: npm ci
+            - name: Check Node snapshot and resource contracts
+              run: node --test test/session-snapshot-current.test.js test/bun-build-transform-current.test.js test/bun-resource-projection-current.test.js test/protocol-static-current.test.js test/config.test.js
+            - name: Check Bun JIT snapshot contracts
+              run: bun test ./test/session-snapshot-current.test.js ./test/bun-build-transform-current.test.js ./test/bun-resource-projection-current.test.js ./test/protocol-static-current.test.js
+            - name: Check Bun AOT snapshot contracts
+              run: bun test --aot ./test/session-snapshot-current.test.js
+            - name: Build native AOT package
+              run: bun run build:bun --outdir dist/package --no-function-source
+            - name: Verify embedded resources without source or installed dependencies
+              shell: bash
+              run: |
+                  node --input-type=module -e "import fs from 'node:fs'; import path from 'node:path'; const root = process.cwd(); for (const name of ['src', 'node_modules', 'configs', 'proto', 'web']) { const from = path.resolve(root, name), to = path.resolve(root, '.bun-check-' + name); if (path.dirname(from) !== root || path.dirname(to) !== root) throw Error('Invalid isolated checkout path'); fs.renameSync(from, to); }"
+                  ./dist/package/${{ matrix.executable }} --version
+                  ./dist/package/${{ matrix.executable }} --check-runtime
+            - name: Upload AOT package
+              uses: actions/upload-artifact@v6
+              with:
+                  name: LurukaPS-server-bun-aot-${{ matrix.platform }}-${{ github.sha }}
+                  path: dist/package/
+                  if-no-files-found: error
+                  retention-days: 14
+                  compression-level: 6

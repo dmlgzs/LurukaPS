@@ -1,0 +1,71 @@
+import { ensure } from './handlers/common.js'
+import { worldView, putWorld } from './world-object-draft.js'
+import { ErrorCode } from './error-codes.js'
+import { completeExplorationMissions } from './exploration-progress.js'
+
+const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
+const valid = (value, message) => ensure(value, message, ErrorCode.GameConfig)
+const catalogs = new WeakMap()
+function catalog(tables) {
+    if (catalogs.has(tables)) return catalogs.get(tables)
+    valid(tables.find('common_condition', 2500)?.name === 'TaskEventAction', 'Point exploration condition changed')
+    const missions = [],
+        ids = new Set()
+    for (const row of tables.get('explore')) {
+        if (!String(row.condition).startsWith('2500|')) continue
+        const tokens = row.condition.split('|').map(Number)
+        valid(tokens.length === 5 && tokens.every(uint) && tokens[4] === 1, 'Invalid point exploration condition')
+        const [, spawnerId, mapId, objectId] = tokens
+        const object = tables.find(`worldmap_${mapId}`, objectId)
+        const spawner = tables.find('world_spawner', spawnerId)
+        valid(
+            uint(row.id) &&
+                row.id > 0 &&
+                !ids.has(row.id) &&
+                uint(row.exploreexp) &&
+                row.regionid === mapId &&
+                object?.cityId === mapId &&
+                object.spawnerId === spawnerId &&
+                [21, 22].includes(spawner?.objectType),
+            'Invalid point exploration source binding',
+        )
+        ids.add(row.id)
+        missions.push({
+            id: row.id,
+            key: `${mapId}:${objectId}`,
+            mapId,
+            objectId,
+            pointId: object.expandId,
+            marker: object.filterMark,
+        })
+    }
+    const result = { missions }
+    catalogs.set(tables, result)
+    return result
+}
+
+// Only current2500 point goals are produced here. Other exploration condition
+// families need their own authoritative event sources, not point/GM guesses.
+export function observeWorldPointExploration(tables, state, now) {
+    const completed = []
+    const objects = worldView(state)
+    for (const goal of catalog(tables).missions) {
+        const receipt = objects?.[goal.key]
+        if (
+            receipt?.complete !== true ||
+            receipt.claims?.complete !== true ||
+            !state.world.points?.includes(goal.pointId)
+        )
+            continue
+        completed.push({ id: goal.id, num: 1 })
+        // A missing proto2 bool decodes as inactive in ServerMap. Use the
+        // existing verified interaction, never a point grant alone, and
+        // preserve explicit hiding by the current scene.
+        if (receipt.active === undefined && receipt.obj_id === goal.objectId && !receipt.expand_data?.dynamic_obj) {
+            const mark = tables.find('world_filter_mark', goal.marker)
+            if (mark?.worldId === goal.mapId && mark.worldmapId === goal.objectId && mark.posId === goal.pointId)
+                putWorld(state, goal.key, { ...receipt, active: true })
+        }
+    }
+    return completeExplorationMissions(tables, state, now, completed)
+}

@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "enabled": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "condition": 16072,
+    "bossEnemyType": 1,
+    "source": "accepted-owned-negative-hurt-positive-boss-hp-to-zero",
+    "subjects": "current-formation-permanent-or-trial-heroes",
+    "clock": "after-all-accepted-hurt-rows-in-report",
+    "comparison": "one-alive-hero-strictly-below-configured-percent",
+    "historyBackfill": false,
+    "todo": [
+        "The private official condition and its exact death-time ordering are not recovered; the current single-player source uses the completed accepted report.",
+        "Pets and owned summons may land the final blow, but do not count as surviving heroes. Shared battles and NPC arena actors are outside this source.",
+        "Do not reconstruct previous qualifying victories from old kill totals, current HP, GM operations or scripted death callbacks. Natural client display remains to be verified."
+    ]
+}

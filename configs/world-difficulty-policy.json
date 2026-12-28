@@ -1,0 +1,5 @@
+{
+    "origin": "LOCAL",
+    "inBattle": "first-selection-of-highest-unlocked-upgrade",
+    "todo": "11401 has no manual/automatic flag. Verify battle-time trial completion and enemy return-to-home timing. Treat the saved selection as known, never infer earlier choices from redpoints."
+}

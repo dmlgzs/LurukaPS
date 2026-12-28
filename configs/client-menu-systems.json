@@ -1,0 +1,113 @@
+{
+    "schemaVersion": 1,
+    "model": "native-main-menu-system-references",
+    "source": {
+        "member": "Lens.Gameplay.UI.CellMainMenuButton::.cctor",
+        "assemblySha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+        "ilSha256": "07899c6fadc568fe3ba750093df4bf9e6344a30520b55cb719ae60e5450fb21a",
+        "generator": "azurjs/scripts/export-client-menu-systems.mjs",
+        "fingerprintsAreProvenanceOnly": true
+    },
+    "references": [
+        {
+            "systemId": 17,
+            "redDot": "Friend",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 19,
+            "redDot": "PlayerInfo",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 3,
+            "redDot": "Hero",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 5,
+            "redDot": "Pet",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 59,
+            "redDot": "Announcement",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 15,
+            "redDot": "Mail",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 702,
+            "redDot": "HomeScience",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 680,
+            "redDot": "SpecialShop",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 172,
+            "redDot": "PetCatalog",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 173,
+            "redDot": "EntrustTaskEnter",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 31,
+            "redDot": "Adventure",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 12,
+            "redDot": "Achieve",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 11,
+            "redDot": "Activity",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 57,
+            "redDot": "JourneyTaskMainMenu",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 65,
+            "redDot": "BattlePassMainMenu",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 33,
+            "redDot": "HandBook",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 1401,
+            "redDot": "Rogue",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 13,
+            "redDot": "Bag",
+            "consumer": "lua"
+        },
+        {
+            "systemId": 60,
+            "redDot": "PamiMailbox",
+            "consumer": "native"
+        },
+        {
+            "systemId": 165,
+            "redDot": "HomeCenter",
+            "consumer": "native"
+        }
+    ]
+}

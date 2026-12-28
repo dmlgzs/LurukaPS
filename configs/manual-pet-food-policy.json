@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "enabled": true,
+    "approved": true,
+    "officiallyVerified": false,
+    "approval": "用户于2026-12-02选择先开放已核实的奇波饱腹分支",
+    "mode": "current-wheel-satiety-only",
+    "quantity": "ceil-visible-deficit-per-whole-food",
+    "capacity": "home-profile-or-wire-uint32-bound",
+    "workBalance": "preserve-exact-fraction-and-cut-at-current-time",
+    "additionalPetEffects": "unimplemented",
+    "heroFoodEffects": "unimplemented",
+    "clientValidated": false,
+    "todo": "宠物附加增益和英雄持续/区域效果尚未恢复，不发送猜测buff。当前仅接6030显式[UFT_PET,GUID]；快捷栏无目标及6038批量料理仍需独立来源。特殊无家园profile坐骑按客户端无实际容量限制，仅受wire uint32上界约束，非官方后台容量结论。"
+}

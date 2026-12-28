@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16068,
+    "conditionName": "AnaisHeal",
+    "heroId": 112002,
+    "source": "current-active-hero-and-published-healing-skill",
+    "targets": "living-active-formation-heroes-including-active-trials",
+    "amount": "accepted-effective-hp-gain",
+    "history": "new-accepted-reports-only",
+    "TODO": [
+        "The official private16068 predicate is unrecovered. LOCAL model counts actual HP restored to living heroes in the current formation, including self and active trials; overheal and generic system/food healing are not counted.",
+        "Current112002 skill configs contain healing elements112002009/099/041 with setAttackerToSelf=false; DamageService reports the actual attacker UUID and skill. Attribution requires Anais and a currently published skill, including internal backup stages.",
+        "Unknown indirect actors and other modes remain unproven. No old HP, inventory, healing or revival history is backfilled. Natural client healing still requires validation."
+    ]
+}

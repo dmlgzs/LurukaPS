@@ -1,0 +1,10 @@
+node_modules/
+/dist/
+/data/
+.env
+.analysis-python/
+*.cpuprofile
+
+/proto/lua/proto/*.pb
+/tools/shell/build/*-selftest.exe
+.bun-resources-*/

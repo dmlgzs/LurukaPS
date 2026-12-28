@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "officiallyVerified": false,
+    "condition": 16069,
+    "conditionName": "PeipeiUseSkill",
+    "heroId": 101008,
+    "skillId": 10100843,
+    "chargingSkillId": 10100842,
+    "buffId": 101008038,
+    "buffSkillId": 10100812,
+    "source": "accepted-charged-release-with-current-active-self-buff",
+    "actors": "active-formation-heroes-including-active-trials",
+    "amount": "one-per-accepted-native-release",
+    "presence": "reported-active-receiver-positive-layers-not-incoming-combine",
+    "history": "new-accepted-starts-only",
+    "TODO": [
+        "Official private16069 accounting is unrecovered. Current charging bridge transfers10100842 to10100843; LOCAL counts each accepted release while the actual receiver of101008038 remains active, not charging starts, damage hits or inferred combo totals.",
+        "Buff presence follows current accepted element Add/Change/Del. Incoming Combine7 alone cannot establish presence; native expiry/removal is not replaced with a guessed server timer, since native Buff.Combine can extend the receiver's duration.",
+        "Current account-native execution identity and existing scene-entry replay rules are reused. Unknown sender identities, control overrides and unsupported sources do not manufacture progress; no old casts or current inventory are backfilled. Natural release, expiry and achievement display still need client verification."
+    ]
+}

@@ -1,0 +1,6 @@
+{
+    "version": 1,
+    "targets": ["hero", "pet"],
+    "basis": "LOCAL: EatFoodByHand counts successfully consumed portions from the two current explicit manual6030 targets, separated by item ID and target.",
+    "todo": "Confirm official backend target filtering. Client page and condition text do not specify whether manual pet feeding is excluded. No old inventory or consumption history is backfilled."
+}

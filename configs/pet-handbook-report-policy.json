@@ -1,0 +1,15 @@
+{
+    "version": 1,
+    "enabled": true,
+    "approved": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "sources": ["capture", "hatch", "evolution", "ordinary-reward", "current-gm-command"],
+    "historyBackfill": false,
+    "approval": "用户选择全部正常获取及当前GM指令新增获取，旧新号自动赠送与试用不计，不从旧库存补算",
+    "TODO": [
+        "Official backend acquisition-source filtering remains unverified; this source set is an explicitly approved local rule.",
+        "Current 11023 caches by GUID with TryAdd. Same-GUID evolution page presentation and offline-GM acquisition popups still require real client validation.",
+        "Only current finite per-acquisition currency reward lists are implemented; nonempty normal reward after the cap needs a recovered execution contract."
+    ]
+}

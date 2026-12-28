@@ -1,0 +1,12 @@
+{
+    "version": 1,
+    "talentRunePolicy": "all_available_at_trial_rank",
+    "cultivationPetActiveOrder": "local-equal-on-preview-and-entry",
+    "cultivationPetTraits": "local-mount-weights-uniform-hobby-on-generation",
+    "traitsTodo": "LOCAL 4A. Verify official hobby weights. Keep the same generated values through reconnects and grade-only refreshes.",
+    "cultivationGradeEffects": {
+        "16001020": 101010,
+        "16002005": 104001
+    },
+    "todo": "105 observed in 5988/9201. Verify the equivalent 609 branch and the full-grade attack fallback against official runs. Active slots 1/2 vary between preview and entry. Equal probability is LOCAL, pending official weights."
+}

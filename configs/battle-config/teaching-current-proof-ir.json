@@ -1,0 +1,1971 @@
+{
+    "schemaVersion": 1,
+    "kind": "current-teaching-proof-ir",
+    "targetVersion": "1.0.0",
+    "packageVersion": "3403586",
+    "evidenceSha256": "b9fb1037b38a8d3f122afda66516e8f9ac08c27bea49d8a0c492b95e0e3ad2f1",
+    "clockPolicy": {
+        "id": "local-server-clock-v1",
+        "origin": "LOCAL",
+        "sha256": "50baa218674a6f5d4ef72cd366321b0f79929f85a869691d06b760533d1f3b63"
+    },
+    "executorEnum": {
+        "namespace": "Lens.Gameplay.Modules.BigWorld.EEntityType",
+        "values": { "Hero": 1, "Player": 10, "Pet": 11, "Monster": 14 }
+    },
+    "currentSourceHashes": {
+        "globalBattleConfig": "7291a007a741fb5aff1867de6d67979cd4d25df7fcb374c63a750e1eacfd9b0c",
+        "nodeContracts": {
+            "WaitReleaseSkill": "2980a64ed2b1984bf6b9fb586d82d46bbe1a8d2558290a27708e8a67a73f5405",
+            "WaitAttackHit": "c1d172283a78cad49fb5313a9c5e55fe50bb212dd59e47a0fc8ace8abe56e45d",
+            "WaitElementAdd": "f5af9ccf6d6165247cecc829f4c40366275cdc5218c1e7e9244de7873a3897f2",
+            "WaitTriggerBase": "e5d466b7aca1ad3110a8b8f1bba8667564cfe6f4f0cbd1f39966d65df2aca62a",
+            "GraphPrime": "70e53d50ecc60d437a5e0bdc50b578ba8076bc64faa1298b07a79d5518f8785e",
+            "NotifyGuideRestart": "7c819c0d82714c8c20beaca95821fff57969c865651ce19733a4b960542726e1",
+            "CustomTriggerGuide": "77a9682629bc4381e2bc46fd782ccb93091fead8ed057cc211ce5921405f21cc",
+            "ActionList": "cc73db5b27d6bd62627b334ef5d2c4bb0ba72ca7b3b85ba9143cf209c75bb3c5",
+            "ActionState": "e2ac0af5900a5d35054dffd3101498ed1f9a6dcfd6e1eaf08e2c202cabef5838",
+            "FSMState": "415c30e4e1749e3c9932424f912117b3c7fa979b2fbce7143297e66bce388deb",
+            "SetInt": "33bba4652953126f12fb7065a29c03e05764e199341b0a07c9c155393924e7ce",
+            "SetBoolean": "d226039ffdea4ae62dc064a6bdd0f221bcfbdf6d72bb7943dd69ba129a12932b",
+            "CheckInt": "55fe0a378f8b39e4bf6a31efba0d7a80c90839eb94117cb729ad2b7878528cd7",
+            "CheckBoolean": "891bc741fa09cfc92b9fd7270ed74dfdfc3a627bfa3f7edd6b7395f8f97d60e4",
+            "OperationTools-OperateInt": "990bf11bb745cbceaa7031a3ffe62e7037582ae465490fa24336c81a3b851acc",
+            "OperationTools-CompareInt": "615b300c9c91a0aa7fac3be21728171c8cd0476bacd08e8db62fac64b2b3368e",
+            "Timeout": "0c801d787763c605e1605e51980cdc860fae1c3006598e1946b275712526fb3f",
+            "FSMEnterState": "fbbb04f15ff904dbe799ff7d82630777f2a8a66d6b788596e88a1c44dfe3c380",
+            "FSMConditionOrder": "415c30e4e1749e3c9932424f912117b3c7fa979b2fbce7143297e66bce388deb",
+            "FSMEnableCondition": "68b04b5e7b7d9866cdd171584d652caaac4e867d211cf80c50019b2cbcf1771c",
+            "ParallelTerminalDispatch": "cc73db5b27d6bd62627b334ef5d2c4bb0ba72ca7b3b85ba9143cf209c75bb3c5",
+            "ImmediateRetryBuff": "4a5820b0d93322fb6570495a2524a21595a407c4aba7f33d49ec0430faf12b7f",
+            "LivePetToBattleNoop": "bf9c858890cbf88f49bc2c7459b427fcc0934f1fbd216c5cdac3a748d69bebcd",
+            "AbsentControllingElement": "dc185de32452f718b42c13c400e5839f3edb1cdcebf1d44ceb83799482ec5514",
+            "RetryConditionAnd": "c9a8c62b1f9c3755be60899c3ae929476f55aa25a28bd1fb0911921a2e3a437d",
+            "ImmediateStoryKillReq": "a371cfbf0c7f156de07ce8fe360fc80899f25ba95926f8215480c3933934e97f",
+            "branch-sum:WaitElementAdd.il": "0ac0cb57cf2ba63685c057592dc148cd8c2d1f29921dd2347d02dfcacd56da1b",
+            "branch-sum:WaitTriggerBase.il": "e66d8d0073252a65e9929bb1003691e914fc4a9057198ad93d45002f3299d0b1",
+            "branch-sum:WaitReleaseSkill.il": "89b735ceee3b7dc9f490eae2f1d76facb94f57322a6024f1727aced6c5fc4957",
+            "branch-sum:CustomTriggerGuide.il": "16be2a53f4395517ca8435bfb7c86c307c8b7ab7e64d1d64d6eef376ed248abe",
+            "branch-sum:SetInt.il": "22269ac877df41f56578fad20382b67ad8a25810f7008428a37b85c285262e1a",
+            "branch-sum:SetBoolean.il": "17ada530b23cfa4692d5ee9673491f6ab76e526ae0577f6902475fb5125ec2fc",
+            "branch-sum:CheckInt.il": "959b81256761aaf5c8531d00bf814acfd4e2f26fe51f105f840df5330f2149d2",
+            "branch-sum:CheckBoolean.il": "5c9915d684cf34dc7f52c83359b4a2218f5c132aa11a5da7d12d2c38d712ec1b",
+            "branch-sum:OperationTools.il": "3c013cfa1068834eb3b7c416e28a17bf75b710b6fbd1a4c9a6a0c28ecbe8b21b",
+            "branch-sum:ActionList.il": "f05f88870d33048b06e89272a95b1ada57044a8e30e50238d6d4774aaac275be",
+            "branch-sum:FSMState.il": "b30c44c86f8a3e95c610b9ed4e0c9b41cea7d1e8cdc23ed3136df964079fd69d",
+            "branch-sum:FSM.il": "e9773180f34c2eb9cd1d46bdde9da3a921a10cf66af781ba440a4a9f1f4c5ec8"
+        }
+    },
+    "profiles": [
+        {
+            "battleFsmType": 1001,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1001",
+            "sourceSha256": "4958ae6f692bb0df9913b384947be9f31234c8a4d59cb177bdaa6e8dc4ae3d01",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill-slot", "slot": 203, "count": 1, "stage": 0, "challengeId": 10011 },
+                { "kind": "skill-slot", "slot": 203, "count": 1, "stage": 1, "challengeId": 10012 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 2001,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_2001",
+            "sourceSha256": "e97a9dda27055dadd828a0f9519fa273b98f85d57baca390660b6739905a187e",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "attack-hit",
+                    "actor": { "heroId": 108003 },
+                    "requiredTag": 22,
+                    "damageTypes": [1, 2, 3, 4],
+                    "count": 10,
+                    "stage": 0,
+                    "challengeId": 20011
+                },
+                {
+                    "kind": "attack-hit",
+                    "actor": { "heroId": 108001 },
+                    "requiredTag": 22,
+                    "damageTypes": [1, 2, 3, 4],
+                    "count": 30,
+                    "stage": 1,
+                    "challengeId": 20012
+                }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 3001,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_3001",
+            "sourceSha256": "ed2baad795bf9a4c3e01329df674e76ca1948481e1ad4d33bd18666ccbeae71c",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "element", "id": 250, "executorTypes": [10], "count": 3, "stage": 0, "challengeId": 30011 },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "element", "id": 296, "executorTypes": [14], "count": 3, "stage": 1, "challengeId": 30012 },
+                { "kind": "wait", "milliseconds": 1000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 5001,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_5001",
+            "sourceSha256": "314d6b97e44614bc278eb287db7c50f1b19ffa18acfaabae5387090aa2679d09",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10900148, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10900148, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 10900125, "index": 0, "count": 2, "stage": 1, "challengeId": 50012 },
+                { "kind": "wait", "milliseconds": 1500 },
+                {
+                    "kind": "element",
+                    "id": 109001012,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 2,
+                    "challengeId": 50013,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "skill", "id": 10900149, "index": 1, "count": 2, "stage": 3, "challengeId": 50014 },
+                { "kind": "wait", "milliseconds": 1500 },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "window": { "milliseconds": 3000, "resetTo": 7, "mode": "count-before-timeout" },
+                    "count": 2,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 109001363,
+                    "executorTypes": [14],
+                    "window": { "milliseconds": 3000, "resetTo": 9, "mode": "count-before-timeout" },
+                    "count": 2,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 109001364,
+                    "executorTypes": [14],
+                    "count": 3,
+                    "stage": 5,
+                    "challengeId": 50016,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-freeze-frame-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 10,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTFreezeFrameElementParams",
+                        "sourceHashes": {
+                            "generator": "930a5b366a10d35f581dd250709b1d17089eb442c86d0a0f2d3b912fb9cba7e7",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "93a999d1dd8b43a9a88979df5b56b0cc8edda67e245db8bd5984da3cc2405263",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "d513637dd634c708c1a64607339185f8fed6adb0ab8f2a11daa8849236cfd00e",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "instantBranch": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 500 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1010031,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1010031",
+            "sourceSha256": "b341e67bed3c8a43aa4e45e44e57e3be5bb9379b7234f2179f2eac8577b6ab7e",
+            "proofPolicy": "local-server-clock-v1",
+            "producerContractsRequired": true,
+            "ops": [
+                {
+                    "kind": "element",
+                    "id": 101003033,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 10100311,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-damage-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 1,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                        "sourceHashes": {
+                            "generator": "0f458e3d7c0bcd11c7e7d43b4229b8856855b5691dade5331d193de5a1355657",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "c18977984052c75a48971933f85f59d20e708fdc70190e1dc0b72cd52b23907e",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "e979b1738c95baaad46ce192483d1f272d2244a5923635a8c9cbf167fc7ac65b",
+                            "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                            "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                            "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 101003110,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 10100312,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-damage-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 1,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                        "sourceHashes": {
+                            "generator": "0f458e3d7c0bcd11c7e7d43b4229b8856855b5691dade5331d193de5a1355657",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "7e08d402a20baee482e8230f330623d9a0ca3264ec7aaae10e26a8fbd33151bd",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "itemInitialization": "4625e726a577e26d403cadb25d85c51578923912714fe6c74669b23ac3390f78",
+                            "itemCast": "3f9e29a876dc90df489dbd27b003c7221cfc12a119f26ffdc3978b8c174866c6",
+                            "itemRow": "a563bdeaa7b8fc7a8f9b7101547cc3f779aec24dd9e9fc933b2e54181e469a87",
+                            "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                            "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                            "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                        },
+                        "sourceBinding": {
+                            "kind": "battlefield-item-skill",
+                            "itemId": 480124,
+                            "skillId": 48012401,
+                            "slot": 1
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1010071,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1010071",
+            "sourceSha256": "1e63917f1ab0aedc5d95e54ad39594526ed02f51bd377a2a2ef0d9681e243854",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10100704, "index": 0, "count": 1, "stage": 0, "challengeId": 10100711 },
+                { "kind": "skill", "id": 10100705, "index": 0, "count": 1, "stage": 1, "challengeId": 10100712 },
+                { "kind": "skill", "id": 10100712, "index": 1, "count": 1, "stage": 2, "challengeId": 10100713 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1010081,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1010081",
+            "sourceSha256": "6320b0a6fd037addc44153dc7cfd2286de8b4cee79391be64fdc197331a93d88",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        {
+                            "kind": "skill",
+                            "id": 10100812,
+                            "index": 0,
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 10100811
+                        },
+                        { "kind": "skill", "id": 10100813, "index": 0, "count": 1, "stage": 0, "challengeId": 10100811 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        {
+                            "kind": "skill",
+                            "id": 10100843,
+                            "index": 0,
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 10100812
+                        },
+                        {
+                            "kind": "skill",
+                            "id": 10100843,
+                            "index": 1,
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 10100812
+                        },
+                        {
+                            "kind": "skill",
+                            "id": 10100843,
+                            "index": 2,
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 10100812
+                        },
+                        { "kind": "skill", "id": 10100843, "index": 3, "count": 1, "stage": 1, "challengeId": 10100812 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 10100843, "index": 3, "count": 1, "stage": 2, "challengeId": 10100813 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1010101,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1010101",
+            "sourceSha256": "baed990c614f6afd8a87c5b08c320a749aed3ddb519b61561d34e97ab12d8ae5",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "element",
+                    "id": 101010129,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 10101011,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-lasting-initial-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 5,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "execution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "network": "f62dd2470122b2b1a973786f13b5ed06ec5ddc48c1f29a58096f961dd1fcf869",
+                            "typedGetter": "e642596877a8c62b4adfcd0fd82dd81174d9ba491895c01310d3926e5798ccba",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "nodeContract": {
+                            "parseToken": "0600bbb4",
+                            "runtimeLastingOffset": "IL0023..0024",
+                            "onInjectedToken": "0600b9e4",
+                            "onInjectedOffset": "IL0243..0263",
+                            "executionToken": "0600b9f6",
+                            "initialLocalAddOffset": "IL01f0..01f8",
+                            "networkToken": "060006dd"
+                        },
+                        "scope": "Initial or replacement local Add with a new UID only; op2 removal, op7 combine and op10 remote/rebuild are not equated to a fresh trigger. Runtime lasting is Parse evidence, not a wire flag or time-equality check."
+                    }
+                },
+                { "kind": "skill", "id": 10101005, "index": 1, "count": 2, "stage": 1, "challengeId": 10101012 },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10101042, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10101042, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10101042, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10101042, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10101042, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10101042, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1010141,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1010141",
+            "sourceSha256": "d645979ba5f99e7bf4ca5838c6c244b0f2b77f3e7f888b9307d2bc4d2fc34eb3",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10101412, "index": 0, "count": 1, "stage": 0, "challengeId": 10101411 },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 10101404, "index": 0, "count": 1, "stage": 1, "challengeId": 10101412 },
+                { "kind": "wait", "milliseconds": 1500 },
+                { "kind": "skill", "id": 10101412, "index": 0, "count": 1, "stage": 2, "challengeId": 10101413 },
+                { "kind": "wait", "milliseconds": 1500 },
+                { "kind": "skill", "id": 10101413, "index": 0, "count": 1, "stage": 3, "challengeId": 10101414 },
+                { "kind": "wait", "milliseconds": 6000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1020011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1020011",
+            "sourceSha256": "d0a7190f0e93232a357bc5c41f20a02e0c096900e917ba8acb1d70c98b2ad9d6",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10200112, "index": 0, "count": 1, "stage": 0, "challengeId": 10200111 },
+                {
+                    "kind": "element",
+                    "id": 102001423,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 10200112,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-lasting-initial-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 6,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTImmuneElementParams",
+                        "sourceHashes": {
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "execution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "network": "f62dd2470122b2b1a973786f13b5ed06ec5ddc48c1f29a58096f961dd1fcf869",
+                            "typedGetter": "fb6a5e5f13ebb25c3d441dcc446a0f6c506b5cc5db44f32683023416ebb8aac6",
+                            "parse": "c3ed0938b2a1d24524faf8d36f14b0d243e485bbe88378d1bb5fb055940f73b5"
+                        },
+                        "nodeContract": {
+                            "parseToken": "0600bd16",
+                            "runtimeLastingOffset": "IL0023..0024",
+                            "onInjectedToken": "0600b9e4",
+                            "onInjectedOffset": "IL0243..0263",
+                            "executionToken": "0600b9f6",
+                            "initialLocalAddOffset": "IL01f0..01f8",
+                            "networkToken": "060006dd"
+                        },
+                        "scope": "Initial or replacement local Add with a new UID only; op2 removal, op7 combine and op10 remote/rebuild are not equated to a fresh trigger. Runtime lasting is Parse evidence, not a wire flag or time-equality check."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 1000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1030021,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1030021",
+            "sourceSha256": "0b6670b20d2ffa89fd972dfbd57333caa4462525d11b2551cffc4143dd865ab7",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10300210, "index": 0, "count": 1, "stage": 0, "challengeId": 10300211 },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10300201, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300201, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300201, "index": 3, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300202, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300202, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300202, "index": 3, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300203, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300203, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300203, "index": 3, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300204, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300204, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10300204, "index": 3, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                {
+                    "kind": "element",
+                    "id": 103002449,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 10300213,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "2a0e4e1eb8a6098940771e0c496deb12ac4f687c523202a93c2c9d500a4a14a8",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "parentInjection": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "producer": "c9deb1f8d80cf7384f31f581dbb6f1c1c834705f35b73c605823e9aa773ef7d9",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 10300204, "index": 2, "count": 1, "stage": 1, "challengeId": 10300214 },
+                {
+                    "kind": "element",
+                    "id": 103002450,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 2,
+                    "challengeId": 10300215,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "2a0e4e1eb8a6098940771e0c496deb12ac4f687c523202a93c2c9d500a4a14a8",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "parentInjection": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "producer": "c9deb1f8d80cf7384f31f581dbb6f1c1c834705f35b73c605823e9aa773ef7d9",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "skill", "id": 10300204, "index": 2, "count": 1, "stage": 3, "challengeId": 10300216 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1040011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1040011",
+            "sourceSha256": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+            "proofPolicy": "local-server-clock-v1",
+            "producerContractsRequired": true,
+            "ops": [
+                {
+                    "kind": "branch-sum",
+                    "count": 6,
+                    "children": [
+                        {
+                            "kind": "element",
+                            "id": 104001580,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001582,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001583,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 4
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001593,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 2
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001594,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 2
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001599,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        },
+                        {
+                            "kind": "element",
+                            "id": 104001629,
+                            "executorTypes": [1],
+                            "count": 1,
+                            "stage": 0,
+                            "challengeId": 0,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-layer-control-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 14,
+                                "combineType": 3,
+                                "sourceType": "Azur.Core.MMap.ConfigTLayerControlElementParams",
+                                "sourceHashes": {
+                                    "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                                    "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                                    "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                                    "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                                    "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                                    "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                                    "producer": "e109a2adfa240ca31ec3eab47aca1c558e8118595664d7baf89931a580bd756b",
+                                    "parse": "a83e6d60df80dc1c2e65870d98e99855fba33c6790d52b4c720187986763baaf"
+                                },
+                                "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                            },
+                            "increment": 3
+                        }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 310010053,
+                    "executorTypes": [1],
+                    "count": 6,
+                    "stage": 1,
+                    "challengeId": 10400121,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 4,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "ed5dff414fc400d70314df4ab7ed9868d24a8f7dcddde92d712d760b38c72539",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "trace": "5eabdc4d97f4b7248178864f911720f2e9dbec6e37305ceb3a6a6bc2c90fd5fc",
+                            "mmap": "fcfb0f9bd45ade3213f4b73d6c23c7e6297323bffd407606dba284185bb36102",
+                            "vstring": "870751621aa4a96a7e07edf5db5aa2b524b34701e2d0570ca25aa8cdf97c2192",
+                            "normalExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                            "initialExecution": "fbee695a9df2af58a140d000b69806a385af56479765f16b007a9ba1b97204d9",
+                            "network": "8c8164af3e916332fa450873813a448a093623b97666e5a6d202c1f5be2a11a6",
+                            "baseParse": "d6923dd01a71872a490c5aaad8e8c2ecd0dbf77e97806f61a33ce23d650a472e",
+                            "graph": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+                            "installation": "ad8e1d66d28373bc3c189e9d19fe0b6780038564ed77cb4d86c83ecf48fa5af0",
+                            "trigger": "683a5ffa4327b92443469629ef96f405ff28b8c0275956519ba90a0ea53af9c0",
+                            "effectFactory": "967e8cce47a5e1fabf010df2436f0ef34bc4a8bb64ea4d36c9df69b75eda2835",
+                            "producer": "bf23dbf258d8c112a84b33414e7a96fe53d349f189dea217abe2ec6bc7841777",
+                            "parse": "c4059dae3d23923416c5fbe09133686233d725937e8feb2f328edaa7ede0d769"
+                        },
+                        "scope": "Fresh local injection UID with authored executor; no remote snapshot or existing-layer updates"
+                    }
+                },
+                { "kind": "skill", "id": 10400105, "index": 0, "count": 1, "stage": 2, "challengeId": 10400122 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1070011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1070011",
+            "sourceSha256": "a4838e32a01a0a9618040652a14d79ecae6ca1c3ffc9bca55177014dd40566ec",
+            "proofPolicy": "local-server-clock-v1",
+            "requiredItemSkills": [48005603],
+            "ops": [
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10700102, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700102, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700102, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700102, "index": 3, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 3, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 10700102, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700102, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700102, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700102, "index": 3, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 0, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 2, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 10700103, "index": 3, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                {
+                    "kind": "element",
+                    "id": 107001133,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 10700113,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "edb009bb2f1e6581870ca37c5d1bd2df72ef89c3e2d9163cd73e59f61d87e8cc",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "ee03c5de0dfa3773cb9dff8fc263c2ffc46497de83a161196b6df9cb90424f54",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "6370adc268e7b4dcd821305387663d2911acb89742cc6a7b2eeb64c693575565",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 107001285,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 2,
+                    "challengeId": 10700112,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-damage-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 1,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                        "sourceHashes": {
+                            "generator": "edb009bb2f1e6581870ca37c5d1bd2df72ef89c3e2d9163cd73e59f61d87e8cc",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "ee03c5de0dfa3773cb9dff8fc263c2ffc46497de83a161196b6df9cb90424f54",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "fd05abfa184554ada4b6107162508a603e2d80e545cb64d989b8a04d1285f37a",
+                            "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                            "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                            "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6",
+                            "childBullet": "5b763949dd15597b184e1d4f51f22a1e612f072700839cf654d2bead76234b81"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "skill",
+                    "id": 48005603,
+                    "index": 0,
+                    "count": 1,
+                    "stage": 3,
+                    "challengeId": 10700114,
+                    "skillProducer": {
+                        "shape": "current-local-and-owned-item-skill-v1",
+                        "sourceBinding": {
+                            "kind": "battlefield-item-skill",
+                            "itemId": 480056,
+                            "itemType": 11,
+                            "slot": 3,
+                            "skillId": 48005603
+                        },
+                        "sourceHashes": {
+                            "generator": "9d9514222cf9e11d09f48475ed8c31883c4cac2b7966945e6774191fce4c6910",
+                            "assembly": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "control": "5c71c6a8a05bc2f5764b2358a9da5dd5dc6bc8f29b00d16dcb40e3375f20d843",
+                            "itemRow": "2985de3a705d38617a110b76cd34fa4457f6fc278376e7c995705a2f535ec4d3",
+                            "model": "b2aa6030c090ec9f449333d238a2c58426d120685dae694d2e85265ae5fc4f1f",
+                            "factory": "7eb178d55718dad7d4fc86f14738ffd03d6fd13a120c40201d87475af5e287a7",
+                            "factoryType": "efebe9f445d4d8ae3d48729da84bb84fdd7730fc00b6ba28332bb97a3a4eaadc",
+                            "slotDispatch": "60f6c26e99fb20ca7bb1b3e2e1489fd2659e67dae47f51aaa14a2dd6de1af1da",
+                            "network": "be598d75f983f5667533dc530da77b612450833f1deacdd4a86066ccf619ddb9",
+                            "localIdentity": "4bbc763bef54e3e21f33bfcd7c684ac1c71d1924d480f13f75dce371c46cf559",
+                            "summonIdentity": "4ec4f35f02ece6380e8a3ba455df99c88c92c61bd48d4c0dc9be94f1401b4f14"
+                        },
+                        "scope": "Accepted zero-unit local-item verification index or current owned summon ledger; not an arbitrary hero/foreign actor cast"
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1070021,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1070021",
+            "sourceSha256": "416049775c607b482401318ba19637b1d459873f03088633bef7ba5ed4a4364a",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10700204, "index": 0, "count": 1, "stage": 0, "challengeId": 10700205 },
+                { "kind": "skill", "id": 10700212, "index": 0, "count": 1, "stage": 1, "challengeId": 10700212 },
+                { "kind": "wait", "milliseconds": 3000 },
+                { "kind": "skill", "id": 10700213, "index": 0, "count": 1, "stage": 2, "challengeId": 10700213 },
+                { "kind": "skill", "id": 10700210, "index": 0, "count": 1, "stage": 3, "challengeId": 10700210 },
+                { "kind": "wait", "milliseconds": 3000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1070031,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1070031",
+            "sourceSha256": "2f22cb516475a54ff3841239f8e4485defaf2e1e35df7ce79c4d8e5746c780b2",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10700310, "index": 0, "count": 1, "stage": 0, "challengeId": 10700311 },
+                { "kind": "skill", "id": 10700310, "index": 1, "count": 1, "stage": 1, "challengeId": 10700312 },
+                { "kind": "skill", "id": 10700310, "index": 2, "count": 1, "stage": 2, "challengeId": 10700313 },
+                { "kind": "wait", "milliseconds": 3000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1080011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1080011",
+            "sourceSha256": "4147911bddd3227ece162f370f7ad6cfb8a685cf5f1941ec60f2c36635792708",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10800112, "index": 0, "count": 1, "stage": 0, "challengeId": 10800112 },
+                {
+                    "kind": "skill",
+                    "id": 10800105,
+                    "index": 0,
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "retry": {
+                        "milliseconds": 2000,
+                        "absentElementId": 150,
+                        "subject": "controlling",
+                        "resetTo": 0,
+                        "elementContract": {
+                            "shape": "current-lasting-stack-presence-v1",
+                            "elementType": 15,
+                            "combineType": 4,
+                            "sourceType": "Azur.Core.MMap.ConfigTStackElementParams",
+                            "initialOperation": 1,
+                            "retirementOperation": 2,
+                            "incomingOperation": 7,
+                            "sourceHashes": {
+                                "generator": "33afc434e394a479503d51a327f8958e2e65427592fcf8dca212d474f91ac1be",
+                                "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                                "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                                "trace": "7b012a16226663f8681efebd49da1313d5f7bd7d00f8128689518ce20da3dcbf",
+                                "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                                "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                                "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                                "parse": "ad807a51d49f71c14a52bb44365981a42ea9dbb6cd5849a5180fcf452acc9177",
+                                "initial": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                                "combine": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                "retire": "1e6be5faac3ee4982b540957b6a128ab174f664ff87ec94e44489e7ad578d4b2"
+                            }
+                        }
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 199,
+                    "executorTypes": [14],
+                    "retry": {
+                        "milliseconds": 1500,
+                        "absentElementId": 150,
+                        "subject": "controlling",
+                        "resetTo": 0,
+                        "elementContract": {
+                            "shape": "current-lasting-stack-presence-v1",
+                            "elementType": 15,
+                            "combineType": 4,
+                            "sourceType": "Azur.Core.MMap.ConfigTStackElementParams",
+                            "initialOperation": 1,
+                            "retirementOperation": 2,
+                            "incomingOperation": 7,
+                            "sourceHashes": {
+                                "generator": "33afc434e394a479503d51a327f8958e2e65427592fcf8dca212d474f91ac1be",
+                                "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                                "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                                "trace": "7b012a16226663f8681efebd49da1313d5f7bd7d00f8128689518ce20da3dcbf",
+                                "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                                "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                                "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                                "parse": "ad807a51d49f71c14a52bb44365981a42ea9dbb6cd5849a5180fcf452acc9177",
+                                "initial": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                                "combine": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                "retire": "1e6be5faac3ee4982b540957b6a128ab174f664ff87ec94e44489e7ad578d4b2"
+                            }
+                        }
+                    },
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "33afc434e394a479503d51a327f8958e2e65427592fcf8dca212d474f91ac1be",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "7b012a16226663f8681efebd49da1313d5f7bd7d00f8128689518ce20da3dcbf",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "parentInjection": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "producer": "c9deb1f8d80cf7384f31f581dbb6f1c1c834705f35b73c605823e9aa773ef7d9",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 10800110, "index": 1, "count": 3, "stage": 2, "challengeId": 10800111 },
+                { "kind": "wait", "milliseconds": 3000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1080021,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1080021",
+            "sourceSha256": "61027386e57550a986a8b8578337562444c019f8273830b6ae46ee89b31a8c06",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "element",
+                    "id": 108002135,
+                    "executorTypes": [14],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 10800211,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-damage-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 1,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                        "sourceHashes": {
+                            "trace": "d5ef94fdbd371a85a4f4102b6f2b0bb949c2c0a8350adc469f27e3d81a02b4d4",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "fd05abfa184554ada4b6107162508a603e2d80e545cb64d989b8a04d1285f37a",
+                            "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                            "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                            "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 108002266,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 10800212,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "trace": "d5ef94fdbd371a85a4f4102b6f2b0bb949c2c0a8350adc469f27e3d81a02b4d4",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 108002269,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 2,
+                    "challengeId": 10800213,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "trace": "d5ef94fdbd371a85a4f4102b6f2b0bb949c2c0a8350adc469f27e3d81a02b4d4",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "skill", "id": 10800213, "index": 0, "count": 1, "stage": 3, "challengeId": 10800214 },
+                { "kind": "skill", "id": 10800203, "index": 0, "count": 2, "stage": 4, "challengeId": 10800215 },
+                { "kind": "wait", "milliseconds": 1500 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1080031,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1080031",
+            "sourceSha256": "0cee50b7f515d1c2e418ebb64a96776c6d573a27b9c33a0dd9f36939249f60e1",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "element",
+                    "id": 108003126,
+                    "executorTypes": [14],
+                    "count": 3,
+                    "stage": 0,
+                    "challengeId": 10800311,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-instant-local-damage-add-v1",
+                        "runtimeIsLasting": false,
+                        "serializedIsLasting": false,
+                        "elementType": 1,
+                        "combineType": 1,
+                        "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                        "sourceHashes": {
+                            "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "ebc4aba260e698a7516d2ad72734f87c25b92063606b20a51e430b2f186a3fc7",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "fd05abfa184554ada4b6107162508a603e2d80e545cb64d989b8a04d1285f37a",
+                            "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                            "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                            "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 108003118,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 0,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "ebc4aba260e698a7516d2ad72734f87c25b92063606b20a51e430b2f186a3fc7",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "skill",
+                    "id": 10800342,
+                    "index": 0,
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 10800312,
+                    "window": { "milliseconds": 10000, "resetTo": 2 }
+                },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1080051,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1080051",
+            "sourceSha256": "1e13294567d3815807655ecdbacc2a399135c97b605096213400c972a27253d6",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10800513, "index": 0, "count": 1, "stage": 0, "challengeId": 10800511 },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "skill", "id": 10800510, "index": 2, "count": 2, "stage": 1, "challengeId": 10800512 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1090011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1090011",
+            "sourceSha256": "636014d85d1e3073bad60de79d32955482fdf41929bf8351142dc611aaa620ee",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "all-of",
+                    "count": 4,
+                    "children": [
+                        {
+                            "kind": "skill",
+                            "id": 10900112,
+                            "index": 0,
+                            "count": 2,
+                            "stage": 0,
+                            "challengeId": 10900111
+                        },
+                        { "kind": "skill", "id": 10900143, "index": 0, "count": 2, "stage": 0, "challengeId": 10900112 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1090021,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1090021",
+            "sourceSha256": "90c14b4023d06f124cb59e24ea47ba3d7523f1982775fa7d2f2b793a0245cda5",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 10900241, "index": 0, "count": 1, "stage": 0, "challengeId": 10900211 },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        {
+                            "kind": "element",
+                            "id": 109002045,
+                            "executorTypes": [14],
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 10900212,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-damage-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 1,
+                                "combineType": 1,
+                                "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                                "sourceHashes": {
+                                    "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                    "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                                    "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                                    "trace": "19a5278943c09bcd5545207d0ea9448b963637e18f0e030c0db175a1b3e73d67",
+                                    "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                                    "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                                    "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                                    "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                                    "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                                    "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                                },
+                                "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                            }
+                        },
+                        {
+                            "kind": "element",
+                            "id": 109002116,
+                            "executorTypes": [14],
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 10900212,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-damage-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 1,
+                                "combineType": 1,
+                                "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                                "sourceHashes": {
+                                    "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                    "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                                    "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                                    "trace": "19a5278943c09bcd5545207d0ea9448b963637e18f0e030c0db175a1b3e73d67",
+                                    "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                                    "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                                    "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                                    "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                                    "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                                    "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                                },
+                                "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                            }
+                        },
+                        {
+                            "kind": "element",
+                            "id": 109002155,
+                            "executorTypes": [14],
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 10900212,
+                            "networkOperations": [1],
+                            "elementContract": {
+                                "shape": "current-instant-local-damage-add-v1",
+                                "runtimeIsLasting": false,
+                                "serializedIsLasting": false,
+                                "elementType": 1,
+                                "combineType": 1,
+                                "sourceType": "Azur.Core.MMap.ConfigTDamageElementParams",
+                                "sourceHashes": {
+                                    "generator": "10d626f544b16c053fdc15080d270c217e65c128f7a1d068e74e1e877eae55f0",
+                                    "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                                    "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                                    "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                                    "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                                    "trace": "19a5278943c09bcd5545207d0ea9448b963637e18f0e030c0db175a1b3e73d67",
+                                    "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                                    "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                                    "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                                    "execution": "b6bd47d4c90db23aa353ccc0bdfda383f6518edb24382c353354f1b43b9ea3f9",
+                                    "onInjected": "fadb21286894b67f077f31fa3c8ca3d2ae73ddd5de4e0cf9e9a0c065825c4ba9",
+                                    "parse": "b62ccdd21b798868684194ff9715becd47e12e69a4b41db568ecbc1e4167cda6"
+                                },
+                                "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                            }
+                        }
+                    ]
+                },
+                { "kind": "skill", "id": 10900241, "index": 1, "count": 1, "stage": 2, "challengeId": 10900213 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1110011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1110011",
+            "sourceSha256": "ba3d19d3ef1764dbf52a526ed3230a345aae9b65b5d177409ca53a1260696d7a",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 11100105, "index": 0, "count": 1, "stage": 0, "challengeId": 11100111 },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 11100105, "index": 2, "count": 1, "stage": 1, "challengeId": 11100112 },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "wait", "milliseconds": 500 },
+                { "kind": "skill", "id": 11100105, "index": 5, "count": 1, "stage": 2, "challengeId": 11100113 },
+                { "kind": "wait", "milliseconds": 1000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1120011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1120011",
+            "sourceSha256": "b72ce103de75378c6dd2a6440263a87ad4a6fcb1b71f54e73b96cb0a02236420",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 11200105, "index": 0, "count": 1, "stage": 0, "challengeId": 11200111 },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        {
+                            "kind": "skill",
+                            "id": 11200110,
+                            "index": 1,
+                            "count": 1,
+                            "stage": 1,
+                            "challengeId": 11200112
+                        },
+                        { "kind": "skill", "id": 11200110, "index": 2, "count": 1, "stage": 1, "challengeId": 11200112 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 5000 },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        {
+                            "kind": "skill",
+                            "id": 11200110,
+                            "index": 3,
+                            "count": 1,
+                            "stage": 2,
+                            "challengeId": 11200113
+                        },
+                        { "kind": "skill", "id": 11200110, "index": 4, "count": 1, "stage": 2, "challengeId": 11200113 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 3000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1120021,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1120021",
+            "sourceSha256": "5b757a55295f7a2546102d99c8bebcf0f41ef679027d7b7708d81eef33f51a0c",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "element",
+                    "id": 112002118,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 11200211,
+                    "networkOperations": [1],
+                    "elementContract": {
+                        "shape": "current-lasting-initial-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "execution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "network": "f62dd2470122b2b1a973786f13b5ed06ec5ddc48c1f29a58096f961dd1fcf869",
+                            "typedGetter": "e642596877a8c62b4adfcd0fd82dd81174d9ba491895c01310d3926e5798ccba",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "nodeContract": {
+                            "parseToken": "0600bbb4",
+                            "runtimeLastingOffset": "IL0023..0024",
+                            "onInjectedToken": "0600b9e4",
+                            "onInjectedOffset": "IL0243..0263",
+                            "executionToken": "0600b9f6",
+                            "initialLocalAddOffset": "IL01f0..01f8",
+                            "networkToken": "060006dd"
+                        },
+                        "scope": "Initial or replacement local Add with a new UID only; op2 removal, op7 combine and op10 remote/rebuild are not equated to a fresh trigger. Runtime lasting is Parse evidence, not a wire flag or time-equality check."
+                    }
+                },
+                { "kind": "wait", "milliseconds": 1000 },
+                { "kind": "skill", "id": 11200212, "index": 0, "count": 1, "stage": 1, "challengeId": 11200212 },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "skill", "id": 11200213, "index": 0, "count": 1, "stage": 2, "challengeId": 11200213 },
+                { "kind": "wait", "milliseconds": 3000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1990011,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1990011",
+            "sourceSha256": "453e475fec3ba30a55bf41ba30e3b3ab815e8c1e5122407345d32588d86c36be",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 19900110, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 19900210, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 19900110, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 19900210, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 750,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 19900112,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-stack-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 15,
+                        "combineType": 4,
+                        "sourceType": "Azur.Core.MMap.ConfigTStackElementParams",
+                        "sourceHashes": {
+                            "generator": "db8eea993ae55ee2aa84d1a575d1a3602e2fc721df60986fdcf5d66f07d8be96",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "ff9e5a4b36f3c286c3c7d579c5e3028a88386cc4fccc9d2ff38cb0030973245f",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "23d843cc250226bb2ea108c8aae483e9f2da33c2ffa24c868cc67dabe82a74b6",
+                            "parse": "ad807a51d49f71c14a52bb44365981a42ea9dbb6cd5849a5180fcf452acc9177",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "incomingExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "sourceBinding": {
+                            "kind": "trial-pet-skill",
+                            "customizedId": 201,
+                            "petId": 500370,
+                            "skillId": 50037001,
+                            "slot": 206,
+                            "directTarget": 1
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "skill-slot", "slot": 4, "count": 1, "stage": 2, "challengeId": 19900113 },
+                { "kind": "wait", "milliseconds": 4000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1990021,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1990021",
+            "sourceSha256": "7765e5409bb43f534bcb3d29cc4c369857142e6b50fa188487ca6e344aba2025",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 19900110, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 19900210, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                {
+                    "kind": "any-of",
+                    "count": 1,
+                    "children": [
+                        { "kind": "skill", "id": 19900110, "index": 1, "count": 1, "stage": 0, "challengeId": 0 },
+                        { "kind": "skill", "id": 19900210, "index": 1, "count": 1, "stage": 0, "challengeId": 0 }
+                    ]
+                },
+                { "kind": "wait", "milliseconds": 2000 },
+                {
+                    "kind": "element",
+                    "id": 750,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 19900112,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-stack-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 15,
+                        "combineType": 4,
+                        "sourceType": "Azur.Core.MMap.ConfigTStackElementParams",
+                        "sourceHashes": {
+                            "generator": "db8eea993ae55ee2aa84d1a575d1a3602e2fc721df60986fdcf5d66f07d8be96",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "ff9e5a4b36f3c286c3c7d579c5e3028a88386cc4fccc9d2ff38cb0030973245f",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "23d843cc250226bb2ea108c8aae483e9f2da33c2ffa24c868cc67dabe82a74b6",
+                            "parse": "ad807a51d49f71c14a52bb44365981a42ea9dbb6cd5849a5180fcf452acc9177",
+                            "initialExecution": "7aae975e0e4807797590bdf1855f6ae90713b3f568dc6a56a9f6c18face6195a",
+                            "incomingExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9"
+                        },
+                        "sourceBinding": {
+                            "kind": "trial-pet-skill",
+                            "customizedId": 201,
+                            "petId": 500370,
+                            "skillId": 50037001,
+                            "slot": 206,
+                            "directTarget": 1
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                { "kind": "skill-slot", "slot": 4, "count": 1, "stage": 2, "challengeId": 19900113 },
+                { "kind": "wait", "milliseconds": 4000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1990031,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1990031",
+            "sourceSha256": "172568c9a51e84149fa485ee0d709eaa8e0b9e0909d1e44c40082dc936eeb6a1",
+            "proofPolicy": "local-server-clock-v1",
+            "producerContractsRequired": true,
+            "ops": [
+                {
+                    "kind": "element",
+                    "id": 199003236,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 0,
+                    "challengeId": 19900311,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "3ec3eebc1dc0bb6509db3043712548600464486f6af9d25a8c8d3709994199d5",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "6df8662aadc1626b81a9646d3209fb4c5e5c76e4a68897a530c144420894d97c",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                },
+                {
+                    "kind": "element",
+                    "id": 199003235,
+                    "executorTypes": [1],
+                    "count": 1,
+                    "stage": 1,
+                    "challengeId": 19900312,
+                    "networkOperations": [1, 7],
+                    "elementContract": {
+                        "shape": "current-lasting-incoming-local-add-v1",
+                        "runtimeIsLasting": true,
+                        "serializedIsLasting": false,
+                        "elementType": 8,
+                        "combineType": 3,
+                        "sourceType": "Azur.Core.MMap.ConfigTBuffElementParams",
+                        "sourceHashes": {
+                            "generator": "3ec3eebc1dc0bb6509db3043712548600464486f6af9d25a8c8d3709994199d5",
+                            "schema": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
+                            "normalExecution": "8ff808c4f2dae1bfba6e76ccac7759d3741bdfec4ed5c105e59bda135f055ee9",
+                            "network": "4f40b41edbb87923a83b611a1bb3afe6adc15e796636f74901227ccb3b4c694a",
+                            "baseParse": "66294447d09845750b8991d864f1589938587a1dfa7946fd967058aded514431",
+                            "trace": "6df8662aadc1626b81a9646d3209fb4c5e5c76e4a68897a530c144420894d97c",
+                            "mmap": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87",
+                            "vstring": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1",
+                            "producer": "9e78763f51ed01093521c0609f4b037637f346ac1bcd552f0f722ed62207814d",
+                            "parse": "1ba4b222a1a123884bc0184b0b25cebe524f2a57aa656ca2485bb05459d6a9af"
+                        },
+                        "scope": "Fresh local element UID only; no existing-UID updates, remote/rebuild or HP-loss substitute."
+                    }
+                }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        },
+        {
+            "battleFsmType": 1990081,
+            "sourceShape": "current-teaching-sequence-v1",
+            "sourceGraph": "ast_fsm_battle_teach_1990081",
+            "sourceSha256": "149fd29ab69bb1295966bcb48e1a75c9242bed0cd30b2183a29a99266086cbb7",
+            "proofPolicy": "local-server-clock-v1",
+            "ops": [
+                { "kind": "skill", "id": 19900810, "index": 0, "count": 1, "stage": 0, "challengeId": 19900811 },
+                { "kind": "skill", "id": 19900804, "index": 0, "count": 1, "stage": 1, "challengeId": 19900812 },
+                { "kind": "wait", "milliseconds": 2000 },
+                { "kind": "skill", "id": 19900810, "index": 0, "count": 1, "stage": 2, "challengeId": 19900821 },
+                { "kind": "skill", "id": 19900812, "index": 1, "count": 1, "stage": 3, "challengeId": 19900822 },
+                { "kind": "wait", "milliseconds": 2000 }
+            ],
+            "terminal": { "kind": "story-kill-request", "protocolId": 10799 }
+        }
+    ],
+    "additionalEvidence": [
+        {
+            "battleFsmType": 1040011,
+            "graphSha256": "706cd08435638ede81d4df87193a3a07f30ef4f3aa68e2354121c8465ea06704",
+            "packageVersion": "35089360",
+            "evidenceSha256": "bfd06765cbfbb56c1b8a7584a824a58e90e4289e9d01fe261a33ca6fd5785aa4"
+        }
+    ]
+}

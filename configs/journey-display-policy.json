@@ -1,0 +1,5 @@
+{
+    "origin": "LOCAL",
+    "recommendBeforeRegularStage": true,
+    "todo": "按 game 的 JOURNEY_REGULAR_STAGE_UNLOCK_CONDI 反推普通页解锁前的推荐页。官服已有解锁后普通页样本，仍待新号解锁前和切换瞬间核对。此标记不授予任务和奖励。"
+}

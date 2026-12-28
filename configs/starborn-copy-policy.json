@@ -1,0 +1,17 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "userApproved": true,
+    "officiallyVerified": false,
+    "selectedOption": "A",
+    "condition": 16051,
+    "conditionName": "StarbornBuffSkill",
+    "amount": "distinct-actually-gained-attribute-types-including-linked-full-stack-random-result",
+    "history": "new-qualified-copy-results-only",
+    "TODO": [
+        "按用户4A选择统计实际获得的属性，满层改为随机冰时记冰，不记原选中属性；属于LOCAL解释，官服抓包没有对应成就进度证明。",
+        "Root Add and incoming Combine alone are not gains; require the owned canonical receiver and current copy chain.",
+        "Verify ordinary and full-stack copy achievement updates in the current client; do not backfill from existing marks."
+    ]
+}

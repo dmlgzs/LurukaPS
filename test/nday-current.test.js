@@ -1,0 +1,185 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { petModelFixture } from './pet-model-fixture.js'
+import { recordActiveProgress, ensureActivePeriods } from '../src/daily-active.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('seven-day current sources unlock all seven pages and 10771 grants the 35-target total once', () => {
+    const f = petModelFixture('nday-current')
+    const { tables, game, session, store, protocol } = f
+    const now = game.clock()
+    const decode = (packets, name) => {
+        const p = protocol.byName.get(name)
+        return protocol.decode(p.rsp, packets.find((x) => x.id === p.id).payload)
+    }
+    try {
+        const state = structuredClone(f.state())
+        state.tasks = []
+        state.taskRecords = [106010, 106013, 106015, 108016, 106019, 206047].map((task_id) => ({
+            task_id,
+            count: 1,
+            time: 1,
+        }))
+        game.systemUnlocks.prepare(state)
+        state.player.basic_info.lv = 30
+        state.journey.targets = Object.fromEntries(
+            tables.get('journey_task_target').map((x) => [x.id, { claimed: true }]),
+        )
+        state.petCaptureResults = Object.fromEntries(
+            tables
+                .get('pet')
+                .slice(0, 50)
+                .map((x) => [x.id, { pet_id: x.id }]),
+        )
+        state.home.craftCounts = { 501002: 10, 501003: 10 }
+        state.home.worldCollections = Object.fromEntries(
+            tables
+                .get('home_collection_world')
+                .slice(0, 5)
+                .map((x) => [
+                    x.id,
+                    {
+                        collect_id: x.id,
+                        guid: x.id,
+                        build_id: tables.get('home_building_collection').find((b) => b.groupId === x.groupId).id,
+                    },
+                ]),
+        )
+        const seed = tables.find('home_seeds', tables.find('common_item', 310975).subId)
+        state.home.treePlantProgress = {
+            version: 1,
+            revision: 1,
+            counts: { 310975: { seed_id: seed.id, crop_id: seed.cropID, count: 1 } },
+        }
+        state.crisisDungeons = {
+            version: 1,
+            revision: 1,
+            records: {
+                1: {
+                    entry_id: 1,
+                    dungeon_id: 1,
+                    clear_count: 5,
+                    achieved_mask: 0,
+                    last_star_mask: 0,
+                    score: 0,
+                    clearance_time: '1',
+                    success_time: 1,
+                },
+            },
+            victories: {},
+            claims: {},
+        }
+        state.entrust = { records: { 8: { entrust_star: 3 }, 15: { entrust_star: 3 } } }
+        state.teachingRecords = [201, 202, 203, 204, 205]
+        state.kiboDuelRecords = Object.fromEntries([502, 503, 504, 505].map((id) => [id, { id, success_time: '1' }]))
+        state.kiboDuelAreas = { 1: { id: 1, lvl: 3 } }
+        state.noviceDuelVictory = { version: 1, revision: 3, counts: { '1:2': 3 } }
+        state.abyss = { modes: { 1: { levels: { 10003: { passed: true }, 10007: { passed: true } } } } }
+        recordActiveProgress(tables, state, 15014, 8, now)
+        const first = game.activities.nday(state, now)
+        assert.equal(first.total_count, 6)
+        assert.equal(first.target_infos.find((x) => x.id === 10201).state, 0)
+        ensureActivePeriods(tables, state, now + 8 * 86400)
+        const last = game.activities.nday(state, now + 8 * 86400)
+        assert.deepEqual(
+            last.target_infos.filter((x) => x.state !== 1).map((x) => x.id),
+            [],
+        )
+        assert.equal(last.total_count, 42)
+        assert.equal(last.total_infos[0].state, 1)
+
+        // The current store maps the click to a day before sending 10771.
+        const claimDay = (day) => f.call('GetNDayReward', { reward_type: 0, reward_param: day })
+        assert.throws(() => claimDay(1), { code: ErrorCode.ActivityNotOpen })
+        store.transact(session.id, 0, (s) => {
+            s.tasks = []
+            s.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+            game.systemUnlocks.prepare(s)
+            s.activities[70001] = {
+                opened: now,
+                claims: [],
+                sign: { count: 0, time: 0, reward_count: 0 },
+                nday_finished: [10102, 10103, 10104, 10105, 10106, 10107],
+            }
+        })
+        assert.throws(() => claimDay(10102), { code: ErrorCode.ActivityRewardParamError })
+        assert.throws(() => claimDay(2), { code: ErrorCode.ActivityEntryTimeLimit })
+        const day = claimDay(1)
+        const daily = decode(day, 'SCProtoNDayInfoSync')
+        assert.equal(daily.total_count, 6)
+        assert.equal(daily.target_infos.filter((x) => x.state === 2).length, 7)
+        assert(decode(day, 'CSProtoGetNDayReward').rewards.some((x) => x.itemid === 501000))
+        assert.deepEqual(decode(claimDay(1), 'CSProtoGetNDayReward').rewards, [])
+        // Independent checkpoint immediately below the cumulative threshold.
+        store.transact(session.id, 0, (s) => {
+            s.tasks = []
+            s.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+            game.systemUnlocks.prepare(s)
+            const completed = tables
+                .get('seven_day_target')
+                .filter((x) => !x.isTop && !x.condition.startsWith('15014|'))
+                .slice(0, 34)
+            s.activities[70001] = {
+                opened: now - 7 * 86400,
+                claims: [],
+                sign: { count: 0, time: 0, reward_count: 0 },
+                nday_finished: completed.map((x) => x.id),
+                nday_progress: Object.fromEntries(completed.map((x) => [x.id, x.param])),
+            }
+        })
+        const total = { reward_type: 1, reward_param: 1 }
+        assert.throws(() => f.call('GetNDayReward', total), { code: ErrorCode.ActivityRewardStateError })
+        store.transact(session.id, 0, (s) => {
+            recordActiveProgress(tables, s, 15014, 2, now)
+        })
+        const encode = protocol.encode
+        const response = protocol.byName.get('CSProtoGetNDayReward').rsp
+        const before = structuredClone(f.state().activities[70001])
+        protocol.encode = function (type, data, ...args) {
+            if (type === response && data.rewards?.some((r) => r.itemid === 10021)) throw Error('nday-encode')
+            return encode.call(this, type, data, ...args)
+        }
+        try {
+            assert.throws(() => f.call('GetNDayReward', total), /nday-encode/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(f.state().activities[70001], before)
+        assert(!f.state().player.heros_info.heros.some((h) => h.conf_id === 101008))
+        const packets = f.call('GetNDayReward', total)
+        assert.equal(
+            packets.filter(
+                (p) =>
+                    p.id === 5008 &&
+                    protocol
+                        .decode(protocol.byId.get(5008).rsp, p.payload)
+                        .heros_info?.heros?.some((h) => h.conf_id === 101008),
+            ).length,
+            1,
+        )
+        const owner = f.state().player.heros_info.heros.find((h) => h.conf_id === 101008).guid
+        const vitals = f.state().player.heros_info.battle_infos.find((h) => h.hero_id === owner)
+        assert(vitals.hp > 0)
+        const contains = (id, match) =>
+            packets.findIndex((p) => p.id === id && match(protocol.decode(protocol.byId.get(id).rsp, p.payload)))
+        const profile = contains(5008, (d) =>
+            d.heros_info?.heros?.some((h) => h.guid === owner && h.conf_id === 101008),
+        )
+        const attrs = contains(10006, (d) => d.heros.some((h) => h.hero_guid === owner))
+        const life = contains(10009, (d) => d.infos.some((h) => h.uuid === owner && h.hp === vitals.hp))
+        const ack = packets.findIndex((p) => p.id === 10771)
+        assert(profile >= 0 && profile < attrs && attrs < life && life < ack)
+        const sync = decode(packets, 'SCProtoNDayInfoSync')
+        assert.equal(sync.total_count, 35)
+        assert.equal(sync.total_infos[0].state, 2)
+        assert.deepEqual(
+            decode(packets, 'CSProtoGetNDayReward')
+                .rewards.filter((x) => [1, 9].includes(x.itemtype))
+                .map((x) => x.itemid),
+            [101008, 10021],
+        )
+        assert.deepEqual(decode(f.call('GetNDayReward', total), 'CSProtoGetNDayReward').rewards, [])
+    } finally {
+        store.close()
+    }
+})

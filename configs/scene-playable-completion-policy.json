@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "condition": 15031,
+    "predicateName": "SceneBigWorldPlayable",
+    "sourceModel": "current-map-type-query",
+    "completionSource": "committed-playable-completion-progress",
+    "legacyBackfill": false,
+    "officiallyVerified": false,
+    "TODO": [
+        "The private official SceneBigWorldPlayable backend predicate is not recovered. The local target set mirrors current MapService's nonstory, displayed, nonexcluded static playable query and the achievement's scene/type selectors.",
+        "Only existing accepted Finish facts count; raw finish caches, score reward claims and old unfinished achievement values cannot reconstruct history.",
+        "A duplicated playable identity in one scene has no distinct-object completion proof in the current ledger and remains unsupported rather than silently deduplicated.",
+        "Preserve valid prior terminal receipts. Actual Unity target presentation and any additional official minimum-grade rule remain unverified; do not invent a star threshold."
+    ]
+}

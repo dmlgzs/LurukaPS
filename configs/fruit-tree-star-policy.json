@@ -1,0 +1,23 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "enabled": true,
+    "userApproved": true,
+    "officiallyVerified": false,
+    "scope": "per-planted-root",
+    "experience": "successful-harvest-closed-uniform-table-upgrade-min-max-threshold",
+    "upgrade": "one-level-zero-overflow-target-seed-condition",
+    "cycle": "preserve-current-cycle-seed-and-sealed-rewards-use-new-seed-next-cycle",
+    "workers": "count-when-stored-not-when-warehouse-claimed",
+    "pending": "recheck-on-home-level-change-and-login-without-another-draw",
+    "dnaPity": "owner-and-seed-no-cross-star-transfer",
+    "legacy": "adopt-zero-only-preserve-unproven-nonzero-and-suspend",
+    "removal": "discard-local-root-experience-table-seed-refund-only",
+    "TODO": [
+        "User-approved local interpretation of upgrade; official experience ownership, formula and trigger remain unverified.",
+        "Do not infer the two HomeHub global fruit experience lists from per-root experience.",
+        "Unknown target upgrade conditions pause only star progression and are diagnosed; normal harvests remain available.",
+        "Drought penalties, surprise rewards and additional yields are separate unsupported models.",
+        "Verify star effects and long-running worker behavior in the current client."
+    ]
+}
