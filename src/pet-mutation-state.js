@@ -4,7 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationCreditLimits, mutationPolicy } from './pet-mutation-policy.js'
 import { mutationProposalProofGuid } from './pet-guid-aliases.js'
-import { isCanonicalPetGuid, parsePetGuid, petGuidOwner } from './pet-guid.js'
+import { isCanonicalPetGuid, parsePetGuid, petGuidOwner, isTemporaryPet as isTemporaryMutationPet } from './pet-guid.js'
 
 export { mutationPolicy }
 export const MutationSourceSkipTag = Object.freeze({
@@ -113,9 +113,7 @@ function lookupPet(pets, guid) {
     ensure(matches.length <= 1, 'Duplicate permanent pet identity', ErrorCode.GameConfig)
     return matches[0] ?? null
 }
-export function isTemporaryMutationPet(pet) {
-    return !!(pet.trial || pet.trail || pet.is_trial || pet.abyss || pet.type === 2)
-}
+export { isTemporaryMutationPet }
 export function mutationOwnedPet(state, guid) {
     ensure(mutationGuid(guid), 'Invalid mutation pet identity', ErrorCode.InvalidArgument)
     ensure(

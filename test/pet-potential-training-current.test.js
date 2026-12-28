@@ -440,6 +440,30 @@ test('real11913 charges recommended and other costs, consumes one partner and pu
     }
 })
 
+test('11913 protects both the trial target and a temporary partner without spending either', () => {
+    const f = fixture('temporary-training')
+    try {
+        f.edit((s) => {
+            s.pets.find((p) => p.guid === f.ids[0]).is_trial = true
+        })
+        unchanged(
+            f,
+            () => f.train(),
+            (e) => e.code === ErrorCode.PetPetTrainCantTrainId,
+        )
+        f.edit((s) => {
+            delete s.pets.find((p) => p.guid === f.ids[0]).is_trial
+            s.pets.find((p) => p.guid === f.ids[1]).abyss = true
+        })
+        unchanged(
+            f,
+            () => f.train(),
+            (e) => e.code === ErrorCode.PetTrainCantDel,
+        )
+    } finally {
+        f.close()
+    }
+})
 test('type2 ownership, current enum/cap, system, locks and genuine equipped partner boundaries reject without mutations', () => {
     const unearned = fixture('boundaries-unearned', { profile: 'normal', playerLevel: 19 })
     try {
