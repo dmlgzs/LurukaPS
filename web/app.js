@@ -296,7 +296,13 @@ function playerRow(player, onSelect) {
     return row
 }
 // Save categories that list something other than owned items, with their names.
-const editorKinds = { activities: '活动', limits: '次数限制', gacha: '卡池保底', technology: '家园科技' }
+const editorKinds = {
+    activities: '活动',
+    limits: '次数限制',
+    gacha: '卡池保底',
+    technology: '家园科技',
+    progress: '等级进度',
+}
 // Editors keep their edits while other pages are open, so all of them are checked by default.
 // These drafts do not belong to a player, so only leaving the page counts for them.
 const serverEditors = ['gift', 'opening']
@@ -977,7 +983,9 @@ async function loadAssets(page = 1) {
                 el(
                     'small',
                     '',
-                    ['limits', 'technology'].includes(kind) ? item.detail : `${item.detail} · ID ${item.configId}`,
+                    ['limits', 'technology', 'progress'].includes(kind)
+                        ? item.detail
+                        : `${item.detail} · ID ${item.configId}`,
                 ),
                 ...(Object.hasOwn(editorKinds, kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
             )

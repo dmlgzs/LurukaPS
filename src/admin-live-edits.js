@@ -13,7 +13,7 @@ export function liveAttributeEditReason(gm, state, label = '属性') {
 }
 
 // What the message calls each kind; undefined kinds use the default wording.
-const labels = { limits: '次数', activities: '活动进度', technology: '家园科技' }
+const labels = { limits: '次数', activities: '活动进度', technology: '家园科技', progress: '进度' }
 export function liveKindReason(gm, state, kind) {
     return kind === 'gacha' ? '' : liveAttributeEditReason(gm, state, labels[kind])
 }

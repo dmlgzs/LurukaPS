@@ -67,7 +67,8 @@ function projectDifficulty(tables, ledger, selection) {
     }
 }
 
-export function switchWorldDifficulty(c, request) {
+// `force` is an administrative choice of a level that is still locked.
+export function switchWorldDifficulty(c, request, { force = false } = {}) {
     const levels = worldDifficultyCatalogue(c.tables).maps.get(request.map_id)
     const row = levels?.get(request.difficulty)
     ensure(row, 'Map difficulty level does not exist', ErrorCode.WorldDifficultyLevelNotExist)
@@ -79,7 +80,7 @@ export function switchWorldDifficulty(c, request) {
         ErrorCode.WorldDifficultyLevelSame,
     )
     ensure(
-        worldDifficultyUnlocked(c.state, row),
+        force || worldDifficultyUnlocked(c.state, row),
         'Map difficulty prerequisites are not complete',
         ErrorCode.WorldDifficultyNotEnough,
     )
@@ -92,7 +93,7 @@ export function switchWorldDifficulty(c, request) {
         'Invalid map difficulty selection history',
         ErrorCode.GameConfig,
     )
-    if (playerIsInBattle(c.state)) {
+    if (!force && playerIsInBattle(c.state)) {
         const firstUpgrade =
             policy.inBattle === 'first-selection-of-highest-unlocked-upgrade' &&
             request.difficulty > saved.difficulty &&
