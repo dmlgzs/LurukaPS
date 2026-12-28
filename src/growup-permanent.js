@@ -206,7 +206,9 @@ function guid(value, owner) {
     )
     return String(n)
 }
-function snapshotIdentity(system, id, record, owner, completion) {
+// Table and display checks also apply to imported 10400 ending books.
+// They alone are never proof of a locally completed run.
+function validateEndingBookRow(system, id, record) {
     const model = permanentModel(system, id),
         ending = system.tables.get('game_events_cul_end').find((x) => x.systemId === id && x.endingId === record?.id)
     fail(
@@ -241,8 +243,7 @@ function snapshotIdentity(system, id, record, owner, completion) {
     )
     fail(Array.isArray(record.trails) && record.trails.length === 3, 'Incomplete cultivation ending examinations')
     const phases = new Set(),
-        difficulties = new Set(),
-        guids = new Set()
+        difficulties = new Set()
     for (const result of record.trails) {
         const trial = system.tables
             .get('game_events_cul_trial')
@@ -259,7 +260,6 @@ function snapshotIdentity(system, id, record, owner, completion) {
         )
         phases.add(trial.phase)
         difficulties.add(trial.difficult)
-        guids.add(guid(result.guid, owner))
         fail(
             ((typeof result.score === 'string' && /^\d+$/.test(result.score)) ||
                 (Number.isSafeInteger(result.score) && result.score >= 0)) &&
@@ -272,8 +272,13 @@ function snapshotIdentity(system, id, record, owner, completion) {
                 'Cultivation ending does not match final examination',
             )
     }
-    fail(guids.size === 1, 'Cultivation ending mixes different runs')
     fail(difficulties.size === 1, 'Cultivation ending mixes examination difficulties')
+    return ending
+}
+function snapshotIdentity(system, id, record, owner, completion) {
+    const ending = validateEndingBookRow(system, id, record)
+    const guids = new Set(record.trails.map((result) => guid(result.guid, owner)))
+    fail(guids.size === 1, 'Cultivation ending mixes different runs')
     if (completion)
         fail(
             completion.systemId === id &&
@@ -442,6 +447,53 @@ function editableLedger(previous, owner) {
         ledger.version = 2
     }
     return ledger
+}
+// 10400 stores one best result per ending, with separate examination
+// identifiers. Do not turn those identifiers into local run receipts.
+export function importGrowupBook(system, entry, id, data, owner, skipped) {
+    const records = data?.end_data?.complete_end
+    if (!records?.length || entry.growup || entry.growupPermanent) return
+    const book = new Map()
+    for (const row of records) {
+        try {
+            validateEndingBookRow(system, id, row)
+            fail(
+                /^\d{1,16}$/.test(row.top_rating) && Number.isSafeInteger(Number(row.top_rating)),
+                'Invalid captured ending score',
+            )
+            const old = book.get(row.id)
+            if (!old || BigInt(row.top_rating) > BigInt(old.top_rating)) book.set(row.id, row)
+        } catch (error) {
+            if (!(error instanceof GameError)) throw error
+            skipped.push(`养成活动 ${id} 的结局 ${row?.id}（${error.message}）`)
+        }
+    }
+    if (!book.size) return
+    const g = system.fresh(id)
+    g.end_data.complete_end = [...book.values()]
+    const starts = new Set()
+    for (const win of data.final_wins ?? []) {
+        if (
+            starts.has(win.starting_id) ||
+            !win.finish_ends?.length ||
+            !win.finish_ends.every((key) => book.get(key)?.starting_ids.includes(win.starting_id)) ||
+            !/^\d{1,16}$/.test(win.score) ||
+            !Number.isSafeInteger(Number(win.score)) ||
+            !Array.isArray(win.assist_chars) ||
+            !win.assist_chars.every((ch) => permanentModel(system, id).aids.has(ch.assist_char_id) && uint(ch.bond))
+        ) {
+            skipped.push(`养成活动 ${id} 的开局成绩 ${win.starting_id}（无法与结局核对）`)
+            continue
+        }
+        starts.add(win.starting_id)
+        g.final_wins.push(win)
+    }
+    entry.growup = g
+    // This new account has no local runs to migrate. A real future
+    // completion still follows commitPermanentEnding and all its checks.
+    const ledger = fresh(owner)
+    ledger.migration.done = true
+    entry.growupPermanent = ledger
 }
 export function permanentState(system, entry, id, owner) {
     return checkedLedger(system, entry, id, owner)
