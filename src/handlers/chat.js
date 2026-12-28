@@ -44,8 +44,11 @@ export function registerChat(on, store, { runGM } = {}) {
         c.pushBefore('CSProtoChatRoomSync', { chat_type: 2, sysId: String(room) })
         return {}
     })
-    const exists = (id) => {
-        ensure(store.hasPlayer(id), 'Chat recipient not found', ErrorCode.InvalidTarget)
+    // Reading a conversation needs nothing from the other player's save, which
+    // has to be decoded whole while they are offline.
+    const exists = (id) => ensure(store.hasPlayer(id), 'Chat recipient not found', ErrorCode.InvalidTarget)
+    const route = (id) => {
+        exists(id)
         return chatRoutingInfo(store, id)
     }
     const history = (c, id) => {
@@ -83,7 +86,7 @@ export function registerChat(on, store, { runGM } = {}) {
             broadcast
         if (type === 0) {
             const peer = peerId(target),
-                state = exists(peer)
+                state = route(peer)
             ensure(!state.banInvalid, 'Recipient blacklist state is unavailable', ErrorCode.GameConfig)
             ensure(!state.bans.has(c.id), 'Chat recipient has blacklisted you', ErrorCode.TargetBanYou)
             ensure(!legacyChatBans(c.state).has(peer), 'Chat recipient is blacklisted', ErrorCode.YouBanTarget)
@@ -128,15 +131,15 @@ export function registerChat(on, store, { runGM } = {}) {
         c.push('CSProtoChatInfoChange', value)
         for (const recipient of recipients)
             if (recipient !== c.id) {
-                const route = chatRoutingInfo(store, recipient)
-                if (route.blocked === null || route.blocked.has(c.id)) continue
+                const { blocked, reads } = chatRoutingInfo(store, recipient)
+                if (blocked === null || blocked.has(c.id)) continue
                 c.pushTo(recipient, 'CSProtoChatInfoChange', {
                     ...value,
                     target: { tid: type === 0 ? String(c.id) : target, chat_type: type },
                 })
                 if (type === 0)
                     c.pushTo(recipient, 'CSProtoChatMsgCntSync', {
-                        msg_list: [{ id: c.id, cnt: store.chatUnread(recipient, c.id, route.reads[c.id] ?? 0) }],
+                        msg_list: [{ id: c.id, cnt: store.chatUnread(recipient, c.id, reads[c.id] ?? 0) }],
                     })
             }
         if (broadcast) c.broadcast(broadcast, 'CSProtoChatInfoChange', value)
