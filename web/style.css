@@ -711,6 +711,9 @@ main:focus {
 .bulk-head .text-button {
     margin-left: auto;
 }
+.bulk-head .text-button + .text-button {
+    margin-left: 0;
+}
 .bulk-actions {
     gap: 0.6rem;
 }
@@ -1391,6 +1394,9 @@ main:focus {
 /* Mail */
 .mail-recipients {
     margin-bottom: 1rem;
+}
+#grant-recipients {
+    margin: 1rem 0 0;
 }
 .mail-fields {
     display: grid;

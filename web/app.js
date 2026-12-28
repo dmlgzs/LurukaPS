@@ -28,6 +28,7 @@ const state = {
     assetSelection: null,
     assetVersion: '',
     bulkKeys: new Set(),
+    group: new Map(),
     saveView: 'profile',
     taskSelection: null,
 }
@@ -610,9 +611,7 @@ function renderPlayer() {
     $('#save-empty').hidden = !!player
     $('#save-workspace').hidden = !player
     if (!player && !$('#save-empty').childElementCount) needPlayer($('#save-empty'))
-    $('#grant-target').textContent = player
-        ? `发放给 ${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
-        : '尚未选择目标玩家。'
+    renderGrantTarget()
     renderMailTarget()
     renderCommandHint()
     if (commandPick?.perPlayer && commandPick.player !== player?.id) commandPick.reload().catch(showError)
@@ -996,21 +995,24 @@ async function loadAssets(page = 1) {
     paginate($('#asset-pages'), result, 20, (page) => loadAssets(page).catch(assetError))
     renderPlayer()
 }
-function checkedRow(row, { key, name }) {
+function tickedRow(row, name, checked, onChange) {
     const line = el('div', 'asset-line'),
         label = el('label', 'asset-check'),
         box = el('input')
     box.type = 'checkbox'
-    box.checked = state.bulkKeys.has(key)
-    box.setAttribute('aria-label', `选择${name}`)
-    box.addEventListener('change', () => {
-        if (box.checked) state.bulkKeys.add(key)
-        else state.bulkKeys.delete(key)
-        renderBulk()
-    })
+    box.checked = checked
+    box.setAttribute('aria-label', `勾选${name}`)
+    box.addEventListener('change', () => onChange(box.checked))
     label.append(box)
     line.append(label, row)
     return line
+}
+function checkedRow(row, { key, name }) {
+    return tickedRow(row, name, state.bulkKeys.has(key), (on) => {
+        if (on) state.bulkKeys.add(key)
+        else state.bulkKeys.delete(key)
+        renderBulk()
+    })
 }
 async function chooseAsset(id, kind, key) {
     if (state.assetSelection?.item.key === key && unsavedChanges(['asset']).length) return
@@ -1517,6 +1519,64 @@ async function loadPetAppearance(resource) {
         if (version === petAppearanceVersion) state.petAppearanceLoading = false
     }
 }
+// Players ticked in the list for one operation on all of them, kept while
+// turning pages and searching.
+function groupText() {
+    const names = [...state.group.values()]
+    return `${names.length} 位玩家：${names.slice(0, 5).join('、')}${names.length > 5 ? ' 等' : ''}`
+}
+function groupRows() {
+    return ['目标玩家', `勾选的 ${groupText()}`, 'warning']
+}
+function toGroup(form) {
+    return $(form).elements.recipients.value === 'group'
+}
+function renderGroup() {
+    const { size } = state.group
+    $('#group-count').textContent = size ? `已选 ${size} 位` : '在下方勾选，可跨页'
+    $('#group-clear').hidden = !size
+    for (const id of ['#group-grant', '#group-mail', '#group-kick']) $(id).disabled = !size
+    $('#grant-recipients').hidden = $('#mail-group').hidden = !size
+    for (const node of document.querySelectorAll('.group-label')) node.textContent = `所选 ${size} 位玩家`
+    if (!size)
+        for (const form of ['#grant-form', '#mail-form']) if (toGroup(form)) $(form).elements.recipients.value = 'one'
+    renderGrantTarget()
+    renderMailTarget()
+}
+function clearGroup() {
+    state.group.clear()
+    for (const box of document.querySelectorAll('#player-list .asset-check input')) box.checked = false
+    renderGroup()
+}
+function targetText() {
+    const { player } = state
+    return player && `${player.name || '未命名玩家'}（UID ${player.id}，${player.online ? '在线' : '离线'}）`
+}
+function renderGrantTarget() {
+    const target = toGroup('#grant-form') ? `勾选的 ${groupText()}` : targetText()
+    $('#grant-target').textContent = target ? `发放给 ${target}` : '尚未选择目标玩家。'
+}
+async function previewGroupGrant(args, label) {
+    await loadResourceMeta()
+    const warning = resourceTypeInfo(Number(args[0]))?.warning
+    state.draft = { path: 'give-many', playerIds: [...state.group.keys()], args, requestId: requestId() }
+    previewRows([
+        groupRows(),
+        ['操作', `每位${label}`],
+        ['生效方式', '在线玩家立即收到，其他人下次登录同步'],
+        ...(warning ? [['提醒', warning, 'warning']] : []),
+    ])
+    openSimplePreview(true)
+}
+function previewGroupKick() {
+    state.draft = { path: 'kick-many', playerIds: [...state.group.keys()], requestId: requestId() }
+    previewRows([
+        groupRows(),
+        ['操作', '踢下线'],
+        ['生效方式', '在线的立即断开并显示提示，进度会保存，可以马上重新登录；不在线的不受影响'],
+    ])
+    openSimplePreview(true)
+}
 async function loadPlayers(page = 1) {
     state.playerPage = page
     const version = ++playerSearchVersion
@@ -1525,8 +1585,15 @@ async function loadPlayers(page = 1) {
         api(`players?page=${page}&q=${encodeURIComponent(query)}`),
     )
     if (version !== playerSearchVersion) return
-    const rows = result.items.map((player) => playerRow(player, selectPlayer))
+    const rows = result.items.map((player) =>
+        tickedRow(playerRow(player, selectPlayer), player.name || '未命名玩家', state.group.has(player.id), (on) => {
+            if (on) state.group.set(player.id, player.name || '未命名玩家')
+            else state.group.delete(player.id)
+            renderGroup()
+        }),
+    )
     $('#player-list').replaceChildren(...rows)
+    renderGroup()
     if (!rows.length) empty($('#player-list'), '没有找到玩家，试试其他 UID 或昵称。')
     paginate($('#player-pages'), result, 20, loadPlayers)
 }
@@ -2066,9 +2133,12 @@ function mailToAll() {
     return $('#mail-form').elements.recipients.value === 'all'
 }
 function renderMailTarget() {
+    const target = toGroup('#mail-form') ? `勾选的 ${groupText()}` : targetText()
     $('#mail-target').textContent = mailToAll()
         ? '发送给服务器上的全部玩家，在线玩家立即收到，其他人下次登录后收到。'
-        : $('#grant-target').textContent.replace(/^发放给/, '发送给')
+        : target
+          ? `发送给 ${target}`
+          : '尚未选择目标玩家。'
 }
 function mailLabel(input) {
     return `邮件「${input.title.trim() || '未填写标题'}」`
@@ -2445,8 +2515,9 @@ async function previewMail() {
     const mail = mailEditor.input()
     if (!mail.content.trim() && !mail.attachments.length) throw new Error('正文和附件不能同时为空。')
     checkMailText(mail.content)
-    const all = mailToAll()
-    if (!all && !state.player) {
+    const all = mailToAll(),
+        group = toGroup('#mail-form')
+    if (!all && !group && !state.player) {
         await openPicker('请先选择目标玩家。')
         return
     }
@@ -2456,6 +2527,14 @@ async function previewMail() {
         if (!players) throw new Error('服务器上还没有玩家。')
         target = `全部玩家（共 ${players} 位，${online} 位在线）`
         state.draft = { mailRequest: 'mail-all', mail, requestId: requestId() }
+    } else if (group) {
+        target = `勾选的 ${groupText()}`
+        state.draft = {
+            mailRequest: 'mail-all',
+            playerIds: [...state.group.keys()],
+            mail,
+            requestId: requestId(),
+        }
     } else {
         state.player = await api(`players/${state.player.id}`)
         renderPlayer()
@@ -2469,7 +2548,7 @@ async function previewMail() {
         }
     }
     previewRows([
-        ['目标玩家', target, all ? 'warning' : ''],
+        ['目标玩家', target, all || group ? 'warning' : ''],
         ['操作', '发送自定义邮件'],
         ['标题', mail.title],
         ['发件人', mail.sender],
@@ -2479,14 +2558,15 @@ async function previewMail() {
         ...(mailEditor.warning() ? [['提醒', mailEditor.warning(), 'warning']] : []),
         [
             '生效方式',
-            all
+            all || group
                 ? '在线玩家立即收到，其他人下次登录后收到；发出后无法撤回'
                 : state.player.online
                   ? '立即送达在线玩家的邮箱'
                   : '下次登录后在邮箱中显示',
         ],
     ])
-    openSimplePreview(all || !!mailEditor.warning())
+    openSimplePreview(all || group || !!mailEditor.warning())
+    if (group) $('#risk-label').textContent = '确认向所选玩家发送这封邮件及其附件'
     if (all) $('#risk-label').textContent = '确认向全部玩家发送这封邮件及其附件'
 }
 // The activity or pool being edited, with the values it started from.
@@ -2745,7 +2825,7 @@ async function execute(event) {
             task = state.taskSelection
         const mail = state.draft.mailRequest,
             giftSaved = state.draft.path === 'gift-code',
-            serverWide = ['maintenance', 'activity-reset-all'].includes(state.draft.path),
+            serverWide = ['maintenance', 'activity-reset-all', 'give-many', 'kick-many'].includes(state.draft.path),
             openingSaved = state.draft.path === 'opening' && `${state.draft.kind}:${state.draft.id}`,
             giftEdited = !!state.draft.giftCode
         const result = await api(
@@ -2765,7 +2845,7 @@ async function execute(event) {
                 ['failed', 'pending', 'unknown'].includes(result.sync),
             )
         const banned = !!state.draft.ban,
-            kicked = state.draft.path === 'kick'
+            kicked = ['kick', 'kick-many'].includes(state.draft.path)
         if (banned) closeBanForm()
         state.draft = null
         if (mail) {
@@ -2824,6 +2904,9 @@ const recordLabels = {
     ban: '封禁账号',
     unban: '解除封禁',
     kick: '踢下线',
+    'kick-many': '批量踢下线',
+    'give-many': '批量发放资源',
+    'mail-many': '批量发送邮件',
     'maintenance-start': '开始维护',
     'maintenance-edit': '修改维护结束时间',
     'maintenance-end': '结束维护',
@@ -2842,8 +2925,8 @@ function recordRow(record) {
         head = el('div', 'record-head'),
         account = recordLabels[record.command],
         { persisted, sync, message, failed } = record.result,
-        // Neither names one player.
-        scope = { all: '全部玩家', server: '全服' }[record.mode]
+        // None of these names one player.
+        scope = { all: '全部玩家', server: '全服', many: `${record.result.total} 位玩家` }[record.mode]
     const trouble = !persisted || failed > 0 || ['failed', 'pending', 'unknown'].includes(sync)
     head.append(
         el(
@@ -3335,8 +3418,24 @@ $('#grant-form').addEventListener('submit', (event) => {
         if (type !== '0') args.push(type)
         specialLabel = ` · ${$('#pet-special').selectedOptions[0].textContent}`
     }
-    preview('give', args, `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`).catch(showError)
+    const label = `发放 ${state.resource.name}${specialLabel} × ${$('#quantity').value}`
+    ;(toGroup('#grant-form') ? previewGroupGrant(args, label) : preview('give', args, label)).catch(showError)
 })
+for (const node of $('#grant-form').elements.recipients) node.addEventListener('change', renderGrantTarget)
+$('#group-page').addEventListener('click', () => {
+    for (const box of document.querySelectorAll('#player-list .asset-check input')) if (!box.checked) box.click()
+})
+$('#group-clear').addEventListener('click', clearGroup)
+$('#group-kick').addEventListener('click', previewGroupKick)
+for (const [id, form, page] of [
+    ['#group-grant', '#grant-form', 'resources'],
+    ['#group-mail', '#mail-form', 'mail'],
+])
+    $(id).addEventListener('click', () => {
+        $(form).elements.recipients.value = 'group'
+        renderGroup()
+        navigate(page).catch(showError)
+    })
 $('#mail-form').addEventListener('submit', (event) => {
     event.preventDefault()
     previewMail().catch((error) => {
@@ -3346,6 +3445,7 @@ $('#mail-form').addEventListener('submit', (event) => {
 for (const node of $('#mail-form').elements.recipients) node.addEventListener('change', renderMailTarget)
 $('#mail-clear').addEventListener('click', clearMail)
 clearMail()
+renderGroup()
 $('#opening-search').addEventListener('submit', (event) => {
     event.preventDefault()
     loadOpenings().catch(showError)

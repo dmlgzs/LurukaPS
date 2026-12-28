@@ -352,6 +352,15 @@ export async function startAdminServer(config, dependencies, logger = console) {
                 json(200, await gm.sendMailToAll(await jsonBody(req, 64 * 1024)))
                 return
             }
+            if (req.method === 'POST' && url.pathname === '/api/admin/give-many') {
+                json(200, await gm.giveToMany(await jsonBody(req, 16 * 1024)))
+                return
+            }
+            if (req.method === 'POST' && url.pathname === '/api/admin/kick-many') {
+                const body = await jsonBody(req, 16 * 1024)
+                json(200, await write(() => gm.kickMany(body)))
+                return
+            }
             if (req.method === 'POST' && url.pathname === '/api/admin/activity-reset-all') {
                 json(200, await gm.resetActivityForAll(await jsonBody(req)))
                 return
