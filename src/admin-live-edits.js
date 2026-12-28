@@ -13,7 +13,12 @@ export function liveAttributeEditReason(gm, state, label = '属性') {
 }
 
 export function liveAssetFieldReason(gm, state, kind, row, field) {
-    if (kind === 'items' || (kind === 'pets' && field === 'name') || (kind !== 'heroes' && field === 'locked'))
+    if (
+        kind === 'items' ||
+        kind === 'gacha' ||
+        (kind === 'pets' && field === 'name') ||
+        (kind !== 'heroes' && field === 'locked')
+    )
         return ''
     const reason = liveAttributeEditReason(gm, state, kind === 'limits' ? '次数' : '属性')
     if (reason) return reason

@@ -110,7 +110,7 @@ export class AdminAccounts {
                 overrides: state.taskGoalOverrides,
                 guards: state.taskLiveEditGuards,
             })
-        if (['activities', 'limits'].includes(operation.kind))
+        if (Object.hasOwn(this.assets.editors, operation.kind))
             return hash(
                 this.assets
                     .rows(state, operation.kind)
@@ -153,7 +153,7 @@ export class AdminAccounts {
         const live = this.gm.connection(id)
         if (!live) return null
         const reset =
-            kind === 'asset' && ['activities', 'limits'].includes(operation?.kind) && operation.action === 'delete'
+            kind === 'asset' && Object.hasOwn(this.assets.editors, operation?.kind) && operation.action === 'delete'
         check(
             kind === 'edit' ||
                 kind === 'task' ||
@@ -167,7 +167,9 @@ export class AdminAccounts {
                 reason =
                     operation.kind === 'activities' && !this.assets.activities.resettableOnline(row)
                         ? ONLINE_RESET_REASON
-                        : liveAttributeEditReason(this.gm, state, operation.kind === 'limits' ? '次数' : '活动进度')
+                        : operation.kind === 'gacha'
+                          ? ''
+                          : liveAttributeEditReason(this.gm, state, operation.kind === 'limits' ? '次数' : '活动进度')
             check(!reason, reason, 409)
         }
         if (kind === 'task') this.tasks.checkLive(state, operation)

@@ -17,6 +17,7 @@ import { applyOrnamentEdits, ornamentEditFields, ornamentSummary } from './admin
 import { markAchievementSource } from './dirty-rows.js'
 import { liveAssetFieldReason } from './admin-live-edits.js'
 import { AdminActivities } from './admin-activities.js'
+import { AdminGacha } from './admin-gacha.js'
 import { AdminLimits } from './admin-limits.js'
 
 const check = (ok, message, status = 400) => {
@@ -33,6 +34,7 @@ const titles = {
     ornaments: '装备',
     activities: '活动',
     limits: '次数',
+    gacha: '卡池保底',
 }
 const SHOWN = 30 // Entries a bulk preview names one by one.
 const numberField = (key, label, min, max) => ({ key, label, type: 'number', min, max })
@@ -96,12 +98,12 @@ export class AdminAssets {
         this.gm = gm
         this.tables = gm.game.tables
         this.activities = new AdminActivities(gm)
-        this.limits = new AdminLimits(gm)
+        // Kinds that list something other than owned items.
+        this.editors = { activities: this.activities, limits: new AdminLimits(gm), gacha: new AdminGacha(gm) }
     }
     rows(state, kind) {
         check(Object.hasOwn(titles, kind), '资产类别无效')
-        if (kind === 'activities') return this.activities.rows()
-        if (kind === 'limits') return this.limits.rows()
+        if (this.editors[kind]) return this.editors[kind].rows()
         return kind === 'items'
             ? state.player.sbag_infos.items
             : kind === 'pets'
@@ -113,7 +115,7 @@ export class AdminAssets {
                   : state.player.heros_info.heros
     }
     key(row, index, state, kind) {
-        if (kind === 'activities' || kind === 'limits') return String(row.id)
+        if (this.editors[kind]) return String(row.id)
         return row.guid === undefined || (kind === 'items' && state.inventoryVersion !== 1)
             ? `legacy:${index}`
             : String(row.guid)
@@ -146,8 +148,7 @@ export class AdminAssets {
         return names.length ? [`${names.join('、')} 装备中`] : []
     }
     brief(state, kind, row, index) {
-        if (kind === 'activities') return this.activities.brief(state, row)
-        if (kind === 'limits') return this.limits.brief(state, row)
+        if (this.editors[kind]) return this.editors[kind].brief(state, row)
         if (kind === 'ornaments')
             return {
                 key: this.key(row, index, state, kind),
@@ -258,7 +259,7 @@ export class AdminAssets {
     // What a preview confirms: an edit fails once this differs.
     snapshot(state, kind, key) {
         const { row } = this.find(state, kind, key)
-        return this[kind]?.values(state, row, this.gm.game.clock()) ?? row
+        return this.editors[kind]?.values(state, row, this.gm.game.clock()) ?? row
     }
     // Editable fields of an item, pet or hero. Unlike the full detail, this never
     // searches the save for references, so it also serves whole rosters.
@@ -330,8 +331,7 @@ export class AdminAssets {
     }
     detail(state, kind, key) {
         const { row, index } = this.find(state, kind, key)
-        if (kind === 'activities') return this.activities.detail(state, row)
-        if (kind === 'limits') return this.limits.detail(state, row)
+        if (this.editors[kind]) return this.editors[kind].detail(state, row)
         const brief = this.brief(state, kind, row, index)
         if (kind === 'souls') return this.soulDetail(state, row, brief)
         if (kind === 'ornaments') {
@@ -530,12 +530,12 @@ export class AdminAssets {
             label: reset ? '重置活动进度' : '修改活动进度',
         }
     }
-    limit(state, row, { action, changes }, context) {
+    counters(state, row, { kind, action, changes }, context) {
         const reset = action === 'delete'
-        check(reset ? changes === undefined : object(changes), '次数修改无效')
+        check(reset ? changes === undefined : object(changes), `${titles[kind]}修改无效`)
         return {
-            summary: this.limits.apply(state, row, reset ? null : changes, context),
-            label: reset ? '恢复次数' : '修改次数',
+            summary: this.editors[kind].apply(state, row, reset ? null : changes, context),
+            label: `${reset ? { limits: '恢复', gacha: '清零' }[kind] : '修改'}${titles[kind]}`,
         }
     }
     syncActors(state, kind, context, ranked) {
@@ -734,7 +734,7 @@ export class AdminAssets {
         const { row, index, rows } = this.find(state, kind, key),
             before = this.detail(state, kind, key)
         if (kind === 'activities') return this.activity(state, row, before, operation, context)
-        if (kind === 'limits') return this.limit(state, row, operation, context)
+        if (this.editors[kind]) return this.counters(state, row, operation, context)
         if (kind === 'items')
             check((row.itemtype ?? 3) === 3 && this.tables.find('common_item', row.itemid), '仅支持普通背包物品')
         if (kind === 'items' && state.inventoryVersion !== 1) upgradeInventory(state)

@@ -307,7 +307,7 @@ function unsavedChanges(kinds = ['account', 'asset', 'task']) {
         account: account && `基础资料：${account} 项`,
         asset:
             asset &&
-            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动', limits: '次数限制' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
+            `${{ items: '背包物品', pets: '奇波', heroes: '角色', souls: '灵子', ornaments: '装备', activities: '活动', limits: '次数限制', gacha: '卡池保底' }[state.assetSelection.kind]}「${state.assetSelection.item.name}」：${asset} 项`,
         task: task && taskSnapshot() !== task.snapshot && `任务「${task.item.name}」的流程设置`,
         mail: state.mailUnsent && mailLabel(mailEditor.input()),
         gift: giftChanged() && giftLabel(giftInput().code),
@@ -966,7 +966,7 @@ async function loadAssets(page = 1) {
             row.append(
                 el('strong', '', item.name),
                 el('small', '', kind === 'limits' ? item.detail : `${item.detail} · ID ${item.configId}`),
-                ...(['activities', 'limits'].includes(kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
+                ...(['activities', 'limits', 'gacha'].includes(kind) ? [] : [el('small', '', `实例 ${item.key}`)]),
             )
             return bulkKinds.includes(kind) ? checkedRow(row, item) : row
         }),
@@ -1020,7 +1020,9 @@ async function loadAsset(id, kind, key) {
         ? `活动 ID ${item.configId}`
         : kind === 'limits'
           ? item.detail
-          : `配置ID ${item.configId} · 实例 ${item.key}`
+          : kind === 'gacha'
+            ? `卡池 ID ${item.configId} · ${item.detail}`
+            : `配置ID ${item.configId} · 实例 ${item.key}`
     // Nothing to edit one by one: the entry only offers its reset.
     $('#asset-save').hidden = $('#asset-revert').hidden = !item.fields.length
     $('#asset-delete').textContent = item.deleteLabel ?? '删除该实例'
