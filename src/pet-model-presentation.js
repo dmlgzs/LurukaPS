@@ -144,7 +144,14 @@ function presentProfile(tables, pet) {
     // Full profiles have a fresh duel projection. Partial updates
     // must not manufacture a tier or overwrite an existing one.
     if (!Array.isArray(pet.comprehension)) return row.type === 1 ? { ...row, type: 0 } : row
-    if (row.type === 1) row.type = 0
+    if (row.type === 1) {
+        row.type = 0
+        // Local rank 1 is the initial ancestry budget. Current owned
+        // profiles carry 0 before evolution. Keep higher values intact.
+        if (row.rank === 1) row.rank = 0
+    }
+    if ((!row.soul_link_level || row.soul_link_level === '0') && tables.find('pet', row.config_id)?.starsoulId)
+        row.soul_link_level = ((1n << 32n) | 1n).toString()
     row.talent_grade = captureTalentTier(tables, pet)
     if (Array.isArray(pet.gene_infos)) row.gene_state = presentGeneSlots(tables, pet)
     // Hunger is independent of assignment and of the pause flag.
@@ -162,7 +169,5 @@ export function trialPetPresentation(tables, pet) {
     const profile = { ...pet, type: 0, rank: 0, base_lv: custom.level, catch_item: custom.starlinkCard }
     if (pet.satiety_val === initialPetSatiety(tables, pet.config_id, { temporary: true }))
         profile.satiety_val = initialPetSatiety(tables, pet.config_id)
-    if ((!pet.soul_link_level || pet.soul_link_level === '0') && tables.find('pet', pet.config_id)?.starsoulId)
-        profile.soul_link_level = ((1n << 32n) | 1n).toString()
     return presentProfile(tables, profile)
 }

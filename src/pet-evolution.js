@@ -83,7 +83,10 @@ export function planPetEvolution(tables, state, pet, random) {
         ErrorCode.GameConfig,
     )
     ensure(pet.lv >= row.levelNeed, 'Pet evolution level requirement not met', ErrorCode.PetRankUpFail)
-    const rank = pet.rank ?? 1
+    // Current 6517 can explicitly report rank zero for an owned pet.
+    // Use the local starting counter only at the accepted evolution;
+    // login must not create ancestry or a "never evolved" receipt.
+    const rank = pet.rank === 0 ? 1 : (pet.rank ?? 1)
     ensure(
         Number.isInteger(rank) && rank >= 1 && rank < 0xffffffff,
         'Invalid saved pet evolution count',

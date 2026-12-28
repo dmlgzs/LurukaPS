@@ -6,6 +6,7 @@ import path from 'node:path'
 import { achievementFixture } from './achievement-fixture.js'
 import { createPets } from '../src/pets.js'
 import { addItems } from '../src/inventory.js'
+import { creditLinkPower, syncLinkPower } from '../src/currency.js'
 import { achievementLedger, achievementPoints } from '../src/achievements.js'
 import { maximumLevel } from '../src/handlers/progression.js'
 import { petStateAchievementValue } from '../src/pet-state-achievements.js'
@@ -29,6 +30,11 @@ test('actual6510 then6509 excludes evolved level100 while a fresh rank1 pet earn
         let guids
         f.store.transact(f.session.id, 1800000000, (state) => {
             state.player.basic_info.lv = 70
+            // This isolated level-100 checkpoint also needs sufficient
+            // link power. A level-only account is now subject to decay.
+            syncLinkPower(f.tables, state)
+            const power = Number(state.player.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val)
+            if (power < 100) creditLinkPower(f.tables, state, 100 - power)
             const pets = createPets(f.tables, state, 500002, 2)
             guids = pets.map((pet) => pet.guid)
             for (const pet of pets) {
