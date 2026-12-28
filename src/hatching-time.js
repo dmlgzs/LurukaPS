@@ -4,6 +4,7 @@ import { laborTimeReduction, homeConstant } from './home-buffs.js'
 import { currentHomeTalentRows } from './home-production-clock.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { accelerateHatchSeconds } from './world-collection-multiplier-settings.js'
 
 const catalogs = new WeakMap()
 const f32 = Math.fround
@@ -99,5 +100,5 @@ export function hatchSeconds(tables, state, build, eggConfig, fatigue) {
     ensure(Number.isSafeInteger(minimum) && minimum > 0, 'Invalid minimum hatch duration', ErrorCode.GameConfig)
     const seconds = Math.max(minimum, Math.floor(f32(f32(base * f32(1 - reduction)) - fixed)))
     ensure(Number.isSafeInteger(seconds) && seconds > 0, 'Invalid effective incubation duration', ErrorCode.GameConfig)
-    return seconds
+    return accelerateHatchSeconds(seconds)
 }

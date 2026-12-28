@@ -39,6 +39,9 @@ const [
         accelerateHatchSeconds,
     },
     { materialServerFixture },
+    { hatchSeconds },
+    { setup: setupHatch, jobs: hatchJobs, start: startHatch, cfg: hatchCfg, tables: hatchTables },
+    { grantRewards },
 ] = await Promise.all([
     import('../src/config.js'),
     import('./pet-model-fixture.js'),
@@ -46,6 +49,9 @@ const [
     import('../src/server.js'),
     import('../src/world-collection-multiplier-settings.js'),
     import('./material-blueprint-current-fixture.js'),
+    import('../src/hatching-time.js'),
+    import('./hatching-workers-fixture.js'),
+    import('../src/rewards.js'),
 ])
 
 function setMultiplier(enabled, multiplier) {
@@ -335,6 +341,78 @@ test('hatch speed settings default safely, accept only 10x/20x and scale duratio
     assert.equal(activeHatchSpeedMultiplier(), 20)
     setHatchSpeed(false, 20)
     assert.equal(activeHatchSpeedMultiplier(), 1)
+})
+
+test('hatch speed shortens real hatchSeconds and retimes an in-progress managed egg immediately', () => {
+    const f = setupHatch()
+    try {
+        f.game.productionWorkPolicy = hatchCfg.productionWorkPolicy
+        setHatchSpeed(false, 10)
+        const state = f.state(),
+            build = state.home.builds.find((row) => row.guid === 18),
+            egg = hatchTables.find('pet_egg', 40003007),
+            normal = hatchSeconds(hatchTables, state, build, egg)
+        assert(normal > 1)
+        setHatchSpeed(true, 10)
+        const ten = hatchSeconds(hatchTables, f.state(), build, egg)
+        assert.equal(ten, Math.ceil(normal / 10))
+        setHatchSpeed(true, 20)
+        assert.equal(hatchSeconds(hatchTables, f.state(), build, egg), Math.ceil(normal / 20))
+        setHatchSpeed(false, 20)
+        assert.equal(hatchSeconds(hatchTables, f.state(), build, egg), normal)
+
+        f.store.transact(f.session.id, 0, (state) =>
+            grantRewards(hatchTables, state, [{ itemtype: 3, itemid: 1000001, itemnum: 2 }]),
+        )
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        startHatch(f)
+        const original = hatchJobs(f)[0]
+        assert.equal(original.seconds, normal)
+        const poolBefore = f.state().pets.length
+        setHatchSpeed(true, 10)
+        f.advance(0)
+        assert.equal(hatchJobs(f)[0].seconds, ten)
+        assert.equal(f.state().home.productionWork.jobs[original.workEpoch].seconds, ten)
+        f.advance(ten - 1)
+        assert.equal(hatchJobs(f)[0].workCompleted, 0)
+        f.advance(1)
+        assert.equal(hatchJobs(f)[0].workCompleted, 1)
+        f.call('ProductFinish', { guid: 18, product_guids: [original.guid] })
+        assert.equal(f.state().pets.length, poolBefore + 1)
+    } finally {
+        setHatchSpeed(false, 10)
+        f.close()
+    }
+})
+
+test('turning hatch speed off restores the original rate for an in-progress egg without losing progress', () => {
+    const f = setupHatch()
+    try {
+        f.game.productionWorkPolicy = hatchCfg.productionWorkPolicy
+        const state = f.state(),
+            build = state.home.builds.find((row) => row.guid === 18),
+            egg = hatchTables.find('pet_egg', 40003007),
+            normal = hatchSeconds(hatchTables, state, build, egg)
+        f.store.transact(f.session.id, 0, (state) =>
+            grantRewards(hatchTables, state, [{ itemtype: 3, itemid: 1000001, itemnum: 2 }]),
+        )
+        setHatchSpeed(true, 20)
+        f.call('SetDefaultCatchCard', { catch_card_id: 1000001 })
+        startHatch(f)
+        const job = hatchJobs(f)[0],
+            entry = () => f.state().home.productionWork.jobs[job.workEpoch]
+        assert.equal(job.seconds, Math.ceil(normal / 20))
+        f.advance(7)
+        setHatchSpeed(false, 20)
+        f.advance(0)
+        assert.equal(hatchJobs(f)[0].seconds, normal)
+        assert.equal(entry().seconds, normal)
+        assert(Math.abs(Number(entry().progress.n) / Number(entry().progress.d) - 7 / normal) < 1e-9)
+        assert.equal(hatchJobs(f)[0].workCompleted, 0)
+    } finally {
+        setHatchSpeed(false, 10)
+        f.close()
+    }
 })
 
 function mappedFixture(name) {

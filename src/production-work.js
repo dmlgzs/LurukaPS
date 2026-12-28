@@ -894,6 +894,25 @@ export function settleProductionWork(tables, state, now, policy, meals) {
 export function reconcileProductionWork(tables, state, now, policy, meals) {
     return run(tables, state, now, policy, true, meals)
 }
+function hatchDurationChanged(tables, state, ledger, now) {
+    const threshold = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+    for (const build of state.home?.builds ?? []) {
+        for (const job of state.home?.productionJobs?.[build.guid] ?? []) {
+            // Legacy eggs without a hatch configuration keep their original clock.
+            if (job.kind !== 'hatch' || job.hatchConfigId === undefined) continue
+            const entry = job.workEpoch === undefined ? undefined : ledger.jobs?.[job.workEpoch]
+            if (entry) {
+                if (entry.paused || cmp(entry.progress, F(job.count)) >= 0) continue
+            } else if (now >= job.start + job.count * job.seconds) continue
+            const guid = String(build.station_pet_guid ?? '0'),
+                record = entry && guid !== '0' ? ledger.pets?.[guid] : undefined,
+                tired = record ? threshold > 0 && cmp(record.balance, threshold) <= 0 : undefined,
+                seconds = hatchSeconds(tables, state, build, recipeOf(tables, job), tired)
+            if (seconds !== (entry ? entry.seconds : job.seconds)) return true
+        }
+    }
+    return false
+}
 export function productionWorkDue(tables, state, now, policy) {
     if (!enabled(policy) || !state.home) return false
     time(now)
@@ -908,5 +927,6 @@ export function productionWorkDue(tables, state, now, policy) {
         .filter((job) => usesWorkLedger(job, policy))
     if (!jobs.length) return !!ledger && Object.keys(ledger.jobs ?? {}).length > 0
     if (!ledger || jobs.some((job) => job.workEpoch === undefined || !ledger.jobs?.[job.workEpoch])) return true
-    return ledger.nextAt !== null && now >= ledger.nextAt
+    if (ledger.nextAt !== null && now >= ledger.nextAt) return true
+    return hatchDurationChanged(tables, state, ledger, now)
 }
