@@ -47,6 +47,16 @@ test('captured 6517 selects only a uniquely marked original partner, without rep
         packet.pet_infos.pets.map((x) => x.is_initial_partner),
         [false, true],
     )
+    const evolved = make()
+    evolved.pets[1].config_id = 500260
+    importStarterPetChoice(tables, evolved, [sync])
+    assert.deepEqual(starterPetChoice(tables, evolved), state.starterPetChoice)
+    assert.equal(starterEchoReward(tables, evolved, item).itemid, 2200053)
+    assert.equal(evolved.petEvolutionHistory, undefined)
+    const other = make()
+    other.pets[1].config_id = 500246
+    importStarterPetChoice(tables, other, [sync])
+    assert.equal(other.starterPetChoice, undefined)
     const ambiguous = make()
     importStarterPetChoice(tables, ambiguous, [sync, { first_choose_pet: 5002441 }])
     assert.equal(ambiguous.starterPetChoice, undefined)

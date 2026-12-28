@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { isCanonicalPetGuid } from './pet-guid.js'
 import { addItems } from './inventory.js'
 import { GameError } from './handlers/common.js'
 import policy from '../configs/starter-pet-choice-policy.json' with { type: 'json' }
@@ -101,6 +102,23 @@ function model(tables) {
     models.set(tables, value)
     return value
 }
+// Imported choices keep the original template through evolution. Follow
+// the actual forward path only, never accept a sibling by group alone.
+function matchesStarterForm(tables, original, current) {
+    if (original === current) return true
+    const ranks = tables.get('pet_rank'),
+        seen = new Set()
+    let id = original
+    while (positive(id) && !seen.has(id)) {
+        seen.add(id)
+        const rows = ranks.filter((r) => r.petId === id)
+        if (rows.length !== 1) return false
+        id = rows[0].nextPetId
+        if (!positive(id) || !tables.find('pet', id)) return false
+        if (id === current) return true
+    }
+    return false
+}
 // A login explicitly names the chosen template. Only accept it alongside
 // one matching owned partner. Never synthesize a task or playable receipt.
 export function importStarterPetChoice(tables, state, syncs) {
@@ -114,8 +132,9 @@ export function importStarterPetChoice(tables, state, syncs) {
         !expected ||
         marked.length !== 1 ||
         !guid(pet.guid) ||
+        !isCanonicalPetGuid(pet.guid, state.player.basic_info.id) ||
         pet.customized_id !== expected.custom_id ||
-        pet.config_id !== expected.pet_id
+        !matchesStarterForm(tables, expected.pet_id, pet.config_id)
     )
         return
     state.starterPetChoice = {
