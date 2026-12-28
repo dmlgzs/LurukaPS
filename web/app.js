@@ -718,7 +718,9 @@ const worldCollectionFields = $('#world-collection-fields'),
     worldCollectionEnabled = $('#wc-enabled'),
     worldCollectionSelect = $('#wc-multiplier'),
     dungeonChestEnabled = $('#dc-enabled'),
-    dungeonChestSelect = $('#dc-multiplier')
+    dungeonChestSelect = $('#dc-multiplier'),
+    hatchSpeedEnabled = $('#hs-enabled'),
+    hatchSpeedSelect = $('#hs-multiplier')
 let worldCollectionSaved,
     worldCollectionBusy = false
 function worldCollectionMessage(text, invalid = false) {
@@ -732,13 +734,16 @@ function readWorldCollectionMultiplier() {
         multiplier: Number(worldCollectionSelect.value),
         dungeonChestEnabled: dungeonChestEnabled.checked,
         dungeonChestMultiplier: Number(dungeonChestSelect.value),
+        hatchSpeedEnabled: hatchSpeedEnabled.checked,
+        hatchSpeedMultiplier: Number(hatchSpeedSelect.value),
     }
 }
 function checkWorldCollectionMultiplier() {
     const draft = readWorldCollectionMultiplier(),
         collectionValid = Number.isSafeInteger(draft.multiplier) && draft.multiplier >= 1 && draft.multiplier <= 20,
         dungeonChestValid = [10, 20].includes(draft.dungeonChestMultiplier),
-        valid = collectionValid && dungeonChestValid,
+        hatchSpeedValid = [10, 20].includes(draft.hatchSpeedMultiplier),
+        valid = collectionValid && dungeonChestValid && hatchSpeedValid,
         unchanged = JSON.stringify(draft) === JSON.stringify(worldCollectionSaved)
     $('#wc-preview').textContent = collectionValid
         ? draft.enabled
@@ -750,15 +755,22 @@ function checkWorldCollectionMultiplier() {
             ? `已启用：宝箱奖励 × ${draft.dungeonChestMultiplier}`
             : '当前关闭：保持原倍率 1 倍'
         : '倍率无效'
+    $('#hs-preview').textContent = hatchSpeedValid
+        ? draft.hatchSpeedEnabled
+            ? `已启用：孵化速度 × ${draft.hatchSpeedMultiplier}`
+            : '当前关闭：保持原速 1 倍'
+        : '倍率无效'
     $('#wc-save').disabled = !valid || unchanged
     worldCollectionMessage(
         !collectionValid
             ? '野外采集倍率必须为 1 至 20 的整数。'
             : !dungeonChestValid
               ? '副本宝箱奖励倍率只能为 10 或 20。'
-              : unchanged
-                ? '当前显示的是已保存的设置。'
-                : '有未保存的修改，保存后对所有玩家后续野外采集和副本宝箱领取生效。',
+              : !hatchSpeedValid
+                ? '孵化加速倍率只能为 10 或 20。'
+                : unchanged
+                  ? '当前显示的是已保存的设置。'
+                  : '有未保存的修改，保存后对所有玩家后续野外采集、副本宝箱领取和孵化生效。',
         !valid,
     )
 }
@@ -769,6 +781,8 @@ function renderWorldCollectionMultiplier(value) {
     worldCollectionSelect.value = String(value.multiplier)
     dungeonChestEnabled.checked = value.dungeonChestEnabled
     dungeonChestSelect.value = String(value.dungeonChestMultiplier)
+    hatchSpeedEnabled.checked = value.hatchSpeedEnabled
+    hatchSpeedSelect.value = String(value.hatchSpeedMultiplier)
     $('#wc-version').textContent = '已保存版本 ' + value.revision
     checkWorldCollectionMultiplier()
 }
@@ -784,7 +798,7 @@ async function loadWorldCollectionMultiplier(body) {
         worldCollectionSaved = readWorldCollectionMultiplier()
         worldCollectionMessage(
             body
-                ? `已保存：野外采集${value.enabled ? `材料产出 × ${value.multiplier}` : '已关闭'}；副本宝箱奖励${value.dungeonChestEnabled ? ` × ${value.dungeonChestMultiplier}` : '已关闭'}。`
+                ? `已保存：野外采集${value.enabled ? `材料产出 × ${value.multiplier}` : '已关闭'}；副本宝箱奖励${value.dungeonChestEnabled ? ` × ${value.dungeonChestMultiplier}` : '已关闭'}；孵化加速${value.hatchSpeedEnabled ? ` × ${value.hatchSpeedMultiplier}` : '已关闭'}。`
                 : '当前显示的是已保存的设置。',
         )
     } catch (error) {

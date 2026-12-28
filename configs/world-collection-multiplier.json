@@ -1,7 +1,9 @@
 {
     "dungeonChestEnabled": true,
     "dungeonChestMultiplier": 10,
-    "revision": 5,
+    "revision": 6,
     "enabled": true,
-    "multiplier": 10
+    "multiplier": 10,
+    "hatchSpeedEnabled": false,
+    "hatchSpeedMultiplier": 10
 }

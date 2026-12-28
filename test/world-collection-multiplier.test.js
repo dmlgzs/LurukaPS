@@ -331,8 +331,7 @@ test('hatch speed settings default safely, accept only 10x/20x and scale duratio
     assert.equal(accelerateHatchSeconds(601, 20), 31)
     assert.equal(accelerateHatchSeconds(3, 10), 1)
     assert.equal(accelerateHatchSeconds(1, 20), 1)
-    for (const seconds of [0, -1, 1.5, NaN])
-        assert.throws(() => accelerateHatchSeconds(seconds, 10))
+    for (const seconds of [0, -1, 1.5, NaN]) assert.throws(() => accelerateHatchSeconds(seconds, 10))
     setHatchSpeed(false, 10)
     assert.equal(activeHatchSpeedMultiplier(), 1)
     setHatchSpeed(true, 10)
@@ -413,6 +412,21 @@ test('turning hatch speed off restores the original rate for an in-progress egg 
         setHatchSpeed(false, 10)
         f.close()
     }
+})
+
+test('GM multiplier page exposes an independent hatch speed switch with only 10x and 20x options', () => {
+    const html = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8'),
+        app = fs.readFileSync(new URL('../web/app.js', import.meta.url), 'utf8')
+    assert.match(html, /id="hs-enabled" type="checkbox"/)
+    assert.match(html, /id="hs-preview"/)
+    const select = /<select id="hs-multiplier">([\s\S]*?)<\/select>/.exec(html)
+    assert(select, 'hatch speed select is present')
+    assert.deepEqual(
+        [...select[1].matchAll(/<option value="(\d+)"/g)].map((match) => match[1]),
+        ['10', '20'],
+    )
+    for (const token of ['hatchSpeedEnabled', 'hatchSpeedMultiplier', '#hs-enabled', '#hs-multiplier', '#hs-preview'])
+        assert(app.includes(token), `app.js includes ${token}`)
 })
 
 function mappedFixture(name) {

@@ -566,7 +566,7 @@
                             </div>
                             <p class="muted">
                                 全服共享的 GM
-                                调节项。野外采集与副本宝箱各有独立开关：采集倍数只放大野外采集节点实际产出的物品类材料；副本宝箱倍数只放大副本内实际领取的宝箱奖励数量。两者都不改变掉落池或领取次数，也不会互相触发。
+                                调节项。野外采集、副本宝箱与孵化加速各有独立开关：采集倍数只放大野外采集节点实际产出的物品类材料；副本宝箱倍数只放大副本内实际领取的宝箱奖励数量；孵化加速只缩短有效孵化时间。三者都不会互相触发，也不会改变掉落池、领取次数或孵化结果。
                             </p>
                         </div>
                         <form id="world-collection-multiplier-form" autocomplete="off">
@@ -633,6 +633,37 @@
                                     </div>
                                     <p class="muted">
                                         只放大之后领取的普通委托、材料、周常、危机、重复副本结算宝箱，以及副本内宝箱和任务副本扫荡补领的宝箱奖励。物品材料、货币/经验及装备打造数量按所选倍率结算；不改变随机掉落、领取次数、消耗、独立领取的首通/星级/任务奖励或野外宝箱。
+                                    </p>
+                                </div>
+                                <div class="card">
+                                    <div class="gen-row">
+                                        <h2>孵化加速</h2>
+                                        <span id="hs-preview" class="wc-preview subtle"></span>
+                                    </div>
+                                    <div class="gen-row gen-scope">
+                                        <label class="wc-toggle">
+                                            <input id="hs-enabled" type="checkbox" />
+                                            <span
+                                                ><strong>启用孵化加速</strong
+                                                ><small class="muted"
+                                                    >独立于其他倍率。开启后立即作用于当前在孵和之后开始的孵化；关闭后按原速继续，不丢失已完成进度。</small
+                                                ></span
+                                            >
+                                        </label>
+                                    </div>
+                                    <div class="gen-grid gen-quality wc-config">
+                                        <label
+                                            ><span>孵化速度倍率</span
+                                            ><select id="hs-multiplier">
+                                                <option value="10">10 倍</option>
+                                                <option value="20">20 倍</option>
+                                            </select></label
+                                        >
+                                    </div>
+                                    <p class="muted">
+                                        在原有科技、工人与最低时长计算后的有效孵化时间上加速：新时长 = 原有效秒数 ÷
+                                        倍率并向上取整，最少 1
+                                        秒。只加快孵化进度，不改变蛋、队列、消耗、概率、资质、基因或奖励。
                                     </p>
                                 </div>
                                 <div class="gen-row gen-actions">
