@@ -44,6 +44,43 @@ function catalog(tables) {
     return result
 }
 
+// The map unlock (9105) alone can be administrative. A positive 9125
+// mission for this exact object also proves its natural activation, even
+// when the point was outside the login scene's visible region.
+export function restoreCapturedWorldPoints(tables, state) {
+    const points = new Set(state.world.points)
+    if (!points.size) return
+    const credited = new Set(
+        state.exploration.mission_info.filter((row) => row.num === 1).map((row) => row.exploration_id),
+    )
+    for (const goal of catalog(tables).missions) {
+        if (!credited.has(goal.id) || !points.has(goal.pointId) || state.worldObjects?.[goal.key]) continue
+        const mark = tables.find('world_filter_mark', goal.marker)
+        const point = tables.find('world_borthpos', goal.pointId)
+        if (
+            mark?.worldId !== goal.mapId ||
+            mark.worldmapId !== goal.objectId ||
+            mark.posId !== goal.pointId ||
+            point?.cityId !== goal.mapId ||
+            point.type !== 2
+        )
+            continue
+        const row = tables.find('worldmap_' + goal.mapId, goal.objectId)
+        const coords = String(row.position)
+            .split('|')
+            .map((n) => Math.round(Number(n) * 100))
+        if (coords.length !== 3 || !coords.every(Number.isSafeInteger)) continue
+        const [x, y, z] = coords
+        ;(state.worldObjects ??= {})[goal.key] = {
+            obj_id: goal.objectId,
+            complete: true,
+            active: true,
+            pos: { x, y, z },
+            claims: { complete: true },
+        }
+    }
+}
+
 // Only current2500 point goals are produced here. Other exploration condition
 // families need their own authoritative event sources, not point/GM guesses.
 export function observeWorldPointExploration(tables, state, now) {

@@ -9,6 +9,7 @@ import { dormPayload } from './home-dorm.js'
 import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
 import { restoreCapturedProgress } from './achievement-capture-progress.js'
 import { restoreCapturedRegionalPuzzles } from './regional-puzzle-exploration.js'
+import { restoreCapturedWorldPoints } from './world-point-exploration.js'
 import { importGrowupBook } from './growup-permanent.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
@@ -199,6 +200,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     state.world.points = [...new Set(messages('CSProtoWorldMapPointSync').flatMap((data) => data.u32s ?? []))]
     place(tables, state, capture, uid)
     restoreCapturedRegionalPuzzles(tables, state, capture, uid, entry.time)
+    restoreCapturedWorldPoints(tables, state)
 
     // Assigns top-level parts and keeps them only if the server can read them.
     const part = (label, build, check) => {
