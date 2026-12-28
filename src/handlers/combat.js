@@ -672,7 +672,11 @@ export function registerCombat(on) {
                         [1, 2].includes(c.tables.find('enemy', definition.config_id)?.enemyType)
                     )
                         cultScoreDirty = true
-                    if (died) deadGroups.add(id)
+                    // NPC duel actors use kind20 identities and have no world enemy
+                    // group. Their deaths are settled by the arena statistics path;
+                    // adding them here makes the ordinary world cleanup treat the
+                    // non-world UUID as an enemy root (null) and throw.
+                    if (died && !definition.npc_duel) deadGroups.add(id)
                     if (died && hurt?.hp_change < 0 && ownedDamageSource(source)) {
                         ;(ownedDeaths ??= new Set()).add(id)
                         recordWildDefeat(c, value)

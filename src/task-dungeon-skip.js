@@ -12,6 +12,7 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { taskStepRows } from './task-step-rows.js'
 import { finishStoryClock } from './world-campaign-clock.js'
+import { scaleDungeonChestRewards } from './world-collection-multiplier-settings.js'
 
 const catalogues = new WeakMap(),
     positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
@@ -149,7 +150,13 @@ function chestRewards(c, cat, run, pending, groups) {
                 continue
             }
             if (prior?.claims?.[`drop:${index}`]) continue
-            rewards.push(...grantRewards(c.tables, c.state, cat.objects.drops(drops[index], c.randomInt)))
+            rewards.push(
+                ...grantRewards(
+                    c.tables,
+                    c.state,
+                    scaleDungeonChestRewards(cat.objects.drops(drops[index], c.randomInt)),
+                ),
+            )
             putWorld(c.state, key, {
                 ...prior,
                 obj_id: id,

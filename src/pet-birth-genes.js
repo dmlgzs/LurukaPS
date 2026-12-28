@@ -168,7 +168,7 @@ function pick(rng, values) {
     }
     ensure(false, 'Birth gene weights did not select a candidate', ErrorCode.GameConfig)
 }
-function gene(rng, quality, pool, used) {
+function gene(rng, quality, pool, used, minimum = 0) {
     const buckets = quality
         .filter((row) => row.weight > 0)
         .map((row) => ({
@@ -176,17 +176,24 @@ function gene(rng, quality, pool, used) {
             choices: pool.filter((candidate) => candidate.rarity === row.value && !used.has(candidate.id)),
         }))
         .filter((row) => row.choices.length)
-    const selected = pick(rng, pick(rng, buckets).choices)
+    const floor = minimum ? Math.min(minimum, Math.max(...buckets.map(row => row.value))) : 0
+    const selected = pick(rng, pick(rng, buckets.filter(row => row.value >= floor)).choices)
     used.add(selected.id)
     return selected.id
 }
-export function initialPetGenes(tables, config, ruleId = 1001, rng = randomInt, poolIds) {
+export function initialPetGenes(tables, config, ruleId = 1001, rng = randomInt, poolIds, tuning) {
     const model = birthGeneModel(tables, config, ruleId, poolIds),
         used = new Set(),
         ids = []
-    if (model.innate.length) ids.push(gene(rng, model.innateQuality, model.innate, used))
-    const count = pick(rng, model.counts).value
-    for (let i = 0; i < count; i++) ids.push(gene(rng, model.quality, model.ordinary, used))
+    if (model.innate.length) ids.push(gene(rng, model.innateQuality, model.innate, used, tuning?.geneQuality))
+    let count = pick(rng, model.counts).value
+    if (tuning?.geneCount > ids.length + count) {
+        // Keep the species innate slot and distinct legal ordinary genes. UR is handled separately.
+        const legal = new Set(model.quality.filter(q => q.weight > 0).map(q => q.value))
+        const capacity = model.ordinary.filter(row => legal.has(row.rarity)).length
+        count = Math.min(model.maximum - ids.length, capacity, tuning.geneCount - ids.length)
+    }
+    for (let i = 0; i < count; i++) ids.push(gene(rng, model.quality, model.ordinary, used, tuning?.geneQuality))
     return ids.map((gene_id, index) => ({ pos: index + 1, gene_id, gene_lv: 1 }))
 }
 export function compatibleBirthGenes(tables, config, genes, ruleId, poolIds) {

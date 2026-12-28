@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import { AdminError } from './admin-gm.js'
 import { planPlayerRename, validatePlayerSignBytes } from './player-text.js'
@@ -232,6 +234,98 @@ export class AdminAccounts {
         const result = { ...backup, checksum: hash(backup) }
         check(Buffer.byteLength(JSON.stringify(result)) <= ACCOUNT_BACKUP_LIMIT, '存档超过单文件16 MiB限制', 413)
         return result
+    }
+    petBackupDirectory(id) {
+        const db = this.gm.store.db
+        check(!db.memory && db.name, '当前数据库没有持久化存档目录', 409)
+        return path.join(path.dirname(path.resolve(db.name)), 'pet-backups', String(id))
+    }
+    latestPetBackup(id) {
+        const dir = this.petBackupDirectory(id)
+        if (!fs.existsSync(dir)) return null
+        const binding = this.binding(id)
+        const names = fs
+            .readdirSync(dir, { withFileTypes: true })
+            .filter((entry) => entry.isFile() && /^edit-[0-9]{13}-[a-f0-9]{16}[.]json$/.test(entry.name))
+            .map((entry) => entry.name)
+            .sort()
+            .reverse()
+        for (const name of names) {
+            const file = path.join(dir, name)
+            if (fs.statSync(file).size > ACCOUNT_BACKUP_LIMIT) continue
+            const data = fs.readFileSync(file, 'utf8')
+            let backup
+            try {
+                backup = JSON.parse(data)
+            } catch {
+                continue
+            }
+            if (
+                !object(backup) ||
+                backup.playerId !== id ||
+                backup.accountBinding !== binding ||
+                backup.format !== 'LurukaPS.player-backup' ||
+                backup.formatVersion !== 1 ||
+                !object(backup.state) ||
+                !Number.isFinite(Date.parse(backup.exportedAt))
+            )
+                continue
+            const { checksum, ...content } = backup
+            if (checksum === hash(content)) return backup
+        }
+        return null
+    }
+    petBackupInfo(id) {
+        const version = hash(this.snapshot(id))
+        const latest = this.latestPetBackup(id)
+        return { version, checksum: latest?.checksum ?? null, exportedAt: latest?.exportedAt ?? null }
+    }
+    savePetChange(id, input, owner, restore = false) {
+        this.offline(id)
+        check(object(input), '请重新读取奇波', 400)
+        let request
+        if (restore) {
+            this.snapshot(id)
+            const backup = this.latestPetBackup(id)
+            check(backup && backup.checksum === input.checksum, '备份已变化或不可用，请刷新后重试', 409)
+            request = { version: input.version, backup }
+        } else {
+            check(input.operation?.kind === 'pets' && input.operation.action === 'update', '仅支持修改奇波')
+            request = { version: input.version, operation: input.operation }
+        }
+        const preview = this.preview(id, restore ? 'restore' : 'asset', request, owner)
+        const dir = this.petBackupDirectory(id)
+        // Keep pre-restore safety copies out of the list of pre-edit snapshots.
+        const base = (restore ? 'recovery-' : 'edit-') + Date.now() + '-' + randomBytes(8).toString('hex')
+        const file = path.join(dir, base + '.json')
+        let written = false
+        try {
+            try {
+                fs.mkdirSync(dir, { recursive: true })
+                const data = JSON.stringify(preview.rollbackBackup)
+                const fd = fs.openSync(file, 'wx', 0o600)
+                written = true
+                try {
+                    fs.writeFileSync(fd, data)
+                    fs.fsyncSync(fd)
+                } finally {
+                    fs.closeSync(fd)
+                }
+                check(fs.readFileSync(file, 'utf8') === data, '备份校验失败')
+            } catch {
+                throw new AdminError(500, '自动备份失败，未修改存档。请检查存档目录权限和剩余空间。')
+            }
+            return this.commit(
+                id,
+                { requestId: randomBytes(16).toString('hex'), token: preview.token, confirmed: true },
+                owner,
+            )
+        } catch (error) {
+            if (written) fs.rmSync(file, { force: true })
+            throw error
+        } finally {
+            this.previews.delete(preview.token)
+        }
     }
     offline(id) {
         check(this.gm.gmEnabled, '服务端 GM 已关闭', 403)

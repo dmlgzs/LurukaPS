@@ -136,7 +136,7 @@ export function planHatchCardAppearance(tables, card, petIds, seed) {
 // Capture and hatching share the same table weights, model eligibility and
 // approved LOCAL family split. The old exports remain accepted-job compatible.
 export { planHatchCardAppearance as planPetCardAppearance, applyHatchCardAppearance as applyPetCardAppearance }
-export function applyHatchCardAppearance(tables, pet, plan) {
+export function applyHatchCardAppearance(tables, pet, plan, generationRevision) {
     ensure(
         ((plan?.version === 1 && plan.model === legacyModel) ||
             (plan?.version === 2 &&
@@ -213,7 +213,8 @@ export function applyHatchCardAppearance(tables, pet, plan) {
         'Malformed hatch pet appearance before card settlement',
         ErrorCode.GameConfig,
     )
-    if (!alreadyStar) {
+    // A GM distribution is the final result. Keep the payment and its audit trail.
+    if (!alreadyStar && !generationRevision) {
         pet.color = family === 'variant' ? profile.selected_id : 0
         pet.colorful = family === 'star' ? profile.selected_id : 0
         pet.special = family === 'star' ? (flash ? 5 : 4) : flash ? 3 : 1
@@ -224,6 +225,7 @@ export function applyHatchCardAppearance(tables, pet, plan) {
         family,
         selected_id: profile.selected_id,
         kept_existing_star: alreadyStar,
+        ...(generationRevision ? { generation_revision: generationRevision } : {}),
         before,
         after: { color: pet.color, colorful: pet.colorful, special: pet.special },
     }

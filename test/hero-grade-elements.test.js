@@ -66,14 +66,14 @@ class Receiver {
     }
 }
 
-test('all23 heroes and161 authored tiers remain table-driven9204 native roots (optional data audit, not the minimal protocol run)', () => {
+test('all 24 usable heroes and 168 authored tiers remain table-driven9204 native roots (optional data audit, not the minimal protocol run)', () => {
     const f = fixture('grade9204-all-data')
     try {
         const grades = f.tables.get('hero_grade'),
             effects = f.tables.get('hero_grade_effect'),
             visited = new Set()
-        assert.equal(new Set(grades.map((r) => r.heroId)).size, 23)
-        assert.equal(grades.length, 161)
+        assert.equal(new Set(grades.map((r) => r.heroId)).size, 24)
+        assert.equal(grades.length, 168)
         for (const row of grades) {
             const hero = { ...heroData(row.heroId, f.session.id), hero_grade: row.grade },
                 state = {
@@ -133,7 +133,7 @@ test('all23 heroes and161 authored tiers remain table-driven9204 native roots (o
             }
             assert.deepEqual(state.player, before)
         }
-        assert.equal(visited.size, 69)
+        assert.equal(visited.size, 79)
     } finally {
         f.store.close()
     }
@@ -264,6 +264,40 @@ test('entry9204 precedes CutWorld with EnterMap caching and later11904 uses imme
         receiver.receive(response)
         assert.equal(receiver.pending.size, 0)
         assert.deepEqual(response.add_elements, values[0].add_elements)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('Source Chiyoda grade 6 resolves its authored element metadata on map entry and element query', () => {
+    const f = fixture('grade9204-chiyoda-grade6')
+    try {
+        const oldGuid = f.hero(101010).guid
+        f.store.transact(f.session.id, 0, (state) => {
+            const index = state.player.heros_info.heros.findIndex((hero) => hero.guid === oldGuid),
+                hero = { ...heroData(104001, f.session.id), guid: oldGuid, hero_grade: 6 }
+            state.player.heros_info.heros[index] = hero
+        })
+        const chiyoda = f.hero(104001)
+        assert.equal(chiyoda.hero_grade, 6)
+        const frames = f.call('EnterWorldMap', { map_id: 200, point_id: 20005 }),
+            values = f.packets(frames),
+            entry = values.find((value) => value.reason === 2)
+        assert(entry)
+        assert(
+            entry.add_elements.some(
+                (element) => element.element_conf_id === 104001061 && element.executor_id === oldGuid,
+            ),
+            'map entry publishes the grade-6 native element root',
+        )
+        const query = f.packets(f.query([oldGuid])).find((value) => value.reason === 0)
+        assert(query)
+        assert(
+            query.add_elements.some(
+                (element) => element.element_conf_id === 104001061 && element.executor_id === oldGuid,
+            ),
+            'element query resolves the same grade-6 root',
+        )
     } finally {
         f.store.close()
     }

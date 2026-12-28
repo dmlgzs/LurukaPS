@@ -34,6 +34,9 @@ const titles = {
     players: '玩家管理',
     saves: '存档管理',
     resources: '资源发放',
+    generation: '奇波生成',
+    'pet-editor': '奇波属性调整',
+    'world-collection': '野外采集倍数',
     mail: '邮件发送',
     gifts: '兑换管理',
     openings: '活动卡池',
@@ -369,6 +372,7 @@ function saveDraft() {
                       key: asset.item.key,
                       name: asset.item.name,
                       page: state.assetPage,
+                      petEditor: state.page === 'pet-editor',
                       fields: assetFields,
                   }
                 : null,
@@ -433,6 +437,7 @@ async function restoreDraft(draft) {
     }
     if (draft.asset) {
         const { kind, key, name, fields, page } = draft.asset
+        if (draft.asset.petEditor) state.page = 'pet-editor'
         Object.assign(state, { saveView: 'assets', assetKind: kind, assetPage: page })
         if (await load(name, () => loadAsset(id, kind, key))) {
             const { item } = state.assetSelection
@@ -443,7 +448,9 @@ async function restoreDraft(draft) {
                     item.values,
                     (field) =>
                         !item.canEdit ||
-                        (state.player.online && !!item.fields.find((row) => row.key === field)?.onlineReason),
+                        (state.player.online &&
+                            (state.page === 'pet-editor' ||
+                                !!item.fields.find((row) => row.key === field)?.onlineReason)),
                 ).map((text) => `${name} · ${text}`),
             )
         }
@@ -478,6 +485,7 @@ async function selectPlayer(id) {
     sessionStorage.setItem(PLAYER_KEY, String(id))
     renderPlayer()
     if (state.page === 'saves') await loadSaves()
+    if (state.page === 'pet-editor') await Promise.all([loadAssets(), readPetBackup()])
     if (state.page === 'tasks') await loadTasks()
 }
 function closePicker() {
@@ -558,11 +566,24 @@ function paginate(container, result, size, callback) {
 }
 async function navigate(page) {
     if (!titles[page]) page = 'overview'
+    const previous = state.page,
+        enteringPet = page === 'pet-editor' && previous !== 'pet-editor',
+        leavingPet = previous === 'pet-editor' && page !== 'pet-editor'
+    if (enteringPet && !(await confirmDiscard('切换到奇波属性调整', ['account', 'asset']))) {
+        if (location.hash.slice(1) !== previous) history.replaceState(null, '', '#' + previous)
+        return
+    }
+    if (leavingPet && !(await confirmDiscard('离开奇波属性调整', ['asset']))) {
+        if (location.hash.slice(1) !== previous) history.replaceState(null, '', '#' + previous)
+        return
+    }
+    if (leavingPet) resetPetEditorState()
     state.page = page
     dismissNotice()
     closePicker()
     location.hash = page
-    for (const node of document.querySelectorAll('.panel')) node.hidden = node.id !== `panel-${page}`
+    const panel = `panel-${page === 'pet-editor' ? 'saves' : page}`
+    for (const node of document.querySelectorAll('.panel')) node.hidden = node.id !== panel
     for (const node of document.querySelectorAll('[data-page]')) {
         node.classList.toggle('active', node.dataset.page === page)
         if (node.dataset.page === page) node.setAttribute('aria-current', 'page')
@@ -570,18 +591,218 @@ async function navigate(page) {
     }
     $('#page-title').textContent = titles[page]
     document.title = `${titles[page]} · LurukaPS GM`
+    $('#target').hidden = ['generation', 'world-collection'].includes(page)
     setNavigation()
     window.scrollTo(0, 0)
     if (page === 'players') await loadPlayers(state.playerPage)
     if (page === 'resources') await loadResources(state.resourcePage)
+    if (page === 'generation') await loadGeneration()
+    if (page === 'world-collection') await loadWorldCollectionMultiplier()
     if (page === 'mail') await mailEditor.load(mailEditor.page)
     if (page === 'gifts') await loadGiftPage()
     if (page === 'openings') await loadOpenings()
     if (page === 'records') await loadRecords(state.recordPage)
     if (page === 'tasks') await loadTasks(state.taskPage)
     if (page === 'saves') await loadSaves()
+    if (page === 'pet-editor') {
+        if (enteringPet) await selectSaveView('assets', 'pets', true)
+        else await loadSaves()
+        await readPetBackup()
+    }
     if (page === 'overview') await refresh()
 }
+const generationFields = $('#generation-fields')
+const generationSettings = ['aptitude', 'geneCount', 'geneQuality', 'scoreRolls']
+const generationInputs = ['普通', '异色', '闪光', '闪光异色', '星彩', '闪光星彩'].map((name, index) => {
+    const label = el('label')
+    const input = el('input')
+    Object.assign(input, {
+        id: 'gen-weight-' + index,
+        type: 'number',
+        min: '0',
+        max: '100',
+        step: '0.01',
+        required: true,
+    })
+    label.append(el('span', '', name + ' (%)'), input)
+    $('#gen-probabilities').append(label)
+    return input
+})
+for (const [index, key] of generationSettings.entries()) {
+    const max = [9, 8, 5, 10][index]
+    for (let n = key === 'scoreRolls' ? 1 : 0; n <= max; n++) {
+        const unit = [' 级', ' 个', ' 级', ' 次'][index]
+        $('#gen-' + key).add(new Option(n ? n + unit : '按原规则', String(n)))
+    }
+}
+let generationSaved,
+    generationBusy = false
+function generationMessage(text, invalid = false) {
+    $('#gen-status').textContent = text
+    $('#gen-status').classList.toggle('invalid', invalid)
+}
+function readGeneration() {
+    return {
+        revision: generationSaved?.revision,
+        wild: $('#gen-wild').checked,
+        hatch: $('#gen-hatch').checked,
+        weights: generationInputs.map((input) => Math.round(input.valueAsNumber * 100)),
+        ...Object.fromEntries(generationSettings.map((key) => [key, Number($('#gen-' + key).value)])),
+    }
+}
+function checkGeneration() {
+    const draft = readGeneration()
+    const total = draft.weights.reduce((a, b) => a + b, 0)
+    const valid = total === 10000 && generationInputs.every((input) => input.validity.valid)
+    $('#gen-total').textContent = Number.isFinite(total) ? '合计 ' + (total / 100).toFixed(2) + '%' : '请填写所有概率'
+    $('#gen-total').classList.toggle('invalid', !valid)
+    const changed = JSON.stringify(draft) !== JSON.stringify(generationSaved)
+    $('#gen-save').disabled = !valid || !changed
+    generationMessage(
+        !valid
+            ? '每项填写 0 至 100，最多两位小数，合计需为 100%。'
+            : changed
+              ? '有未保存的修改，保存后将对所有玩家生效。'
+              : '当前显示的是已保存的设置。',
+        !valid,
+    )
+}
+function renderGeneration(value) {
+    $('#gen-wild').checked = value.wild
+    $('#gen-hatch').checked = value.hatch
+    generationInputs.forEach((input, i) => {
+        input.value = value.weights[i] / 100
+    })
+    for (const key of generationSettings) $('#gen-' + key).value = value[key]
+    checkGeneration()
+}
+async function loadGeneration(body) {
+    if (generationBusy) return
+    generationBusy = generationFields.disabled = $('#gen-reload').disabled = true
+    if (!body) generationSaved = null
+    generationMessage(body ? '正在保存…' : '正在读取设置…')
+    try {
+        const value = await api('pet-generation', body)
+        generationSaved = value
+        $('#gen-version').textContent = '已保存版本 ' + value.revision
+        renderGeneration(value)
+        generationSaved = readGeneration()
+        generationMessage(body ? '已保存，新生成的奇波将使用这套设置。' : '当前显示的是已保存的设置。')
+    } catch (error) {
+        generationMessage(error.message, true)
+    } finally {
+        generationBusy = $('#gen-reload').disabled = false
+        generationFields.disabled = !generationSaved
+    }
+}
+$('#generation-form').addEventListener('input', checkGeneration)
+$('#generation-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    checkGeneration()
+    if (!$('#gen-save').disabled && !generationFields.disabled) void loadGeneration(readGeneration())
+})
+$('#gen-reload').addEventListener('click', () => loadGeneration())
+$('#gen-preset').addEventListener('click', () =>
+    renderGeneration({
+        wild: true,
+        hatch: true,
+        weights: [0, 0, 0, 5000, 0, 5000],
+        aptitude: 9,
+        geneCount: 8,
+        geneQuality: 5,
+        scoreRolls: 5,
+    }),
+)
+$('#gen-original').addEventListener('click', () => renderGeneration({ ...readGeneration(), wild: false, hatch: false }))
+const worldCollectionFields = $('#world-collection-fields'),
+    worldCollectionEnabled = $('#wc-enabled'),
+    worldCollectionSelect = $('#wc-multiplier'),
+    dungeonChestEnabled = $('#dc-enabled'),
+    dungeonChestSelect = $('#dc-multiplier')
+let worldCollectionSaved,
+    worldCollectionBusy = false
+function worldCollectionMessage(text, invalid = false) {
+    $('#wc-status').textContent = text
+    $('#wc-status').classList.toggle('invalid', invalid)
+}
+function readWorldCollectionMultiplier() {
+    return {
+        revision: worldCollectionSaved?.revision,
+        enabled: worldCollectionEnabled.checked,
+        multiplier: Number(worldCollectionSelect.value),
+        dungeonChestEnabled: dungeonChestEnabled.checked,
+        dungeonChestMultiplier: Number(dungeonChestSelect.value),
+    }
+}
+function checkWorldCollectionMultiplier() {
+    const draft = readWorldCollectionMultiplier(),
+        collectionValid = Number.isSafeInteger(draft.multiplier) && draft.multiplier >= 1 && draft.multiplier <= 20,
+        dungeonChestValid = [10, 20].includes(draft.dungeonChestMultiplier),
+        valid = collectionValid && dungeonChestValid,
+        unchanged = JSON.stringify(draft) === JSON.stringify(worldCollectionSaved)
+    $('#wc-preview').textContent = collectionValid
+        ? draft.enabled
+            ? `已启用：材料数量 × ${draft.multiplier}`
+            : '当前关闭：保持原倍率 1 倍'
+        : '倍率无效'
+    $('#dc-preview').textContent = dungeonChestValid
+        ? draft.dungeonChestEnabled
+            ? `已启用：宝箱奖励 × ${draft.dungeonChestMultiplier}`
+            : '当前关闭：保持原倍率 1 倍'
+        : '倍率无效'
+    $('#wc-save').disabled = !valid || unchanged
+    worldCollectionMessage(
+        !collectionValid
+            ? '野外采集倍率必须为 1 至 20 的整数。'
+            : !dungeonChestValid
+              ? '副本宝箱奖励倍率只能为 10 或 20。'
+              : unchanged
+                ? '当前显示的是已保存的设置。'
+                : '有未保存的修改，保存后对所有玩家后续野外采集和副本宝箱领取生效。',
+        !valid,
+    )
+}
+function renderWorldCollectionMultiplier(value) {
+    if (![...worldCollectionSelect.options].some((option) => Number(option.value) === value.multiplier))
+        worldCollectionSelect.add(new Option(`${value.multiplier} 倍`, String(value.multiplier)))
+    worldCollectionEnabled.checked = value.enabled
+    worldCollectionSelect.value = String(value.multiplier)
+    dungeonChestEnabled.checked = value.dungeonChestEnabled
+    dungeonChestSelect.value = String(value.dungeonChestMultiplier)
+    $('#wc-version').textContent = '已保存版本 ' + value.revision
+    checkWorldCollectionMultiplier()
+}
+async function loadWorldCollectionMultiplier(body) {
+    if (worldCollectionBusy) return
+    worldCollectionBusy = worldCollectionFields.disabled = $('#wc-reload').disabled = true
+    if (!body) worldCollectionSaved = null
+    worldCollectionMessage(body ? '正在保存…' : '正在读取设置…')
+    try {
+        const value = await api('world-collection-multiplier', body)
+        worldCollectionSaved = value
+        renderWorldCollectionMultiplier(value)
+        worldCollectionSaved = readWorldCollectionMultiplier()
+        worldCollectionMessage(
+            body
+                ? `已保存：野外采集${value.enabled ? `材料产出 × ${value.multiplier}` : '已关闭'}；副本宝箱奖励${value.dungeonChestEnabled ? ` × ${value.dungeonChestMultiplier}` : '已关闭'}。`
+                : '当前显示的是已保存的设置。',
+        )
+    } catch (error) {
+        worldCollectionMessage(error.message, true)
+    } finally {
+        worldCollectionBusy = $('#wc-reload').disabled = false
+        worldCollectionFields.disabled = !worldCollectionSaved
+    }
+}
+$('#world-collection-multiplier-form').addEventListener('input', checkWorldCollectionMultiplier)
+$('#world-collection-multiplier-form').addEventListener('change', checkWorldCollectionMultiplier)
+$('#world-collection-multiplier-form').addEventListener('submit', (event) => {
+    event.preventDefault()
+    checkWorldCollectionMultiplier()
+    if (!$('#wc-save').disabled && !worldCollectionFields.disabled)
+        void loadWorldCollectionMultiplier(readWorldCollectionMultiplier())
+})
+$('#wc-reload').addEventListener('click', () => loadWorldCollectionMultiplier())
 function renderPlayer() {
     const player = state.player
     $('#target-name').textContent = player ? player.name || '未命名玩家' : '选择目标玩家'
@@ -613,6 +834,12 @@ function renderPlayer() {
         state.accountPlayerId = player?.id ?? null
         state.accountProfile = null
         state.assetPage = state.taskPage = 1
+        petBackup = null
+        ++petBackupSerial
+        $('#pet-backup-time').textContent = ''
+        $('#pet-feedback').hidden = true
+        $('#pet-feedback').textContent = ''
+        $('#pet-rollback-box').hidden = true
         $('#account-editor').reset()
         $('#account-editor').hidden = true
         $('#backup-file').value = ''
@@ -647,18 +874,41 @@ function renderPlayer() {
         state.accountBusy ||
         !state.assetSelection ||
         !!state.assetSelection.item.deleteReason
+    $('#pet-rollback').disabled =
+        !player || player.online || state.accountBusy || !petBackup?.checksum || petBackup.id !== player.id
+    $('#pet-refresh').disabled = !player || state.accountBusy
     for (const node of document.querySelectorAll('#asset-fields input,#asset-fields select')) {
         const field = state.assetSelection?.item.fields.find((field) => field.key === node.name)
-        const reason = player?.online ? field?.onlineReason : ''
+        const reason = player?.online
+            ? state.page === 'pet-editor'
+                ? '奇波属性调整要求玩家离线，请先退出游戏'
+                : field?.onlineReason
+            : ''
         node.disabled = !player || state.accountBusy || !state.assetSelection?.item.canEdit || !!reason
         node.title = reason || ''
     }
     const palette = $('#asset-editor').elements.namedItem('colorful')
-    if (palette) palette.disabled ||= ![4, 5].includes(Number($('#asset-editor').elements.special.value))
+    if (palette) {
+        const field = state.assetSelection?.item.fields.find((field) => field.key === 'colorful')
+        const reason = player?.online
+            ? state.page === 'pet-editor'
+                ? '奇波属性调整要求玩家离线，请先退出游戏'
+                : field?.onlineReason
+            : ''
+        palette.disabled =
+            !player ||
+            state.accountBusy ||
+            !state.assetSelection?.item.canEdit ||
+            !!reason ||
+            ![4, 5].includes(Number($('#asset-editor').elements.special.value))
+        palette.title = reason || ''
+    }
     $('#account-status').textContent = player?.online
         ? '玩家在线，支持资料和资产属性修改；任务编辑限普通世界已接任务，删除与恢复需离线。'
         : '编辑与恢复下次登录生效。备份仅恢复到当前UID。'
     renderChanges()
+    const petQuickBlocked = !player || state.accountBusy || player.online || !state.assetSelection?.item.canEdit
+    for (const node of document.querySelectorAll('#pet-quick button')) node.disabled = petQuickBlocked
     if (!player) return
     $('#detail-name').textContent = player.name || '未命名玩家'
     $('#detail-meta').textContent = `UID ${player.id} · ${player.online ? '在线' : '离线'}`
@@ -697,7 +947,7 @@ function accountChanges() {
 function assetChanges() {
     const changes = {}
     for (const field of state.assetSelection?.item.fields ?? []) {
-        if (state.player?.online && field.onlineReason) continue
+        if (state.player?.online && state.page !== 'pet-editor' && field.onlineReason) continue
         const node = $('#asset-editor').elements.namedItem(field.key)
         const value =
             field.type === 'boolean'
@@ -711,10 +961,13 @@ function assetChanges() {
 }
 function markChanges(kind, changes, ready) {
     const count = Object.keys(changes).length
+    const petEditor = kind === 'asset' && state.page === 'pet-editor',
+        readOnly = petEditor && !!state.player?.online
+    const verb = petEditor ? '保存修改' : '预览修改'
     for (const node of $(`#${kind}-editor`).elements)
         if (node.name) node.closest('label')?.classList.toggle('changed', Object.hasOwn(changes, node.name))
-    $(`#${kind}-save`).textContent = count ? `预览修改（${count} 项）` : '预览修改'
-    $(`#${kind}-save`).disabled = $(`#${kind}-revert`).disabled = !ready || state.accountBusy || !count
+    $(`#${kind}-save`).textContent = count ? `${verb}（${count} 项）` : verb
+    $(`#${kind}-save`).disabled = $(`#${kind}-revert`).disabled = !ready || state.accountBusy || !count || readOnly
 }
 function renderChanges() {
     markChanges('account', accountChanges(), !!state.accountProfile)
@@ -826,6 +1079,8 @@ function resetAssetEditor() {
     state.assetSelection = null
     $('#asset-editor').hidden = true
     $('#asset-fields').replaceChildren()
+    $('#pet-quick').hidden = true
+    $('#pet-quick').replaceChildren()
     $('#asset-save').disabled = $('#asset-delete').disabled = true
     $('#save-selection').hidden = state.saveView !== 'assets'
     for (const row of document.querySelectorAll('.asset-row')) row.setAttribute('aria-pressed', 'false')
@@ -833,6 +1088,9 @@ function resetAssetEditor() {
 let accountDetailSerial = 0
 function renderSaveView() {
     const assets = state.saveView === 'assets'
+    const petEditor = state.page === 'pet-editor'
+    $('#panel-saves').classList.toggle('pet-mode', petEditor)
+    $('#pet-editor-tools').hidden = !petEditor
     $('#account-tools').hidden = state.saveView !== 'profile'
     $('#backup-tools').hidden = state.saveView !== 'backup'
     $('#asset-tools').hidden = !assets
@@ -869,12 +1127,12 @@ async function loadSaves() {
     if (state.saveView === 'assets') await loadAssets(state.assetPage).catch(assetError)
     else if (state.saveView === 'profile' && !state.accountProfile) await readAccountProfile()
 }
-async function selectSaveView(view, kind = state.assetKind) {
+async function selectSaveView(view, kind = state.assetKind, force = false) {
     const editors = ['account', 'asset'],
         current = view === state.saveView && (view !== 'assets' || kind === state.assetKind)
     // Pressing the tab that is already open must not reset an unfinished edit.
-    if (current && unsavedChanges(editors).length) return
-    if (!(await confirmDiscard('切换存档类别', editors))) return
+    if (current && unsavedChanges(editors).length && !force) return
+    if (!force && !(await confirmDiscard('切换存档类别', editors))) return
     ++accountDetailSerial
     ++assetListSerial
     state.saveView = view
@@ -933,6 +1191,7 @@ async function chooseAsset(id, kind, key) {
     if (await confirmDiscard('切换实例', ['asset'])) await loadAsset(id, kind, key)
 }
 async function loadAsset(id, kind, key) {
+    const petEditor = state.page === 'pet-editor'
     resetAssetEditor()
     const serial = assetDetailSerial
     $('#asset-error').textContent = ''
@@ -959,9 +1218,14 @@ async function loadAsset(id, kind, key) {
     $('#asset-delete').textContent = item.deleteLabel ?? '删除该实例'
     $('#asset-note').textContent =
         item.note +
+        (petEditor ? ' 改动资质或劳动等级会清零对应培养经验。' : '') +
         (result.online
-            ? ' 保存前需下载备份，保存后推送更新；受限字段请查看提示。'
-            : ' 保存需下载修改前备份，下次登录生效。')
+            ? petEditor
+                ? ' 玩家在线，仅可查看。'
+                : ' 保存前需下载备份，保存后推送更新；受限字段请查看提示。'
+            : petEditor
+              ? ' 保存前自动备份至服务端，下次登录生效。'
+              : ' 保存需下载修改前备份，下次登录生效。')
     $('#asset-delete-reason').textContent = item.deleteReason
     const groups = new Map()
     const renderedFields = item.fields.map((field) => {
@@ -995,10 +1259,17 @@ async function loadAsset(id, kind, key) {
             input.value = String(item.values[field.key])
             input.required = true
         }
-        input.disabled = !item.canEdit || (result.online && !!field.onlineReason)
-        input.title = result.online ? field.onlineReason || '' : ''
+        const onlineReason = result.online
+            ? petEditor
+                ? '奇波属性调整要求玩家离线，请先退出游戏'
+                : field.onlineReason || ''
+            : ''
+        input.disabled = !item.canEdit || !!onlineReason
+        input.title = onlineReason
         if (field.type === 'boolean') label.prepend(input)
         else label.append(input)
+        if (petEditor && field.type === 'number' && field.max < 10000)
+            label.append(el('small', 'muted', '范围 ' + field.min + ' – ' + field.max))
         if (field.group) {
             if (!groups.has(field.group)) {
                 const details = el('details', 'asset-field-group'),
@@ -1014,6 +1285,7 @@ async function loadAsset(id, kind, key) {
         return label
     })
     $('#asset-fields').replaceChildren(...renderedFields.filter(Boolean), ...[...groups.values()].map((g) => g.details))
+    if (petEditor) setupPetTools(item, form)
     if (item.skillLevels?.length) {
         const summary = el('section', 'asset-skill-summary'),
             table = el('table')
@@ -1068,6 +1340,18 @@ async function loadAsset(id, kind, key) {
     if (matchMedia('(max-width: 1050px)').matches) form.scrollIntoView({ block: 'start' })
 }
 async function previewAsset(action) {
+    if (state.page === 'pet-editor') {
+        if (action !== 'update' || state.assetSelection?.kind !== 'pets') return
+        await accountTask(async (id) => {
+            const selected = state.assetSelection
+            if (!selected || selected.id !== id) throw new Error('请重新选择奇波。')
+            const operation = { kind: selected.kind, key: selected.item.key, action }
+            operation.changes = assetChanges()
+            if (!Object.keys(operation.changes).length) throw new Error('请先修改奇波属性。')
+            await persistPet(id, 'pet-save', { version: selected.version, operation }, selected.item.key)
+        }, '#asset-error')
+        return
+    }
     if (!(await confirmDiscard('保存本次操作', ['account', 'task']))) return
     await accountTask(async (id) => {
         const selected = state.assetSelection
@@ -1078,6 +1362,132 @@ async function previewAsset(action) {
         }
         await accountPreview(id, 'asset', { version: selected.version, operation })
     }, '#asset-error')
+}
+let petBackup = null,
+    petBackupSerial = 0
+function resetPetEditorState() {
+    ++petBackupSerial
+    petBackup = null
+    $('#pet-feedback').hidden = true
+    $('#pet-feedback').textContent = ''
+    $('#pet-feedback').className = 'muted'
+    $('#pet-rollback-box').hidden = true
+    $('#pet-backup-time').textContent = ''
+    ++accountDetailSerial
+    ++assetListSerial
+    state.accountProfile = null
+    state.saveView = 'profile'
+    state.assetKind = 'items'
+    state.assetPage = 1
+    $('#account-editor').hidden = true
+    $('#asset-error').textContent = ''
+    resetAssetEditor()
+}
+async function readPetBackup() {
+    const id = state.player?.id,
+        serial = ++petBackupSerial
+    petBackup = null
+    $('#pet-rollback').disabled = true
+    if (state.page !== 'pet-editor' || !id) {
+        $('#pet-rollback-box').hidden = true
+        if (!id) $('#pet-backup-time').textContent = ''
+        return
+    }
+    $('#pet-rollback-box').hidden = false
+    const label = $('#pet-backup-time')
+    label.textContent = '正在检查备份…'
+    try {
+        const info = await api('players/' + id + '/pet-backup')
+        if (serial !== petBackupSerial || state.player?.id !== id || state.page !== 'pet-editor') return
+        petBackup = { id, ...info }
+        label.textContent = info.exportedAt
+            ? '最近一次修改前的备份 · ' + new Date(info.exportedAt).toLocaleString('zh-CN', { hour12: false })
+            : '暂无可用的奇波修改备份'
+        renderPlayer()
+    } catch (error) {
+        if (serial === petBackupSerial) label.textContent = '无法读取备份 · ' + error.message
+    }
+}
+async function persistPet(id, action, body, key) {
+    const here = () => state.page === 'pet-editor' && state.player?.id === id
+    const feedback = $('#pet-feedback')
+    const localMessage = $('#asset-error')
+    localMessage.classList.remove('success')
+    if (key) localMessage.textContent = '正在自动备份并保存…'
+    feedback.hidden = false
+    feedback.className = 'muted'
+    feedback.textContent = '正在备份当前存档…'
+    try {
+        const result = await api('players/' + id + '/' + action, body)
+        if (!here()) return
+        feedback.className = 'success'
+        feedback.textContent = result.message + '，已自动备份。重新登录游戏后生效。'
+    } catch (error) {
+        if (here()) {
+            feedback.className = 'error'
+            feedback.textContent = error.message
+            if (key) localMessage.textContent = error.message
+            await readPetBackup()
+        }
+        return
+    }
+    resetAssetEditor()
+    state.accountProfile = null
+    await Promise.all([readPetBackup(), loadAssets()])
+    if (key && here()) {
+        await loadAsset(id, 'pets', key)
+        if (here() && state.assetSelection?.item.key === key) {
+            localMessage.classList.add('success')
+            localMessage.textContent = feedback.textContent
+        }
+    }
+}
+function setupPetTools(item, form) {
+    const bar = $('#pet-quick')
+    bar.replaceChildren()
+    for (const [title, pattern] of [
+        ['满级', /^level$/],
+        ['满好感', /^favor$/],
+        ['满饱食', /^satiety$/],
+        ['六维拉满', /^potential/],
+        ['技能拉满', /^petSkill/],
+        ['劳动拉满', /^laborGrade/],
+    ]) {
+        const fields = item.fields.filter((field) => pattern.test(field.key) && field.type === 'number')
+        if (!fields.length) continue
+        bar.append(
+            button(title, () => {
+                for (const field of fields) {
+                    const input = form.elements.namedItem(field.key)
+                    if (!input || input.disabled || input.valueAsNumber === field.max) continue
+                    input.value = field.max
+                    input.dispatchEvent(new Event('change', { bubbles: true }))
+                    const group = input.closest('details')
+                    if (group) group.open = true
+                }
+            }),
+        )
+    }
+    bar.append(button('撤销未保存修改', () => loadAsset(state.player.id, 'pets', item.key).catch(assetError)))
+    const genes = [...form.querySelectorAll('select[name^="gene"]')]
+    if (genes.length) {
+        const search = el('input')
+        search.type = 'search'
+        search.placeholder = '筛选基因名称、ID 或稀有度'
+        search.setAttribute('aria-label', search.placeholder)
+        search.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') event.preventDefault()
+        })
+        search.addEventListener('input', () => {
+            const text = search.value.trim().toLowerCase()
+            for (const gene of genes)
+                for (const option of gene.options)
+                    option.hidden =
+                        !option.selected && option.value !== '0' && !option.textContent.toLowerCase().includes(text)
+        })
+        genes[0].closest('details')?.querySelector('summary')?.after(search)
+    }
+    bar.hidden = false
 }
 let taskListSerial = 0,
     taskDetailSerial = 0
@@ -1374,8 +1784,22 @@ async function refresh() {
             const id = state.player.id
             const player = await api(`players/${id}`)
             if (state.player?.id === id) {
+                const changed = state.player.online !== player.online && state.page === 'pet-editor'
+                const pending = changed && unsavedChanges(['asset']).length > 0
                 state.player = player
                 renderPlayer()
+                if (changed && !state.accountBusy) {
+                    await readPetBackup()
+                    if (pending)
+                        notice(
+                            player.online
+                                ? '玩家已上线，未保存的奇波修改仍保留；请退出游戏后再保存。'
+                                : '玩家已离线，可以继续保存未提交的奇波修改。',
+                            player.online,
+                        )
+                    else if (state.assetSelection)
+                        await loadAsset(id, 'pets', state.assetSelection.item.key).catch(assetError)
+                }
             }
         }
         if (state.page === 'overview') await loadPicks()
@@ -2981,6 +3405,39 @@ $('#asset-editor').addEventListener('submit', (event) => {
 })
 $('#asset-delete').addEventListener('click', () => {
     void previewAsset('delete')
+})
+$('#pet-rollback').addEventListener('click', () => {
+    const backup = petBackup
+    if (!backup?.checksum || state.player?.id !== backup.id || state.page !== 'pet-editor') return
+    void accountTask(
+        (id) => persistPet(id, 'pet-rollback', { version: backup.version, checksum: backup.checksum }),
+        '#asset-error',
+    )
+})
+$('#pet-refresh').addEventListener('click', async () => {
+    const player = state.player
+    if (!player || state.accountBusy) return
+    try {
+        const updated = await api('players/' + player.id)
+        if (state.player?.id !== player.id || state.page !== 'pet-editor') return
+        const changed = state.player.online !== updated.online
+        const pending = changed && unsavedChanges(['asset']).length > 0
+        state.player = updated
+        renderPlayer()
+        await readPetBackup()
+        if (changed && pending) {
+            notice(
+                updated.online
+                    ? '玩家已上线，未保存的奇波修改仍保留；请退出游戏后再保存。'
+                    : '玩家已离线，可以继续保存未提交的奇波修改。',
+                updated.online,
+            )
+        } else if (changed && state.assetSelection)
+            await loadAsset(player.id, 'pets', state.assetSelection.item.key).catch(assetError)
+        else if (!state.assetSelection) await loadAssets()
+    } catch (error) {
+        assetError(error)
+    }
 })
 $('#task-search').addEventListener('submit', (event) => {
     event.preventDefault()

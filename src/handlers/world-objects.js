@@ -21,7 +21,7 @@ import { spend, spendCurrency } from '../inventory.js'
 import { applyRepairVisuals } from '../world-repairs.js'
 import { completeEntrustObject, validateEntrustObjectInteraction, beginMaterialStoryInteraction } from './entrust.js'
 import { taskNodeCompleted } from '../tasks.js'
-import { isFieldChest, recordWorldChestOpen } from '../world-chest-progress.js'
+import { isFieldChest, isDungeonChest, recordWorldChestOpen } from '../world-chest-progress.js'
 import { requireWorldInteractionRange } from '../world-interaction-range.js'
 import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
@@ -30,6 +30,7 @@ import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
 import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
 import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
 import { recordWorldMaterialCollection } from '../world-material-count.js'
+import { scaleWorldCollectionRewards, scaleDungeonChestRewards } from '../world-collection-multiplier-settings.js'
 import { collectingSpawners } from '../world-collecting-catalogue.js'
 import harvest from '../../configs/world-collection-harvest.json' with { type: 'json' }
 const finalHarvest = new Map(harvest.finalOnly.map((rule) => [rule.collectionId, rule]))
@@ -431,6 +432,9 @@ export function registerWorldObjects(on, tables) {
                     // bag delta precedes it;9133 must not create another drop.
                     astraxiomPresentation = true
                 }
+                if (collectionMode || elemental) rewards = scaleWorldCollectionRewards(rewards)
+                else if (isDungeonChest(c.tables, c.state.world.map_id, spawner))
+                    rewards = scaleDungeonChestRewards(rewards)
                 if (rewards.length) {
                     rewards = grantRewards(c.tables, c.state, rewards)
                     // MapStore keys its collection dictionary by world_collecting.id.

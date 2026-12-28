@@ -54,6 +54,47 @@
                         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#nav-resources" /></svg
                         >资源发放</button
+                    ><button data-page="generation" class="nav-button">
+                        <svg
+                            class="nav-icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.7"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path
+                                d="m10 3 2.6 6.4L19 12l-6.4 2.6L10 21l-2.6-6.4L1 12l6.4-2.6Z M19 1v7m-3.5-3.5h7M20 16v6m-3-3h6"
+                            /></svg
+                        >奇波生成</button
+                    ><button data-page="pet-editor" class="nav-button">
+                        <svg
+                            class="nav-icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            aria-hidden="true"
+                        >
+                            <path d="M3 6h5m4 0h9M3 12h11m4 0h3M3 18h5m4 0h9" />
+                            <circle cx="10" cy="6" r="2" />
+                            <circle cx="16" cy="12" r="2" />
+                            <circle cx="10" cy="18" r="2" /></svg
+                        >奇波属性调整</button
+                    ><button data-page="world-collection" class="nav-button">
+                        <svg
+                            class="nav-icon"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.8"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            aria-hidden="true"
+                        >
+                            <path d="M4 20 13 11M8 4c4 0 8 2 11 6l-3 2c-2-2.5-4.5-4-8-5ZM13 10l3 3" /></svg
+                        >采集倍数</button
                     ><button data-page="mail" class="nav-button">
                         <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                             <use href="/gm/assets/menu-icons.svg#nav-mail" /></svg
@@ -292,6 +333,25 @@
                         </div>
                     </section>
                     <section id="panel-saves" class="panel" hidden>
+                        <div id="pet-editor-tools" hidden>
+                            <div class="experimental-note" role="note">实验中的功能，小心爆炸</div>
+                            <div class="pet-caption card">
+                                <span>退出游戏后编辑，保存时自动备份，重新登录生效。</span
+                                ><button class="secondary" id="pet-refresh" type="button">刷新状态与备份</button>
+                            </div>
+                            <div class="pet-rollback card" id="pet-rollback-box" hidden>
+                                <div>
+                                    <strong id="pet-backup-time" aria-live="polite"></strong>
+                                    <p class="muted">
+                                        回退会恢复该玩家的整份存档，包括背包和任务进度。回退前会另存当前进度。
+                                    </p>
+                                </div>
+                                <button class="secondary" id="pet-rollback" type="button" disabled>
+                                    回退到最新备份
+                                </button>
+                            </div>
+                            <p id="pet-feedback" role="status" hidden></p>
+                        </div>
                         <div id="save-empty" class="card"></div>
                         <div id="save-workspace" hidden>
                             <div class="save-bar">
@@ -417,6 +477,7 @@
                                             <h2 id="asset-title"></h2>
                                             <p id="asset-identity" class="muted"></p>
                                         </div>
+                                        <div id="pet-quick" hidden></div>
                                         <div id="asset-fields" class="account-fields"></div>
                                         <p id="asset-note" class="muted"></p>
                                         <div class="action-bar">
@@ -431,6 +492,158 @@
                                 </article>
                             </div>
                         </div>
+                    </section>
+                    <section id="panel-generation" class="panel" hidden>
+                        <div class="experimental-note" role="note">实验中的功能，小心爆炸</div>
+                        <form id="generation-form" autocomplete="off">
+                            <fieldset id="generation-fields" disabled>
+                                <div class="card">
+                                    <div class="gen-row">
+                                        <h2>全服生效范围</h2>
+                                        <span class="subtle" id="gen-version"></span>
+                                    </div>
+                                    <div class="gen-row gen-scope">
+                                        <label><input id="gen-wild" type="checkbox" />野外捕获</label>
+                                        <label><input id="gen-hatch" type="checkbox" />新开始的孵化</label>
+                                    </div>
+                                    <p class="muted">
+                                        取消勾选即可恢复该来源的原始规则。已生成的捕获预览、孵化中的蛋、已拥有和剧情定制的奇波保持不变。
+                                    </p>
+                                </div>
+                                <div class="card">
+                                    <div class="gen-row">
+                                        <h2>特殊外观概率</h2>
+                                        <output id="gen-total" aria-live="polite"></output>
+                                    </div>
+                                    <div id="gen-probabilities" class="gen-grid"></div>
+                                    <p class="muted">
+                                        合计需为 100%，可精确到
+                                        0.01%。仅在可用且概率大于零的外观中抽取。全部不可用时，闪光组合回退为闪光，其余回退为普通。开启后本页概率优先于星结卡和蛋词缀，消耗规则不变。
+                                    </p>
+                                </div>
+                                <div class="card">
+                                    <h2>资质、基因与评分</h2>
+                                    <div class="gen-grid gen-quality">
+                                        <label
+                                            ><span>每项资质最低等级</span
+                                            ><select id="gen-aptitude"></select
+                                        ></label>
+                                        <label
+                                            ><span>最少基因数（含天生基因）</span
+                                            ><select id="gen-geneCount"></select
+                                        ></label>
+                                        <label
+                                            ><span>基因最低品质</span
+                                            ><select id="gen-geneQuality"></select
+                                        ></label>
+                                        <label
+                                            ><span>评分择优次数</span
+                                            ><select id="gen-scoreRolls"></select
+                                        ></label>
+                                    </div>
+                                    <p class="muted">
+                                        基因从当前物种和地图允许的池中抽取，数量或品质不足时取可用最高值。闪光优先保留 1
+                                        个 UR 槽。多次抽取只保留实际评分最高的一组基因，不改写分数。
+                                    </p>
+                                </div>
+                                <div class="gen-row gen-actions">
+                                    <button type="button" id="gen-preset" class="secondary">双闪各半 · 高资质</button>
+                                    <button type="button" id="gen-original" class="secondary">停用全部调整</button>
+                                    <button type="submit" id="gen-save" class="primary">保存并生效</button>
+                                </div>
+                            </fieldset>
+                            <div class="gen-row gen-status">
+                                <span id="gen-status" class="muted" role="status"></span>
+                                <button type="button" id="gen-reload" class="secondary">重新载入</button>
+                            </div>
+                        </form>
+                    </section>
+                    <section id="panel-world-collection" class="panel" hidden>
+                        <div class="card wc-intro">
+                            <div class="section-title">
+                                <h2>野外采集倍数</h2>
+                                <span class="subtle" id="wc-version"></span>
+                            </div>
+                            <p class="muted">
+                                全服共享的 GM
+                                调节项。野外采集与副本宝箱各有独立开关：采集倍数只放大野外采集节点实际产出的物品类材料；副本宝箱倍数只放大副本内实际领取的宝箱奖励数量。两者都不改变掉落池或领取次数，也不会互相触发。
+                            </p>
+                        </div>
+                        <form id="world-collection-multiplier-form" autocomplete="off">
+                            <fieldset id="world-collection-fields" disabled>
+                                <div class="card">
+                                    <div class="gen-row">
+                                        <h2>启用开关</h2>
+                                        <span id="wc-preview" class="wc-preview subtle"></span>
+                                    </div>
+                                    <div class="gen-row gen-scope">
+                                        <label class="wc-toggle">
+                                            <input id="wc-enabled" type="checkbox" />
+                                            <span
+                                                ><strong>启用野外采集倍数</strong
+                                                ><small class="muted"
+                                                    >关闭后立即按原始数量结算，不删除已获得的材料。</small
+                                                ></span
+                                            >
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="card">
+                                    <div class="gen-grid gen-quality wc-config">
+                                        <label
+                                            ><span>物品材料产出倍率</span
+                                            ><select id="wc-multiplier">
+                                                <option value="1">1 倍（原倍率）</option>
+                                                <option value="2">2 倍</option>
+                                                <option value="5">5 倍</option>
+                                                <option value="10">10 倍</option>
+                                                <option value="20">20 倍</option>
+                                            </select></label
+                                        >
+                                    </div>
+                                    <p class="muted">
+                                        例如原始掉落 3 个材料，启用 10 倍后本次获得 30
+                                        个；只影响成功采集时实际发放的物品材料，不改变随机掉落选择。保存后对所有玩家后续的野外采集生效。
+                                    </p>
+                                </div>
+                                <div class="card">
+                                    <div class="gen-row">
+                                        <h2>副本宝箱奖励倍数</h2>
+                                        <span id="dc-preview" class="wc-preview subtle"></span>
+                                    </div>
+                                    <div class="gen-row gen-scope">
+                                        <label class="wc-toggle">
+                                            <input id="dc-enabled" type="checkbox" />
+                                            <span
+                                                ><strong>启用副本宝箱奖励倍数</strong
+                                                ><small class="muted"
+                                                    >独立于野外采集开关。关闭后立即按原始数量结算，不回收已领取的奖励。</small
+                                                ></span
+                                            >
+                                        </label>
+                                    </div>
+                                    <div class="gen-grid gen-quality wc-config">
+                                        <label
+                                            ><span>副本宝箱奖励倍率</span
+                                            ><select id="dc-multiplier">
+                                                <option value="10">10 倍</option>
+                                                <option value="20">20 倍</option>
+                                            </select></label
+                                        >
+                                    </div>
+                                    <p class="muted">
+                                        只放大之后领取的普通委托、材料、周常、危机、重复副本结算宝箱，以及副本内宝箱和任务副本扫荡补领的宝箱奖励。物品材料、货币/经验及装备打造数量按所选倍率结算；不改变随机掉落、领取次数、消耗、独立领取的首通/星级/任务奖励或野外宝箱。
+                                    </p>
+                                </div>
+                                <div class="gen-row gen-actions">
+                                    <button type="submit" id="wc-save" class="primary">保存并生效</button>
+                                </div>
+                            </fieldset>
+                            <div class="gen-row gen-status">
+                                <span id="wc-status" class="muted" role="status"></span>
+                                <button type="button" id="wc-reload" class="secondary">重新载入</button>
+                            </div>
+                        </form>
                     </section>
                     <section id="panel-tasks" class="panel" hidden>
                         <div class="split split-tasks">

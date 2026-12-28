@@ -1,0 +1,17 @@
+{
+    "revision": 9,
+    "wild": false,
+    "hatch": true,
+    "weights": [
+        0,
+        0,
+        0,
+        5000,
+        0,
+        5000
+    ],
+    "aptitude": 7,
+    "geneCount": 6,
+    "geneQuality": 4,
+    "scoreRolls": 10
+}

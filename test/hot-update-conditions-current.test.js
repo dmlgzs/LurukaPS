@@ -28,6 +28,10 @@ test('current new battle-pass tasks share the published time windows and claim t
             .data_list.find((r) => r.time_id === 100013)
         assert.equal(time.start_time, '0')
         assert(conditionTimeValue(f.tables, 100013, Number(time.end_time)))
+        assert(
+            conditionTimeValue(f.tables, 100013, Number(time.end_time) + 0.5),
+            'fractional arena seconds use the containing epoch second',
+        )
         assert.equal(conditionTimeValue(f.tables, 100013, Number(time.end_time) + 1), false)
         assert.equal(conditionTimeValue(f.tables, 999999, now), false, 'unknown unapproved time IDs are closed')
         // Explicit final checkpoints; no cultivation run or chapter is replayed.

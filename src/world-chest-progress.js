@@ -34,6 +34,10 @@ export function isFieldChest(tables, map, spawner) {
     return fieldTypes.has(tables.find('world_city', map)?.type) && chestTypes.has(spawner?.objectType)
 }
 
+export function isDungeonChest(tables, map, spawner) {
+    return !fieldTypes.has(tables.find('world_city', map)?.type) && chestTypes.has(spawner?.objectType)
+}
+
 function catalog(tables) {
     if (!catalogs.has(tables)) catalogs.set(tables, new WorldObjectCatalog(tables))
     return catalogs.get(tables)

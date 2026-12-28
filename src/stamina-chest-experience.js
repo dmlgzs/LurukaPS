@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { heroWithExperience } from './battle-actor-progress.js'
 import { grantRewards } from './rewards.js'
+import { activeDungeonChestRewardMultiplier, scaleDungeonChestRewards } from './world-collection-multiplier-settings.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 
@@ -68,9 +69,11 @@ export function grantStaminaChest(c, rewards, costs, personalFavor, playerXp) {
         'Stamina experience is also present in the drop pool',
         ErrorCode.GameConfig,
     )
+    const chestMultiplier = activeDungeonChestRewardMultiplier()
+    rewards = scaleDungeonChestRewards(rewards, chestMultiplier)
     if (!playerXp && !state.sharedTeamRun)
         playerXp = { itemtype: 10, itemid: 10, itemnum: staminaExperience(tables, costs, 'STAMINA_EXP') }
-    if (playerXp) rewards.push(playerXp)
+    if (playerXp) rewards.push(scaleDungeonChestRewards([playerXp], chestMultiplier)[0])
     const granted = grantRewards(tables, state, rewards, 0, { personalFavor })
     if (state.sharedTeamRun) return granted
     ensure(
@@ -78,7 +81,10 @@ export function grantStaminaChest(c, rewards, costs, personalFavor, playerXp) {
         'Stamina experience requires the verified entry roster',
         ErrorCode.GameConfig,
     )
-    const amount = staminaExperience(tables, costs, 'STAMINA_HEROEXP')
+    const amount = scaleDungeonChestRewards(
+        [{ itemtype: 10, itemid: 11, itemnum: staminaExperience(tables, costs, 'STAMINA_HEROEXP') }],
+        chestMultiplier,
+    )[0].itemnum
     const ids = new Set(run.favor_entry.members.filter((member) => member.owned).map((member) => member.hero_guid))
     const info = state.player.heros_info,
         actors = new Set()

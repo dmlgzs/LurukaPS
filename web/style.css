@@ -2187,6 +2187,183 @@ dialog h2 {
         max-width: 160px;
     }
 }
+/* Pet generation */
+#generation-fields {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+#generation-form .card + .card {
+    margin-top: 1rem;
+}
+.gen-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+}
+.gen-row h2,
+#generation-form p,
+.gen-scope label {
+    margin: 0;
+}
+.gen-scope,
+.gen-actions {
+    justify-content: flex-start;
+}
+.gen-scope label {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    cursor: pointer;
+}
+.gen-scope input {
+    width: 18px;
+    height: 18px;
+    min-height: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+.gen-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.5rem;
+}
+.gen-quality {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#gen-total {
+    color: #157259;
+    font-size: 15px;
+    font-weight: 600;
+}
+#gen-total.invalid,
+#gen-status.invalid,
+#wc-status.invalid {
+    color: #b02d43;
+}
+.gen-actions {
+    margin-top: 1.25rem;
+}
+#gen-save {
+    margin-left: auto;
+}
+.gen-status {
+    padding-bottom: 1rem;
+}
+
+/* World collection multiplier */
+#world-collection-multiplier-form .card + .card {
+    margin-top: 1rem;
+}
+#world-collection-multiplier-form p,
+.wc-intro p {
+    margin: 0;
+}
+.wc-intro {
+    margin-bottom: 1rem;
+}
+.wc-intro .section-title {
+    margin-bottom: 0.5rem;
+}
+.wc-toggle > span {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+.wc-toggle small {
+    font-weight: 400;
+}
+.wc-preview {
+    color: var(--accent-dark);
+    font-weight: 600;
+}
+.wc-config {
+    margin-bottom: 1rem;
+}
+
+/* Pet attribute editor */
+.experimental-note {
+    margin-bottom: 1rem;
+    padding: 0.75rem 1rem;
+    border-left: 4px solid #e79140;
+    border-radius: 8px;
+    background: #fff4e6;
+    color: #933b1e;
+    font-weight: 600;
+}
+.pet-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 1rem;
+    padding: 0.875rem 1.125rem;
+    color: var(--muted);
+}
+.pet-rollback:not([hidden]) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-bottom: 0.875rem;
+    padding: 0.875rem 1.125rem;
+}
+.pet-rollback p {
+    margin: 0.25rem 0 0;
+    font-size: 14px;
+}
+#pet-rollback {
+    border-color: #edc6b6;
+    color: #97351e;
+}
+#pet-feedback {
+    margin: 0 0 1rem;
+    white-space: pre-line;
+}
+#pet-feedback.success {
+    color: #167156;
+}
+#pet-quick:not([hidden]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+#pet-quick button {
+    min-height: 36px;
+    padding: 0.375rem 0.65rem;
+    font-size: 14px;
+}
+#panel-saves.pet-mode .save-bar,
+#panel-saves.pet-mode #asset-delete,
+#panel-saves.pet-mode #asset-delete-reason {
+    display: none;
+}
+#panel-saves.pet-mode .asset-field-group details input[type='search'] {
+    width: 100%;
+    margin: 0.65rem 0;
+}
+
+@media (max-width: 680px) {
+    .gen-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .gen-quality {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .gen-actions button {
+        flex: 1 1 auto;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *:before,

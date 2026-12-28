@@ -176,7 +176,9 @@ function boundRecord(state, job, buildGuid) {
 }
 export function settleHatchCardAppearance(c, job, pet, buildGuid) {
     const record = boundRecord(c.state, job, buildGuid)
-    return record?.version === 2 ? applyHatchCardAppearance(c.tables, pet, record.appearance_plan) : null
+    return record?.version === 2
+        ? applyHatchCardAppearance(c.tables, pet, record.appearance_plan, job.pet_generation?.revision)
+        : null
 }
 export function completeHatchCard(state, job, pet, buildGuid, appearance) {
     const record = boundRecord(state, job, buildGuid)

@@ -9,6 +9,7 @@ import { spend, spendCurrency } from './inventory.js'
 import { rewardSource } from './reward-source.js'
 import policy from '../configs/repeat-event-policy.json' with { type: 'json' }
 import { repeatFavorRewardContext } from './hero-favor-rewards.js'
+import { activeDungeonChestRewardMultiplier, scaleDungeonChestRewards } from './world-collection-multiplier-settings.js'
 
 function active(c) {
     const run = c.state.entrust?.run
@@ -179,8 +180,13 @@ export function claimRepeatChest(c, times = 1) {
         ErrorCode.FunctionClosed,
     )
     if (route.dungeon.userExp) base.push({ itemtype: 10, itemid: 10, itemnum: route.dungeon.userExp * times })
-    const rewards = grantRewards(c.tables, c.state, merged(base), 0, { personalFavor: baseFavor }),
-        awardedExtra = grantRewards(c.tables, c.state, merged(extra), 0, { personalFavor: extraFavor })
+    const chestMultiplier = activeDungeonChestRewardMultiplier(),
+        rewards = grantRewards(c.tables, c.state, scaleDungeonChestRewards(merged(base), chestMultiplier), 0, {
+            personalFavor: baseFavor,
+        }),
+        awardedExtra = grantRewards(c.tables, c.state, scaleDungeonChestRewards(merged(extra), chestMultiplier), 0, {
+            personalFavor: extraFavor,
+        })
     mode.free_stamina_used = mode.free_stamina_used || free === 1
     mode.bonus_reward_daily_count = oldExtra + extras
     mode.bonus_reward_fetch_time = c.now

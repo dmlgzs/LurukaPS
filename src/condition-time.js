@@ -8,6 +8,10 @@ import { ensure } from './handlers/common.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
+// Arena simulation carries millisecond precision as fractional seconds. Time
+// condition windows are closed epoch-second intervals, so compare using the
+// second that contains the current instant instead of rejecting the clock.
+const epochSeconds = (now) => (typeof now === 'number' && Number.isFinite(now) ? Math.floor(now) : now)
 const references = new WeakMap()
 const otherIntervals = new WeakMap()
 const eventsByTime = new WeakMap()
@@ -60,6 +64,7 @@ function referencedIds(tables) {
 }
 
 export function conditionTimeWindow(tables, id, now) {
+    now = epochSeconds(now)
     ensure(positive(id) && uint(now), 'Time condition identity or clock is malformed', ErrorCode.GameConfig)
     // Match the exact activity interval published by CommonTimeConf, including
     // the existing approved offline extension. Never alias one time ID to another.
@@ -112,6 +117,7 @@ export function conditionTimeWindow(tables, id, now) {
 
 export function conditionTimeValue(tables, id, now) {
     if (now === undefined) return false
+    now = epochSeconds(now)
     const row = conditionTimeWindow(tables, id, now)
     return !!row && BigInt(now) >= BigInt(row.start_time) && BigInt(now) <= BigInt(row.end_time)
 }

@@ -191,6 +191,12 @@ For pet rewards, `pet-special` accepts `0` 普通, `1` 异色, `2` 闪光, `3` �
 
 The GM panel starts by default on a separate HTTP listener. It provides player search, account editing and backups, a current-table resource catalogue, online GM commands, offline grants (items, currencies, heroes, pets and soul essences), and durable operation history. It uses local assets and needs no frontend build.
 
+The panel also includes two dedicated pet tools. **奇波生成** edits and persists the global new-pet generation settings in `configs/pet-generation.json` for wild captures and newly started hatches. **奇波属性调整** edits an offline player's owned pets (including satiety and home labor grades), automatically writes a full pre-edit save backup, and can roll back to the latest edit backup; it never edits a pet while that player is online.
+
+**野外采集倍数** controls a global wild-collection material multiplier (`configs/world-collection-multiplier.json`). It is off by default, supports integer multipliers from 1 to 20 (presets include 10× and 20×), and scales only the quantity of item-type materials granted by wild collection nodes. Drop selection, collection counts, chest/task/dungeon rewards, enemy drops, home production, and currencies are unchanged.
+
+The same GM page has an independent **副本宝箱奖励倍数** switch with 10× and 20× options, disabled by default. It scales quantity-based rewards actually granted by dungeon chest claims (ordinary commission, material, weekly, crisis and repeat settlement chests, plus dungeon treasure chests and task-dungeon skip treasure receipts), including items, currencies/experience and equipment generation recipes. Drop selection and weights, claim counts, costs, separately claimed first-clear/star/task rewards, field chests and world collection stay unchanged. Both switches are stored atomically in `configs/world-collection-multiplier.json` with optimistic revision checks; older files without the two `dungeonChest*` fields load as disabled/10× until saved.
+
 The startup console prints the panel URL and login key. Open [the local GM panel](http://127.0.0.1:20003/gm/) and paste that key. Without `LURUKAPS_ADMIN_KEY`, a cryptographically random 32-byte key is generated for that server run and changes on restart. Configure your own key if you want a fixed login key. Set `LURUKAPS_ADMIN_ENABLED=0` to disable the panel; `LURUKAPS_ENABLE_GM=0` disables its GM operations.
 
 ## Saved Data

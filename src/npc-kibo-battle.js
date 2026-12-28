@@ -150,6 +150,11 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         }
         battle.entities[uuid] = {
             uuid,
+            // The authoritative identity must be available before the first
+            // HP report. Visual timeline packets can arrive as soon as the
+            // arena actor appears; without config_id they are mistaken for a
+            // reused UUID whose configuration changed.
+            config_id: info.pet_conf_id,
             hp: maxHp,
             sp: arenaSpConfig(tables, info.pet_conf_id).initial,
             alive_state: 0,

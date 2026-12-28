@@ -12,9 +12,9 @@ import { ErrorCode } from '../src/error-codes.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 
-test('all 23 usable heroes have six current grade costs and rewards; fresh heroes start at grade zero', () => {
+test('all 24 usable heroes have six current grade costs and rewards; fresh heroes start at grade zero', () => {
     const s = heroCatalogState(tables, 1, 'hero-grade')
-    assert.equal(s.player.heros_info.heros.length, 23)
+    assert.equal(s.player.heros_info.heros.length, 24)
     for (const hero of s.player.heros_info.heros) {
         assert.equal(hero.hero_grade, 0)
         for (let grade = 0; grade < 6; grade++) {

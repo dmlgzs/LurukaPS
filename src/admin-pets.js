@@ -31,7 +31,7 @@ function genes(tables) {
         ])
     return catalogs.get(tables)
 }
-export function petEditFields(tables, pet, add) {
+export function petEditFields(tables, pet, add, state) {
     const select = (key, label, group, choices, value) => {
         const options = choices.some((r) => r.id === value)
             ? choices
@@ -39,6 +39,28 @@ export function petEditFields(tables, pet, add) {
         add({ key, label, group, type: 'select', options }, value)
     }
     const number = (key, label, group, min, max, value) => add({ key, label, group, type: 'number', min, max }, value)
+    if (state && !state.home?.productionWork?.pets?.[pet.guid]) {
+        const cap = tables.find('pet_home_talent', pet.config_id)?.satietyScore
+        if (Number.isSafeInteger(cap) && cap > 0 && Number.isSafeInteger(pet.satiety_val) && pet.satiety_val <= cap)
+            number('satiety', '饱食度', '家园与劳动', 0, cap, pet.satiety_val)
+        for (const job of pet.labor_infos ?? []) {
+            const name = tables.find('home_labor_type', job.labor_id)?.name
+            if (
+                name &&
+                job.labor_grade > 0 &&
+                job.upper_labor_grade >= job.labor_grade &&
+                tables.find('home_labor_efficiency', job.upper_labor_grade)
+            )
+                number(
+                    'laborGrade' + job.labor_id,
+                    name + '等级',
+                    '家园与劳动',
+                    1,
+                    job.upper_labor_grade,
+                    job.labor_grade,
+                )
+        }
+    }
     const palettes = tables.find('pet', pet.config_id)?.petColorParam ? hatchStarPalettes(tables, pet.config_id) : []
     select(
         'colorful',
@@ -99,6 +121,21 @@ export function applyPetEdits(tables, state, pet, changes, fields, rng) {
                     : n >= field.min && n <= field.max),
             `${field.label}无效`,
         )
+    }
+    if (owns(changes, 'satiety') || Object.keys(changes).some((key) => key.startsWith('laborGrade'))) {
+        check(!state.home?.productionWork?.pets?.[pet.guid], '该奇波关联生产记录，请重新读取')
+        if (owns(changes, 'satiety')) {
+            // The idle fractional balance is optional. Restart it at the new whole value.
+            if (state.petSatietyBalances?.pets) delete state.petSatietyBalances.pets[pet.guid]
+            pet.satiety_val = changes.satiety
+        }
+        for (const job of pet.labor_infos ?? []) {
+            const key = 'laborGrade' + job.labor_id
+            if (!owns(changes, key) || changes[key] === job.labor_grade) continue
+            check(tables.find('home_labor_efficiency', changes[key]), '劳动效率配置不存在')
+            job.labor_grade = changes[key]
+            job.labor_exp = 0
+        }
     }
     const genomeChanged = Object.keys(changes).some((k) => /^gene\d+$/.test(k))
     if (genomeChanged) {

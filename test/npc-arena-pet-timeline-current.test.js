@@ -87,3 +87,24 @@ test('delayed pet track follows campaign global, camp and actor cooldowns withou
     assert(!attempt(41.149, '1', 1))
     assert(attempt(41.15, '1', 1))
 })
+
+test('arena actor identity is available to the timeline relay before its first HP report', () => {
+    const f = npcArenaFixture('pet-timeline-initial-identity', 501)
+    try {
+        f.prepare()
+        f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        f.ready()
+        const run = f.state().combat.npcDuel,
+            enemy = Object.values(run.actors).find((actor) => actor.camp === 2)
+        assert.equal(f.state().combat.entities[enemy.uuid].config_id, enemy.config_id)
+        const packets = f.call('SkillTimelinePosInfo', {
+            uuid: enemy.uuid,
+            skill_id: 50005705,
+            pos: { x: 0, y: 0, z: 0 },
+            rotation: { y: 0 },
+        })
+        assert.equal(f.decode(packets, 'SCProtoSkillTimelinePosInfo').length, 1)
+    } finally {
+        f.close()
+    }
+})

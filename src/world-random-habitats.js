@@ -1,5 +1,6 @@
 import { readDraftField } from './query-draft.js'
 import { trackedRows } from './dirty-rows.js'
+import { markRandomHabitat } from './pet-generation.js'
 import { randomInt as defaultRandom } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -468,6 +469,8 @@ export function refreshRandomHabitats(
                         : [...current.group.world_indexes],
                 ...(!replacement && monsters ? { monsters } : {}),
             }
+            if (replacement || !current || sceneReset)
+                markRandomHabitat(c.tables, group, roster, source, !!current && !replacement)
             const next = {
                 ...record,
                 obj_id: row.id,
@@ -518,6 +521,7 @@ export function refreshRandomHabitats(
             const wireChanged =
                 !current ||
                 replacement ||
+                current.source.pet_marker?.revision !== source.pet_marker?.revision ||
                 current.group.random_groups.length !== next.expand_data.random_battle_group.random_groups.length ||
                 current.group.random_groups.some((row, index) => {
                     const selected = next.expand_data.random_battle_group.random_groups[index]

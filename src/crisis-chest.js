@@ -5,6 +5,7 @@ import { spendCurrency } from './inventory.js'
 import { prepareCrisisKeys } from './crisis-keys.js'
 import { grantRewards } from './rewards.js'
 import { WorldObjectCatalog } from './world-objects.js'
+import { scaleDungeonChestRewards } from './world-collection-multiplier-settings.js'
 import {
     crisisDefinition,
     requireCrisisPolicy,
@@ -66,7 +67,9 @@ export function claimCrisisChest(c, request) {
     if (policy.challengeRewards === 'per-paid-share')
         for (const row of crisisChallengeRewards(c.tables, config, run.star_mask ?? 0, request.times))
             for (const reward of row.rewards) add(reward)
-    const rewards = grantRewards(c.tables, c.state, [...merged.values()], 0, { randomInt: c.randomInt })
+    const rewards = grantRewards(c.tables, c.state, scaleDungeonChestRewards([...merged.values()]), 0, {
+        randomInt: c.randomInt,
+    })
     const claimCount = (previous?.claims ?? 0) + 1,
         shares = (previous?.shares ?? 0) + request.times
     ensure(positive(claimCount) && positive(shares), 'Crisis claim history overflow', ErrorCode.GameConfig)

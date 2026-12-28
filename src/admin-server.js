@@ -5,6 +5,8 @@ import { randomBytes, createHash, timingSafeEqual } from 'node:crypto'
 import { AdminGM, AdminError, adminCommands } from './admin-gm.js'
 import { AdminAccounts, ACCOUNT_BACKUP_LIMIT } from './admin-accounts.js'
 import { adminResourceTypes } from './admin-resources.js'
+import { petGeneration } from './pet-generation-settings.js'
+import { worldCollectionMultiplier } from './world-collection-multiplier-settings.js'
 
 const assets = new Map([
     ['/gm/', ['index.html', 'text/html; charset=utf-8']],
@@ -144,13 +146,42 @@ export async function startAdminServer(config, dependencies, logger = console) {
                     if (sessions.get(token) !== session) throw new AdminError(401, '请先登录管理面板')
                     return operation()
                 })
+            if (url.pathname === '/api/admin/pet-generation') {
+                if (req.method === 'GET') {
+                    json(200, petGeneration.get())
+                    return
+                }
+                if (!gm.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+                const body = await jsonBody(req)
+                json(200, await write(() => petGeneration.save(body)))
+                return
+            }
+            if (url.pathname === '/api/admin/world-collection-multiplier') {
+                if (req.method === 'GET') {
+                    json(200, worldCollectionMultiplier.get())
+                    return
+                }
+                if (!gm.gmEnabled) throw new AdminError(403, '服务端 GM 已关闭')
+                const body = await jsonBody(req)
+                json(200, await write(() => worldCollectionMultiplier.save(body)))
+                return
+            }
             const accountRoute =
-                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
+                /^\/api\/admin\/players\/([1-9]\d*)\/(profile|backup|pet-backup|pet-save|pet-rollback|tasks|task-preview|assets|asset-preview|edit-preview|restore-preview|account-commit)$/.exec(
                     url.pathname,
                 )
             if (accountRoute) {
                 const id = Number(accountRoute[1]),
                     action = accountRoute[2]
+                if (req.method === 'GET' && action === 'pet-backup') {
+                    json(200, accounts.petBackupInfo(id))
+                    return
+                }
+                if (req.method === 'POST' && ['pet-save', 'pet-rollback'].includes(action)) {
+                    const body = await jsonBody(req)
+                    json(200, await write(() => accounts.savePetChange(id, body, token, action === 'pet-rollback')))
+                    return
+                }
                 if (req.method === 'GET' && action === 'profile') {
                     json(200, accounts.profile(id))
                     return

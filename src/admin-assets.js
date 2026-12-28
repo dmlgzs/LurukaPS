@@ -327,7 +327,7 @@ export class AdminAssets {
                     }
             }
         }
-        if (kind === 'pets') petEditFields(this.tables, row, add)
+        if (kind === 'pets') petEditFields(this.tables, row, add, state)
         const skillLevels = kind === 'heroes' ? heroSystemSkillLevels(this.tables, row) : null
         const canEdit = !((kind === 'heroes' && (row.trail || row.type === 2)) || (kind === 'pets' && row.type === 2))
         return {
@@ -363,7 +363,9 @@ export class AdminAssets {
                     ? '数量修正不重放获得或消耗记录；到期时间保持不变。'
                     : kind === 'heroes'
                       ? '技能设置修改基础等级；最终等级为基础等级加星赐加成。修改突破阶数后，新阶的星赐需要重新赋予。修改突破和定弦不消耗材料，也不发放升阶奖励；在线修改定弦后，战斗效果在切换地图或重新登录后完整生效。'
-                      : '仅修改列出的属性，实例身份和装备关系保持不变。',
+                      : kind === 'pets' && state.home?.productionWork?.pets?.[row.guid]
+                        ? '该奇波关联生产记录，暂不开放饱食度和劳动等级编辑。'
+                        : '仅修改列出的属性，实例身份和装备关系保持不变。',
         }
     }
     heroRanks(row) {

@@ -1,4 +1,6 @@
 import { reserveHatchCard, completeHatchCard, settleHatchCardAppearance } from './hatch-cards.js'
+import { petGeneration, checkedGeneration } from './pet-generation-settings.js'
+import { rollPetAppearance, tuneNewPet } from './pet-generation.js'
 import { sealHatchAffixProbability, resolvedHatchAffixProbability } from './hatch-affix-probability.js'
 import {
     validateHatchEffects,
@@ -80,9 +82,11 @@ export function startHatch(c, buildGuid, eggGuid) {
         guid = home.nextProductGuid || 1
     ensure(start + seconds <= 0xffffffff && guid <= 0xffffffff, 'Hatch identity/timestamp exhausted')
     const card = reserveHatchCard(c, egg, b.guid, guid, seed)
+    const settings = petGeneration.get()
     home.nextProductGuid = guid + 1
     jobs.push({
         kind: 'hatch',
+        ...(settings.hatch ? { pet_generation: structuredClone(settings) } : {}),
         hatchConfigId: egg.configid,
         ...(hatchAptitudeEnabled() ? { aptitude_version: 1 } : {}),
         hatch_card_version: card.version,
@@ -148,16 +152,29 @@ export function claimHatch(c, job) {
         throw error
     }
     const [pet] = pets
+    const settings = job.pet_generation ? checkedGeneration(job.pet_generation) : null
     const aptitude = applyHatchAptitude(c, egg, plan.aptitudes, seed, pet, builderRuleId)
     if (aptitude?.triggered) {
         const triggered = new Set([...plan.triggered, aptitude.affix_id])
         plan.triggered = egg.egg_affix.filter((id) => triggered.has(id))
     }
-    const appearance = applyHatchEffects(c.tables, pet, plan, rng)
+    let appearance
+    if (settings) {
+        Object.assign(pet, rollPetAppearance(c.tables, petId, settings, hatchRandom(seed + ':gm-appearance')))
+        appearance = {
+            generation_revision: settings.revision,
+            weights: settings.weights,
+            final_special: pet.special,
+            color: pet.color,
+            colorful: pet.colorful,
+        }
+    } else appearance = applyHatchEffects(c.tables, pet, plan, rng)
     const cardAppearance = settleHatchCardAppearance(c, job, pet, egg.hatch_build_guid)
     pet.is_lock = initialPetLock(c.tables, pet)
     // Isolate this new draw from the sealed appearance/aptitude stream.
-    const flashGenes = finalizeFlashBirthGenes(c.tables, pet, { rng: hatchRandom(seed + ':flash-birth-genes-v1') })
+    const flashGenes = settings
+        ? tuneNewPet(c.tables, pet, settings, builderRuleId, undefined, hatchRandom(seed + ':gm-quality'))
+        : finalizeFlashBirthGenes(c.tables, pet, { rng: hatchRandom(seed + ':flash-birth-genes-v1') })
     if (flashGenes?.changed || aptitude?.triggered) pet.grade = petGrade(c.tables, pet)
     const card = completeHatchCard(c.state, job, pet, egg.hatch_build_guid, cardAppearance)
     recordHatchReceipt(c.state, {

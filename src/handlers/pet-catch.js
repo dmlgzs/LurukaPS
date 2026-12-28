@@ -1,6 +1,8 @@
 import acquisition from '../../configs/pet-acquisition-policy.json' with { type: 'json' }
 import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
+import { petGeneration } from '../pet-generation-settings.js'
+import { wildAppearance, tuneNewPet } from '../pet-generation.js'
 import {
     recordWorldEnemyRetirement,
     inactiveWorldEnemyRespawnGroup,
@@ -232,9 +234,18 @@ function catchSpecimen(c, { id, enemy, petId, customizedId }, scoped = false) {
             const appearance = wildSlotAppearance(c.tables, c.state, enemy, petId)
             if (appearance) Object.assign(rolled, appearance)
         }
-        const flashGenes = finalizeFlashBirthGenes(c.tables, rolled, { fixed: customized?.dnaType === 1 })
-        if (flashGenes?.changed) rolled.grade = petGrade(c.tables, rolled)
+        const generation = petGeneration.get()
+        const tuned = generation.wild && !customizedId && !sameSource
+        let flashGenes
+        if (tuned) {
+            Object.assign(rolled, wildAppearance(c.tables, c.state, id, petId, generation))
+            flashGenes = tuneNewPet(c.tables, rolled, generation, ruleId, poolIds)
+        } else {
+            flashGenes = finalizeFlashBirthGenes(c.tables, rolled, { fixed: customized?.dnaType === 1 })
+            if (flashGenes?.changed) rolled.grade = petGrade(c.tables, rolled)
+        }
         specimen = {
+            ...(tuned ? { generation_revision: generation.revision } : {}),
             config_id: petId,
             customized_id: customizedId,
             map_id: c.state.world.map_id,
@@ -401,7 +412,8 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 rewards: { rewards: recovered ? [recovered] : [] },
             }
         }
-        const profile = structuredClone(catchSpecimen(c, resolved, policy.strategy === 'current-client').profile)
+        const specimen = catchSpecimen(c, resolved, policy.strategy === 'current-client')
+        const profile = structuredClone(specimen.profile)
         if (hasSpecialPetCardAppearance(definition.config)) {
             // Preview profiles may omit zero-valued proto appearance fields;
             // null/invalid values are still rejected by the shared validator.
@@ -411,7 +423,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
             // login still refunds every unconsumed reservation as before.
             card.appearance_seed ??= randomBytes(16).toString('hex')
             const plan = planPetCardAppearance(c.tables, definition, [petId], card.appearance_seed)
-            card.appearance_result = applyPetCardAppearance(c.tables, profile, plan)
+            card.appearance_result = applyPetCardAppearance(c.tables, profile, plan, specimen.generation_revision)
             card.appearance_source = plan.source
         }
         const pet = createPetFromSpecimen(c.tables, c.state, profile)
