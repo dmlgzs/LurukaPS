@@ -1,5 +1,6 @@
 import policy from '../configs/home-work-state-policy.json' with { type: 'json' }
 import { parsePetGuid } from './pet-guid.js'
+import { actorSlotsFor } from './roster-index.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { farmWorkSlots } from './farm-work-context.js'
@@ -81,7 +82,25 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
         intervals = new Map(),
         builds = state.home.builds ?? [],
         byBuild = new Map(builds.map((build) => [build.guid, build]))
-    for (const pet of petView(state)) {
+    // Bindings nominate candidates. Previously managed rows must also
+    // be revisited so a removed assignment clears its owned state.
+    const ids = new Set(Object.keys(previous))
+    const add = (id) => {
+        if (id && id !== '0') ids.add(String(id))
+    }
+    for (const build of builds) {
+        add(build.station_pet_guid)
+        if (build.auto_info) for (const slot of farmWorkSlots.values()) add(build.auto_info[slot])
+    }
+    const ranches = Object.values(state.home.ranches ?? {})
+    for (const ranch of ranches) {
+        for (const slot of ranch.product_pets ?? []) add(slot.pet_guid)
+        add(ranch.harvest_pet)
+    }
+    let pets = petView(state)
+    const candidates = actorSlotsFor(pets, ids)
+    for (const index of candidates) {
+        const pet = pets[index]
         if (pet.type !== 1 || pet.trial || pet.trail || pet.is_trial || pet.abyss) continue
         let identity
         try {
@@ -168,7 +187,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             }
         }
     }
-    for (const ranch of Object.values(state.home.ranches ?? {})) {
+    for (const ranch of ranches) {
         for (const slot of ranch.product_pets ?? []) {
             const pet = owned.get(slot.pet_guid)
             if (
@@ -203,9 +222,8 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
     }
     const workers = [],
         trackedRoster = hasPetDraft(state)
-    let pets = petView(state),
-        changed = false
-    for (let index = 0; index < pets.length; index++) {
+    let changed = false
+    for (const index of candidates) {
         const pet = pets[index],
             saved = previous[pet.guid],
             managed = tracked(saved) && pet.auto_state === saved,

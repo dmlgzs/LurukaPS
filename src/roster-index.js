@@ -72,6 +72,29 @@ export function actorSlot(list, guid, base = list) {
     const slot = indexes.get(base)?.rows.get(guid)?.ordinal
     return Number.isInteger(slot) && list[slot]?.guid === guid ? slot : list.findIndex((row) => row.guid === guid)
 }
+// Resolve a small set in roster order. On unindexed drafts or stale
+// ordinals keep every match, including ambiguous legacy duplicates.
+export function actorSlotsFor(list, ids) {
+    const slots = []
+    if (!ids.size) return slots
+    const rows = indexes.get(list)?.rows
+    if (rows?.size === list.length) {
+        for (const guid of ids) {
+            const row = rows.get(guid)
+            if (!row) continue
+            if (!Number.isInteger(row.ordinal) || list[row.ordinal] !== row.value || row.value.guid !== guid)
+                return scan()
+            slots.push(row.ordinal)
+        }
+        return slots.sort((a, b) => a - b)
+    }
+    return scan()
+    function scan() {
+        slots.length = 0
+        for (let i = 0; i < list.length; i++) if (ids.has(String(list[i].guid))) slots.push(i)
+        return slots
+    }
+}
 export function linkedPets(list) {
     const index = indexes.get(list)
     if (!index) return list
