@@ -5,7 +5,48 @@ import os from 'node:os'
 import path from 'node:path'
 import { shortcutFixture, quickIds, nonQuickId } from './shortcuts-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { publishRows, registerBagView } from '../src/dirty-rows.js'
+import { pruneItemShortcuts, shortcutSnapshot } from '../src/shortcuts.js'
 import { fixture as detectorFixture } from './world-detectors-fixture.js'
+
+test('quick slot ownership reuses the published bag but respects expiry and replacement', () => {
+    let reads = 0
+    const [food, other] = quickIds
+    const stack = (id, deadtime) =>
+        Object.freeze({
+            get itemid() {
+                reads++
+                return id
+            },
+            itemnum: 1,
+            deadtime,
+        })
+    const items = Object.freeze([stack(food, 20), stack(food, 10), stack(other, 0)])
+    publishRows(items)
+    const bag = Object.freeze({ items })
+    const state = {
+        player: {
+            get sbag_infos() {
+                throw Error('unexpected editable inventory read')
+            },
+        },
+        itemShortcuts: [
+            { slot_id: 1, item_id: food },
+            { slot_id: 6, item_id: other },
+        ],
+    }
+    registerBagView(state.player, bag)
+    assert.equal(pruneItemShortcuts(state, 10), false)
+    assert.equal(reads, items.length)
+    assert.equal(pruneItemShortcuts(state, 20), true)
+    assert.deepEqual(shortcutSnapshot(state, 20).item_infos, [{ slot_id: 6, item_id: other }])
+    assert.equal(reads, items.length)
+    const next = Object.freeze([Object.freeze({ itemid: other, itemnum: 0 })])
+    publishRows(next)
+    state.player = { sbag_infos: { items: next } }
+    assert.equal(pruneItemShortcuts(state, 20), true)
+    assert.deepEqual(state.itemShortcuts, [])
+})
 
 const snapshot = (packets) => packets.find((row) => row.id === 6568)?.data.item_infos
 function unchanged(f, run, code) {

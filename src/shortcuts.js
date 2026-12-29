@@ -1,4 +1,5 @@
 import { readTable } from './table-source.js'
+import { readBag, readDraftField, trackedRows } from './dirty-rows.js'
 const items = readTable('common_item')
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -10,7 +11,7 @@ const uint = (n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff
 const slot = (n) => Number.isInteger(n) && n >= 1 && n <= 6
 
 function rows(state) {
-    const list = state.itemShortcuts ?? []
+    const list = readDraftField(state, 'itemShortcuts') ?? []
     ensure(Array.isArray(list) && list.length <= 6, 'Invalid stored item shortcuts', ErrorCode.GameConfig)
     const used = new Set()
     for (const row of list) {
@@ -24,10 +25,23 @@ function rows(state) {
     return list
 }
 
+// Tracked inventory edits replace the array. Cache expiry, never the result
+// of a time comparison: a stack may expire while the bag stays unchanged.
+const expiryByBag = new WeakMap()
 function held(state, id, now) {
-    return state.player.sbag_infos.items.some(
-        (row) => row.itemid === id && row.itemnum > 0 && (!row.deadtime || row.deadtime > now),
-    )
+    const stacks = readBag(state.player).items
+    if (!trackedRows(stacks))
+        return stacks.some((row) => row.itemid === id && row.itemnum > 0 && (!row.deadtime || row.deadtime > now))
+    let expiry = expiryByBag.get(stacks)
+    if (!expiry) {
+        expiry = new Map()
+        for (const { itemid, itemnum, deadtime } of stacks) {
+            if (itemnum > 0 && quickItems.has(itemid))
+                expiry.set(itemid, Math.max(expiry.get(itemid) ?? 0, deadtime || Infinity))
+        }
+        expiryByBag.set(stacks, expiry)
+    }
+    return (expiry.get(id) ?? 0) > now
 }
 
 export function shortcutSnapshot(state, now) {
@@ -49,18 +63,19 @@ export function capturedShortcuts(state, entries, now) {
 }
 
 export function pruneItemShortcuts(state, now) {
-    if (state.itemShortcuts === undefined) {
+    if (readDraftField(state, 'itemShortcuts') === undefined) {
         compatibility.validate(state)
         return false
     }
     const current = rows(state),
-        archived = compatibility.remember(state, current),
-        next = [
-            ...shortcutSnapshot(state, now).item_infos,
-            ...current.filter((row) => compatibility.retired(row.item_id)),
-        ].sort((a, b) => a.slot_id - b.slot_id)
-    if (current.length === next.length) return archived
-    state.itemShortcuts = next
+        archived = compatibility.remember(state, current)
+    const keep = (row) =>
+        quickItems.has(row.item_id) ? held(state, row.item_id, now) : compatibility.retired(row.item_id)
+    if (current.every(keep)) return archived
+    state.itemShortcuts = current
+        .filter(keep)
+        .map((row) => ({ ...row }))
+        .sort((a, b) => a.slot_id - b.slot_id)
     return true
 }
 
