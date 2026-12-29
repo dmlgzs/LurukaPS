@@ -222,7 +222,22 @@ class Delta {
                   default_catch_card_id: other.default_catch_card_id ?? 0,
               }
             : other
+        // catalogAction.rsp_syncPetCatalog treats a repeat as an explicit
+        // transition from 'new' (1) to 'owned' (3). It is not a replacement
+        // list. In particular an unrelated pet deletion must not replay it.
+        const records = name === 'CSProtoPetInfoSync' && metadata.record_pets
+        if (records) delete metadata.record_pets
         const out = this.fields(name + '.meta', metadata)
+        if (records?.length) {
+            const path = name + '.catalog'
+            let known = this.cache.get(path)
+            for (const id of records) {
+                if (known?.has(id)) continue
+                known = this.bucket(path)
+                known.set(id, true)
+                ;(out.record_pets ??= []).push(id)
+            }
+        }
         if (bag) {
             const { [rowsField]: rows = [], guid = [], ...extra } = bag
             const value = {

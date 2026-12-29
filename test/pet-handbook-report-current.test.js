@@ -255,6 +255,7 @@ test('current real capture counts once and publishes its report before pet sync 
         f.call('MapLoadFinish')
         f.call('MultiCampaignPlayerLoaded')
         f.call('GMCommand', modelCommand('give', [3, cardId, 1]))
+        f.call('GMCommand', modelCommand('give', [5, 500399, 1]))
         const row = f.tables.find('worldmap_100', 6100433),
             manager = f.state().player.group_mgrs.find((r) => r.type === 1),
             hero = manager.groups.find((r) => r.id === manager.cur_group).control,
@@ -290,6 +291,13 @@ test('current real capture counts once and publishes its report before pet sync 
         assert.equal(catalogInfo(f, caught, report.pet_id).obtain_count, 1)
         assert.equal(catalogInfo(f, caught, report.pet_id).source, 1)
         assert.equal(report.pet_guid, f.state().petCaptureResults[target].guid)
+        const gained = decode(
+            f,
+            caught.find((p) => p.id === 6517),
+        )
+        assert.deepEqual(gained.record_pets, [report.pet_id])
+        assert.ok(gained.pet_infos.pets.some((row) => row.guid === report.pet_guid))
+        assert.ok(f.state().recordPets.includes(500399))
         assert(caught.findIndex((p) => p.id === 11023) < caught.findIndex((p) => p.id === 6517))
         assert.equal(reports(f, f.call('CatchPet', request)).length, 0)
         assert.equal(count(f, report.pet_id), 1)
