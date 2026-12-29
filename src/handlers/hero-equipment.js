@@ -357,7 +357,7 @@ export function registerHeroEquipment(on) {
             recordOrnamentEnhancement(c.state, item.guid)
             // The level changes worn attributes, not the hero/soul/pet profiles.
             publishOrnaments(c, [item])
-            syncEquipmentBattle({ ...c, push: c.pushBefore })
+            syncEquipmentBattle({ ...c, push: c.pushBefore }, item)
             return {}
         },
         { local: true, planSync: true, equipmentAttributes: true, kernel: 'equipment' },

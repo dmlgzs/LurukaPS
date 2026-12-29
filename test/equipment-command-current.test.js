@@ -63,6 +63,47 @@ function business(state) {
     }
 }
 
+test('6021 limits both ordinary and cached upgrade work to the wearer and its linked pet', async (t) => {
+    const f = funded('equipment-actor-scope')
+    t.after(() => f.store.close())
+    f.store.transact(f.session.id, 0, (s) =>
+        grantRewards(f.tables, s, [
+            { itemtype: 1, itemid: 107002, itemnum: 1 },
+            { itemtype: 1, itemid: 101010, itemnum: 1 },
+            { itemtype: 5, itemid: 500001, itemnum: 1 },
+        ]),
+    )
+    const hero = f.state().player.heros_info.heros[0],
+        pet = f.state().pets[0]
+    await f.call('WearPet', { hero_guid: hero.guid, pet_guid: pet.guid })
+    const other = replica(f)
+    t.after(() => other.store.close())
+    const observe = (server) => {
+        const build = server.game.packet
+        const actors = []
+        server.game.packet = function (name, data, ...args) {
+            if (name === 'CSProtoHeroAttrInfoSync') actors.push(...data.heros.map((h) => h.hero_guid))
+            return build.call(this, name, data, ...args)
+        }
+        return async () => {
+            actors.length = 0
+            const packets = await server.call('UpgradeOrnament', { u32: f.item.guid })
+            assert(packets.some((p) => p.id === 6021))
+            return [...actors]
+        }
+    }
+    const ordinary = observe(other),
+        cached = observe(f)
+    assert.deepEqual(await ordinary(), [])
+    assert.deepEqual(await cached(), [])
+    const wear = (server) => server.call('MoveOrnament', { hero_id: hero.guid, ornament_guid: f.item.guid })
+    await wear(f)
+    await wear(other)
+    assert.deepEqual(await ordinary(), [hero.guid, pet.guid])
+    assert.deepEqual(await cached(), [hero.guid, pet.guid])
+    assert.deepEqual(business(f.state()), business(other.state()))
+})
+
 test('real enhancement uses the row kernel and matches legacy costs, progression and vitals for unworn and worn gear', async () => {
     const f = funded('equipment-kernel-parity'),
         old = replica(f)

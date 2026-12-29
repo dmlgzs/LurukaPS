@@ -724,9 +724,28 @@ export function syncHeroGrowthBattle(c) {
     syncBattle(c, { actorIds, refreshActorIds: actorIds })
 }
 
+// Both command paths must follow the hero's slot as well as the inventory
+// link. A stale reverse link cannot hide a broken equipped slot on one path.
+export function ornamentActorScope(state, items) {
+    const changed = new Set(),
+        linked = new Set()
+    for (const item of items) {
+        if (!item) continue
+        changed.add(item.guid)
+        if (item.wear_hero && item.wear_hero !== '0') linked.add(item.wear_hero)
+    }
+    const owners = new Set()
+    for (const hero of heroRoster(state)) {
+        if (linked.has(hero.guid) || hero.oguid?.some((id) => changed.has(id))) owners.add(hero.guid)
+    }
+    const actorIds = new Set(owners)
+    if (owners.size) for (const pet of linkedPets(petView(state))) if (owners.has(pet.hero_id)) actorIds.add(pet.guid)
+    return { owners, actorIds }
+}
+
 // Equipment does not change ownerless warehouse-pet attributes. A transaction
 // without a stable global-source baseline retains the complete rebuild.
-export function syncEquipmentBattle(c) {
+export function syncEquipmentBattle(c, item) {
     if (c.deferEquipmentSync) return
     const state = c.state,
         before = c.equipmentAttributeSources
@@ -740,6 +759,20 @@ export function syncEquipmentBattle(c) {
         before.handbook !== readDraftField(state, 'petHandbookBonuses')
     )
         return syncBattle(c)
+    if (
+        item &&
+        state.battleHpUnitsVersion === 1 &&
+        !state.sharedTeamRun &&
+        !state.trialGroup &&
+        !state.abyssRun &&
+        !state.cultTrial &&
+        !state.npcArenaTrialTrainer &&
+        !readDraftField(state, 'combat')?.npcDuel
+    ) {
+        const { actorIds } = ornamentActorScope(state, [item])
+        if (actorIds.size) syncBattle(c, { actorIds, refreshActorIds: actorIds })
+        return
+    }
     const heroes = [...heroRoster(state), ...temporaryHeroes(state)],
         heroIds = new Set(heroes.map((hero) => hero.guid)),
         actorIds = new Set(heroIds),

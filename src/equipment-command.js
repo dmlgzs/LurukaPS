@@ -2,8 +2,6 @@ import { RequestEffects } from './request-effects.js'
 import { RequestProjections } from './request-projections.js'
 import { bindRequestWrites, flushRequestWrites, requestStateWrite, requestHeaderWrite } from './request-writes.js'
 import { queryDraft, readDraftField } from './query-draft.js'
-import { petView } from './roster-draft.js'
-import { linkedPets } from './roster-index.js'
 import { carryAchievementObservation, forkAchievementSources, observeRows } from './dirty-rows.js'
 import { achievementCatalogue, notifyAchievementSelection, publishSelectedAchievements } from './achievements.js'
 import {
@@ -16,7 +14,7 @@ import {
 import { activeCatalogue, notifyActive } from './daily-active.js'
 import { notifyChangedBattlePassTasks } from './battle-pass-tasks.js'
 import { refreshTaskProgress, taskVisibleAtLevel } from './tasks.js'
-import { syncBattle } from './battle.js'
+import { syncBattle, ornamentActorScope } from './battle.js'
 import { homePayload } from './home.js'
 import { pruneItemShortcuts, shortcutSnapshot } from './shortcuts.js'
 import { SyncPlan } from './sync-plan.js'
@@ -67,15 +65,11 @@ function createEquipmentRules(game) {
         id: 'equipment.attributes',
         reads: [{ source: 'ornaments', fields: ['lv', 'grade', 'quality', 'id', 'wear_hero', 'infos', 'affixes'] }],
         run(work, batch, { operation: c }) {
-            const heroes = readDraftField(c.state.player, 'heros_info').heros,
-                heroIds = new Set(heroes.map((hero) => hero.guid)),
-                actorIds = new Set()
-            for (const row of batch.rows)
-                for (const item of [row.before, row.after])
-                    if (item?.wear_hero && heroIds.has(item.wear_hero)) actorIds.add(item.wear_hero)
+            const { owners, actorIds } = ornamentActorScope(
+                c.state,
+                batch.rows.flatMap((row) => [row.before, row.after]),
+            )
             if (!actorIds.size) return
-            const owners = new Set(actorIds)
-            for (const pet of linkedPets(petView(c.state))) if (owners.has(pet.hero_id)) actorIds.add(pet.guid)
             for (const id of actorIds) work.dirtyActor(id)
             c.group('attributes', () =>
                 syncBattle({ ...c, push: c.pushBefore }, { actorIds, refreshActorIds: actorIds }),
