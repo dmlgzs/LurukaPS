@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { productionWorkGameFixture, giveProductionWorker } from './production-work-game-fixture.js'
 import { completed } from '../src/production.js'
+import { householdChecks, productionIdle } from '../src/household-memo.js'
+import { configuration } from '../src/config.js'
 import { workCompare } from '../src/production-work-fractions.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import fs from 'node:fs'
@@ -9,6 +11,85 @@ import path from 'node:path'
 import os from 'node:os'
 import { savedRow } from './helpers/committed-player.js'
 import { createPets } from '../src/pets.js'
+import { grantRewards } from '../src/rewards.js'
+
+test('ordinary production uses the quiet clock before deadlines and after completion without losing fees or rewards', () => {
+    let initialWorker
+    const run = (verify) => {
+        const f = productionWorkGameFixture('work-quiet-ordinary', {
+            layoutVersion: 5,
+            satiety: 50,
+            laborGrade: 20,
+            productionWorkPolicy: configuration().productionWorkPolicy,
+        })
+        const baseline = householdChecks.verify
+        const calls = [],
+            events = []
+        const original = f.game.reviewProduction
+        f.game.reviewProduction = function (...args) {
+            calls.push(args[2])
+            return original.apply(this, args)
+        }
+        const send = () => {
+            const packets = f.call('GamePause', { operate: 1, game_time: String(f.now() * 1000) })
+            const s = f.state()
+            events.push({
+                packets: packets.map((p) => [p.id, Buffer.from(p.payload).toString('hex')]),
+                ledger: s.home.productionWork,
+                queue: s.home.productionJobs,
+                satiety: f.pet().satiety_val,
+            })
+        }
+        try {
+            householdChecks.verify = verify
+            // Use the same rolled worker on both passes. The longer group-20
+            // recipe leaves time for a fractional advance between wake-ups.
+            initialWorker ??= structuredClone(f.pet())
+            f.edit((state) => {
+                const i = state.pets.findIndex((p) => p.guid === f.workerGuid)
+                state.pets[i] = structuredClone(initialWorker)
+                state.home.builds.find((b) => b.guid === 1).build_id = 20231
+                state.home.technology.levels[11030] = { level: 1, lastTime: 0 }
+                grantRewards(f.tables, state, [{ itemtype: 3, itemid: 300001, itemnum: 6 }])
+            })
+            f.call('ProductStart', { build_guid: 1, product_id: 302002, count: 2 })
+            send()
+            calls.length = 0
+            send()
+            if (!verify) assert.equal(calls.length, 0)
+            const deadline = f.state().home.productionWork.nextAt
+            assert.equal(productionIdle(f.state(), deadline), false)
+            f.advance(1, false)
+            send()
+            assert(calls.includes('settle'))
+            send()
+            const prior = f.state().home.productionWork.jobs[f.job().workEpoch].progress
+            calls.length = 0
+            f.advance(2, false)
+            send()
+            assert(workCompare(f.state().home.productionWork.jobs[f.job().workEpoch].progress, prior) > 0)
+            if (!verify) assert.equal(calls.length, 0)
+            f.advance(25, false)
+            send()
+            assert.equal(f.job().reportedDone, 2)
+            assert.equal(f.job().bonusThrough, 2)
+            assert.equal(f.pet().satiety_val, 48)
+            send()
+            calls.length = 0
+            f.advance(2, false)
+            send()
+            if (!verify) assert.equal(calls.length, 0)
+            f.call('ProductFinish', { guid: 1, is_all: true })
+            assert.equal(f.bag(350001), 2)
+            assert.equal(f.state().home.productionJobs[1].length, 0)
+            return events
+        } finally {
+            householdChecks.verify = baseline
+            f.close()
+        }
+    }
+    assert.deepEqual(run(false), run(true))
+})
 
 test('a production grade outside the current efficiency table does not block login or replace the saved profile', (t) => {
     const name = 'unlisted-production-labor'

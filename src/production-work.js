@@ -695,7 +695,7 @@ export function advanceQuietProduction(state, now) {
         // roster nor the building list needs to be opened for a write.
         const rows = []
         for (const queue of Object.values(readDraftField(home, 'productionJobs'))) {
-            const job = queue.find((j) => j.reportedPhase === 2)
+            const job = queue.find((j) => j.workCompleted < j.count)
             if (!job) continue
             const entry = work.jobs[job.workEpoch]
             rows.push({ entry, job, record: entry.worker === '0' ? undefined : work.pets[entry.worker] })
