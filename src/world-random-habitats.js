@@ -108,6 +108,23 @@ function groupForPeriod(groups, period) {
     const mask = periodMask(period)
     return groups.find((row) => row.type === 0 || (row.type & mask) !== 0)?.group_id ?? 0
 }
+function displaySlots(tables, groupId, roster) {
+    const count = tables.find('world_enemy_group', groupId)?.displayCount ?? 0
+    return roster.slice(0, count).map((_, i) => i)
+}
+
+// A remote map will reselect the period on entry. Reuse its published
+// choices without running the spawner or carrying across retired members.
+export function remoteHabitatGroup(tables, managed, completed, period) {
+    const { group, source } = managed
+    const model = definition(tables, source.definition_id)
+    const pool = completed && model.complete.length ? 'complete' : 'normal'
+    if (source.pool !== pool) return null // admission must first draw the new pool
+    const id = groupForPeriod(group.random_groups, period)
+    if (!id) return null
+    if (id === managed.groupId) return group
+    return { record_group_id: id, world_indexes: displaySlots(tables, id, packs(tables, id)) }
+}
 function sameSelection(group, previous, period) {
     return (
         periodMask(previous) === periodMask(period) ||
@@ -475,9 +492,7 @@ export function refreshRandomHabitats(
                 // of this bounded world presentation list.
                 world_indexes:
                     replacement || !current
-                        ? roster
-                              .slice(0, c.tables.find('world_enemy_group', groupId)?.displayCount ?? 0)
-                              .map((_, i) => i)
+                        ? displaySlots(c.tables, groupId, roster)
                         : [...current.group.world_indexes],
                 ...(!replacement && monsters ? { monsters } : {}),
             }

@@ -5,6 +5,62 @@ import { WorldObjectCatalog } from '../src/world-objects.js'
 import { PetTrackingCatalog, recordTrackingDeath } from '../src/pet-tracking.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
+import { refreshRandomHabitats } from '../src/world-random-habitats.js'
+
+test('18052 projects remote day and night choices without rerolling or overriding current scene locks', (t) => {
+    const f = petModelFixture('remote-habitat-time')
+    t.after(() => f.store.close())
+    const { tables, protocol } = f,
+        now = 1800000000
+    const catalog = new PetTrackingCatalog(tables)
+    const day = 6101263,
+        night = 6100465
+    const visible = (state, pet, id) =>
+        catalog.targets(state, pet, now).some((row) => row.map_id === 100 && row.obj_id === id)
+    f.store.transact(f.session.id, now, (s) => {
+        qualifyCurrentCombatWorld(tables, s)
+        s.world.weather = 1
+        refreshRandomHabitats(
+            { tables, state: s, now, randomInt: () => 0 },
+            { initialize: true, sceneReset: true, publish: false },
+        )
+        assert(visible(s, 500366, day))
+        assert(!visible(s, 500354, night))
+        // A current scene can still hold the admitted daytime roster.
+        s.world.weather = 16
+        assert(visible(s, 500366, day))
+        s.world.map_id = 101
+        delete s.combat
+        // Isolate these two real sites for the nearest-target response.
+        for (const pet of [500366, 500354])
+            for (const { map, row } of catalog.byPet.get(pet)) {
+                if (map !== 100 || ![day, night].includes(row.id))
+                    s.worldObjects[map + ':' + row.id] = { active: false }
+            }
+    })
+    const before = structuredClone(f.state())
+    const track = (pet_id) => {
+        const packets = f.call('TrackPetReq', { pet_id, ts: 77 })
+        return protocol.decode(protocol.byId.get(18053).rsp, packets.find((p) => p.id === 18053).payload)
+    }
+    assert(!track(500366).obj_id)
+    const response = track(500354)
+    assert.equal(response.map_id, 100)
+    assert.equal(response.obj_id, night)
+    assert.equal(response.ts, 77)
+    assert.deepEqual(f.state(), before)
+    const returned = structuredClone(before)
+    returned.world.map_id = 100
+    refreshRandomHabitats(
+        { tables, state: returned, now, randomInt: () => 0 },
+        { initialize: true, sceneReset: true, publish: false },
+    )
+    assert(!visible(returned, 500366, day))
+    assert(visible(returned, 500354, night))
+    before.taskRecords.push({ task_id: 400201, count: 1, time: now })
+    assert(!visible(before, 500354, night), 'a different task pool needs a new draw before tracking')
+})
 
 test('current new-species tracking uses current habitats, echoes the token and preserves read-only query semantics', () => {
     const f = petModelFixture('current-pet-tracking'),

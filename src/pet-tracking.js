@@ -1,4 +1,4 @@
-import { managedRandomHabitat } from './world-random-habitats.js'
+import { managedRandomHabitat, remoteHabitatGroup } from './world-random-habitats.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
 import { worldView } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
@@ -209,14 +209,13 @@ export class PetTrackingCatalog {
             const { map, row, spawner } = candidate,
                 record = records[map + ':' + row.id]
             if (!visible(row, record, state, map, this.tables)) continue
-            const group =
+            let group =
                 spawner.objectType === 50 ? record?.expand_data?.battle_group : record?.expand_data?.random_battle_group
-            // 9103/38 publishes active visible groups with a future refresh time.
-            if (record?.next_time > now && !(record.active === true && group?.world_indexes?.length)) continue
             let groupId = row.expandId
             if (spawner.objectType === 51) {
                 const managed = managedRandomHabitat(this.tables, row.expandId, record)
-                if (managed) groupId = managed.groupId
+                // The current scene may have locked its previous period for combat.
+                if (managed && map === state.world.map_id) groupId = managed.groupId
                 else {
                     const random = this.random.get(row.expandId)
                     // A habitat probability is not an actual spawned selection.
@@ -234,11 +233,14 @@ export class PetTrackingCatalog {
                           )
                         : false
                     if (completed === undefined) continue
+                    if (managed) group = remoteHabitatGroup(this.tables, managed, completed, state.world.weather ?? 0)
                     const allowed = completed && random.completed.size ? random.completed : random?.normal
                     groupId = group?.record_group_id
                     if (!allowed?.has(groupId)) continue
                 }
             }
+            // 9103/38 publishes active visible groups with a future refresh time.
+            if (record?.next_time > now && !(record.active === true && group?.world_indexes?.length)) continue
             const definition = this.groups.get(groupId)
             if (!definition) continue
             // Nonzero scalar group appearance rules have no proven server predicate.
