@@ -3,7 +3,7 @@ import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 import { lockedPetBoxes, petBoxCount } from './pet-box-locks.js'
 import { hatchCardSyncFields } from './hatch-cards.js'
 import { GameError } from './handlers/common.js'
-
+import { releaseLedger } from './release-ledger.js'
 import { CaptureError } from './capture-file.js'
 
 const idlePet = {
@@ -71,6 +71,27 @@ export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
             skipped.push('奇波小屋锁定列表（与当前小屋数量不符）')
         }
     }
+}
+
+// The recorder also emits zero scalar defaults on profile-only changes.
+// Only a timestamped count proves use of the current business day's quota.
+export function restoreCapturedRelease(state, kind, syncs, now, hour) {
+    const day = releaseLedger({}, kind, now, hour)
+    for (const { free_reward_num: count, last_free_time: lastTime } of syncs) {
+        if (
+            !Number.isSafeInteger(count) ||
+            count < 0 ||
+            count > 0xffffffff ||
+            !Number.isSafeInteger(lastTime) ||
+            lastTime <= 0 ||
+            lastTime > now ||
+            releaseLedger({}, kind, lastTime, hour).period !== day.period
+        )
+            continue
+        day.count = Math.max(day.count, count)
+        day.lastTime = Math.max(day.lastTime, lastTime)
+    }
+    if (day.lastTime) (state.releaseLedgers ??= {})[kind] = day
 }
 
 export function capturedEggs(tables, syncs, known, skipped) {

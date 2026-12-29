@@ -6,6 +6,8 @@ import { startServer } from '../src/server.js'
 import { seedPlayer } from '../src/player.js'
 import { grantRewards } from '../src/rewards.js'
 import { parsePetGuid } from '../src/pet-guid.js'
+import { restoreCapturedRelease } from '../src/capture-pets.js'
+import { releaseFields } from '../src/release-ledger.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { connectObtClient } from './helpers/obt-tcp-client.js'
 import { officialCapture } from './helpers/official-capture.js'
@@ -183,6 +185,32 @@ test('a captured login becomes a new player that can log in', async (t) => {
     )
 })
 
+test('release counters use the 04:00 reset and ignore untimed rows and prior business days', () => {
+    const state = {}
+    const reset = Date.parse('2026-12-29T04:00:00+08:00') / 1000
+    restoreCapturedRelease(
+        state,
+        'pet',
+        [
+            { last_free_time: reset - 1, free_reward_num: 30 },
+            { last_free_time: reset, free_reward_num: 7 },
+            { last_free_time: 0, free_reward_num: 0 },
+        ],
+        reset + 1,
+        4,
+    )
+    assert.deepEqual(releaseFields(state, 'pet', reset + 1, 4), { last_free_time: reset, free_reward_num: 7 })
+    assert.equal(releaseFields(state, 'pet', reset + 86400, 4).free_reward_num, 0)
+    restoreCapturedRelease(
+        state,
+        'egg',
+        [{ last_free_time: reset - 1, free_reward_num: 4 }, { free_reward_num: 9 }],
+        reset + 1,
+        4,
+    )
+    assert.equal(state.releaseLedgers.egg, undefined)
+})
+
 test('6517 and 6518 merge login rows, remove instances and keep species, empty box names and the last hatch card', async (t) => {
     const f = await fixture(t)
     const lines = f.capture()
@@ -192,12 +220,20 @@ test('6517 and 6518 merge login rows, remove instances and keep species, empty b
     assert.ok(pos > 0)
     const add = (msgId, protoData) => JSON.stringify({ direction: 'receive', msg: { msgId, protoData } })
     const removed = f.state(f.from).pets[0].guid
+    const lastFreeTime = Math.floor(Date.now() / 1000)
     const boxName = Buffer.from('空房').toString('base64')
     const egg = { guid: 9, configid: 50001001, hatchState: 0, lockState: false }
     lines.splice(
         pos,
         0,
-        add(6517, { recordPets: [500023, 500035], lockBoxIds: [7, 4], petInfos: { guids: [removed] } }),
+        add(6517, { freeRewardNum: 29, lastFreeTime }),
+        add(6517, {
+            recordPets: [500023, 500035],
+            lockBoxIds: [7, 4],
+            petInfos: { guids: [removed] },
+            freeRewardNum: 0,
+            lastFreeTime: 0,
+        }),
         add(6547, { boxInfos: [{ id: 7, boxName }] }),
         add(6518, { eggInfos: { eggs: [egg, { ...egg, guid: 12 }] }, defaultCatchCardId: 1000001 }),
         add(6518, { eggInfos: { eggs: [{ ...egg, lockState: true }], guids: [12] }, defaultCatchCardId: 1000002 }),
@@ -223,6 +259,15 @@ test('6517 and 6518 merge login rows, remove instances and keep species, empty b
     )
     assert.equal(saved.nextEggGuid, 13)
     assert.equal(eggs.default_catch_card_id, 1000002)
+    assert.equal(read(6517).free_reward_num, 29)
+    assert.equal(read(6517).last_free_time, lastFreeTime)
+    await client.call('GMCommand', { command: Buffer.from('give 5 500001 2').toString('base64') })
+    const ids = f.state(made.data.playerId).pets.map((row) => row.guid)
+    assert.equal(ids.length, 2)
+    for (const guid of ids) await client.call('PetLock', { guid, lock_operate: false })
+    const release = await client.call('DelPet', { pet_list: ids })
+    assert.equal(release.data.rewards.find((row) => row.itemid === 402000).itemnum, 1)
+    assert.equal(f.state(made.data.playerId).releaseLedgers.pet.count, 30)
 })
 
 test('11020 import preserves survey-only progress without ownership and promotes the same row on first gain', async (t) => {

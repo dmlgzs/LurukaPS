@@ -1,7 +1,7 @@
 import { seedPlayer } from './player.js'
 import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
-import { restoreCapturedPets, restoreCapturedBoxes, capturedEggs } from './capture-pets.js'
+import { restoreCapturedPets, restoreCapturedBoxes, capturedEggs, restoreCapturedRelease } from './capture-pets.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreHomeHubOrder } from './home-hub.js'
 import { buildingGroupLimit } from './home-grid.js'
@@ -262,7 +262,10 @@ export function captureState({ tables, game, capture, openId, now }) {
     syncLinkPower(tables, state)
 
     part('奇波图鉴', () => handbook(tables, state, rows('CSProtoPetHandbookInfoSync', 'infos')))
-    part('奇波蛋', () => capturedEggs(tables, messages('CSProtoPetEggInfoSync'), known, skipped))
+    const eggSyncs = messages('CSProtoPetEggInfoSync')
+    part('奇波蛋', () => capturedEggs(tables, eggSyncs, known, skipped))
+    restoreCapturedRelease(state, 'pet', petSyncs, now, game.releaseResetHour)
+    restoreCapturedRelease(state, 'egg', eggSyncs, now, game.releaseResetHour)
     const achievementRecords = rows('CSProtoAchievementSync', 'achievements')
     part(
         '成就',
