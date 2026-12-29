@@ -31,7 +31,7 @@ import { crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { captureCrisisOpenings } from './crisis-surprise.js'
 import { materialClearCatalogue, materialClearFacts } from './material-clear-progress.js'
 import { weeklyDungeonSnapshot } from './weekly-dungeons.js'
-import { capturedHistoryFields } from './solo-dungeon-history.js'
+import { capturedHistoryFields, validInstanceUint64 } from './solo-dungeon-history.js'
 import { chestsFor } from './stamina-chest-rules.js'
 import { escBackgroundUnlockSnapshot } from './esc-background.js'
 import { snackBagsSnapshot } from './snack-bags.js'
@@ -443,16 +443,36 @@ export function captureState({ tables, game, capture, openId, now }) {
     importCultInstances(game.activities, state.activities, instances)
     const surprise = captureCrisisOpenings(tables, Object.values(byKey(campaignRows, 'dungeon_id')), at, now)
     if (surprise) state.crisisSurprise = surprise
-    // Different dungeon families reuse stage IDs. Bind display data to
-    // the current box scene as well as the matching dungeon and stage.
-    const historyFor = (dungeonId, stageId) => {
-        const history = wins[dungeonId]
-        if (!history || history.stage_id !== stageId) return {}
-        const boxes = chestsFor(tables, 4, dungeonId)
-        return boxes.length === 1 && boxes[0].worldmapcityid === history.dungeon_scene_id
-            ? capturedHistoryFields(history)
-            : {}
+    // Stage numbers are reused across families. For materials, 11600 proves
+    // the clear and 9512 adds only display fields. For weekly and crisis
+    // dungeons, the 9512 row itself must prove the entire matching route.
+    const matchingScene = (row) => {
+        const boxes = chestsFor(tables, 4, row.dungeon_id)
+        return boxes.length === 1 && boxes[0].worldmapcityid === row.dungeon_scene_id
     }
+    const materialHistory = (dungeonId, stageId) => {
+        const row = wins[dungeonId]
+        return row && row.stage_id === stageId && matchingScene(row) ? capturedHistoryFields(row) : {}
+    }
+    const directWins = (table, label) =>
+        camps.filter((row) => {
+            const config = tables.find(table, row.stage_id)
+            if (!config || config.id !== row.stage_id || config.dungeonId !== row.dungeon_id) return false
+            const star = row.star ?? 0,
+                end = row.end_time ?? '0'
+            if (
+                matchingScene(row) &&
+                Number.isInteger(star) &&
+                star >= 0 &&
+                star <= 7 &&
+                validInstanceUint64(row.clearance_time ?? '0') &&
+                validInstanceUint64(end) &&
+                Number(end) < 0x100000000 * 1000
+            )
+                return true
+            skipped.push(`${label} ${row.dungeon_id}（场景、星位或通关时间与当前配置不符）`)
+            return false
+        })
     part('委托副本', () => ({
         entrust: {
             nextInstanceId: 1,
@@ -486,7 +506,7 @@ export function captureState({ tables, game, capture, openId, now }) {
                                   ...row,
                                   difficulty_id: config.diff,
                                   success_count: row.success_count || 1,
-                                  ...historyFor(config.dungeonId, row.material_id),
+                                  ...materialHistory(config.dungeonId, row.material_id),
                               },
                           ]
                         : []
@@ -500,18 +520,16 @@ export function captureState({ tables, game, capture, openId, now }) {
         '周本',
         () => ({
             weeklyDungeonRecords: byKey(
-                camps
-                    .filter((row) => tables.find('dungeon_weekly', row.stage_id)?.dungeonId === row.dungeon_id)
-                    .map((row) => ({
-                        weekly_id: row.stage_id,
-                        ...historyFor(row.dungeon_id, row.stage_id),
-                        map_id: row.dungeon_scene_id,
-                        dungeon_id: row.dungeon_id,
-                        star: row.star ?? 0,
-                        success_count: 1,
-                        success_time: String(Math.floor(Number(row.end_time ?? 0) / 1000)),
-                        clearance_time: String(row.clearance_time ?? 0),
-                    })),
+                directWins('dungeon_weekly', '周本').map((row) => ({
+                    weekly_id: row.stage_id,
+                    ...capturedHistoryFields(row),
+                    map_id: row.dungeon_scene_id,
+                    dungeon_id: row.dungeon_id,
+                    star: row.star ?? 0,
+                    success_count: 1,
+                    success_time: String(Math.floor(Number(row.end_time ?? 0) / 1000)),
+                    clearance_time: String(row.clearance_time ?? 0),
+                })),
                 'weekly_id',
             ),
         }),
@@ -520,19 +538,17 @@ export function captureState({ tables, game, capture, openId, now }) {
     part(
         '危机讨伐',
         () => {
-            const records = camps
-                .filter((row) => tables.find('dungeon_crisiscrusade', row.stage_id)?.dungeonId === row.dungeon_id)
-                .map((row) => ({
-                    entry_id: row.stage_id,
-                    ...historyFor(row.dungeon_id, row.stage_id),
-                    dungeon_id: row.dungeon_id,
-                    clear_count: 1,
-                    achieved_mask: row.star ?? 0,
-                    last_star_mask: row.star ?? 0,
-                    score: 0,
-                    clearance_time: String(row.clearance_time ?? 0),
-                    success_time: Math.floor(Number(row.end_time ?? 0) / 1000),
-                }))
+            const records = directWins('dungeon_crisiscrusade', '危机讨伐').map((row) => ({
+                entry_id: row.stage_id,
+                ...capturedHistoryFields(row),
+                dungeon_id: row.dungeon_id,
+                clear_count: 1,
+                achieved_mask: row.star ?? 0,
+                last_star_mask: row.star ?? 0,
+                score: 0,
+                clearance_time: String(row.clearance_time ?? 0),
+                success_time: Math.floor(Number(row.end_time ?? 0) / 1000),
+            }))
             if (records.length)
                 return {
                     crisisDungeons: {
