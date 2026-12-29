@@ -1264,7 +1264,7 @@ export function registerCombat(on) {
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
-        if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths)
+        if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths, deadGroups)
         advanceAbyssCombat(c)
         const advanced = advanceEntrustCombat(c, deadGroups, ownedDeaths)
         // The Lua store assigns absolute counts. Publish once after the last
