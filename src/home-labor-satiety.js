@@ -129,23 +129,23 @@ export function chargeLabor(state, record, worker, to) {
 }
 // Next moment at which this worker's own condition changes: it runs empty, or
 // it becomes tired and slower.
-export function laborEvent(tables, state, record, worker, refillAt) {
+export function laborEvent(tables, state, record, worker, refillAt, includeWire = false) {
     if (record.paused || worker.pet.work_pause || record.emptySince || worker.until !== null) return null
     const balance = currentPetSatietyBalance(state, worker.pet),
         limit = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
     // Trigger only on a downward crossing. If food is absent at the boundary,
     // the next event is fatigue, depletion or an explicit restock.
-    if (refillAt === 'PET_HOME_TIRED_SATIETY' && cmp(balance, limit) > 0)
-        return empty(record, worker, sub(balance, limit))
-    const at = [empty(record, worker, balance), below(record, worker, balance, limit)].filter((value) => value !== null)
-    return at.length ? Math.min(...at) : null
-}
-// Next visible change of the integer value, for online synchronisation.
-export function laborWireEvent(state, record, worker) {
-    if (record.paused || worker.pet.work_pause || record.emptySince || worker.until !== null) return null
-    const balance = currentPetSatietyBalance(state, worker.pet)
-    if (cmp(balance, 0) <= 0) return record.from
-    return below(record, worker, balance, F(floor(balance)))
+    const early = refillAt === 'PET_HOME_TIRED_SATIETY' && cmp(balance, limit) > 0
+    let at = empty(record, worker, early ? sub(balance, limit) : balance)
+    if (!early) {
+        const fatigue = below(record, worker, balance, limit)
+        if (fatigue !== null && (at === null || fatigue < at)) at = fatigue
+    }
+    // Only the online wake-up needs the next integer change. Reuse the
+    // same validated balance; offline catch-up still jumps between meals.
+    if (!includeWire) return at
+    const wire = cmp(balance, 0) <= 0 ? record.from : below(record, worker, balance, F(floor(balance)))
+    return wire !== null && (at === null || wire < at) ? wire : at
 }
 // Empty workers must wait for a food or job change, never another zero-time
 // depletion event. Their crop and gathering clocks still run independently.

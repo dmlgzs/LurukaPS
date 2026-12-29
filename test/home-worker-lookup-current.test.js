@@ -26,6 +26,7 @@ test('work state checks current and former workers without validating boxed pets
             work_status: i === 312 ? 5 : 7,
             work_build: i === 312 ? 20 : 0,
             capacity_id: 1001,
+            labor_infos: [{ labor_id: 5, labor_grade: 1 }],
             auto_state: 0,
             satiety_val: 70,
         }
@@ -113,6 +114,7 @@ test('timed home workers use only assigned identities and see replacement rows o
                 work_status: i >= 311 ? 5 : 0,
                 work_build: i >= 311 ? 20 : 0,
                 capacity_id: i >= 311 ? 1314 - i : 0,
+                labor_infos: i >= 311 ? [{ labor_id: i === 312 ? 6 : 5, labor_grade: 1 }] : [],
             }
         state.pets.push(value)
         rows.set(guid, { value, ordinal: i - 1 })

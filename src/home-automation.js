@@ -9,14 +9,7 @@ import { settleCollections, retimeCollections } from './home-collection.js'
 import { retimeRanches, settleRanches } from './ranch.js'
 import { harvestDueFloor, storeRanchDropsInBackground } from './ranch-claims.js'
 import { reconcileFreeStations } from './home-free-station.js'
-import {
-    chargeLabor,
-    laborEvent,
-    laborWireEvent,
-    laborWorkers,
-    resumeLabor,
-    settleLaborHunger,
-} from './home-labor-satiety.js'
+import { chargeLabor, laborEvent, laborWorkers, resumeLabor, settleLaborHunger } from './home-labor-satiety.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 
@@ -146,9 +139,8 @@ export function homeAutomationDue(state, now, policy) {
         saved = home && readDraftField(home, 'automation')
     return !!saved?.version && saved.nextAt !== null && now >= saved.nextAt
 }
-function satietySignature(state, guids) {
+function satietySignature(state, guids, lookup = actorReader(petView(state))) {
     if (!guids.length) return ''
-    const lookup = actorReader(petView(state))
     return guids
         .map((guid) => {
             const pet = lookup(guid)
@@ -261,9 +253,13 @@ export function settleHomeAutomation(
         // the exact fill time. A later withdrawal starts a new interval.
         if (worker.until !== null && record.emptySince) delete record.emptySince
     }
-    const petChanged = satietySignature(state, laborIds) !== before
+    // Final billing may replace a profile but never changes its assignment,
+    // work rate or storage cutoff. Reuse the assignment scan for projection.
+    const current = actorReader(petView(state))
+    for (const [guid, worker] of activeWorkers) worker.pet = current(guid)
+    const petChanged = satietySignature(state, laborIds, current) !== before
     if (petChanged) state.petRevision = (state.petRevision ?? 0) + 1
-    const displayChanged = publish(tables, state, next, now, policy, clientDriven)
+    const displayChanged = publish(tables, state, next, now, policy, clientDriven, activeWorkers)
     return {
         changed: true,
         displayChanged,
@@ -337,7 +333,7 @@ function advanceDisplayClock(record, worker, earlier) {
     }
     return record.displayAt !== start
 }
-function publish(tables, state, next, now, policy, clientDriven) {
+function publish(tables, state, next, now, policy, clientDriven, workers = laborWorkers(tables, state)) {
     let displayChanged = false
     let at = null
     const earlier = (value) => {
@@ -348,11 +344,10 @@ function publish(tables, state, next, now, policy, clientDriven) {
         next.farm.from = Math.max(next.farm.from, now)
     }
     advanceCropStages(state, next, now, earlier)
-    for (const [guid, worker] of laborWorkers(tables, state)) {
+    for (const [guid, worker] of workers) {
         const record = next.labor[guid]
         if (record?.key !== worker.key) continue
-        earlier(laborEvent(tables, state, record, worker, next.refillAt))
-        earlier(laborWireEvent(state, record, worker))
+        earlier(laborEvent(tables, state, record, worker, next.refillAt, true))
         if (policy.satiety.displayClock && worker.continuesEmpty && advanceDisplayClock(record, worker, earlier))
             displayChanged = true
     }
