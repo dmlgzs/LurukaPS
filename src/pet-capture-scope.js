@@ -13,9 +13,9 @@ export function sameCaptureSpawnScope(a, b) {
         a.scope_key === b.scope_key
     )
 }
-export function captureSpawnScope(state, id) {
+export function captureSpawnScope(state, id, map = state.world.map_id) {
     const battle = state.combat
-    if (battle?.map_id !== state.world.map_id || !positive(battle.runtimeEpoch)) return null
+    if (battle?.map_id !== map || !positive(battle.runtimeEpoch)) return null
     const activation = battle.enemyActivations?.[combatEnemyRoot(id)]
     return {
         runtime_epoch: battle.runtimeEpoch,
@@ -26,12 +26,14 @@ export function captureSpawnScope(state, id) {
 
 // A successful catch is permanent history, but its tombstone belongs only to
 // the admitted scene/wave. Static world UUIDs are reused on later spawns.
-export function currentCaptureResult(state, value) {
+export function currentCaptureResult(state, value, map) {
     const id = String(value ?? '0')
     const result = readDraftField(state, 'petCaptureResults')?.[id]
     if (!result || !/^\d+$/.test(id)) return null // private history namespace is never an actor.
-    if (result.map_id !== state.world.map_id) return null
-    const current = captureSpawnScope(state, id)
+    // A tracker can inspect another map without copying the entire account.
+    map ??= state.world.map_id
+    if (result.map_id !== map) return null
+    const current = captureSpawnScope(state, id, map)
     if (!current) return result // no proof of a new admitted scene yet.
     if (result.capture_scope) {
         ensure(

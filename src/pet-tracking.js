@@ -1,5 +1,6 @@
 import { managedRandomHabitat } from './world-random-habitats.js'
 import { currentCaptureResult } from './pet-capture-scope.js'
+import { worldView } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -101,6 +102,23 @@ function pool(value) {
     }
     return result
 }
+// Cache only possible snapshot keys. A mutable child of a published
+// world can still acquire a group, so keep it in the live checks.
+const snapshotKeys = new WeakMap()
+function trackingKeys(records) {
+    const cached = snapshotKeys.get(records)
+    if (cached) return cached
+    if (!Object.isFrozen(records)) return Object.keys(records)
+    const keys = []
+    for (const key in records) {
+        const row = records[key],
+            expand = row?.expand_data
+        if (expand?.battle_group || expand?.random_battle_group || !Object.isFrozen(row) || !Object.isFrozen(expand))
+            keys.push(key)
+    }
+    snapshotKeys.set(records, keys)
+    return keys
+}
 export class PetTrackingCatalog {
     constructor(tables, world = new WorldObjectCatalog(tables)) {
         this.tables = tables
@@ -170,16 +188,15 @@ export class PetTrackingCatalog {
         const candidates = new Map((this.byPet.get(pet) ?? []).map((c) => [c.map + ':' + c.row.id, c]))
         // Actual dynamic/special snapshots can select a different pool or pack.
         // The response still requires a real TDWorldmap object for the consumer.
-        for (const [key, record] of Object.entries(state.worldObjects ?? {})) {
+        const records = worldView(state) ?? {}
+        for (const key of trackingKeys(records)) {
+            const expand = records[key]?.expand_data
+            if (!expand?.battle_group?.monsters && !expand?.random_battle_group?.monsters) continue
             const [map, id] = key.split(':').map(Number)
-            if (
-                !this.maps.has(map) ||
-                !(record.expand_data?.battle_group?.monsters || record.expand_data?.random_battle_group?.monsters)
-            )
-                continue
+            if (!this.maps.has(map)) continue
             const row = this.world.find('worldmap_' + map, id)
             if (!row || row.cityId !== map || row.referObject || row.isstory === 1) continue
-            const dynamic = record.expand_data?.dynamic_obj
+            const dynamic = expand.dynamic_obj
             const spawner = this.world.find('world_spawner', dynamic?.spawner_id || row.spawnerId)
             if (![50, 51].includes(spawner?.objectType)) continue
             candidates.set(key, {
@@ -190,7 +207,7 @@ export class PetTrackingCatalog {
         }
         for (const candidate of candidates.values()) {
             const { map, row, spawner } = candidate,
-                record = state.worldObjects?.[map + ':' + row.id]
+                record = records[map + ':' + row.id]
             if (!visible(row, record, state, map, this.tables)) continue
             const group =
                 spawner.objectType === 50 ? record?.expand_data?.battle_group : record?.expand_data?.random_battle_group
@@ -237,15 +254,11 @@ export class PetTrackingCatalog {
                 if (entry && !monster && !group.world_indexes?.includes(slot)) continue
                 const pack = this.source.packs.get(monster?.enemy_pack ?? definition.slots[slot])
                 if (!catchable(this.source, pack) || pack.pet !== pet) continue
-                const id = String(monster?.uid || uuid(row.id, slot))
+                const id = uuid(row.id, slot)
                 // The current catch resolver decodes normal-world type3 IDs.
                 // Do not advertise an actual snapshot with an unsupported identity.
-                if (id !== uuid(row.id, slot)) continue
-                // A cross-map search must inspect the receipt's target map,
-                // without pretending that the player's current runtime moved.
-                const scopedState =
-                    map === state.world.map_id ? state : { ...state, world: { ...state.world, map_id: map } }
-                if (currentCaptureResult(scopedState, id)) continue
+                if (monster?.uid && String(monster.uid) !== id) continue
+                if (currentCaptureResult(state, id, map)) continue
                 const runtime = state.combat?.map_id === map ? combatEntityView(state.combat, id) : null
                 if (
                     runtime?.captured ||

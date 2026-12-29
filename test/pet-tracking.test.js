@@ -97,6 +97,43 @@ test('fresh table index covers all species habitats instead of first enemy/pack 
     assert([...c.byPet.values()].some((r) => new Set(r.map((x) => x.map)).size > 1))
     assert([...c.byPet.values()].flat().every((c) => c.row.cityId === c.map))
 })
+test('18052 scans a published world once and rechecks mutable slots and cross-map captures without cloning the player', () => {
+    const { catalog } = unitWorld()
+    const s = state()
+    s.world.map_id = 101
+    let scans = 0
+    const group = snapshot()
+    const first = { expand_data: { battle_group: group } }
+    s.worldObjects = new Proxy(Object.freeze({ '100:101': first, '100:102': Object.freeze({ active: false }) }), {
+        ownKeys(rows) {
+            scans++
+            return Reflect.ownKeys(rows)
+        },
+    })
+    Object.defineProperty(s, 'unrelated', {
+        enumerable: true,
+        get() {
+            assert.fail('unexpected account copy')
+        },
+    })
+    const targets = () => catalog.targets(s, pet, 100).map((t) => t.obj_id)
+    assert.deepEqual(targets(), [101])
+    // The cold read includes Object.isFrozen's descriptor check on this proxy.
+    assert(scans > 0)
+    scans = 0
+    s.petCaptureResults = { [id()]: { map_id: 100 } }
+    assert.deepEqual(targets(), [])
+    s.petCaptureResults = { [id()]: { map_id: 101 } }
+    assert.deepEqual(targets(), [101])
+    group.monsters[0].hp = 0
+    assert.deepEqual(targets(), [])
+    assert.equal(scans, 0)
+    s.worldObjects = { '100:102': { expand_data: { battle_group: snapshot(id(102)) } }, '100:101': { active: false } }
+    assert.deepEqual(targets(), [102])
+    s.worldObjects['100:102'].active = false
+    assert.deepEqual(targets(), [])
+})
+
 test('visibility, task conditions, explicit empty slots and omitted snapshot slots are authoritative', () => {
     const { catalog } = unitWorld({ appearCond: '2007#106010' }),
         s = state()
