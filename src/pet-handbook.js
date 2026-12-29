@@ -31,15 +31,20 @@ function catalog(tables) {
         'Invalid handbook aptitude dimensions',
         ErrorCode.GameConfig,
     )
-    const plans = new Map()
+    const plans = new Map(),
+        levelsByPet = new Map()
+    for (const row of tables.get('iconography_level')) {
+        let group = levelsByPet.get(row.petid)
+        if (!group) levelsByPet.set(row.petid, (group = []))
+        group.push(row)
+    }
     for (const pet of pets.values()) {
         if (pet.iconographyshow !== 1) continue
         const roots = ids(value(pet, 'iconographyTaskId'))
         if (!roots.length) continue
-        const candidates = tables
-            .get('iconography_level')
-            .filter((r) => r.petid === pet.id)
-            .sort((a, b) => a.iconographyLevel - b.iconographyLevel || a.id - b.id)
+        const candidates = (levelsByPet.get(pet.id) ?? []).sort(
+            (a, b) => a.iconographyLevel - b.iconographyLevel || a.id - b.id,
+        )
         // Three current species have duplicate level keys. Lua takes a first
         // matching row; choose the lowest row ID deterministically and retain
         // the ambiguity for diagnostics rather than summing duplicate effects.
@@ -165,12 +170,10 @@ function wire(row) {
     }
 }
 export function petHandbookSnapshot(state, selection = undefined) {
-    return {
-        infos: Object.values(state.petHandbook ?? {})
-            .filter((r) => !selection || selection.includes(r.pet_id))
-            .sort((a, b) => a.pet_id - b.pet_id)
-            .map(wire),
-    }
+    const book = readDraftField(state, 'petHandbook') ?? {}
+    // 11020 is keyed by species. Don't open unrelated rows for an update.
+    const rows = selection ? [...new Set(selection)].map((id) => book[id]).filter(Boolean) : Object.values(book)
+    return { infos: rows.sort((a, b) => a.pet_id - b.pet_id).map(wire) }
 }
 export function markHandbookDirty(state, id) {
     state.petHandbookDirtyIds = [...new Set([...(state.petHandbookDirtyIds ?? []), id])]

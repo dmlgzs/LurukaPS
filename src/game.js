@@ -4709,8 +4709,9 @@ export class Game {
                 // Timed rewards and achievements can complete without a request.
                 if (packets.length) {
                     const noticeId = this.protocol.byName.get('CSProtoAchievementFinishNotice').id
+                    const handbookId = this.protocol.byName.get('CSProtoPetHandbookInfoSync').id
                     const points = packets.some((p) => p.id === noticeId)
-                    const pets = (state.petRevision ?? 0) !== petRevision
+                    const pets = packets.some((p) => p.id === handbookId)
                     if ((points || pets) && refreshCardStats(this.tables, state, { points, pets, heroes: false }))
                         packets.push(
                             this.packet('CSProtoSyncPlayerData', {

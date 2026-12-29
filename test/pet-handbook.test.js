@@ -93,6 +93,37 @@ const stock = (state, id) =>
 const handbook = (f) => f.state().petHandbook[500001]
 const claim = (f) => f.call('PetHandbookRewardGet')
 
+test('handbook delta reads only requested species and keeps ordered unique 11020 rows', () => {
+    const source = new Tables(cfg.tables)
+    const get = source.get.bind(source)
+    let reads = 0
+    source.get = (name, ...args) => {
+        if (name === 'iconography_level') reads++
+        return get(name, ...args)
+    }
+    const petHandbook = {}
+    for (const pet_id of [500370, 500573]) {
+        const plan = handbookPlan(source, pet_id)
+        assert.equal(plan.levels[0].petid, pet_id)
+        petHandbook[pet_id] = { pet_id, had: false, lv: 1, rewarded_lv: 1, source: 5, exp: 0, tasks: [] }
+    }
+    assert.equal(reads, 1)
+    Object.defineProperty(petHandbook, '500024', {
+        enumerable: true,
+        get() {
+            throw Error('unrelated species opened')
+        },
+    })
+    const { infos } = petHandbookSnapshot({ petHandbook }, [500573, 500370, 500573, 500001])
+    assert.deepEqual(
+        infos.map((r) => [r.pet_id, r.had]),
+        [
+            [500370, false],
+            [500573, false],
+        ],
+    )
+})
+
 test('all visible species compile their complete task chains and current level/attribute rewards', () => {
     const visible = tables.get('pet').filter(
         (p) =>
