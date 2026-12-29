@@ -24,7 +24,7 @@ import { taskEnemyPacks } from './task-enemy-slots.js'
 import { workFoodTaskConditionValue, clearWorkFoodTaskWitnesses } from './task-work-food-witness.js'
 import { taskActionData, taskOverrideNodeIds } from './task-action-data.js'
 import { pendingTaskOrganReset } from './task-world-state-actions.js'
-import { currentTaskAvailable, suspendedTaskIds } from './task-compatibility.js'
+import { currentTaskConfig, suspendedTaskIds } from './task-compatibility.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { taskAcceptStoryCompleted, taskAcceptOwnedPetGroup } from './task-acceptance.js'
 import { taskPackageEligible, taskPackageRestoreRequired, packageIsolatedTaskIds } from './task-package-scope.js'
@@ -545,13 +545,18 @@ function requiredTaskLevel(config) {
         .map((rule) => Number(rule.slice(5)))
     return levels.length && levels.every((level) => Number.isSafeInteger(level) && level > 0) ? Math.max(...levels) : 0
 }
+function visibleFromLevel(config) {
+    return taskPackageEligible(config) ? requiredTaskLevel(config) : Infinity
+}
 export function taskVisibleAtLevel(tables, state, task) {
-    if (!taskPackageEligible(tables.find('task', task.task_id))) return false
-    const required = requiredTaskLevel(tables.find('task', task.task_id))
+    const required = visibleFromLevel(tables.find('task', task.task_id))
     return !required || readDraftField(state.player, 'basic_info').lv >= required
 }
-function nextLevelLockedMain(tables, state) {
-    const level = readDraftField(state.player, 'basic_info').lv
+function nextLevelLockedMain(tables, state, isolated) {
+    const basic = readDraftField(state.player, 'basic_info')
+    const level = basic.lv
+    const active = taskIdIndex(readDraftField(state, 'tasks'))
+    const completed = taskIdIndex(readDraftField(state, 'taskRecords'), true)
     let graphs = automaticGraphs.get(tables)
     if (!graphs) {
         graphs = new TaskGraphs(tables)
@@ -564,31 +569,54 @@ function nextLevelLockedMain(tables, state) {
             config.autoAccept !== 1 ||
             config.canRepeat === 1 ||
             !taskPackageEligible(config) ||
-            taskPackageRestoreRequired(state, config.id) ||
-            state.tasks.some((task) => task.task_id === config.id) ||
-            (state.taskRecords ?? []).some((record) => record.task_id === config.id && record.count > 0)
+            isolated.includes(config.id) ||
+            active.has(config.id) ||
+            completed.has(config.id)
         )
             continue
         const requiredLevel = requiredTaskLevel(config)
         if (level >= requiredLevel) continue
         // Evaluate the full graph at the required level. This keeps the
         // placeholder hidden until every non-level prerequisite is met.
-        const atRequiredLevel = {
-            ...state,
-            player: { ...state.player, basic_info: { ...state.player.basic_info, lv: requiredLevel } },
-        }
+        // Read through the original draft. Spreading it opens unrelated
+        // lazy branches (inventory, world and combat) for every candidate.
+        const player = Object.create(state.player, { basic_info: { value: { ...basic, lv: requiredLevel } } })
+        const atRequiredLevel = Object.create(state, { player: { value: player } })
         if (taskUnlocked(graphs.get(config.id), atRequiredLevel)) candidates.push({ id: config.id, requiredLevel })
     }
     candidates.sort((a, b) => a.requiredLevel - b.requiredLevel || a.id - b.id)
     return candidates[0]?.id ?? 0
 }
-export function taskSnapshot(tables, state) {
-    const visibleTasks = state.tasks.filter(
-        (task) => currentTaskAvailable(tables, task.task_id) && taskVisibleAtLevel(tables, state, task),
-    )
-    const hiddenTasks = state.tasks.filter((task) => !visibleTasks.includes(task))
-    const main = visibleTasks.find((task) => tables.find('task', task.task_id)?.type === 1)
-    const hiddenMain = hiddenTasks.find((task) => tables.find('task', task.task_id)?.type === 1)
+export function taskSnapshot(tables, state, { previousLevel } = {}) {
+    const level = readDraftField(state.player, 'basic_info').lv
+    const visible = [],
+        trace = [],
+        hidden = new Set(),
+        hiddenTrace = new Set()
+    const newlyVisible = previousLevel === undefined ? null : []
+    const pending = state.pendingTaskStorySync?.task_id
+    let main = false,
+        hiddenMain
+    for (const task of state.tasks) {
+        const id = task.task_id,
+            config = currentTaskConfig(tables, id)
+        const required = config ? visibleFromLevel(config) : Infinity
+        if (!config || (required && !(level >= required))) {
+            hidden.add(id)
+            if (task.client_trace) hiddenTrace.add(id)
+            if (config?.type === 1) hiddenMain ??= id
+            continue
+        }
+        if (config.type === 1) main = true
+        if (id !== pending) visible.push(task)
+        if (task.client_trace) trace.push(id)
+        if (newlyVisible && required > previousLevel) newlyVisible.push(id)
+    }
+    const isolated = packageIsolatedTaskIds(state)
+    for (const id of [...suspendedTaskIds(state), ...isolated]) {
+        hidden.add(id)
+        hiddenTrace.add(id)
+    }
     // Current TaskStore keeps completed IDs in m_finishTask without loading
     // graphs; later current conditions may still reference historical facts.
     const taskRecords = (state.taskRecords ?? []).map((record) => ({ ...record }))
@@ -613,30 +641,19 @@ export function taskSnapshot(tables, state) {
         // TaskSync is an incremental cache update: omit the pending story's
         // successor until completion, without deleting its existing client
         // task. Apply this to every snapshot producer, not only task RPCs.
-        tasks: visibleTasks.filter((task) => task.task_id !== state.pendingTaskStorySync?.task_id),
+        tasks: visible,
+        ...(newlyVisible ? { new_task_ids: newlyVisible } : {}),
         ...taskItemSnapshot(state),
-        del_tasks: [
-            ...new Set([
-                ...hiddenTasks.map((task) => task.task_id),
-                ...suspendedTaskIds(state),
-                ...packageIsolatedTaskIds(state),
-            ]),
-        ],
+        del_tasks: [...hidden],
         // The client caches completed IDs. Retain zero-count rows in the save,
         // but clear their completed-ID entries using the existing sync field.
         task_records: taskRecords.filter((record) => record.count > 0),
         del_task_records: taskRecords.filter((record) => record.count === 0).map((record) => record.task_id),
-        trace_list: visibleTasks.filter((task) => task.client_trace).map((task) => task.task_id),
-        del_trace_list: [
-            ...new Set([
-                ...hiddenTasks.filter((task) => task.client_trace).map((task) => task.task_id),
-                ...suspendedTaskIds(state),
-                ...packageIsolatedTaskIds(state),
-            ]),
-        ],
+        trace_list: trace,
+        del_trace_list: [...hiddenTrace],
         // The client treats next_main_id as an unaccepted placeholder. An
         // accepted main must clear it, even when it is the same story ID.
-        next_main_id: main ? 0 : (hiddenMain?.task_id ?? nextLevelLockedMain(tables, state)),
+        next_main_id: main ? 0 : (hiddenMain ?? nextLevelLockedMain(tables, state, isolated)),
     }
 }
 

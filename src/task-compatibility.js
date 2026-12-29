@@ -125,15 +125,19 @@ const retiredIds = new Set([
     990201,
     996002,
 ])
-export function currentTaskAvailable(tables, id) {
+export function currentTaskConfig(tables, id) {
     ensure(Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff, 'Invalid saved task identity', ErrorCode.GameConfig)
-    if (tables.find('task', id)) return true
+    const row = tables.find('task', id)
+    if (row) return row
     ensure(
         historicalIds.has(id) && retiredIds.has(id) && catalogIds(tables.get('task')),
         `Unknown saved task ${id}`,
         ErrorCode.TaskConfFail,
     )
-    return false
+    return null
+}
+export function currentTaskAvailable(tables, id) {
+    return currentTaskConfig(tables, id) !== null
 }
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)

@@ -3119,26 +3119,11 @@ export class Game {
                           ]
                 if (newTasks.length)
                     context.push('CSProtoTaskSync', { ...taskSnapshot(this.tables, state), new_task_ids: newTasks })
-                else if (levelChanged) {
-                    const newlyVisible = state.tasks
-                        .filter(
-                            (task) =>
-                                taskVisibleAtLevel(this.tables, state, task) &&
-                                !taskVisibleAtLevel(
-                                    this.tables,
-                                    {
-                                        ...state,
-                                        player: {
-                                            ...state.player,
-                                            basic_info: { ...state.player.basic_info, lv: playerLevelBefore },
-                                        },
-                                    },
-                                    task,
-                                ),
-                        )
-                        .map((task) => task.task_id)
-                    context.push('CSProtoTaskSync', { ...taskSnapshot(this.tables, state), new_task_ids: newlyVisible })
-                }
+                else if (levelChanged)
+                    context.push(
+                        'CSProtoTaskSync',
+                        taskSnapshot(this.tables, state, { previousLevel: playerLevelBefore }),
+                    )
                 // Task triggers can satisfy GetTask (2008) on this very request.
                 // Observe once, after the automatic accept list is final.
                 if (notifySystems) {

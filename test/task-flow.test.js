@@ -298,6 +298,35 @@ test('fresh and existing empty accounts receive initial main quest once, with tr
     }
 })
 
+test('task projection reads only prerequisite fields and reports newly visible IDs in accepted order', () => {
+    const state = {
+        tasks: [],
+        taskRecords: [{ task_id: 996001, count: 1, time: 1 }],
+        player: {
+            basic_info: { lv: 14 },
+            get unrelatedBag() {
+                assert.fail('opened inventory')
+            },
+        },
+        get unrelatedScene() {
+            assert.fail('opened world state')
+        },
+    }
+    assert.equal(taskSnapshot(tables, state).next_main_id, 106014)
+    state.tasks = [106015, 106014].map((task_id) => ({ task_id, client_trace: true, nodes: [] }))
+    const hidden = taskSnapshot(tables, state)
+    assert.equal(hidden.next_main_id, 106015)
+    assert.deepEqual(hidden.del_tasks, [106015, 106014])
+    assert.deepEqual(hidden.del_trace_list, hidden.del_tasks)
+    state.player.basic_info.lv = 15
+    const visible = taskSnapshot(tables, state, { previousLevel: 14 })
+    assert.equal(visible.next_main_id, 0)
+    assert.deepEqual(visible.new_task_ids, [106015, 106014])
+    assert.deepEqual(visible.trace_list, visible.new_task_ids)
+    assert.deepEqual(visible.tasks, state.tasks)
+    assert.equal(taskSnapshot(tables, state).new_task_ids, undefined)
+})
+
 test('completed story shows the next level-gated main quest and accepts it at the configured level', () => {
     const t = setup()
     try {
