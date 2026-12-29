@@ -17,6 +17,8 @@ export function petRemovalBindings(state, now) {
         keep(equipped, hero.pet_id)
         keep(equipped, hero.trial_pet)
     }
+    // LOCAL: inactive regular formations keep their own pet GUIDs even with hero_id=0.
+    // Require explicit removal from every saved slot before irreversible consumption.
     for (const manager of readDraftField(state.player, 'group_mgrs') ?? [])
         for (const group of manager.groups ?? []) for (const slot of group.heros ?? []) keep(equipped, slot.pet_id)
     for (const id of homeWorkerIds(state, { includeIdle: true, now })) keep(stationed, id)

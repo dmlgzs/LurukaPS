@@ -7,6 +7,47 @@ import { grantRewards } from '../src/rewards.js'
 import { refreshBattleState } from '../src/battle.js'
 import { prepareFormationPets } from '../src/formation-pet-transfer.js'
 
+import { taskResourcePlan } from '../src/task-resource-consumption.js'
+
+test('5981 protects only the saved reserve instance from release and material consumption until removed', (t) => {
+    const f = petModelFixture('reserve-protection')
+    t.after(() => f.store.close())
+    const [saved, other] = f.store.transact(f.session.id, 0, (s) =>
+        grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500023, itemnum: 2 }]).map((r) => r.guid),
+    )
+    for (const guid of [saved, other]) f.call('PetLock', { guid, lock_operate: false })
+    const hero = f.state().player.heros_info.heros[0].guid
+    const reserve = (pet_guid) =>
+        f.call('QuickChangeGroupInfo', { type: 1, id: 2, infos: [{ hero_guid: hero, pet_guid }] })
+    const release = (guid) => f.call('DelPet', { pet_list: [guid] })
+    reserve(saved)
+    const state = f.state()
+    const formation = state.player.group_mgrs.find((m) => m.type === 1)
+    assert.equal(formation.cur_group, 1)
+    assert.equal(formation.groups.find((g) => g.id === 2).heros[0].pet_id, saved)
+    assert.equal(state.pets.find((p) => p.guid === saved).hero_id, '0')
+    assert.throws(
+        () => release(saved),
+        (e) => e.code === ErrorCode.PetInHero,
+    )
+    assert.throws(
+        () =>
+            taskResourcePlan({ tables: f.tables, state, now: 1800000000 }, [
+                { item_type: 5, item_id: 500023, item_guid: saved, item_count: 1 },
+            ]),
+        (e) => e.code === ErrorCode.PetInBattle,
+    )
+    assert.deepEqual(f.state(), state)
+    release(other)
+    assert.deepEqual(
+        f.state().pets.map((p) => p.guid),
+        [saved],
+    )
+    reserve('0')
+    release(saved)
+    assert.equal(f.state().pets.length, 0)
+})
+
 test('idle three-pet team scans buildings once and preserves unrelated ranch lists', () => {
     let reads = 0
     const builds = new Proxy(
