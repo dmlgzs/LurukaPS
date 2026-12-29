@@ -183,6 +183,68 @@ test('a captured login becomes a new player that can log in', async (t) => {
     )
 })
 
+test('5104 capture merges decorations and restores only evidenced permanent titles on 10300', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture().map((line) => {
+        const { msg } = JSON.parse(line)
+        if (msg.msgId === 5001 && msg.protoData.data) {
+            // Preserve uint64 values in the original recorder text.
+            return line
+                .replace(/"basicInfo":\{/, '"basicInfo":{"preffixTitle":171003,"suffixTitle":172002,')
+                .replace(/"profileFrame":10201/, '"profileFrame":10226')
+        }
+        return line
+    })
+    const add = (msgId, protoData) => JSON.stringify({ direction: 'receive', msg: { msgId, protoData } })
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert.ok(pos > 0)
+    lines.splice(
+        pos,
+        0,
+        add(5104, {
+            bags: [
+                { config: 10222, num: 1 },
+                { config: 10226, num: 1 },
+                { config: 10227, num: 1, deadtime: 1 },
+            ],
+        }),
+        add(5104, {
+            bags: [
+                { config: 10222, num: 3 },
+                { config: 10226, deleted: true },
+            ],
+        }),
+        add(10300, {
+            infos: [
+                { id: 171004, type: 1 },
+                { id: 172008, type: 2 },
+                { id: 172006, type: 2, deadtime: 1 },
+            ],
+        }),
+    )
+    const preview = await f.preview('card-import', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    assert.equal(preview.data.skipped.filter((x) => x.includes('称号')).length, 2)
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const client = await f.play('card-import')
+    const state = f.state(made.data.playerId)
+    const { bags } = f.protocol.decode(f.protocol.byId.get(5104).rsp, client.trace.find((p) => p.id === 5104).payload)
+    assert.deepEqual(
+        bags.filter((x) => x.config === 10222).map((x) => x.num),
+        [3],
+    )
+    assert.ok(!bags.some((x) => x.config === 10226 || x.config === 10227))
+    assert.equal(state.player.basic_info.stand_plates.profile_frame, 10201)
+    const titles = await client.call('TitleGetList', {})
+    assert.deepEqual(titles.data.infos.map((row) => row.id).sort(), [171000, 171003, 171004, 172000, 172002])
+    await client.call('TitleChange', { type: 1, id: 171004 })
+    await client.call('TitleChange', { type: 1, id: 171003 })
+    assert.equal(f.state(made.data.playerId).player.basic_info.preffix_title, 171003)
+})
+
 test('9512 import matches stage, dungeon and scene without converting historical times or scores to local claims', async (t) => {
     const f = await fixture(t)
     const history = (stageId, dungeonId, dungeonSceneId, clearanceTime, score = 0) => ({

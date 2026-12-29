@@ -49,6 +49,7 @@ import { duelProgressSnapshot, duelRecordSnapshot } from './kibo-duel-progress.j
 import { duelAreaClaims } from './kibo-duel-area-levels.js'
 import { worldLevelLogin } from './world-level.js'
 import { CaptureError } from './capture-file.js'
+import { restoreCapturedCard, restoreCapturedTitles } from './capture-profile.js'
 
 const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
 
@@ -83,6 +84,7 @@ export const NOT_IMPORTED = [
     '商店限购次数、商城购买记录、贸易订单和抽卡历史（抽卡保底会导入）',
     '养成玩法的进行中存档、局外培养、货币和无尽排名（可核对的编号存档会换成本地编号），无法核对原周期和条件的活动进度',
     '奇波对决的预设队伍',
+    '限时称号和登录时无法确认的未佩戴称号',
     '未完成成就中无法核对的条件明细（可确认的累计数会延续，缺少物种明细的保留数量下限）',
 ]
 
@@ -661,16 +663,8 @@ export function captureState({ tables, game, capture, openId, now }) {
         },
         (draft) => snackBagsSnapshot(tables, draft, at),
     )
-    part('名片装扮', () => ({
-        playerCardItems: rows('CSProtoStandPlatesBagInfo', 'bags')
-            .filter((row) => !row.deleted)
-            .map(({ config, url = '', num, deadtime }) => ({
-                config,
-                url,
-                ...(num && { num }),
-                ...(deadtime && { deadtime }),
-            })),
-    }))
+    restoreCapturedCard(tables, state, rows('CSProtoStandPlatesBagInfo', 'bags'), now, skipped)
+    restoreCapturedTitles(tables, state, list('CSProtoTitleGetList').at(-1)?.infos ?? [], skipped)
     part('服装和角色皮肤', () => ({
         unlockedClothes: rows('SCProtoClothesInfoSync', 'unlock_clothes'),
         unlockedHeroSkins: Object.fromEntries(
