@@ -8,6 +8,41 @@ import { requireNormalFormationPetModels } from '../src/pet-model-eligibility.js
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 
+test('5983 waits for the current 11059 and ignores a late completion from another member', (t) => {
+    const f = petModelFixture('late-switch-control')
+    t.after(() => f.store.close())
+    f.store.transact(f.session.id, 0, (state) => fundCurrentCombatActors(f.tables, state))
+    const [a, b] = f.state().player.heros_info.heros
+    const save = (id, heros) =>
+        f.call('QuickChangeGroupInfo', { type: 1, id, infos: heros.map((h) => ({ hero_guid: h?.guid ?? '0' })) })
+    const confirm = (uuid) => f.call('SwitchGroupControlEnd', { uuid })
+    const ready = () => f.state().world.control_ready
+    save(1, [a, b, null])
+    confirm(a.guid)
+    assert.equal(ready(), a.guid)
+    const packets = f.call('SwitchWorldGroupControl', { type: 1, control: b.guid, switch_type: 57 })
+    const sync = packets.findIndex(
+        (p) =>
+            p.id === 5008 &&
+            f.protocol
+                .decode(f.protocol.byId.get(p.id).rsp, p.payload)
+                .group_mgrs.some((m) => m.type === 1 && m.groups.some((g) => g.control === b.guid)),
+    )
+    assert(sync >= 0 && sync < packets.findIndex((p) => p.id === 5983))
+    assert.equal(ready(), undefined)
+    assert.throws(() => confirm('0'), { code: ErrorCode.HeroNotInGroup })
+    confirm(b.guid)
+    confirm(a.guid)
+    assert.equal(ready(), b.guid)
+    save(2, [a])
+    assert.equal(ready(), b.guid)
+    f.call('SwitchWorldGroup', { type: 1, group_id: 2 })
+    assert.equal(ready(), undefined)
+    confirm(a.guid)
+    save(2, [b])
+    assert.equal(ready(), undefined)
+})
+
 test('5983 validates both slot and owner using the published roster without reading the warehouse', () => {
     const tables = new Tables(configuration().tables)
     let reads = 0

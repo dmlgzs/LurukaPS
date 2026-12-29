@@ -10,6 +10,7 @@ import { repeatFormationIsLocked } from '../repeat-formation.js'
 import { ensurePetNotInKiboTour } from '../kibo-tour-ledger.js'
 import { syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
+import { effectiveFormationManager, reconcileControlReady } from '../formation-scope.js'
 import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlotEditable } from '../mounts.js'
 import { ensure, hero, manager, group, syncPlayer, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
@@ -175,6 +176,7 @@ export function registerCollection(on) {
             })
             return {}
         }
+        reconcileControlReady(c.state)
         reconcileMedicineContext(c.state, c.now)
         if (normal) c.heroGrowth.formation = { ...m, groups: [g] }
         else reconcileFormationPets(c.state)
@@ -190,6 +192,7 @@ export function registerCollection(on) {
         old.heros = r.group.heros
         reconcileMedicineContext(c.state, c.now)
         old.control = ids.includes(r.group.control) ? r.group.control : ids[0]
+        reconcileControlReady(c.state)
         reconcileFormationPets(c.state)
         syncGroups(c)
         return {}
@@ -214,17 +217,19 @@ export function registerCollection(on) {
         settleCombatEnergy(c)
         m.last_group = m.cur_group
         m.cur_group = r.group_id
+        reconcileControlReady(c.state)
         if (normal) c.heroGrowth.formation = { ...m, groups: [target] }
         reconcileMedicineContext(c.state, c.now)
         if (!normal) syncGroups(c)
         return {}
     })
     on('SwitchWorldGroupControl', (c, r) => {
-        const g = group(c.state, r.type)
+        const type = r.type ?? effectiveFormationManager(c.state, true)?.type
+        const g = group(c.state, type)
         ensure(r.control && r.control !== '0', 'Empty formation control', ErrorCode.HeroNotInGroup)
         const inGroup = g.heros.some((h) => h.hero_id === r.control)
         if (!inGroup && isPreviousTrialActor(c.state, r.control)) {
-            manager(c.state, r.type).src = 0
+            manager(c.state, type).src = 0
             c.push('CSProtoSyncPlayerData', { group_mgrs: c.state.player.group_mgrs })
             return {}
         }
@@ -232,12 +237,13 @@ export function registerCollection(on) {
         const target =
             findActor(heroView(c.state), r.control) ??
             temporaryHeroes(c.state).find((h) => h.guid === r.control) ??
-            (r.type === 8 ? c.state.cultTrialPreparation?.heroes.find((h) => h.guid === r.control) : undefined)
+            (type === 8 ? c.state.cultTrialPreparation?.heroes.find((h) => h.guid === r.control) : undefined)
         ensure(formationHeroHp(c, target) > 0, 'Formation control is down', ErrorCode.GroupHeroDead)
-        checkNormalPets(c, g, r.type)
+        checkNormalPets(c, g, type)
         settleCombatEnergy(c)
         g.control = r.control
-        syncGroupControl(c, r.type)
+        reconcileControlReady(c.state)
+        syncGroupControl(c, type)
         return {}
     })
     on('ChangeGroupName', (c, r) => {

@@ -3,7 +3,8 @@ import { settleCombatEnergy } from '../combat-energy.js'
 import { recordSpecialMiss } from '../special-miss-progress.js'
 import { recordLocalCampaignStory } from '../campaign-playable-story.js'
 import { isPreviousTrialActor } from './trial-groups.js'
-import { ensure, group } from './common.js'
+import { ensure } from './common.js'
+import { effectiveFormationManager } from '../formation-scope.js'
 import { recordTaskBehaviour } from '../task-events.js'
 import { recordBattleMessage } from '../battle-message-events.js'
 import { recordPhotoExploration } from '../photo-exploration.js'
@@ -107,20 +108,14 @@ export function registerClientState(on, store) {
         }
     })
     on('SwitchGroupControlEnd', (c, r) => {
-        const g = group(
-            c.state,
-            c.state.abyssRun?.map_id === c.state.world.map_id
-                ? 7
-                : c.state.cultTrial?.map_id === c.state.world.map_id
-                  ? 8
-                  : 1,
-        )
-        if (!g.heros.some((h) => h.hero_id === r.uuid) && isPreviousTrialActor(c.state, r.uuid)) return
-        ensure(
-            g.heros.some((h) => h.hero_id === r.uuid),
-            'Control completion not in active group',
-        )
-        c.state.world.control_ready = r.uuid
+        const manager = effectiveFormationManager(c.state, true)
+        ensure(manager, 'Control completion without active manager', ErrorCode.CurGroupMgrInvilid)
+        const g = manager.groups.find((row) => row.id === manager.cur_group)
+        ensure(g, 'Control completion without active formation', ErrorCode.CurGroupInvilid)
+        const member = r.uuid && r.uuid !== '0' && g.heros.some((h) => h.hero_id === r.uuid)
+        if (!member && isPreviousTrialActor(c.state, r.uuid)) return
+        ensure(member, 'Control completion not in active group', ErrorCode.HeroNotInGroup)
+        if (g.control === r.uuid && c.state.world.control_ready !== r.uuid) c.state.world.control_ready = r.uuid
     })
     on('ChatGetIsolateList', (c) => ({
         isolates: c.state.chatIsolation?.isolates ?? [],
