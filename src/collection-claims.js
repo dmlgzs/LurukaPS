@@ -33,7 +33,7 @@ export function collectionClaimTargets(state, guids) {
     ensure(targets.size === guids.length, 'Collection building is not owned or ready', ErrorCode.CollectBuildNotExist)
     return guids.map((guid) => targets.get(guid))
 }
-function validateStock(tables, state, targets) {
+export function validateCollectionStock(tables, state, targets) {
     return targets.flatMap((target) => {
         if (target.type === 55) {
             const config = worldCollectionConfiguration(tables, target.entry.collect_id)
@@ -101,7 +101,7 @@ export function mergeCollectionRewards(rewards) {
 // Both 6529 and the home-centre aggregate claim use this stock transaction.
 // It does not send presentation notifications: each caller owns its reply.
 export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
-    const rows = validateStock(c.tables, c.state, targets)
+    const rows = validateCollectionStock(c.tables, c.state, targets)
     const detached = targets
         .filter((target) => target.type === 24)
         .flatMap((target) =>

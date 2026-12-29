@@ -38,12 +38,12 @@ export function homeHubStationAdmission(state, incomingId, displacedId, limit, r
 export function removeHomeHubStationPet(state, id) {
     state.home.stationPets = (state.home.stationPets ?? []).filter((guid) => String(guid) !== String(id))
 }
-// Restore positions only for buildings that were actually imported. Ranch
-// and world-collection records can have different local instance IDs.
+// Imported type 55 points retain their outer GUID, unlike recreated ranches.
 export function restoreHomeHubOrder(tables, home, hub) {
     if (!hub?.pos_infos?.length) return
     const byType = tabs(tables)
     const owned = new Map(home.builds.map((build) => [build.guid, byType.get(build.build_type)]))
+    for (const entry of Object.values(home.worldCollections ?? {})) owned.set(entry.guid, byType.get(55))
     for (const { build_type: type, builds } of hub.pos_infos) {
         const rows = (builds ?? []).filter(
             (row) =>

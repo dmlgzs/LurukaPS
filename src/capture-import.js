@@ -5,6 +5,8 @@ import { petGuidAllocationFloor } from './pet-guid.js'
 import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreHomeHubOrder } from './home-hub.js'
+import { validateCollectionStock } from './collection-claims.js'
+import { GameError } from './handlers/common.js'
 import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
 import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
@@ -266,7 +268,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         }),
         (draft) => taskSnapshot(tables, draft),
     )
-    buildHome(tables, state, capture, ids, part)
+    buildHome(tables, state, capture, ids, part, skipped)
     // The starter's ledger says nothing about the balance that came along.
     delete state.linkPowerLedger
     syncLinkPower(tables, state)
@@ -917,7 +919,54 @@ function place(tables, state, capture, uid) {
     }
 }
 
-function buildHome(tables, state, capture, ids, part) {
+// WorldCollectBuildData uses the inner GUID for the collection point and
+// the outer GUID for the home-hub instance. Type 55 has no grid location.
+function restoreCollectionSites(tables, draft, sites, skipped) {
+    const home = draft.home,
+        occupied = new Set(home.builds.map((b) => b.guid)),
+        seen = new Set(),
+        ambiguous = new Set()
+    for (const site of sites.values()) {
+        if (!site?.build_id) continue
+        if (seen.has(site.guid)) ambiguous.add(site.guid)
+        seen.add(site.guid)
+    }
+    for (const [guid, site] of sites) {
+        if (!site?.build_id) continue
+        if (
+            !Number.isSafeInteger(guid) ||
+            guid <= 0 ||
+            guid >= 0xffffffff ||
+            occupied.has(guid) ||
+            ambiguous.has(site.guid)
+        ) {
+            skipped.push(`野外采集点 ${site.guid}（建筑编号无效或冲突）`)
+            continue
+        }
+        const entry = {
+            guid,
+            collect_id: site.guid,
+            build_id: site.build_id,
+            items: site.items ?? [],
+            start_time: 0,
+            pet_guid: '0',
+            product_infos: [],
+        }
+        try {
+            // Use the same identity and drop checks as 6529. Never convert a
+            // running production clock or assign its worker on capture import.
+            validateCollectionStock(tables, draft, [{ type: 55, guid, entry, data: entry }])
+        } catch (error) {
+            if (!(error instanceof GameError)) throw error
+            skipped.push(`野外采集点 ${site.guid}（点位、建筑或库存与当前表不符）`)
+            continue
+        }
+        ;(home.worldCollections ??= {})[site.guid] = entry
+        home.nextBuildGuid = Math.max(home.nextBuildGuid, guid + 1)
+    }
+}
+
+function buildHome(tables, state, capture, ids, part, skipped) {
     const homes = capture.homes.map((data) => owned(data, ids)),
         head = homes.find((data) => data.home_level_new_base) ?? {}
     part('家园', () => {
@@ -932,21 +981,26 @@ function buildHome(tables, state, capture, ids, part) {
             cropOptions: level.option_setting ?? 0,
             ...(head.home_name && { name: head.home_name }),
         })
-        const builds = new Map()
+        const builds = new Map(),
+            sites = new Map()
         for (const data of homes) {
-            for (const id of data.del_builds ?? []) builds.delete(id)
-            for (const build of data.home_builds ?? [])
-                // Ranches are not built, and an unknown building cannot stand.
-                if (build.locate?.block_id && tables.find('home_building', build.build_id))
+            for (const id of data.del_builds ?? []) {
+                builds.delete(id)
+                sites.delete(id)
+            }
+            for (const build of data.home_builds ?? []) {
+                if (build.build_type === 55) sites.set(build.guid, build.collect_build_data)
+                else if (build.locate?.block_id && tables.find('home_building', build.build_id))
                     builds.set(build.guid, build)
+            }
         }
-        if (builds.size) {
-            home.builds = [...builds.values()].map(emptyBuild)
+        if (builds.size) home.builds = [...builds.values()].map(emptyBuild)
+        home.nextBuildGuid = Math.max(0, ...home.builds.map((row) => row.guid)) + 1
+        if (sites.size) restoreCollectionSites(tables, draft, sites, skipped)
+        if (builds.size || home.worldCollections)
             restoreHomeHubOrder(tables, home, homes.findLast((data) => data.home_hub)?.home_hub)
-        }
         if (head.builds?.length)
             home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
-        home.nextBuildGuid = Math.max(0, ...home.builds.map((row) => row.guid)) + 1
         home.shortcuts = head.shortcut_bars ?? []
         home.craftCounts = Object.fromEntries((head.formula ?? []).map((row) => [row.product_id, row.craft_count]))
         // Only the unspent points are known. Those from levels that are missing
