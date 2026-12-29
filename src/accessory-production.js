@@ -161,7 +161,7 @@ export function accessoryProductionPlan(tables, state, build, request) {
         'Accessory production duration unavailable',
         ErrorCode.HomeNoProductConf,
     )
-    const worker = productionWorker(state, build)
+    const worker = productionWorker(tables, state, build)
     const seconds = productionSeconds(tables, state, build, { ...recipe, time: recipe.time * 60 }, worker)
     const laborScore =
         worker?.work_build === build.guid && [1, 2].includes(worker.work_status)

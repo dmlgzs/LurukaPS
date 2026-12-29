@@ -3,6 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { petView, editPet, hasPetDraft, petSlotReader, petByGuid } from './roster-draft.js'
 import { ensure } from './handlers/common.js'
 import { productionTables } from './production-tables.js'
+import { canAssistProduction } from './home-station-fit.js'
 import { productionSeconds, usesWorkLedger } from './production-time.js'
 import { hatchSeconds } from './hatching-time.js'
 import { planProductionFeeding, applyProductionFeeding, planFullMeal } from './production-work-food.js'
@@ -521,7 +522,14 @@ function prepare(tables, state, ledger, rows, at, meals) {
     for (const row of rows) {
         if (!row.entry) continue
         const { build, job, entry } = row
-        const id = String(build.station_pet_guid || '0')
+        const assigned = String(build.station_pet_guid || '0')
+        const pet = assigned === '0' ? undefined : petByGuid(state, assigned)
+        // A stale labor profile must not receive assistance credit or pay
+        // food for a recipe that can continue without a worker.
+        const id =
+            pet && !canAssistProduction(tables, tables.find('home_building_production', build.build_id), pet)
+                ? '0'
+                : assigned
         if (entry.worker !== id) {
             stopHomeEmptyWork(tables, state, entry.worker, number(F(floor(at))))
             entry.worker = id
@@ -531,7 +539,7 @@ function prepare(tables, state, ledger, rows, at, meals) {
         entry.paused = false
         entry.pauseReason = null
         if (id === '0' || entry.budget === null) {
-            const legacyPet = id === '0' ? null : petView(state).find((pet) => pet.guid === id)
+            const legacyPet = id === '0' ? null : pet
             row.pet = legacyPet
             entry.seconds = secondsFor(tables, state, build, job, legacyPet, null, entry.seconds)
             if (legacyPet?.canteen_id || legacyPet?.work_pause) {
@@ -544,7 +552,6 @@ function prepare(tables, state, ledger, rows, at, meals) {
         decimal(id)
         ensure(!occupied.has(id), 'Worker is assigned to multiple production buildings', ErrorCode.GameConfig)
         occupied.add(id)
-        const pet = state.pets.find((pet) => pet.guid === id)
         ensure(
             pet && [1, 2].includes(pet.work_status) && pet.work_build === build.guid,
             'Production worker binding is inconsistent',

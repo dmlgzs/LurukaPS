@@ -10,6 +10,37 @@ import os from 'node:os'
 import { savedRow } from './helpers/committed-player.js'
 import { createPets } from '../src/pets.js'
 
+test('legacy zero-grade production assistance keeps partial work and stops charging on login', (t) => {
+    const name = 'stale-production-grade'
+    const f = productionWorkGameFixture(name, { satiety: 100, layoutVersion: 5 })
+    t.after(() => f.store.close())
+    const start = f.now()
+    f.start(2)
+    assert.equal(f.job().seconds, 2)
+    f.advance(1)
+    const spent = () => f.state().home.productionWork.stats.spent
+    assert.equal(workCompare(spent(), { n: '1', d: '2' }), 0)
+    const before = f.pet().satiety_val
+    f.edit((s) => {
+        const pet = s.pets.find((row) => row.guid === f.workerGuid)
+        pet.labor_infos = pet.labor_infos.map((info) => ({ ...info, labor_grade: 0 }))
+        s.petRevision++
+    })
+    f.advance(1, false)
+    const session = {}
+    const call = (op, body) => f.game.dispatch(session, f.frame(op, body))
+    assert(call('EnterGame', { open_id: name }).some((p) => p.id === 6102))
+    const entry = f.state().home.productionWork.jobs[f.job().workEpoch]
+    assert.equal(entry.worker, '0')
+    assert.equal(entry.seconds, 3)
+    assert.equal(f.job().workProjection.total_finish_time, start + 6)
+    assert.equal(f.pet().satiety_val, before)
+    assert.equal(workCompare(spent(), { n: '1', d: '2' }), 0)
+    f.advance(4, false)
+    call('ProductFinish', { guid: 1, is_all: true })
+    assert.equal(f.bag(350000), 2)
+    assert.equal(workCompare(spent(), { n: '1', d: '2' }), 0)
+})
 test('worker tick projects only the changed 6517 profile before encoding and leaves other pets intact', () => {
     const f = productionWorkGameFixture('worker-tick-profile', { layoutVersion: 5, satiety: 10 })
     try {

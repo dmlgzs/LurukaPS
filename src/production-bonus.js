@@ -102,7 +102,7 @@ export function sealProductionBonuses(tables, state, now, rng) {
         const pending = saved[build.guid]
         if (!pending?.some((job) => job.kind !== 'hatch' && completed(job, now) !== job.bonusThrough)) continue
         const type = tables.find('home_building_production', build.build_id)?.type,
-            pet = productionWorker(state, build),
+            pet = productionWorker(tables, state, build),
             context = { 2021: type },
             extra = homeBuffValues(tables, state, 2022, context, pet),
             refund = homeBuffValues(tables, state, 2023, context, pet),

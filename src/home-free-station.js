@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { completed } from './production.js'
 import { stopCollection } from './home-collection.js'
-import { stationCandidateGrade, collectionWorkerGrade } from './home-station-fit.js'
+import { canAssistProduction, stationCandidateGrade, collectionWorkerGrade } from './home-station-fit.js'
 import { homeHubStationPets } from './home-hub.js'
 import { editPet, petView, petSlotReader } from './roster-draft.js'
 
@@ -89,7 +89,7 @@ export function reconcileFreeStations(tables, state, now, policy) {
         const eligible =
             build.build_type === 24
                 ? collectionWorkerGrade(tables, station(tables, build), build, pet) > 0
-                : unfinished(state, build, now)
+                : unfinished(state, build, now) && canAssistProduction(tables, station(tables, build), pet)
         if (!eligible) release(build, pet, slot)
         else free[key] = guid
     }

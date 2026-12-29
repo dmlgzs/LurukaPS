@@ -29,6 +29,16 @@ export function stationCandidateGrade(tables, station, pet) {
     if (!pet || !stationSizeAllowed(station, tables.find('pet_home_talent', pet.config_id)?.sizeType)) return 0
     return stationLaborGrade(station, pet)
 }
+// Some older production helpers lack capacity_id. The actual station
+// and the pet's compatible labor and size still identify their duty.
+export function canAssistProduction(tables, station, pet) {
+    return (
+        !!pet &&
+        !!station &&
+        (!pet.capacity_id || pet.capacity_id === station.petHomeAttribute) &&
+        stationCandidateGrade(tables, station, pet) > 0
+    )
+}
 export function collectionWorkerGrade(tables, station, build, pet) {
     if (
         !pet ||

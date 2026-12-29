@@ -2,6 +2,7 @@ import { petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { laborTimeReduction, homeConstant } from './home-buffs.js'
 import { currentHomeTalentRows } from './home-production-clock.js'
+import { canAssistProduction } from './home-station-fit.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
@@ -64,13 +65,14 @@ export function hatchSeconds(tables, state, build, eggConfig, fatigue) {
     ensure(station, 'Missing hatch station configuration', ErrorCode.BuildProductConfNotFound)
     const data = catalog(tables),
         guid = String(build.station_pet_guid ?? '0')
-    const worker = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
-    ensure(guid === '0' || worker, 'Hatch worker is not owned', ErrorCode.PetNotExist)
+    const assigned = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
+    ensure(guid === '0' || assigned, 'Hatch worker is not owned', ErrorCode.PetNotExist)
     ensure(
-        !worker || worker.work_build === build.guid,
+        !assigned || assigned.work_build === build.guid,
         'Hatch worker does not belong to this station',
         ErrorCode.PetNotMatchBuild,
     )
+    const worker = canAssistProduction(tables, station, assigned) ? assigned : undefined
     const rows = worker?.talent_id === undefined ? [] : currentHomeTalentRows(tables, worker)
     for (const row of data.technology)
         if (state.home?.technology?.levels?.[row.type]?.level === row.level) rows.push(row)

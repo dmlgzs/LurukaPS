@@ -5,6 +5,7 @@ import { findActor } from './roster-index.js'
 import { productionTables } from './production-tables.js'
 import { ensure } from './handlers/common.js'
 import { hatchSeconds } from './hatching-time.js'
+import { canAssistProduction } from './home-station-fit.js'
 import { homeBuffValues, homeConstant, laborTimeReduction } from './home-buffs.js'
 const f32 = Math.fround
 const list = (value) =>
@@ -40,23 +41,29 @@ function buffValue(tables, state, id, context, pet) {
     return value
 }
 
-export function productionWorker(state, build) {
-    return build.station_pet_guid && build.station_pet_guid !== '0'
-        ? findActor(petView(state) ?? [], String(build.station_pet_guid))
-        : undefined
+export function productionWorker(tables, state, build) {
+    const guid = String(build.station_pet_guid ?? '0')
+    if (guid === '0') return
+    const pet = findActor(petView(state) ?? [], guid)
+    if (
+        pet?.work_build === build.guid &&
+        [1, 2].includes(pet.work_status) &&
+        canAssistProduction(tables, tables.find('home_building_production', build.build_id), pet)
+    )
+        return pet
 }
 // ResolveMatchedLaborGrade takes the last compatible entry in wire order.
 export function productionLabor(station, pet) {
     if (!pet) return
     const types = list(station.laborType)
-    return pet.labor_infos?.findLast((entry) => types.includes(entry.labor_id))
+    return pet.labor_infos?.findLast((entry) => types.includes(entry.labor_id) && entry.labor_grade > 0)
 }
 
 export function productionSeconds(tables, state, build, recipe, worker, tired) {
     ensure(Number.isInteger(recipe.time) && recipe.time > 0, 'Invalid production duration', ErrorCode.HomeNoProductConf)
     const station = tables.find('home_building_production', build.build_id)
     ensure(station, 'Missing production station configuration', ErrorCode.BuildProductConfNotFound)
-    const pet = worker === undefined ? productionWorker(state, build) : worker
+    const pet = worker === undefined ? productionWorker(tables, state, build) : worker
     const context = { 2021: station.type }
     const fixed = buffValue(tables, state, 5007, context, pet)
     if (fixed !== 0) {
