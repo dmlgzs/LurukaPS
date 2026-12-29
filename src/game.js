@@ -4218,16 +4218,21 @@ export class Game {
                 }
                 if (waveExpired && expireStoryWaves(state, waveExpired))
                     packets.push(this.packet('CSProtoCampaignInfoSync', storyCampaignSnapshot(state)))
-                if (cultExpired)
+                if (cultExpired) {
+                    const push = (name, value) => packets.push(this.packet(name, value))
                     expireCultTrialRequest({
                         state,
                         tables: this.tables,
+                        activityCatalog: this.activities,
+                        session,
                         id,
                         now,
                         arena_now_ms: arenaNowMs,
                         receivedAtMs: cultExpired,
-                        push: (name, value) => packets.push(this.packet(name, value)),
+                        push,
+                        pushBefore: push,
                     })
+                }
                 if (soloExpired && expireSoloCampaign(this.tables, state, soloExpired))
                     syncEntrust(
                         {

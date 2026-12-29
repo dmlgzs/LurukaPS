@@ -9,6 +9,7 @@ import {
     startCultClock,
     publishCultClock,
     expireCultClock,
+    restoreCultArchiveClock,
 } from './cult-trial-clock.js'
 import { combatEntityStates } from './combat-enemy-lifecycle.js'
 import { worldView } from './world-object-draft.js'
@@ -152,6 +153,7 @@ export function cultTrialSnapshot(state, { entering = false, includeObjects = tr
     }
 }
 export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout) {
+    restoreCultArchiveClock(tables, state)
     expireCultClock(state, at)
     let run = state.cultTrial
     if (!run || state.world.map_id !== run.map_id) return false
@@ -162,17 +164,6 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
     const { waves, execution } = layout
     run = state.cultTrial = { ...run }
     if (execution) run.execution_fingerprint = execution.fingerprint
-    if (run.archive_id && run.status === 2 && run.real_start_time && !run.battle_complete) {
-        const timed = String(tables.find('dungeon', run.dungeon_id)?.failCondition ?? '')
-                .split('||')
-                .find((text) => text.startsWith('2901#')),
-            limit = timed ? Number(timed.split('#')[1]) : 0
-        if (limit > 0 && cultElapsedMillis(run, now * 1000) >= limit * 1000) {
-            run.status = 4
-            run.battle_complete = true
-            run.end_time = now
-        }
-    }
     // Current CulTrialLevelUnit.SetReconnectLimitTime subtracts this exact
     // server elapsed value. Do not reset it or a completed result on re-entry.
     if (run.real_start_time) run.elapsed_seconds = Math.trunc(cultElapsedMillis(run, at) / 1000)
@@ -437,8 +428,9 @@ export function advanceCultTrialCombat(c, ownedDeaths) {
 
 export function recordCultTrialResult(tables, state, now) {
     const run = state.cultTrial
-    if (!run?.battle_complete || run.result_published || run.timeout_at_ms) return false
+    if (!run?.battle_complete || run.result_published) return false
     if (run.archive_id) return recordCultArchiveResult(tables, state, now)
+    if (run.timeout_at_ms) return false
     const trial = currentTables(tables)
         .get('game_events_cul_trial')
         .find((x) => x.trialId === run.trial_id)

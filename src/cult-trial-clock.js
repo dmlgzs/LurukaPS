@@ -32,14 +32,37 @@ export function cultElapsedMillis(run, at) {
 export function startCultClock(c, run) {
     run.clock_battle_start_ms = ms(c)
     run.clock_battle_pause_ms = cultPausedMillis(run, ms(c))
-    if (run.archive_id) return
     ensure(
-        policy.cultivation.start === 'normal-9509' && policy.cultivation.timeout === 'failure-display-score-only',
+        run.archive_id
+            ? policy.cultivation.endless === 'settle-at-deadline'
+            : policy.cultivation.start === 'normal-9509' && policy.cultivation.timeout === 'failure-display-score-only',
         'Unknown cultivation timeout policy',
         ErrorCode.GameConfig,
     )
     const seconds = soloTimeLimitSeconds(c.tables, c.tables.find('dungeon', run.dungeon_id))
     if (seconds) run.clock_limit_ms = seconds * 1000
+}
+
+// Older endless trials already used real_start_time, but only checked
+// the limit on a scene refresh. Preserve that start across an upgrade.
+export function restoreCultArchiveClock(tables, state) {
+    const run = state.cultTrial
+    if (
+        !run?.archive_id ||
+        !run.real_start_time ||
+        run.clock_limit_ms ||
+        run.status !== 2 ||
+        run.battle_complete ||
+        run.map_id !== state.world.map_id
+    )
+        return
+    const limit = soloTimeLimitSeconds(tables, tables.find('dungeon', run.dungeon_id))
+    if (limit)
+        state.cultTrial = {
+            ...run,
+            clock_battle_start_ms: run.clock_battle_start_ms ?? run.real_start_time * 1000,
+            clock_limit_ms: limit * 1000,
+        }
 }
 
 // Only 9509 arms the limit. A prelude pause already counted at the
@@ -48,7 +71,6 @@ export function cultTimeoutDue(state, at) {
     const run = state.cultTrial
     if (
         !run?.clock_limit_ms ||
-        run.archive_id ||
         run.status !== 2 ||
         run.end_time ||
         run.battle_complete ||
@@ -73,6 +95,8 @@ export function expireCultClock(state, at) {
     state.cultTrial = {
         ...run,
         status: 4,
+        // Endless trials bank the last accepted battle score on timeout.
+        ...(run.archive_id && { battle_complete: true }),
         timeout_at_ms: deadline,
         end_time: Math.floor(deadline / 1000),
         elapsed_seconds: Math.trunc(run.clock_limit_ms / 1000),

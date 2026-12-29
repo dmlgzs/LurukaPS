@@ -5,6 +5,7 @@
     "cultivation": {
         "start": "normal-9509",
         "timeout": "failure-display-score-only",
+        "endless": "settle-at-deadline",
         "legacy": "preserve-unarmed-attempt",
         "todo": "LOCAL: verify the last-hit boundary and timeout display with official cultivation runs. Archive ranking uses its own result path."
     },
