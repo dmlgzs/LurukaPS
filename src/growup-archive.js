@@ -3,20 +3,16 @@ import { ensure } from './handlers/common.js'
 import { cultivationScore } from './growup-score.js'
 import { freshCultArchive } from './cult-trial-history.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
-// CBT3 GlobalData.get_GetMaxSaveNum (06004f89) and IsValidSaveIndex
-// (060050b3) define four numbered slots; cul.endless is a rating gate instead.
-export const GROWUP_ARCHIVE_SLOT_MAX = 4
+import { archiveSlotLimit, skillSnapshot, requireArchiveRating } from './cult-archive-data.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
-function archiveLedger(entry) {
+function archiveLedger(entry, limit) {
     const ledger = (entry.growupArchive ??= freshCultArchive())
     ensure(
         ledger.version === 1 &&
             Array.isArray(ledger.archive) &&
-            ledger.archive.length <= GROWUP_ARCHIVE_SLOT_MAX &&
+            ledger.archive.length <= limit &&
             new Set(ledger.archive.map((x) => x.archive_id)).size === ledger.archive.length &&
-            ledger.archive.every(
-                (x) => uint(x.archive_id) && x.archive_id >= 1 && x.archive_id <= GROWUP_ARCHIVE_SLOT_MAX,
-            ),
+            ledger.archive.every((x) => uint(x.archive_id) && x.archive_id >= 1 && x.archive_id <= limit),
         'Invalid saved cultivation archives',
         ErrorCode.GameConfig,
     )
@@ -38,7 +34,8 @@ export function growupArchiveSnapshot(catalog, state, selection) {
     for (const row of catalog.rows) {
         if (row.type !== 60 || (selection && !selection.includes(row.id))) continue
         const entry = state.activities?.[row.id]
-        if (entry?.growupArchive) data.push(wireActivity(row, archiveLedger(entry)))
+        if (entry?.growupArchive)
+            data.push(wireActivity(row, archiveLedger(entry, archiveSlotLimit(catalog.growup.config(row.systemId)))))
     }
     return { data, del_activitys: [] }
 }
@@ -49,38 +46,14 @@ export function syncCultHistoryOnReset(c, catalog, row, entry, g) {
     if (entry.growupArchive?.trails?.some((result) => result.guid === g.guid))
         c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
 }
-function skillSnapshot(tables, systemId, g) {
-    const tree = g.skill_tree_data ?? { chains: [], unlocked_nodes: [] },
-        nodes = new Map(
-            tables
-                .get('game_events_cul_skill_tree')
-                .filter((x) => x.systemId === systemId)
-                .map((x) => [x.skillnode, x]),
-        )
-    ensure(
-        Array.isArray(tree.chains) &&
-            Array.isArray(tree.unlocked_nodes) &&
-            new Set(tree.unlocked_nodes).size === tree.unlocked_nodes.length &&
-            tree.unlocked_nodes.every((id) => uint(id) && nodes.has(id)) &&
-            tree.chains.every(
-                (c) =>
-                    uint(c.head_node_id) &&
-                    nodes.has(c.head_node_id) &&
-                    uint(c.cur_node_id) &&
-                    (c.cur_node_id === 0 || nodes.has(c.cur_node_id)),
-            ),
-        'Invalid completed cultivation skill tree',
-        ErrorCode.GameConfig,
-    )
-    return structuredClone(tree)
-}
 export function archiveGrowupData(c, r, catalog) {
+    const { row, entry } = catalog.require(c.state, c.now, r.activity_id, [60])
+    const limit = archiveSlotLimit(catalog.growup.config(row.systemId))
     ensure(
-        Number.isSafeInteger(r.archive_id) && r.archive_id >= 1 && r.archive_id <= GROWUP_ARCHIVE_SLOT_MAX,
+        Number.isSafeInteger(r.archive_id) && r.archive_id >= 1 && r.archive_id <= limit,
         'Invalid cultivation archive slot',
         ErrorCode.ActivityArchiveParamError,
     )
-    const { row, entry } = catalog.require(c.state, c.now, r.activity_id, [60])
     ensure(
         !row.guideTaskId || catalog.taskDone(c.state, row.guideTaskId),
         'Complete cultivation guide first',
@@ -172,25 +145,8 @@ export function archiveGrowupData(c, r, catalog) {
         'Completed cultivation score is inconsistent',
         ErrorCode.GameConfig,
     )
-    const ranks = system.tables.get('game_events_cul_finalrecord').filter((x) => x.activityid === row.systemId)
-    ensure(
-        Number.isSafeInteger(config.endless) &&
-            config.endless > 0 &&
-            ranks.some((x) => x.rating === config.endless) &&
-            ranks.every((x) => uint(x.rating) && uint(x.needScore)),
-        'Cultivation archive rating configuration invalid',
-        ErrorCode.ActivityInvalidGrowUpConf,
-    )
-    const rating = Math.max(
-        0,
-        ...ranks.filter((x) => BigInt(g.final_score) >= BigInt(x.needScore)).map((x) => x.rating),
-    )
-    ensure(
-        rating >= config.endless,
-        'Cultivation final score is below archive threshold',
-        ErrorCode.ActivityTotalScoreLess,
-    )
-    const ledger = archiveLedger(entry),
+    requireArchiveRating(system, row.systemId, g.final_score)
+    const ledger = archiveLedger(entry, limit),
         old = ledger.archive.find((x) => x.archive_id === r.archive_id)
     if (!old || old.guid !== String(g.guid)) {
         const saved = {

@@ -19,6 +19,7 @@ export function permanentRunGuid(entry, owner) {
             sequence = Math.max(sequence, Number(n & 0xffffffffn))
     }
     observe(entry.growup?.guid)
+    for (const slot of entry.growupArchive?.archive ?? []) observe(slot.guid)
     for (const key of Object.keys(entry.growupPermanent?.endings ?? {})) observe(key)
     const endings = entry.growup?.end_data?.complete_end
     for (const ending of Array.isArray(endings) ? endings : [])

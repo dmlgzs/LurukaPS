@@ -675,6 +675,15 @@ export class AdminAccounts {
                 ['玩家', `${name}（官服 UID ${uid}）`],
                 ['抓包里的登录时间', new Date(at * 1000).toLocaleString('zh-CN')],
                 ['已核对的区域解谜记录', String(Object.keys(state.regionalPuzzleExploration?.entries ?? {}).length)],
+                [
+                    '无尽试炼存档',
+                    String(
+                        Object.values(state.activities ?? {}).reduce(
+                            (total, activity) => total + (activity.growupArchive?.archive?.length ?? 0),
+                            0,
+                        ),
+                    ),
+                ],
                 ['玩家等级 / 家园等级', `${player.basic_info.lv} / ${state.home?.level ?? 1}`],
                 [
                     '角色 / 奇波 / 灵子 / 装备',

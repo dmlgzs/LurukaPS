@@ -78,7 +78,7 @@ export const NOT_IMPORTED = [
     '家园里正在进行的生产、种植、孵化，以及驻守和进食中的奇波（建筑和科技会导入，奇波回到盒子）',
     '大世界宝箱和采集物（仅恢复自有场景中能与登录探索记录核对的已完成解谜、乌咪和星律）',
     '商店限购次数、商城购买记录、贸易订单和抽卡历史（抽卡保底会导入）',
-    '养成玩法的进行中存档、无尽存档、局外培养与货币（仅导入可核对的结局图鉴、通关摘要和普通试炼成绩），无法核对原周期和条件的活动进度',
+    '养成玩法的进行中存档、局外培养、货币和无尽排名（可核对的编号存档会换成本地编号），无法核对原周期和条件的活动进度',
     '奇波对决的预设队伍',
     '未完成成就中无法核对的条件明细（可确认的累计数会延续，缺少物种明细的保留数量下限）',
 ]
@@ -1098,7 +1098,7 @@ function activities(game, syncs, daySyncs, trialSyncs, at, uid, skipped) {
             entry.removedByCapture = true
         }
     }
-    importCultTrialHistory(catalog, result, trialSyncs, skipped)
+    importCultTrialHistory(catalog, result, trialSyncs, skipped, uid, at)
     const seven = catalog.rows.find((row) => row.type === 70)
     if (daySyncs.length && seven) {
         // NDaysActivityStore merges each 10772 by target and total ID. A

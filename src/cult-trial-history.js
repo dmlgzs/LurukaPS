@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { importCultSlots } from './cult-archive-import.js'
 import { ensure } from './handlers/common.js'
 import { improvesSoloTime, validInstanceUint64 } from './solo-dungeon-history.js'
 
@@ -76,9 +77,9 @@ export function appendCultInstances(catalog, state, snapshot) {
     return snapshot
 }
 
-// 9616 replaces one activity at a time, then applies deletions. Only import
-// ordinary trial results. Archive slots and the current run have separate state.
-export function importCultTrialHistory(catalog, entries, syncs, skipped) {
+// 9616 replaces one activity at a time, then applies deletions. Ordinary
+// trial records and numbered slots are independent of a live run.
+export function importCultTrialHistory(catalog, entries, syncs, skipped, owner, at) {
     const saves = new Map()
     for (const sync of syncs) {
         for (const save of sync.data ?? []) saves.set(save.activity_id, save)
@@ -89,9 +90,9 @@ export function importCultTrialHistory(catalog, entries, syncs, skipped) {
     for (const row of catalog.rows) {
         const save = saves.get(row.id),
             entry = entries[row.id]
-        if (row.type !== 60 || !entry || !save?.trails?.length) continue
+        if (row.type !== 60 || !entry || (!save?.trails?.length && !save?.archive?.length)) continue
         const history = freshCultArchive()
-        const results = new Map(save.trails.map((result) => [result.trail_id, result]))
+        const results = new Map((save.trails ?? []).map((result) => [result.trail_id, result]))
         for (const [id, result] of results) {
             const trial = trials.get(id),
                 { star, score, rate = 0, guid = '' } = result
@@ -112,7 +113,8 @@ export function importCultTrialHistory(catalog, entries, syncs, skipped) {
             }
             history.trails.push({ trail_id: id, star, score, rate, guid })
         }
-        if (!history.trails.length) continue
+        if (save.archive?.length) importCultSlots(catalog.growup, row, entry, history, save.archive, owner, at, skipped)
+        if (!history.trails.length && !history.archive.length) continue
         if ([1, 2, 3, 4].includes(save.history_trail_stage)) history.history_trail_stage = save.history_trail_stage
         entry.growupArchive = history
     }

@@ -1,7 +1,7 @@
 import { recordCultRankResult } from './cult-rank-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { GROWUP_ARCHIVE_SLOT_MAX } from './growup-archive.js'
+import { archiveSlotLimit } from './cult-archive-data.js'
 import { effectiveGrowupSkills } from './growup-skills.js'
 import trialPolicy from '../configs/trial-equipment-policy.json' with { type: 'json' }
 import { heroGradeRows } from './hero-grade.js'
@@ -12,7 +12,7 @@ export function selectCultArchive(c, row, entry, request, trial, activeRun) {
     ensure(
         Number.isInteger(request.archive_id) &&
             request.archive_id >= 1 &&
-            request.archive_id <= GROWUP_ARCHIVE_SLOT_MAX,
+            request.archive_id <= archiveSlotLimit(c.activityCatalog.growup.config(row.systemId)),
         'Invalid cultivation archive slot',
         ErrorCode.ActivityArchiveParamError,
     )
