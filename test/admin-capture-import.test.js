@@ -224,6 +224,66 @@ test('6568 and 6563 restore the last usable bar and wheels after bag changes and
     )
 })
 
+test('6029 and 5008 restore final equipment, deletions and changed hero bindings on import', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const packet = (msgId, protoData) => JSON.stringify({ direction: 'receive', msg: { msgId, protoData } })
+    const hero = f.state(f.from).player.heros_info.heros.find((h) => h.wguid)
+    const soul = { guid: 10, id: 10001, lv: 1, rank: 1, advance: 1, exp: 0, lock: false }
+    const ornament = { guid: 10, id: 1010211, quality: 1, lv: 0 }
+    lines.splice(
+        pos,
+        0,
+        packet(6031, { ornaments: [ornament, { ...ornament, guid: 11 }] }),
+        packet(6029, {
+            ornaments: [
+                { ...ornament, lock: true },
+                { guid: 11, del: true },
+                { ...ornament, guid: 12 },
+            ],
+            guids: [12],
+            smeltNum: 2,
+        }),
+        packet(5008, {
+            soulessenceInfos: {
+                soulessences: [soul, { ...soul, guid: 18, id: 10008 }],
+                delPos: [hero.wguid, 18],
+                cfgStoryIds: [10001],
+            },
+            herosInfo: { heros: [{ guid: hero.guid, wguid: 10, oguids: [10, 11, 12] }] },
+        }),
+        packet(5008, { soulessenceInfos: { soulessences: [{ ...soul, lock: true }], cfgStoryIds: [10001, 10008] } }),
+    )
+    const preview = await f.preview('equip-login', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    await f.play('equip-login')
+    const saved = f.state(made.data.playerId)
+    const wearer = saved.player.heros_info.heros.find((h) => h.conf_id === hero.conf_id)
+    const bag = saved.player.soulessence_infos.soulessences
+    assert.equal(bag.length, 2)
+    assert(!bag.some((s) => s.guid === hero.wguid || s.guid === 18))
+    assert.equal(bag.find((s) => s.guid === 10).lock, true)
+    assert.equal(bag.find((s) => s.guid === 10).wear_hero, wearer.guid)
+    assert.equal(wearer.wguid, 10)
+    // Login pads the three transmitted positions to the five current accessory slots.
+    assert.deepEqual(wearer.oguid, [10, 0, 0, 0, 0])
+    assert.deepEqual(saved.soulEssenceStoryRecords, [10001, 10008])
+    assert(saved.soulessenceAcquisition.seen.includes(10008))
+    assert.equal(saved.ornaments.length, 1)
+    assert.equal(saved.ornaments[0].wear_hero, wearer.guid)
+    assert.equal(saved.ornaments[0].lock, true)
+    assert.equal(saved.ornamentSmeltNum, 2)
+    assert.equal(saved.nextEssenceGuid, 19)
+    assert.equal(saved.nextOrnamentGuid, 13)
+})
+
 test('a captured login becomes a new player that can log in', async (t) => {
     const f = await fixture(t, { trained: true }),
         source = f.state(f.from)

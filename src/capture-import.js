@@ -1,5 +1,5 @@
 import { seedPlayer } from './player.js'
-import { capturedBag } from './capture-inventory.js'
+import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
 import { capturedShortcuts } from './shortcuts.js'
 import { capturedWheels } from './handlers/roulette.js'
 import { runeBonuses } from './hero-equipment.js'
@@ -177,30 +177,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     state.inventoryVersion = 1
     state.nextItemGuid = String(items.length + 1)
 
-    const souls = known('灵子', 'soulessence', player.soulessence_infos.soulessences ?? [], 'id'),
-        ornaments = rows('CSProtoAllEquipOrnamentSync', 'ornaments').filter((row) => !row.del),
-        soulIds = byKey(souls, 'guid'),
-        ornamentIds = byKey(ornaments, 'guid')
-    for (const row of [...souls, ...ornaments]) row.wear_hero = '0'
-    for (const hero of heroes) {
-        const soul = soulIds[hero.wguid]
-        if (soul && soul.wear_hero === '0') soul.wear_hero = hero.guid
-        else hero.wguid = 0
-        hero.oguid = (hero.oguid ?? []).map((guid) => {
-            const row = ornamentIds[guid]
-            if (!row || row.wear_hero !== '0') return 0
-            row.wear_hero = hero.guid
-            return guid
-        })
-    }
-    state.player.soulessence_infos = { soulessences: souls }
-    if (player.soulessence_infos.cfg_story_id?.length)
-        state.soulEssenceStoryRecords = player.soulessence_infos.cfg_story_id
-    state.nextEssenceGuid = Math.max(0, ...souls.map((row) => row.guid)) + 1
-    state.soulessenceAcquisition = { version: 1, complete: false, seen: [...new Set(souls.map((row) => row.id))] }
-    state.ornaments = ornaments
-    state.nextOrnamentGuid = Math.max(0, ...ornaments.map((row) => row.guid)) + 1
-    state.ornamentSmeltNum = first('CSProtoAllEquipOrnamentSync').smelt_num ?? 0
+    const soulIds = restoreCapturedEquipment(tables, state, capture.login, heroes, ids, skipped)
 
     state.player.heros_info = {
         heros: heroes,
