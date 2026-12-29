@@ -659,6 +659,13 @@ export function registerWorld(on) {
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         }
         if (sameScene && !c.state.sharedTeamRun) {
+            // Current open-world cutscene transfers (presentation 2) publish
+            // whole degrees in centidegrees. The next movement supplies the
+            // real subarea; the starter area's ID is not a destination.
+            if (r.client_trans_data === 2 && c.tables.find('world_city', p.cityId)?.type === 1) {
+                c.state.world.angle = Math.trunc(c.state.world.angle / 100) * 100
+                c.state.world.area_id = 0
+            }
             delete c.state.mountNoFoodRuntime
             resetFallRecoveryScope(c.state)
             c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0))

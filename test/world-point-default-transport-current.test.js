@@ -104,6 +104,36 @@ const modified = (name, id, change) => {
     return tables
 }
 
+test('9132 sends whole-degree story rotation and waits for the new area from normal movement', () => {
+    const f = fixture('open-world-cutscene-pose')
+    try {
+        // Official 20261211002946, 9853 at 110 and 9132 / 9103 at 113 / 117.
+        const graph = new TaskGraphs(base).get(206047)
+        f.edit((s) => {
+            s.tasks = []
+            const task = acceptTask(graph, s, now)
+            task.nodes = [makeNode(graph, 3, s)]
+            task.finish_nodes = [1, 2]
+        })
+        const frames = f.call('WorldPoint', { point_id: 100008, client_trans_data: 2 })
+        const data = f.protocol.decode(f.protocol.byId.get(9103).rsp, frames.find((p) => p.id === 9103).payload)
+        const move = data.map_info.players[0].move.at(-1)
+        assert.deepEqual(move.pos, { x: -20057, y: 14702, z: -68172 })
+        assert.equal(move.angle, 4200)
+        assert.equal(move.area_id, 0)
+        assert.equal(f.state().world.area_id, 0)
+        const manager = f.state().player.group_mgrs.find((row) => row.type === 1)
+        const uuid = manager.groups.find((row) => row.id === manager.cur_group).control
+        f.call('StateUpdate', {
+            move_msg: { map_id: 100, move: [{ uuid, info: { pos: move.pos, angle: 42, area_id: 100004 } }] },
+        })
+        assert.equal(f.state().world.area_id, 100004)
+        assert.equal(f.state().world.angle, 4200)
+    } finally {
+        f.close()
+    }
+})
+
 test('9132 follows only the current task map checkpoint, without unlocking it or bypassing the next story action', () => {
     const f = fixture('active-task-map-point')
     try {
@@ -152,6 +182,9 @@ test('9132 follows only the current task map checkpoint, without unlocking it or
         assert.equal(data.cmd, 19)
         assert.equal(data.client_trans_data, 2)
         assert.deepEqual(data.map_info.players[0].move[0].pos, { x: -56154, y: 13263, z: 4948 })
+        assert.equal(data.map_info.players[0].move[0].angle, 25800)
+        assert.equal(data.map_info.players[0].move[0].area_id, 0)
+        assert.equal(data.map_info.area_id, 0)
         assert.deepEqual(f.state().world.points, [10050])
     } finally {
         f.close()
