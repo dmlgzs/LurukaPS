@@ -164,6 +164,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
     if (!policy || !state.home?.builds) return { changed: false, homeChanged: false, petChanged: false }
     const next = ledger(state, now),
         homeRevision = state.homeRevision ?? 0,
+        treeRevision = readDraftField(state.home, 'treePlantProgress')?.revision,
         before = satietySignature(state, Object.keys(next.labor))
     let actions = 0
     const farmTo = (at) => {
@@ -247,6 +248,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
     return {
         changed: true,
         displayChanged,
+        plantedTrees: actions > 0 && readDraftField(state.home, 'treePlantProgress')?.revision !== treeRevision,
         homeChanged: (state.homeRevision ?? 0) !== homeRevision,
         petChanged,
     }

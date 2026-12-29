@@ -1290,6 +1290,46 @@ test('6156 withdrawal during watering releases both references and a late pet fi
     assert.equal(f.state().home.manualWaterCount, 1)
 })
 
+test('day three observes an off-scene tree once in 10772, including a request that settles the farm before its timer', (t) => {
+    const f = fixture({ pets: { plant: farmers.plant }, fields: 0, builds: [orchardField(100)] })
+    t.after(() => f.close())
+    const items = [{ itemtype: 3, itemid: 310975, itemnum: 1 }]
+    f.edit((s) => {
+        grantRewards(tables, s, items)
+        s.activities[70001] = { opened: f.now() - 2 * 86400, claims: [], sign: { count: 0, time: 0, reward_count: 0 } }
+        f.game.systemUnlocks.prepare(s)
+        assert.equal(f.game.activities.nday(s, f.now()).target_infos.find((row) => row.id === 10305).progress, 0)
+    })
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    f.call('QuickOperateSeedStore', { build_guid: 20, items })
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    f.wait(61)
+    const before = structuredClone(f.state())
+    const encode = protocol.encode
+    try {
+        protocol.encode = function (type, data, ...args) {
+            if (
+                type === protocol.byId.get(10772).rsp &&
+                data.target_infos.some((row) => row.id === 10305 && row.state === 1)
+            )
+                throw Error('nday-tree-sync')
+            return encode.call(this, type, data, ...args)
+        }
+        assert.throws(() => f.tick(), /nday-tree-sync/)
+    } finally {
+        protocol.encode = encode
+    }
+    assert.deepEqual(f.state(), before)
+    // A remote edit settles the same pending work before changing the option.
+    const packets = f.call('HomeFieldOptionSet', { option_setting: 2 })
+    const targets = packets
+        .filter((p) => p.id === 10772)
+        .flatMap((p) => p.data.target_infos.filter((row) => row.id === 10305))
+    assert.deepEqual(targets, [{ id: 10305, progress: 1, state: 1 }])
+    assert.equal(f.state().activities[70001].nday_finished.filter((id) => id === 10305).length, 1)
+    assert.equal(f.state().home.treePlantProgress.counts[310975].count, 1)
+    assert(!f.tick().some((p) => p.id === 10772))
+})
 test('worker tree planting counts once through 6115, remote tick and offline login with atomic Journey progress', () => {
     const f = fixture({
         pets: { plant: farmers.plant },

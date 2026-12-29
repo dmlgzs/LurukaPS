@@ -2883,6 +2883,7 @@ export class Game {
                                 clientDriven,
                                 meals: (meals ??= new Map()),
                             })
+                        if (automated?.plantedTrees) ndaySourceChanged = true
                         laborDisplayChanged = !!automated?.displayChanged
                         if (!automated?.changed) {
                             settleRanches(this.tables, state, now, this.rng)
@@ -4355,13 +4356,6 @@ export class Game {
                         pushBefore: (name, data) => packets.push(this.packet(name, data)),
                         push: (name, data) => packets.push(this.packet(name, data)),
                     })
-                if (activityDue)
-                    this.activities.notify({
-                        id,
-                        state,
-                        now,
-                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
-                    })
                 if (dormDue) {
                     packets.push(this.packet('SCProtoHomeHeroStoryInfoNtf', dormTopics(this.tables, state, now)))
                     packets.push(
@@ -4396,7 +4390,6 @@ export class Game {
                 // Give the remote harvester the same opportunity as on login.
                 const automation =
                         this.homeAutomationPolicy && (automationReady || homeDue || collectionReady || ranchReady),
-                    treePlantBefore = automation && readDraftField(state.home, 'treePlantProgress')?.revision,
                     automated =
                         automation &&
                         settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
@@ -4412,21 +4405,15 @@ export class Game {
                     automationChanged = dispatched || !!automated?.homeChanged || !!automated?.petChanged
                 if (dispatched && this.productionWorkPolicy)
                     this.reviewProduction(state, now, 'reconcile', undefined, meals)
-                // Login and ordinary requests already observe Journey. The timer
-                // needs one notification for the whole batch of new tree roots.
-                if (
-                    automated?.homeChanged &&
-                    readDraftField(state.home, 'treePlantProgress')?.revision !== treePlantBefore
-                )
-                    notifyJourney(
-                        {
-                            state,
-                            tables: this.tables,
-                            now,
-                            pushBefore: (name, value) => packets.push(this.packet(name, value)),
-                        },
-                        'FieldPlant',
-                    )
+                // Include new tree roots in a simultaneous calendar refresh.
+                // Ordinary farm ticks without plantings do not evaluate seven-day targets.
+                if (activityDue || automated?.plantedTrees) {
+                    const pushBefore = (name, value) => packets.push(this.packet(name, value))
+                    if (automated?.plantedTrees)
+                        notifyJourney({ state, tables: this.tables, now, pushBefore }, 'FieldPlant')
+                    if (activityDue) this.activities.notify({ id, state, now, pushBefore })
+                    else this.activities.nday(state, now, (data) => pushBefore('SCProtoNDayInfoSync', data))
+                }
                 // A queued job or a timed farm, ranch or gathering worker can
                 // consume the last qualifying meal. Publish the final state once.
                 const mealTaskChanged = (state.taskWorkFoodWitnessRevision ?? 0) !== mealTaskRevision
