@@ -308,10 +308,37 @@ test('6510 blocks a live ride, then spends the configured item after dismount an
         f.store.close()
     }
 })
+test('6510 checks actual worker and unclaimed tour references before changing labor but permits idle hub pets', () => {
+    const pet = petData(tables, 500045, '144158195070083570', 101)
+    pet.lv = 60
+    const home = { stationPets: [pet.guid], builds: [{ guid: 42, station_pet_guid: pet.guid }] }
+    const state = { pets: [pet], home }
+    const evolve = () => planPetEvolution(tables, state, pet, rng)
+    const before = structuredClone(state)
+    assert.throws(evolve, { code: ErrorCode.PetInWork })
+    assert.deepEqual(state, before)
+    home.builds = []
+    const run = { state: 1, pet_ids: [pet.guid] }
+    state.activities = { 8001: { kiboTour: { runs: { 1: run } } } }
+    assert.throws(evolve, { code: ErrorCode.PetInWork })
+    run.state = 2
+    pet.work_status = 7
+    const plan = evolve()
+    assert.equal(plan.to, 500185)
+    assert.deepEqual(
+        plan.update.labor_infos.map((r) => r.labor_id),
+        [11],
+    )
+    assert.deepEqual(plan.costs, [{ itemtype: 3, itemid: 499002, itemnum: 1 }])
+})
+
 test('role-changing evolution archives inactive training, keeps aptitudes/DNA and refuses an active building assignment', () => {
     const f = fixture('evolve-labor', 500045, 60)
     try {
         f.store.transact(f.session.id, 0, (s) => {
+            // Exercise worker protection with a pet inside the player's link-power limit.
+            s.player.basic_info.lv = 60
+            syncLinkPower(tables, s)
             const p = s.pets.find((p) => p.guid === f.guid)
             p.work_build = 42
             p.labor_infos.forEach((r) => {

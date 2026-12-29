@@ -8,6 +8,8 @@ import { initialPetLabor, initialPetTalents, petGrade } from './pets.js'
 import { initialMountSpeed } from './mounts.js'
 import { requireNoMutationPending } from './pet-mutation-state.js'
 import { requirePetModel } from './pet-model-eligibility.js'
+import { hasHomeJob } from './home-worker-bindings.js'
+import { petInKiboTour } from './kibo-tour-ledger.js'
 import { petSoulRow, petSoulSkills } from './pet-star-soul.js'
 
 const rules = new Map(rows.map((row) => [row.petId, row]))
@@ -100,7 +102,11 @@ export function planPetEvolution(tables, state, pet, random) {
     )
     // Local compatibility guard: do not change a live building/tour worker's
     // labor qualification underneath an active job. Unassign it first.
-    ensure(!pet.work_build && !pet.tour_state, 'Assigned pet cannot evolve during work', ErrorCode.PetInWork)
+    ensure(
+        !pet.tour_state && !hasHomeJob(state, pet) && !petInKiboTour(state, pet.guid),
+        'Assigned pet cannot evolve during work',
+        ErrorCode.PetInWork,
+    )
     ensure(
         Number.isSafeInteger(row.rankBreakthroughCoin) && row.rankBreakthroughCoin >= 0,
         'Invalid pet evolution gold cost',
