@@ -61,6 +61,8 @@ import {
     entrustStarRewardSnapshot,
     entrustVictoryComplete,
     ensureEntrustSceneObjects,
+    loadedSoloChestStage,
+    refreshPersonalChest,
     normalizeEntrustInstanceState,
     entrustMultiSnapshot,
     currentEntrustMultiSnapshot,
@@ -101,7 +103,15 @@ function notifySoloChestOpening(c, wasClaimed) {
     c.pushBefore('SCProtoMultiCampaignRewardClaimedNtf', { player_id: c.id })
 }
 
-function claimEntrustChest(c, times = 1) {
+function syncClaimedChest(c, loadedChest) {
+    if (!loadedChest) return syncEntrustStage(c)
+    // 9609 updates IsChestOpened before the reward reply. Close the cached
+    // box after 9974 without replaying victory or rebuilding enemy groups.
+    refreshPersonalChest(c.tables, c.state, loadedChest)
+    c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
+}
+
+function claimEntrustChest(c, times = 1, loadedChest) {
     const run = c.state.entrust?.run
     if (run?.kind === 'crisis') {
         const wasClaimed = run.chest_claimed
@@ -191,7 +201,7 @@ function claimEntrustChest(c, times = 1) {
     }
     c.mutationSourceRuntime?.complete(c, mutationSource)
     syncPlayer({ ...c, push: c.pushBefore })
-    syncEntrustStage(c)
+    syncClaimedChest(c, loadedChest)
     return run.rewards
 }
 
@@ -1157,14 +1167,17 @@ export function registerEntrust(on, tables) {
             c.sharedTeamRuns.recoverPersonalVictory(c)
             c.sharedTeamRuns.requirePersonalVictory(c)
         }
+        const loadedChest = loadedSoloChestStage(tables, c.state)
         let rewards
         if (run?.kind === 'weekly') {
             const wasClaimed = run.chest_claimed
             rewards = claimWeeklyChest(c, r)
             if (c.state.sharedTeamRun) c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
             else notifySoloChestOpening(c, wasClaimed)
-            syncPlayer({ ...c, push: c.pushBefore })
-            syncEntrustStage(c)
+            if (!loadedChest || !wasClaimed) {
+                syncPlayer({ ...c, push: c.pushBefore })
+                syncClaimedChest(c, loadedChest)
+            }
         } else {
             ensure(
                 run && r.box_id === catalog.chest(run.entrust_id, run.kind).id,
@@ -1172,8 +1185,8 @@ export function registerEntrust(on, tables) {
                 ErrorCode.StaminaBoxNotExist,
             )
             ensure(run.map_id === c.state.world.map_id, 'Not in stamina chest map', ErrorCode.NotInMap)
-            ensureEntrustSceneObjects(tables, c.state, c.now)
-            rewards = claimEntrustChest(c, r.times)
+            if (!loadedChest) ensureEntrustSceneObjects(tables, c.state, c.now)
+            rewards = claimEntrustChest(c, r.times, loadedChest)
         }
         const src = rewardSource(c.tables, 'staminaChest')
         const extra = c.repeatExtraRewards ?? []

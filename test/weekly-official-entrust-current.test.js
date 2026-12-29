@@ -188,7 +188,7 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             claimEncode = f.protocol.encode
         try {
             f.protocol.encode = function (type, ...args) {
-                if (type === f.protocol.byId.get(9513).rsp) throw Error('weekly-claim-state-codec')
+                if (type === f.protocol.byId.get(9002).rsp) throw Error('weekly-claim-state-codec')
                 return claimEncode.call(this, type, ...args)
             }
             assert.throws(() => f.call('StaminaBoxGet', { box_id: box.id, times: 1 }), /weekly-claim-state-codec/)
@@ -199,8 +199,9 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         }
         const claimed = f.call('StaminaBoxGet', { box_id: box.id, times: 1 }),
             reward = f.reply('StaminaBoxGet', claimed),
-            current = f.packet(claimed, 'CSProtoCurMultiCampaignInfoSync'),
-            history = f.packet(claimed, 'CSProtoMultiCampaignInfoSync').camp[0]
+            refreshed = f.call('MultiCampaignPlayerLoadFinish'),
+            current = f.packet(refreshed, 'CSProtoCurMultiCampaignInfoSync'),
+            history = f.packet(refreshed, 'CSProtoMultiCampaignInfoSync').camp[0]
         assert.equal(current.status, 4, 'claiming keeps the current native settlement; idle would enter Exit')
         assert.equal(current.stage_id, 102)
         assert.equal(history.stage_id, 102)
@@ -208,9 +209,10 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
         assert.equal(history.end_time, String(f.run().battle_end_ms))
         assert.equal(history.clearance_time, String(elapsed))
         assert.deepEqual(
-            claimed.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
-            [9609, 9606, 9974],
+            claimed.map((p) => p.id).filter((id) => [9609, 9606, 9974, 9002, 9512, 9513, 9103].includes(id)),
+            [9609, 9606, 9974, 9002],
         )
+        assert.equal(f.packet(claimed, 'CSProtoStaminaBoxSync').boxes[0].finish_time, 0)
         assert.equal(f.packet(claimed, 'SCProtoMultiCampaignRewardClaimedNtf').player_id, f.session().id)
         assert.equal(current.star, 7)
         assert.equal(current.reward_claimed_num, 1, 'native IsChestOpened reads this field')

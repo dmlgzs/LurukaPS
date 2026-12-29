@@ -879,15 +879,39 @@ function runSceneObjects(state, run) {
         })
 }
 
+// A live 9974 only changes the final chest. Leave migrated maps, pending
+// star payouts and blueprint-specific crisis visibility to the full builder.
+export function loadedSoloChestStage(tables, state) {
+    const run = state.entrust?.run
+    if (
+        state.sharedTeamRun ||
+        !run?.battle_complete ||
+        run.map_id !== state.world.map_id ||
+        !['material', 'weekly'].includes(run.kind) ||
+        run.sceneObjectVersion !== 4 ||
+        run.over_star_rewards?.length
+    )
+        return
+    const catalog = getEntrustCatalog(tables)
+    if (catalog.get(run.entrust_id, run.kind).scene.id !== run.map_id) return
+    const last = catalog.stages(run.entrust_id, run.kind).at(-1)
+    if (worldView(state)?.[`${run.map_id}:${last.row.id}`]) return last
+}
+
 export function refreshSharedEntrustChest(tables, state) {
     const run = state.entrust?.run
     if (!state.sharedTeamRun || !run?.battle_complete || state.world.map_id !== run.map_id) return false
     const last = getEntrustCatalog(tables).stages(run.entrust_id, run.kind).at(-1)
     ensure(last?.type === 30, 'Shared personal chest stage is unavailable', ErrorCode.GameConfig)
+    return refreshPersonalChest(tables, state, last)
+}
+
+export function refreshPersonalChest(tables, state, last) {
+    const run = state.entrust.run
     const record = editWorld(state, `${run.map_id}:${last.row.id}`),
         givenUp = entrustChestGivenUp(tables, run),
         finished = !!run.chest_claimed || givenUp
-    ensure(record, 'Shared personal chest object is unavailable', ErrorCode.GameConfig)
+    ensure(record, 'Personal chest object is unavailable', ErrorCode.GameConfig)
     const changed = record.active !== !givenUp || record.complete !== finished
     record.active = !givenUp
     record.complete = finished

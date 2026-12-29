@@ -119,14 +119,14 @@ test('new material stars grant once before settlement, notify auto battle once, 
         }
         const paid = claim()
         assert.deepEqual(
-            paid.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
-            [9609, 9606, 9974],
+            paid.map((p) => p.id).filter((id) => [9609, 9606, 9974, 9002, 9512, 9513, 11600, 9103].includes(id)),
+            [9609, 9606, 9974, 9002],
         )
         assert.deepEqual(read(paid, 'SCProtoMultiCampaignFinishInfoSync'), [{ reward_claimed_num: 1 }])
         assert.deepEqual(read(paid, 'SCProtoMultiCampaignRewardClaimedNtf'), [
             { player_id: f.state().player.basic_info.id },
         ])
-        assert.equal(read(paid, 'CSProtoCurMultiCampaignInfoSync')[0].stage_id, material.id)
+        assert.equal(f.run().scene_objects.find((o) => o.obj_id === chest.worldmapid).complete, true)
         const opened = f.reply('StaminaBoxSync', paid).boxes[0]
         assert.equal(opened.stage_id, material.dungeonId)
         assert.equal(opened.stage_type, 4)
@@ -143,6 +143,8 @@ test('new material stars grant once before settlement, notify auto battle once, 
         assert(!claim().some((p) => p.id === 9609 || p.id === 9606))
         assert.equal(amount(f.state()), stable)
         const reentry = f.login()
+        assert.equal(read(reentry, 'CSProtoCurMultiCampaignInfoSync')[0].stage_id, material.id)
+        assert.equal(read(reentry, 'CSProtoCurMultiCampaignInfoSync')[0].reward_claimed_num, 1)
         assert.equal(read(reentry, 'CSProtoAutoFKSync').length, 0)
         assert.deepEqual(settlementOrder(reentry), [11600, 9002, 9513])
         assert.deepEqual(f.reply('StaminaBoxSync', reentry).boxes[0], opened)
