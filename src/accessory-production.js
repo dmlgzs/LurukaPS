@@ -165,7 +165,7 @@ export function accessoryProductionPlan(tables, state, build, request) {
     const seconds = productionSeconds(tables, state, build, { ...recipe, time: recipe.time * 60 }, worker)
     const laborScore =
         worker?.work_build === build.guid && [1, 2].includes(worker.work_status)
-            ? (productionLabor(station, worker)?.labor_grade ?? 0)
+            ? (productionLabor(tables, station, worker)?.labor_grade ?? 0)
             : 0
     return { recipe, target, costs: [...costs.values()], locateCosts, seconds, laborScore, ...choices }
 }

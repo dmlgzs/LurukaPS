@@ -1,3 +1,4 @@
+import { configuredLaborGrade } from './pet-labor.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -111,7 +112,9 @@ export function laborTimeReduction(base, raw, tiredMultiplier) {
 // home_labor_efficiency in basis points for a pet's ability, reduced while the
 // pet is tired. The client uses the last matching ability in wire order.
 export function laborEfficiency(tables, pet, laborType, column, decrease) {
-    const labor = pet?.labor_infos?.filter((row) => row.labor_id === laborType && row.labor_grade > 0).at(-1)
+    const labor = pet?.labor_infos
+        ?.filter((row) => row.labor_id === laborType && configuredLaborGrade(tables, row.labor_grade))
+        .at(-1)
     if (!labor) return 0
     const row = tables.find('home_labor_efficiency', labor.labor_grade)
     ensure(row && Number.isFinite(row[column]), 'Missing home labor efficiency', ErrorCode.GameConfig)

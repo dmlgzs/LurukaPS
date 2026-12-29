@@ -1,3 +1,4 @@
+import { configuredLaborGrade } from './pet-labor.js'
 import { petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { gridPosition } from './home-grid.js'
@@ -17,11 +18,13 @@ export function farmCapacity(tables, id) {
     }
     return index.get(id)
 }
-export function hasFarmLabor(pet, capacity) {
+export function hasFarmLabor(tables, pet, capacity) {
     return (
         !!capacity &&
         Array.isArray(pet?.labor_infos) &&
-        pet.labor_infos.some((info) => info?.labor_id === capacity.laborType && info.labor_grade > 0)
+        pet.labor_infos.some(
+            (info) => info?.labor_id === capacity.laborType && configuredLaborGrade(tables, info.labor_grade),
+        )
     )
 }
 // Match the same assignment for online requests, background actions and
@@ -31,7 +34,7 @@ export function matchesFarmWorker(tables, house, capacity, pet) {
         pet?.work_status === 5 &&
         pet.work_build === house.guid &&
         pet.capacity_id === capacity &&
-        hasFarmLabor(pet, farmCapacity(tables, capacity))
+        hasFarmLabor(tables, pet, farmCapacity(tables, capacity))
     )
 }
 

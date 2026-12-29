@@ -1,3 +1,4 @@
+import { configuredLaborGrade } from './pet-labor.js'
 import { petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { laborTimeReduction, homeConstant } from './home-buffs.js'
@@ -81,7 +82,9 @@ export function hatchSeconds(tables, state, build, eggConfig, fatigue) {
     let reduction = value(tables, rows, 4002, eggConfig.element)
     if (worker) {
         const types = list(station.laborType)
-        const labor = worker.labor_infos?.filter((r) => types.includes(r.labor_id) && r.labor_grade > 0).at(-1)
+        const labor = worker.labor_infos
+            ?.filter((r) => types.includes(r?.labor_id) && configuredLaborGrade(tables, r.labor_grade))
+            .at(-1)
         ensure(labor, 'Pet lacks required hatch ability', ErrorCode.PetLaborNotMatch)
         const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
         ensure(

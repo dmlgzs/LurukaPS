@@ -64,7 +64,7 @@ export function registerProductionWorkers(on, tables) {
         if (chosen) {
             requirePetModel(tables, chosen)
             ensure(
-                stationLaborGrade(station, chosen) > 0,
+                stationLaborGrade(tables, station, chosen) > 0,
                 'Pet lacks required production ability',
                 ErrorCode.PetLaborNotMatch,
             )

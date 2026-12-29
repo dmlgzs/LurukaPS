@@ -10,6 +10,24 @@ import os from 'node:os'
 import { savedRow } from './helpers/committed-player.js'
 import { createPets } from '../src/pets.js'
 
+test('a production grade outside the current efficiency table does not block login or replace the saved profile', (t) => {
+    const name = 'unlisted-production-labor'
+    const f = productionWorkGameFixture(name, { satiety: 100, layoutVersion: 5 })
+    t.after(() => f.store.close())
+    f.start(2)
+    const grade = Math.max(...f.tables.get('home_labor_efficiency').map((row) => row.id)) + 1
+    f.edit((s) => {
+        const pet = s.pets.find((p) => p.guid === f.workerGuid)
+        for (const row of pet.labor_infos) row.labor_grade = grade
+    })
+    f.advance(2, false)
+    const login = f.game.dispatch({}, f.frame('EnterGame', { open_id: name }))
+    assert(login.some((p) => p.id === 6102))
+    assert(f.pet().labor_infos.every((row) => row.labor_grade === grade))
+    assert.equal(f.pet().satiety_val, 100)
+    assert.equal(f.state().home.productionWork.jobs[f.job().workEpoch].worker, '0')
+    assert.equal(f.job().workProjection.total_finish_time, f.now() + 4)
+})
 test('legacy zero-grade production assistance keeps partial work and stops charging on login', (t) => {
     const name = 'stale-production-grade'
     const f = productionWorkGameFixture(name, { satiety: 100, layoutVersion: 5 })

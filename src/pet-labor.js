@@ -18,6 +18,12 @@ function covered(tables, minimum, maximum) {
     return true
 }
 
+// An old assignment can retain a positive grade missing from the current
+// efficiency table. Never substitute an adjacent grade or rewrite that pet.
+export function configuredLaborGrade(tables, grade) {
+    return positive(grade) && covered(tables, grade, grade)
+}
+
 export function petLaborDefinitions(tables, configId) {
     const row = tables.find('pet_home_talent', configId)
     // Pets without a home profile have no configured work types.

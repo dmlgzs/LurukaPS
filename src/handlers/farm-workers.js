@@ -67,7 +67,11 @@ export function registerFarmWorkers(on, tables) {
         let chosen = id === '0' ? null : editPet(c.state, id)
         ensure(id === '0' || chosen, 'Farm worker pet is not owned', ErrorCode.PetNotExist)
         if (chosen) {
-            ensure(hasFarmLabor(chosen, capacity), 'Pet lacks required farming ability', ErrorCode.PetLaborNotMatch)
+            ensure(
+                hasFarmLabor(tables, chosen, capacity),
+                'Pet lacks required farming ability',
+                ErrorCode.PetLaborNotMatch,
+            )
             ensure(
                 !chosen.work_status || [1, 2, 5, 6, 7].includes(chosen.work_status),
                 'Pet is working elsewhere',

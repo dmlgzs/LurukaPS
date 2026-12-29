@@ -1,3 +1,4 @@
+import { configuredLaborGrade } from './pet-labor.js'
 import { petView, editPet, petByGuid } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { isQueryDraft } from './query-draft.js'
@@ -141,7 +142,9 @@ export const harvestPaused = (pet) => pet.work_pause || pet.canteen_id > 0
 export function ranchHarvestLabor(tables, pet) {
     if (!Array.isArray(pet?.labor_infos)) return
     const labor = ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_LABORTYPE')
-    return pet.labor_infos.findLast((info) => info?.labor_id === labor && info.labor_grade > 0)
+    return pet.labor_infos.findLast(
+        (info) => info?.labor_id === labor && configuredLaborGrade(tables, info.labor_grade),
+    )
 }
 
 export function matchesRanchHarvester(tables, ranch, pet) {

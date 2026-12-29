@@ -1,3 +1,4 @@
+import { configuredLaborGrade } from './pet-labor.js'
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { petView } from './roster-draft.js'
@@ -53,10 +54,12 @@ export function productionWorker(tables, state, build) {
         return pet
 }
 // ResolveMatchedLaborGrade takes the last compatible entry in wire order.
-export function productionLabor(station, pet) {
+export function productionLabor(tables, station, pet) {
     if (!pet) return
     const types = list(station.laborType)
-    return pet.labor_infos?.findLast((entry) => types.includes(entry.labor_id) && entry.labor_grade > 0)
+    return pet.labor_infos?.findLast(
+        (entry) => types.includes(entry?.labor_id) && configuredLaborGrade(tables, entry.labor_grade),
+    )
 }
 
 export function productionSeconds(tables, state, build, recipe, worker, tired) {
@@ -74,7 +77,7 @@ export function productionSeconds(tables, state, build, recipe, worker, tired) {
     const base = f32(recipe.time)
     let laborReduction = 0
     if (pet && [2, 8, 10].includes(build.build_type)) {
-        const labor = productionLabor(station, pet)
+        const labor = productionLabor(tables, station, pet)
         if (labor) {
             const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
             ensure(efficiency, 'Missing labor efficiency grade', ErrorCode.GameConfig)
