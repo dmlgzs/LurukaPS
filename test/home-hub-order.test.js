@@ -7,6 +7,7 @@ import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
+import { grantRewards } from '../src/rewards.js'
 import { Game } from '../src/game.js'
 import { homePayload } from '../src/home.js'
 import { homeHubPayload } from '../src/home-hub.js'
@@ -52,7 +53,7 @@ function fixture(file = ':memory:') {
     })
     return { store, session, call, state: () => store.load(session.id).state, close: () => store.close() }
 }
-const hub = (f) => homePayload(tables, f.state()).home_hub
+const hub = (f) => homePayload(tables, structuredClone(f.state())).home_hub
 const order = (f, type) =>
     hub(f)
         .pos_infos.find((r) => r.build_type === type)
@@ -61,13 +62,13 @@ const move = (f, type, source_pos, target_pos) => f.call('ChangeHomeHubPos', { t
 test('6553 reports table-derived tabs with outer owned building identities, not world collection/config IDs', () => {
     const f = fixture()
     try {
-        assert.deepEqual(order(f, 1), [1, 18, 19, 20])
+        assert.deepEqual(order(f, 1), [1, 2, 3, 18, 19, 20])
         assert.deepEqual(order(f, 4), [80, 81, 82])
         assert.deepEqual(
             hub(f)
                 .pos_infos.find((r) => r.build_type === 4)
                 .builds.map((r) => r.pos),
-            [1, 2, 3],
+            [0, 1, 2],
         )
         const s = f.state()
         assert(!order(f, 4).includes(s.home.worldCollections[1].collect_id))
@@ -80,8 +81,8 @@ test('6553 production movement is stable insertion with full intermediate shift 
     const f = fixture()
     try {
         const before = f.state(),
-            packets = move(f, 1, 1, 4)
-        assert.deepEqual(order(f, 1), [18, 19, 20, 1])
+            packets = move(f, 1, 0, 5)
+        assert.deepEqual(order(f, 1), [2, 3, 18, 19, 20, 1])
         assert.deepEqual(order(f, 4), [80, 81, 82])
         const si = packets.findIndex((p) => p.id === 6102),
             ack = packets.findIndex((p) => p.id === 6553)
@@ -90,15 +91,15 @@ test('6553 production movement is stable insertion with full intermediate shift 
         assert(sync.home_builds.length > 0, 'client HomeSync receiver needs a building row')
         assert.deepEqual(
             sync.home_hub.pos_infos.find((r) => r.build_type === 1).builds.map((r) => r.build_guid),
-            [18, 19, 20, 1],
+            [2, 3, 18, 19, 20, 1],
         )
         const after = f.state()
         assert.deepEqual(after.home.builds, before.home.builds)
         assert.deepEqual(after.player, before.player)
         assert.deepEqual(after.pets, before.pets)
         assert.deepEqual(after.world, before.world)
-        move(f, 1, 4, 2)
-        assert.deepEqual(order(f, 1), [18, 1, 19, 20])
+        move(f, 1, 5, 1)
+        assert.deepEqual(order(f, 1), [2, 1, 3, 18, 19, 20])
     } finally {
         f.close()
     }
@@ -106,9 +107,9 @@ test('6553 production movement is stable insertion with full intermediate shift 
 test('6553 world collection uses its actual type4 list and retains intermediate ordering', () => {
     const f = fixture()
     try {
-        move(f, 4, 1, 3)
+        move(f, 4, 0, 2)
         assert.deepEqual(order(f, 4), [81, 82, 80])
-        move(f, 4, 3, 1)
+        move(f, 4, 2, 0)
         assert.deepEqual(order(f, 4), [80, 81, 82])
         const before = f.state()
         move(f, 4, 2, 2)
@@ -123,9 +124,9 @@ test('6553 rejects unknown tab, absent/currently foreign position, empty tab and
         for (const [type, source, target] of [
             [0, 1, 2],
             [5, 1, 2],
-            [1, 0, 1],
-            [1, 1, 5],
-            [4, 1, 4],
+            [1, 6, 1],
+            [1, 1, 6],
+            [4, 1, 3],
             [2, 1, 2],
         ]) {
             const before = f.store.load(f.session.id)
@@ -140,7 +141,7 @@ test('6553 rejects unknown tab, absent/currently foreign position, empty tab and
         })
         const before = f.store.load(f.session.id)
         assert.throws(
-            () => move(f, 1, 4, 1),
+            () => move(f, 1, 5, 1),
             (e) => e.code === ErrorCode.HomeHubPosErr,
         )
         assert.deepEqual(f.store.load(f.session.id), before)
@@ -151,7 +152,7 @@ test('6553 rejects unknown tab, absent/currently foreign position, empty tab and
 test('6553 validates saved order, reconciles removed buildings, appends newly owned entries and keeps tab isolation', () => {
     const f = fixture()
     try {
-        move(f, 1, 1, 4)
+        move(f, 1, 0, 5)
         f.store.transact(f.session.id, 0, (s) => {
             s.home.builds = s.home.builds.filter((b) => b.guid !== 19)
             s.home.builds.push({
@@ -162,9 +163,9 @@ test('6553 validates saved order, reconciles removed buildings, appends newly ow
                 locate: { block_id: 101, anchor: 6750258, direction: 0 },
             })
         })
-        assert.deepEqual(order(f, 1), [18, 20, 1, 21])
+        assert.deepEqual(order(f, 1), [2, 3, 18, 20, 1, 21])
         assert.deepEqual(order(f, 4), [80, 81, 82])
-        const s = f.state()
+        const s = structuredClone(f.state())
         s.home.hubOrders[1] = [18, 18]
         assert.throws(
             () => homeHubPayload(tables, s, s.home.builds),
@@ -177,6 +178,9 @@ test('6553 validates saved order, reconciles removed buildings, appends newly ow
 test('6553 preserves worker membership and rolls back order on real sync/ack encoding failure', () => {
     const f = fixture()
     try {
+        f.store.transact(f.session.id, 0, (s) => {
+            grantRewards(tables, s, [{ itemtype: 5, itemid: 500001, itemnum: 1 }])
+        })
         f.call('PetStationInHomeHub', { pet_guid: f.state().pets[0].guid, type: 0 })
         const resident = f.state().home.stationPets
         for (const response of [protocol.byId.get(6102).rsp, protocol.byName.get('CSProtoChangeHomeHubPos').rsp]) {
@@ -187,13 +191,13 @@ test('6553 preserves worker membership and rolls back order on real sync/ack enc
                 return encode.call(this, type, data)
             }
             try {
-                assert.throws(() => move(f, 1, 1, 3), /hub codec failure/)
+                assert.throws(() => move(f, 1, 0, 2), /hub codec failure/)
             } finally {
                 protocol.encode = encode
             }
             assert.deepEqual(f.store.load(f.session.id), before)
         }
-        const out = move(f, 1, 1, 3).find((p) => p.id === 6102).data
+        const out = move(f, 1, 0, 2).find((p) => p.id === 6102).data
         assert.deepEqual(out.home_hub.station_pets, resident)
     } finally {
         f.close()
@@ -208,10 +212,10 @@ test('6553 tab categories 2/3 use the same enum and do not confuse ranch identit
         ]
     const h = homeHubPayload(tables, s, builds)
     assert.deepEqual(h.pos_infos.find((r) => r.build_type === 2).builds, [
-        { pos: 1, build_guid: 8 },
-        { pos: 2, build_guid: 9 },
+        { pos: 0, build_guid: 8 },
+        { pos: 1, build_guid: 9 },
     ])
-    assert.deepEqual(h.pos_infos.find((r) => r.build_type === 3).builds, [{ pos: 1, build_guid: 23 }])
+    assert.deepEqual(h.pos_infos.find((r) => r.build_type === 3).builds, [{ pos: 0, build_guid: 23 }])
 })
 test('6553 genuine SQLite restart/login restores persisted ordering separately for each tab', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-hub-order-')),
@@ -219,8 +223,8 @@ test('6553 genuine SQLite restart/login restores persisted ordering separately f
     let f = fixture(file),
         store = f.store
     try {
-        move(f, 1, 1, 4)
-        move(f, 4, 1, 3)
+        move(f, 1, 0, 5)
+        move(f, 4, 0, 2)
         const id = f.session.id
         f.close()
         store = new Store(file)
@@ -236,7 +240,7 @@ test('6553 genuine SQLite restart/login restores persisted ordering separately f
         const sync = protocol.decode('SCHomeSync', packets.find((p) => p.id === 6102).payload).home_hub
         assert.deepEqual(
             sync.pos_infos.find((r) => r.build_type === 1).builds.map((r) => r.build_guid),
-            [18, 19, 20, 1],
+            [2, 3, 18, 19, 20, 1],
         )
         assert.deepEqual(
             sync.pos_infos.find((r) => r.build_type === 4).builds.map((r) => r.build_guid),

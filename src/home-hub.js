@@ -67,9 +67,9 @@ export function homeHubPayload(tables, state, builds) {
         const ordered = saved.filter((id) => available.has(id))
         const seen = new Set(ordered)
         ordered.push(...guids.filter((id) => !seen.has(id)).sort((a, b) => a - b))
-        // Initial positions are local stable one-based indices, sent verbatim
-        // back by the client. Removed buildings are absent; new ones append.
-        pos_infos.push({ build_type: type, builds: ordered.map((build_guid, i) => ({ pos: i + 1, build_guid })) })
+        // 6102 numbers each tab from zero. 6553 echoes those positions,
+        // while saved orders only contain the building identities.
+        pos_infos.push({ build_type: type, builds: ordered.map((build_guid, pos) => ({ pos, build_guid })) })
     }
     const station_pets = homeHubStationPets(state)
     const labor = state.home.automation?.labor
