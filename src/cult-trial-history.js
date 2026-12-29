@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { improvesSoloTime } from './solo-dungeon-history.js'
+import { improvesSoloTime, validInstanceUint64 } from './solo-dungeon-history.js'
 
 export function freshCultArchive() {
     return {
@@ -30,9 +30,6 @@ export function cultStarCount(mask) {
     return count
 }
 
-const uint64 = (value) =>
-    typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
-
 // 9001 is keyed by dungeon, not by trial. It is display data only and
 // must never substitute for the 9616 sweep prerequisite.
 export function importCultInstances(catalog, entries, instances) {
@@ -43,8 +40,8 @@ export function importCultInstances(catalog, entries, instances) {
         const entry = activity && entries?.[activity.id]
         if (
             !entry ||
-            !uint64(record.score) ||
-            !uint64(record.success_time) ||
+            !validInstanceUint64(record.score) ||
+            !validInstanceUint64(record.success_time) ||
             !record.ins_star ||
             record.ins_star !== cultTrialStarMask(trial.goal, BigInt(record.score))
         )
@@ -103,7 +100,7 @@ export function importCultTrialHistory(catalog, entries, syncs, skipped) {
                 trial.systemId !== row.systemId ||
                 ![1, 2, 3].includes(trial.phase) ||
                 ![1, 2, 3].includes(star) ||
-                !uint64(score) ||
+                !validInstanceUint64(score) ||
                 star !== cultStarCount(cultTrialStarMask(trial.goal, BigInt(score))) ||
                 !Number.isInteger(rate) ||
                 rate < 0 ||

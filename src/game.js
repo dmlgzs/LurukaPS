@@ -229,6 +229,7 @@ import { registerGrowup } from './handlers/growup.js'
 import { registerCultTrial } from './handlers/cult-trial.js'
 import { cultTrialSnapshot, ensureCultTrialScene, recordCultTrialResult, expireCultTrialRequest } from './cult-trial.js'
 import { appendCultInstances } from './cult-trial-history.js'
+import { appendStoryInstances } from './story-instance-history.js'
 import { cultClockSnapshot, cultTimeoutDue } from './cult-trial-clock.js'
 import { worldCampaignClockSnapshot } from './world-campaign-clock.js'
 import { taskStuckDue, observeTaskStuck } from './task-stuck.js'
@@ -4926,6 +4927,9 @@ export class Game {
             ...weeklyDungeonSnapshot(this.tables, state),
             ...withCrisisOpenings(this.tables, state, crisisDungeonSnapshot(this.tables, state).camp, now),
         ]
+        const instances = entrustInstanceSnapshot(this.tables, state, undefined, camp)
+        appendCultInstances(this.activities, state, instances)
+        appendStoryInstances(this.tables, state, instances)
         packets.push(
             this.packet('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state)),
             this.packet('SCProtoClothesInfoSync', clothesSnapshot(this.tables, state)),
@@ -4940,14 +4944,7 @@ export class Game {
             this.packet('SCProtoVehicleDataSync', vehicleSnapshot(this.tables, state)),
             this.packet('CSProtoTeachInfoSync', { u32s: state.teachingRecords ?? [] }),
             this.packet('CSProtoEntrustInfoSync', entrustInfoSnapshot(state)),
-            this.packet(
-                'CSProtoInstanceInfoSync',
-                appendCultInstances(
-                    this.activities,
-                    state,
-                    entrustInstanceSnapshot(this.tables, state, undefined, camp),
-                ),
-            ),
+            this.packet('CSProtoInstanceInfoSync', instances),
             this.packet('CSProtoRepeatEventSync', repeatSnapshot(state, this.activities, now)),
             this.packet('CSProtoRepeatEventTaskSync', repeatTaskSnapshot(this.tables, state, this.activities, now)),
             ...repeatRewards,

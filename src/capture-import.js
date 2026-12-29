@@ -13,6 +13,7 @@ import { restoreCapturedWorldPoints } from './world-point-exploration.js'
 import { importStarterPetChoice } from './starter-pet-choice.js'
 import { importGrowupBook } from './growup-permanent.js'
 import { importCultInstances, importCultTrialHistory } from './cult-trial-history.js'
+import { importStoryInstances } from './story-instance-history.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
 import { initialActiveSnapshot } from './daily-active.js'
@@ -792,6 +793,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         teachingRecords: rows('CSProtoTeachInfoSync', 'u32s'),
         openPages: rows('CSProtoOpenPageSync', 'u32s'),
     }))
+    importStoryInstances(tables, state, instances)
     part('地图标记', () => {
         const worldMarks = rows('CSProtoWorldMapMarkListSync', 'marks')
         return {

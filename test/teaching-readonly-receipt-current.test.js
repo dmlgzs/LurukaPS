@@ -66,15 +66,27 @@ test('current teaching completion replaces a sealed record list and retains earl
             context.state.teachingRecords = Object.freeze(borrowed)
             return handler(context, request)
         })
-        f.call('EndDungeonScene', { result: 3 })
+        f.game.clock = () => 1800000097
+        const won = f.call('EndDungeonScene', { result: 3 })
+        const ids = won.map((p) => p.id)
+        assert.deepEqual(
+            ids.filter((id) => [9001, 9505].includes(id)),
+            [9001, 9505],
+        )
+        const { infos } = f.protocol.decode(f.protocol.byId.get(9001).rsp, won.find((p) => p.id === 9001).payload)
+        assert.deepEqual(
+            infos.map((i) => [i.ins_id, i.success_time, i.ins_star]),
+            [[run.dungeon_id, '97', 0]],
+        )
         assert.deepEqual(borrowed, [previous])
         assert.deepEqual(f.state().teachingRecords, [previous, 301])
         assert.equal(f.state().storyCampaign.status, 3)
         f.game.handlers.set(entry.id, handler)
-        f.call('EndDungeonScene', { result: 3 })
+        assert(!f.call('EndDungeonScene', { result: 3 }).some((p) => p.id === 9001))
         assert.deepEqual(f.state().teachingRecords, [previous, 301])
         f.store.flushPending()
         assert.deepEqual(committedPlayer(f.store, f.session.id).persisted.teachingRecords, [previous, 301])
+        assert.equal(committedPlayer(f.store, f.session.id).persisted.storyInstanceSeconds[run.dungeon_id], '97')
     } finally {
         f.store.close()
     }

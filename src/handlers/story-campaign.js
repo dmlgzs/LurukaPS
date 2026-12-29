@@ -43,6 +43,7 @@ import {
 import { playableSnapshot } from './playable-lifecycle.js'
 import { skipTaskDungeon } from '../task-dungeon-skip.js'
 import { finishStoryClock } from '../world-campaign-clock.js'
+import { syncStoryInstance } from '../story-instance-history.js'
 import { startStoryWaves, expireStoryWaves, storyWaveLimit } from '../story-wave-timeout.js'
 import { soloFormationDefeated, storyProtectionDefeated } from '../current-dungeon-failure.js'
 
@@ -332,6 +333,7 @@ function creditStoryCampaign(c, dungeonId) {
         const activityChanged = creditActivityTeaching(c.tables, c.state, c.state.storyCampaign)
         const records = readDraftField(c.state, 'teachingRecords') ?? []
         const firstClear = !records.includes(teaching)
+        syncStoryInstance(c, c.state.storyCampaign)
         if (!firstClear && !activityChanged) return false
         if (firstClear) {
             const train = c.tables.get('train_task').find((row) => row.taskid === teaching)
@@ -374,6 +376,7 @@ function creditStoryCampaign(c, dungeonId) {
     for (const task of campaignEntryTasks(c.tables, c.state, dungeonId))
         for (const node of task.nodes) reconcileClearedDungeonBefore(c.tables, graphs.get(task.task_id), node, c.state)
     if (existing) return false
+    syncStoryInstance(c, c.state.storyCampaign)
     const exp = c.tables.find('dungeon', dungeonId)?.userExp
     if (exp > 0) {
         const rewards = grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 10, itemnum: exp }])

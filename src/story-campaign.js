@@ -187,6 +187,14 @@ const legacyRoutes = new Map(
     ]),
 )
 
+// Dungeon type 1 also covers commissions, crises and cultivation. Only
+// task routes and the explicit legacy story route use untimed story clears.
+export function storyInstanceDungeons(tables) {
+    const ids = new Set(tables.get('dungeon_task').map((row) => row.dungeonId))
+    for (const route of legacyRoutes.values()) if (route.mode === 'legacy') ids.add(route.dungeon_id)
+    return ids
+}
+
 export function storyCampaignConfig(tables, groupId, difficulty) {
     const matches = tables
         .get('dungeon')
