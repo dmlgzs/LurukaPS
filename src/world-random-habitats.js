@@ -12,6 +12,7 @@ import { combatState } from './combat-state.js'
 import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import {
     activateCombatGroup,
+    indexCombatGroupMembers,
     combatEnemyRoot,
     combatEntityView,
     clearCombatGroupRelations,
@@ -314,16 +315,15 @@ export function recordRandomHabitatRelation(c, ids, inc) {
     }
     if (changed) c.state.combat.habitatRelationScopes = scopes
 }
-function retireActorCache(state, root) {
+function retireActorCache(state, roots) {
+    if (!roots.size) return
     const battle = state.combat
-    if (!battle) return
-    battle.skills = Object.fromEntries(Object.entries(battle.skills ?? {}).filter(([id]) => rootId(id) !== root))
-    battle.bullets = Object.fromEntries(
-        Object.entries(battle.bullets ?? {}).filter(([, row]) => rootId(row.unit_id) !== root),
-    )
+    const retired = (id) => roots.has(rootId(id))
+    battle.skills = Object.fromEntries(Object.entries(battle.skills ?? {}).filter(([id]) => !retired(id)))
+    battle.bullets = Object.fromEntries(Object.entries(battle.bullets ?? {}).filter(([, row]) => !retired(row.unit_id)))
     battle.elements = Object.fromEntries(
         Object.entries(battle.elements ?? {}).filter(
-            ([, row]) => rootId(row.tar_id) !== root && rootId(row.buff?.creator_id) !== root,
+            ([, row]) => !retired(row.tar_id) && !retired(row.buff?.creator_id),
         ),
     )
     if (state.worldObjectAoi?.scene?.map_id === state.world.map_id)
@@ -332,7 +332,7 @@ function retireActorCache(state, root) {
             agents: Object.fromEntries(
                 Object.entries(state.worldObjectAoi.agents).map(([id, row]) => [
                     id,
-                    rootId(id) === root ? { ...row, active: false } : row,
+                    retired(id) ? { ...row, active: false } : row,
                 ]),
             ),
         }
@@ -402,8 +402,9 @@ export function refreshRandomHabitats(
         leaseIds = groupRows(),
         sceneIds = groupRows(),
         replacements = new Set(),
+        retired = new Set(),
         conditions = new Map()
-    let catalog
+    let catalog, groupMembers
     for (const row of rows) {
         if (rebirthIds && !rebirthIds.has(row.id)) continue
         const rebuilding = rebirthIds?.has(row.id) === true
@@ -531,9 +532,13 @@ export function refreshRandomHabitats(
             if (activationPacks?.length) {
                 const scopeKey = `random:${map}:${row.id}:${source.generation}`
                 if (!active || active.scopeKey !== scopeKey) {
-                    if (replacement) retireActorCache(state, root)
+                    if (replacement) retired.add(root)
+                    // Each row owns one distinct root. Other roots keep their
+                    // member keys while this scene is being refreshed.
+                    if (rows.length > 1 && !beforeRebirth) groupMembers ??= indexCombatGroupMembers(battle)
                     activateCombatGroup(state, {
                         root,
+                        groupMembers,
                         scopeKey,
                         packIds: activationPacks,
                         active: groupId > 0,
@@ -558,6 +563,9 @@ export function refreshRandomHabitats(
             }
         }
     }
+    // Retire effects and leases for the entire replacement set before
+    // publishing any scene packets. They are independent across roots.
+    retireActorCache(state, retired)
     if (publish && updates.length)
         for (const cmd of [2, 38]) {
             const objects = updates.filter((row) => replacements.has(row.obj_id) === (cmd === 38))

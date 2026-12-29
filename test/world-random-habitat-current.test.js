@@ -4,13 +4,55 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { configuration } from '../src/config.js'
-import { Tables } from '../src/player.js'
+import { Tables, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
+import { refreshRandomHabitats } from '../src/world-random-habitats.js'
+
+test('daylight change retires affected skills, bullets, effects and leases once without touching all-day groups', () => {
+    const tables = new Tables(configuration().tables),
+        state = seedPlayer(tables, 1, 'habitat-retirement')
+    qualifyCurrentCombatWorld(tables, state)
+    const c = { tables, state, now: 1800000000, id: 1, randomInt: () => 0 }
+    state.world.weather = 1
+    refreshRandomHabitats(c, { initialize: true, sceneReset: true, publish: false })
+    const actor = (obj, slot = 0) => String((3n << 56n) | (BigInt(slot) << 32n) | BigInt(obj))
+    const first = actor(6101263),
+        second = actor(6101244, 1),
+        kept = actor(4500033)
+    const rows = () => Object.fromEntries([first, second, kept].map((id) => [id, { unit_id: id }]))
+    const battle = state.combat
+    let scans = 0
+    let skills = rows()
+    Object.defineProperty(battle, 'skills', {
+        get() {
+            scans++
+            return skills
+        },
+        set(next) {
+            skills = next
+        },
+        configurable: true,
+    })
+    battle.bullets = rows()
+    battle.elements = { a: { tar_id: first }, b: { tar_id: kept, buff: { creator_id: second } }, c: { tar_id: kept } }
+    state.worldObjectAoi = {
+        scene: { map_id: 100 },
+        agents: Object.fromEntries([first, second, kept].map((id) => [id, { active: true }])),
+    }
+    state.world.weather = 16
+    refreshRandomHabitats(c, { publish: false })
+    assert.equal(scans, 1)
+    assert.deepEqual(Object.keys(skills), [kept])
+    assert.deepEqual(Object.keys(battle.bullets), [kept])
+    assert.deepEqual(battle.elements, { c: { tar_id: kept } })
+    const agents = state.worldObjectAoi.agents
+    assert.deepEqual([agents[first].active, agents[second].active, agents[kept].active], [false, false, true])
+})
 
 test('current random habitats declare real groups once, preserve unchanged death, follow locked day/night and condition changes, and roll back publication', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'current-random-habitat-')),
