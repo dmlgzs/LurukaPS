@@ -3474,8 +3474,12 @@ export class Game {
                     context.pushBefore('CSProtoShortcutDataSync', shortcutSnapshot(state, now))
                 const playerDelta = {}
                 if (context.battleHeroUpdates) playerDelta.heros_info = { heros: context.battleHeroUpdates }
-                if (context.heroGrowth && !context.heroGrowth.skipHeroProfile) {
-                    const { owners } = context.heroGrowth
+                const growthOwners = context.heroGrowth?.skipHeroProfile ? undefined : context.heroGrowth?.owners
+                if (growthOwners || context.chestHeroIds?.size) {
+                    const owners =
+                        growthOwners && context.chestHeroIds
+                            ? new Set([...growthOwners, ...context.chestHeroIds])
+                            : (growthOwners ?? context.chestHeroIds)
                     const heros = heroView(state).filter((hero) => owners.has(hero.guid))
                     ensure(heros.length === owners.size, 'Missing upgraded hero', ErrorCode.HeroNotExist)
                     const battle_infos = readDraftField(

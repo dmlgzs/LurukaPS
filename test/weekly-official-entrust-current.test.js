@@ -213,6 +213,17 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
             [9609, 9606, 9974, 9002],
         )
         assert.equal(f.packet(claimed, 'CSProtoStaminaBoxSync').boxes[0].finish_time, 0)
+        assert.equal(claimed.filter((p) => p.id === 5008).length, 1)
+        const player = f.packet(claimed, 'CSProtoSyncPlayerData')
+        assert.equal(player.basic_info.exp, f.state().player.basic_info.exp)
+        assert.deepEqual(
+            player.heros_info.heros.map((h) => h.guid).sort(),
+            f
+                .run()
+                .favor_entry.members.filter((m) => m.owned)
+                .map((m) => m.hero_guid)
+                .sort(),
+        )
         assert.equal(f.packet(claimed, 'SCProtoMultiCampaignRewardClaimedNtf').player_id, f.session().id)
         assert.equal(current.star, 7)
         assert.equal(current.reward_claimed_num, 1, 'native IsChestOpened reads this field')

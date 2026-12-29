@@ -104,6 +104,12 @@ function notifySoloChestOpening(c, wasClaimed) {
 }
 
 function syncClaimedChest(c, loadedChest) {
+    const run = c.state.entrust.run
+    // The dispatcher already sends the final bag, balance and level changes.
+    // Add the verified entry roster to that same 5008 for ordinary drops.
+    if (loadedChest && run.rewards.every((r) => [3, 9, 10, 15].includes(r.itemtype))) {
+        c.chestHeroIds = new Set(run.favor_entry.members.filter((m) => m.owned).map((m) => m.hero_guid))
+    } else syncPlayer({ ...c, push: c.pushBefore })
     if (!loadedChest) return syncEntrustStage(c)
     // 9609 updates IsChestOpened before the reward reply. Close the cached
     // box after 9974 without replaying victory or rebuilding enemy groups.
@@ -200,7 +206,6 @@ function claimEntrustChest(c, times = 1, loadedChest) {
         c.pushBefore('CSProtoInstanceInfoSync', entrustInstanceSnapshot(c.tables, c.state, run.entrust_id))
     }
     c.mutationSourceRuntime?.complete(c, mutationSource)
-    syncPlayer({ ...c, push: c.pushBefore })
     syncClaimedChest(c, loadedChest)
     return run.rewards
 }
@@ -1174,10 +1179,7 @@ export function registerEntrust(on, tables) {
             rewards = claimWeeklyChest(c, r)
             if (c.state.sharedTeamRun) c.pushBefore('SCProtoMultiCampaignFinishInfoSync', { reward_claimed_num: 1 })
             else notifySoloChestOpening(c, wasClaimed)
-            if (!loadedChest || !wasClaimed) {
-                syncPlayer({ ...c, push: c.pushBefore })
-                syncClaimedChest(c, loadedChest)
-            }
+            if (!loadedChest || !wasClaimed) syncClaimedChest(c, loadedChest)
         } else {
             ensure(
                 run && r.box_id === catalog.chest(run.entrust_id, run.kind).id,

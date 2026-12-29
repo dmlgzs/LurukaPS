@@ -118,6 +118,21 @@ test('new material stars grant once before settlement, notify auto battle once, 
             f.protocol.encode = encode
         }
         const paid = claim()
+        const updates = read(paid, 'CSProtoSyncPlayerData')
+        assert.equal(updates.length, 1)
+        const members = f
+            .run()
+            .favor_entry.members.filter((m) => m.owned)
+            .map((m) => m.hero_guid)
+        const profiles = updates[0].heros_info.heros
+        assert.deepEqual(profiles.map((h) => h.guid).sort(), members.sort())
+        for (const hero of profiles) {
+            const saved = f.state().player.heros_info.heros.find((h) => h.guid === hero.guid)
+            for (const key of ['hero_lv', 'hero_exp', 'favorability_lv', 'favorability_exp'])
+                assert.equal(hero[key] ?? 0, saved[key] ?? 0)
+        }
+        assert.equal(updates[0].group_mgrs?.length ?? 0, 0)
+        assert.ok(updates[0].sbag_infos.items.some((item) => item.itemid === 400001))
         assert.deepEqual(
             paid.map((p) => p.id).filter((id) => [9609, 9606, 9974, 9002, 9512, 9513, 11600, 9103].includes(id)),
             [9609, 9606, 9974, 9002],
