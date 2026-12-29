@@ -1120,6 +1120,26 @@ function complete(steps) {
     return step.value
 }
 export class Game {
+    // Crafting and timed duty share the same canteen. Only split a batch
+    // when both clocks can consume food. Use the normal queue order on ties.
+    settleTimedHome(state, now, clientDriven = false, meals) {
+        let productionAtNow
+        const petRevision = state.petRevision
+        const beforeMeal = (at) => {
+            const next = state.home.productionWork?.nextAt
+            if (next == null || next > at || !state.home.builds.some((b) => b.pet_canteen?.food_value > 0)) return
+            const work = this.reviewProduction(state, at, 'settle', undefined, meals)
+            if (at === now) productionAtNow = work
+        }
+        const result = settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
+            clientDriven,
+            meals,
+            beforeMeal: this.productionWorkPolicy ? beforeMeal : undefined,
+        })
+        if (productionAtNow) result.productionAtNow = productionAtNow
+        if (state.petRevision !== petRevision) result.petChanged = true
+        return result
+    }
     reviewProduction(state, now, phase = 'settle', revisionBase, meals) {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
         const previousHome = readDraftBranch(state, 'home'),
@@ -1777,7 +1797,7 @@ export class Game {
                 settleSimpleProducts(this.tables, state, now)
                 // Everything the home did while nobody was connected.
                 rebaseCanteenFoodValues(this.tables, state)
-                const automatic = settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy)
+                const automatic = this.settleTimedHome(state, now)
                 yield
                 if (!automatic.changed) {
                     settleRanches(this.tables, state, now, this.rng)
@@ -2880,11 +2900,7 @@ export class Game {
                                     collectionDue(state, now) ||
                                     (!clientDriven && ranchDue(this.tables, state, now))))
                         const automated =
-                            settleTogether &&
-                            settleHomeAutomation(this.tables, state, now, this.rng, automation, {
-                                clientDriven,
-                                meals: (meals ??= new Map()),
-                            })
+                            settleTogether && this.settleTimedHome(state, now, clientDriven, (meals ??= new Map()))
                         if (automated?.plantedTrees) ndaySourceChanged = true
                         laborDisplayChanged = !!automated?.displayChanged
                         if (!automated?.changed) {
@@ -4391,24 +4407,20 @@ export class Game {
                     session?.entered && (automationReady || homeDue || collectionReady || ranchReady)
                         ? new Map()
                         : undefined
-                const work =
-                        homeDue && this.productionWorkPolicy
-                            ? this.reviewProduction(state, now, 'settle', undefined, meals)
-                            : null,
-                    productionChanged = work ? work.homeChanged : homeDue && refreshProduction(state, now),
-                    productionPetChanged = !!work?.petChanged
-                // The timed home work runs last: it reads the pets and builds that the
-                // finished production above has just released.
-                // A ranch drop can mature between two visible satiety changes.
-                // Give the remote harvester the same opportunity as on login.
+                // Process meals on their own deadlines before the final queue
+                // projection. Release finished workers only after both settle.
                 const automation =
                         this.homeAutomationPolicy && (automationReady || homeDue || collectionReady || ranchReady),
                     automated =
                         automation &&
-                        settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
-                            clientDriven: homeClientDriven(this.tables, state, session),
-                            meals,
-                        }),
+                        this.settleTimedHome(state, now, homeClientDriven(this.tables, state, session), meals),
+                    work =
+                        homeDue && this.productionWorkPolicy
+                            ? (automated?.productionAtNow ??
+                              this.reviewProduction(state, now, 'settle', undefined, meals))
+                            : null,
+                    productionChanged = work ? work.homeChanged : homeDue && refreshProduction(state, now),
+                    productionPetChanged = !!work?.petChanged,
                     dispatched =
                         automation &&
                         reconcileHomeAutomation(this.tables, state, now, this.homeAutomationPolicy, {

@@ -638,6 +638,71 @@ test('a timed farmer meal protects the active dish target through tick, rollback
     }
 })
 
+function contestedMeal(delay = 0) {
+    const f = fixture({
+        pets: {
+            plant: { ...farmers.plant, satiety_val: 11 },
+            maker: { labor_infos: [{ labor_id: 2, labor_grade: 1 }], satiety_val: 1 },
+        },
+        food: 1,
+        fields: 0,
+        technology: { 11005: 1 },
+    })
+    f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 300000, itemnum: 20 }]))
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.plant, work_type: 1001 })
+    f.call('PetStationed', { build_guid: 1, pet_guid: f.guids.maker, build_type: 1 })
+    f.wait(delay)
+    f.call('ProductStart', { build_guid: 1, product_id: 302001, count: 2 })
+    return f
+}
+
+test('the earlier crafting meal survives offline catch-up and a request at the farm boundary', (t) => {
+    const f = contestedMeal()
+    t.after(() => f.close())
+    const start = f.now()
+    assert.equal(f.state().home.productionJobs[1][0].seconds, 2)
+    f.wait(720)
+    const packets = f.relogin()
+    const job = f.state().home.productionJobs[1][0]
+    assert.equal(job.workCompleted, 2)
+    assert.equal(job.workPaused, false)
+    assert.equal(job.workProjection.total_finish_time, start + 4)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    assert.equal(f.pet('plant').satiety_val, 10)
+    assert.equal(f.pet('maker').satiety_val, 0)
+    assert(!packets.some((p) => p.id === 6551))
+    const live = contestedMeal()
+    t.after(() => live.close())
+    live.wait(720)
+    const reply = live.call('SetHomeName', { name: Buffer.from('now').toString('base64') })
+    assert.deepEqual(live.state().home.productionJobs[1][0].workProjection, job.workProjection)
+    assert.equal(live.pet('plant').satiety_val, 10)
+    assert.deepEqual(
+        reply.filter((p) => p.id === 6551).map((p) => p.data.pet_guid),
+        [live.guids.maker],
+    )
+})
+
+test('a delayed tick respects an earlier farmer meal and never completes a hungry craft retroactively', (t) => {
+    const f = contestedMeal(719)
+    t.after(() => f.close())
+    const start = f.now()
+    f.wait(5)
+    const packets = f.tick()
+    assert.deepEqual(
+        packets.filter((p) => p.id === 6551).map((p) => p.data.pet_guid),
+        [f.guids.plant],
+    )
+    const job = f.state().home.productionJobs[1][0]
+    assert.equal(job.workCompleted, 1)
+    assert.equal(job.workPaused, true)
+    assert.equal(job.workProjection.start_time, start + 2)
+    assert.equal(f.pet('plant').satiety_val, 10)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    f.relogin()
+    assert.equal(f.state().home.productionJobs[1][0].workCompleted, 1)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+})
 test('a single dish at a shared work deadline feeds only the first farmer and leaves both empty clocks intact', (t) => {
     const pets = Object.fromEntries(Object.entries(farmers).map(([name, data]) => [name, { ...data, satiety_val: 11 }]))
     const f = fixture({ pets })

@@ -160,7 +160,14 @@ function satietySignature(state, guids) {
 // Plays all timed home work forward to `now`: satiety events in time order, with
 // collections, ranches and background farming settled up to each of them, so a
 // worker changes speed or stops at the actual boundary.
-export function settleHomeAutomation(tables, state, now, rng, policy, { clientDriven = false, meals } = {}) {
+export function settleHomeAutomation(
+    tables,
+    state,
+    now,
+    rng,
+    policy,
+    { clientDriven = false, meals, beforeMeal } = {},
+) {
     if (!policy || !state.home?.builds) return { changed: false, homeChanged: false, petChanged: false }
     const next = ledger(state, now),
         homeRevision = state.homeRevision ?? 0,
@@ -215,6 +222,9 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         if (!due.length) break
         settleTo(first)
         if (stoppedAt !== undefined) break
+        // Queue settlement may replace the home and pet rows. Re-read them
+        // once for the entire group sharing this timed meal.
+        beforeMeal?.(first)
         // Settlement can fill a warehouse before its worker needs a meal.
         const workers = laborWorkers(tables, state)
         let ranchChanged = false,
