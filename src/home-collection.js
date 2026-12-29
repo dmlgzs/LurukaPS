@@ -482,6 +482,16 @@ export function retimeCollections(tables, state, now) {
                 if (plan.pet?.work_pause && plan.pet.work_build === build.guid)
                     build.collect_build_data.pet_guid = plan.pet.guid
                 updated = true
+            } else if (
+                build.locate &&
+                (!build.station_pet_guid || build.station_pet_guid === '0') &&
+                build.collect_build_data.pet_guid &&
+                build.collect_build_data.pet_guid !== '0'
+            ) {
+                // No assignment or running clock backs this old UI reference.
+                // Do not republish the job or change sealed stock and fractions.
+                build.collect_build_data.pet_guid = '0'
+                updated = true
             }
             continue
         }

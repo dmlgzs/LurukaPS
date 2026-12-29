@@ -7,7 +7,8 @@ import { fixture, legacy, oldPeriods, unchanged } from './helpers/collection-cur
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { compileCollectionPlans } from '../src/home-collection-plan.js'
-import { collectionPlan } from '../src/home-collection.js'
+import { collectionPlan, retimeCollections } from '../src/home-collection.js'
+import { hasHomeJob } from '../src/home-worker-bindings.js'
 import { collectionClaimTargets } from '../src/collection-claims.js'
 import {
     prepareCollectionClocks,
@@ -77,6 +78,45 @@ test('6529 gathering talents double actual products but leave the separate home 
     assert.equal(rewards.find((r) => r.itemid === 1003).itemnum, 6)
     assert.equal(rewards.find((r) => r.itemid === 300000).itemnum, quantity)
     assert.deepEqual(build(f).collect_build_data.items, [])
+})
+
+test('idle collector forgets only the stale display worker on login without touching stock or paused work', (t) => {
+    const f = fixture('idle-collector-worker')
+    t.after(() => f.close())
+    f.assign()
+    f.setTime(origin + 120)
+    f.game.tick(f.session.id, f.session)
+    f.assign()
+    const stopped = structuredClone(build(f).collect_build_data),
+        clock = structuredClone(job(f))
+    assert(stopped.items.length > 0)
+    assert.equal(stopped.pet_guid, '0')
+    assert.equal(clock.pet, '0')
+    f.store.transact(f.session.id, 0, (state) => {
+        const site = state.home.builds.find((b) => b.guid === f.build.guid)
+        site.collect_build_data.pet_guid = f.worker.guid
+    })
+    const worker = () => f.state().pets.find((p) => p.guid === f.worker.guid)
+    assert(hasHomeJob(f.state(), worker()))
+    const frames = login(f)
+    const site = frames
+        .filter((p) => p.id === 6102)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).home_builds)
+        .find((b) => b.guid === f.build.guid)
+    assert.equal(site.collect_build_data.pet_guid, '0')
+    assert.deepEqual(build(f).collect_build_data, stopped)
+    assert.deepEqual(job(f), clock)
+    assert(!hasHomeJob(f.state(), worker()))
+    const next = structuredClone(f.state())
+    const paused = next.home.builds.find((b) => b.guid === f.build.guid)
+    paused.station_pet_guid = f.worker.guid
+    paused.collect_build_data.pet_guid = f.worker.guid
+    Object.assign(
+        next.pets.find((p) => p.guid === f.worker.guid),
+        { work_status: 2, work_build: paused.guid, work_pause: true },
+    )
+    retimeCollections(f.tables, next, origin + 120)
+    assert.equal(paused.collect_build_data.pet_guid, f.worker.guid)
 })
 
 test('collection GUID lookup scans eligible buildings once, preserving mixed order and collision checks', () => {
