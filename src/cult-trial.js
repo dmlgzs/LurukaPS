@@ -453,28 +453,24 @@ export function recordCultTrialResult(tables, state, now) {
 }
 export function publishCultTrialResult(c) {
     const rankBefore = c.state.cultRankRevision ?? 0
-    if (recordCultTrialResult(c.tables, c.state, c.now)) {
-        markAchievementSource(c.state, 'cultivation')
-        if (c.state.cultTrial.archive_id) {
-            if ((c.state.cultRankRevision ?? 0) !== rankBefore) {
-                // A fatal report forks only combat roots. ActivitySync can advance another activity's calendar.
-                c.state.activities = structuredClone(c.state.activities)
-                c.activityCatalog.notify(c, true)
-            }
-            c.push(
-                'CSProtoSyncArchiveGrowupData',
-                growupArchiveSnapshot(c.activityCatalog, c.state, [c.state.cultTrial.activity_id]),
-            )
-        } else {
-            const run = c.state.cultTrial
-            const catalog = c.activityCatalog
-            const row = catalog.rows.find((x) => x.id === run.activity_id)
-            const instance = c.state.activities[run.activity_id].cultInstances?.[run.dungeon_id]
-            // Keep the live result ahead of 9001 and 9505. Only a calendar
-            // rollover needs writable ledgers for unrelated activities.
-            if (catalog.due(c.state, c.now)) c.state.activities = structuredClone(c.state.activities)
-            catalog.notifyOne({ ...c, pushBefore: c.push }, row, false, { skipEconomy: true })
-            if (run.status === 3 && instance) c.push('CSProtoInstanceInfoSync', { infos: [instance] })
-        }
+    if (!recordCultTrialResult(c.tables, c.state, c.now)) return
+    markAchievementSource(c.state, 'cultivation')
+    const run = c.state.cultTrial,
+        catalog = c.activityCatalog
+    if (!run.archive_id || (c.state.cultRankRevision ?? 0) !== rankBefore) {
+        const row = catalog.rows.find((x) => x.id === run.activity_id)
+        // Ranking changes affect only this activity. Keep the full refresh
+        // for calendar changes and an activity that closed during combat.
+        const output = { ...c, pushBefore: c.push }
+        if (catalog.due(c.state, c.now) || (run.archive_id && !catalog.active(row, c.state, c.now))) {
+            c.state.activities = structuredClone(c.state.activities)
+            catalog.notify(output, true)
+        } else catalog.notifyOne(output, row, false, { skipEconomy: true })
+    }
+    if (run.archive_id) {
+        c.push('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [run.activity_id]))
+    } else {
+        const instance = c.state.activities[run.activity_id].cultInstances?.[run.dungeon_id]
+        if (run.status === 3 && instance) c.push('CSProtoInstanceInfoSync', { infos: [instance] })
     }
 }

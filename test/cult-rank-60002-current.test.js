@@ -59,6 +59,13 @@ test('60002 accepts only new archived320 results and reuses current local compet
         const actual = f.state().cultTrial.score
         const settlement = f.call('EndDungeonScene', { result: 4 })
         const total = actual + 10302
+        const sync = decode(settlement, 10400)
+        assert.deepEqual(
+            sync.activitys.map((r) => r.id),
+            [60002],
+        )
+        assert.equal(sync.confs.length, 0)
+        assert(!settlement.some((p) => [10772, 10429, 10434].includes(p.id)))
         assert.equal(decode(settlement, 9505).score, total)
         assert.equal(f.state().cultTrial.battle_score, actual)
         assert.equal(f.state().cultRankProgress.periods[period.period_key].best_score, String(total))

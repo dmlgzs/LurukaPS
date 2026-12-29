@@ -62,7 +62,12 @@ test('endless timer settles once after pause with no client end report and rolls
     }
     assert.equal(f.run().status, 2)
     assert.equal(f.state().cultRankProgress, undefined)
-    f.check(f.tick())
+    const packets = f.tick()
+    f.check(packets)
+    assert.deepEqual(
+        f.decode(packets, 'CSProtoActivitySync').activitys.map((r) => r.id),
+        [60001],
+    )
     assert(!f.tick().some((p) => p.id === 9616))
     assert(!f.call('EndDungeonScene', { result: 4 }).some((p) => p.id === 9616))
     assert.equal(f.state().cultRankRevision, 1)

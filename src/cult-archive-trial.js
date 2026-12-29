@@ -109,8 +109,10 @@ export function recordCultArchiveResult(tables, state, now) {
         return false
     const run = (state.cultTrial = { ...live, battle_score: live.score ?? 0, score: cultArchiveTotal(live) })
     state.activities = { ...state.activities }
-    const entry = (state.activities[run.activity_id] = { ...state.activities[run.activity_id] }),
-        ledger = (entry.growupArchive = structuredClone(entry.growupArchive))
+    // Combat borrows unrelated cards. Own just this activity for the
+    // archive write and its subsequent reward projection.
+    const entry = (state.activities[run.activity_id] = structuredClone(state.activities[run.activity_id])),
+        ledger = entry.growupArchive
     ensure(ledger?.version === 1, 'Cultivation archive ledger unavailable', ErrorCode.GameConfig)
     // The frozen entry snapshot owns the raising score, even if its
     // numbered slot has since been replaced.
