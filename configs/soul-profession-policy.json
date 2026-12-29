@@ -1,0 +1,6 @@
+{
+    "origin": "LOCAL",
+    "userApproved": true,
+    "requireMatchingProfessionForExclusiveSkill": true,
+    "todo": "依据角色职业、灵子适用职业和技能页提示推导。待核对官服跨职业穿戴的战斗属性同步，保留基础属性和通用被动。"
+}

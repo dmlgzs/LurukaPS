@@ -17,6 +17,7 @@ import { temporaryHeroes, temporaryPets, readFormationManager } from './trial-ac
 import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
 import { soulSkillsAtGrade } from './skills.js'
+import soulPolicy from '../configs/soul-profession-policy.json' with { type: 'json' }
 import { petWorldSkills } from './pet-world-skills.js'
 import { heroGradeEffects } from './hero-grade.js'
 import { soulEssenceValue, soulRankRows } from './soul-values.js'
@@ -364,7 +365,11 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
         for (const field of [value.baseAttribute, rank.rankUpAttributeAll])
             for (const [id, n] of pairs(field))
                 soulAttributes.set(id, (soulAttributes.get(id) || 0) + n * (specialAttributes.has(id) ? 10000 : 1))
-        soulSkills.push(...soulSkillsAtGrade(tables, soul.id, soulEssenceGrade(soul)))
+        const allowExclusive =
+            !soulPolicy.requireMatchingProfessionForExclusiveSkill ||
+            cfg.validProfession === 0 ||
+            cfg.validProfession === config.position
+        soulSkills.push(...soulSkillsAtGrade(tables, soul.id, soulEssenceGrade(soul), allowExclusive))
     }
     // Always replace submodule zero, including after unequip, to clear cached client bonuses.
     modules.push({

@@ -16,7 +16,7 @@ const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
 const soulId = 10044,
-    heroId = 107002,
+    heroId = 108001,
     now = 1800000000
 const setting = (name) => tables.get('game').find((row) => row.title === name).value
 const material = Number(String(setting('SOULESSENCE_EXP_ITEM')).split('|')[0])
@@ -187,6 +187,41 @@ test('current77 catalog has real100 level attributes and five refinement skill t
         assert.deepEqual(config, before)
     }
     assert.equal(protocol.byName.has('CSProtoRankUpSoulEssence'), false)
+})
+
+test('profession gates only exclusive soul skills across quick wear, refinement, login and transfer', (t) => {
+    const f = fixture(t, 'profession')
+    const { hero, target, donor } = prepare(f)
+    f.grant([
+        { itemtype: 1, itemid: 107002, itemnum: 1 },
+        { itemtype: 9, itemid: 10014, itemnum: 1 },
+    ])
+    const other = f.state().player.heros_info.heros.find((row) => row.conf_id === 107002)
+    const universal = f.state().player.soulessence_infos.soulessences.find((row) => row.id === 10014)
+    assert.equal(tables.find('soulessence', universal.id).validProfession, 0)
+    const checkForeign = () => {
+        const worn = f.soul(target.guid)
+        assert.equal(worn.wear_hero, other.guid)
+        const module = f.client.equipment(other.guid).modules.find((m) => m.module_type === 1).sub_modules[0]
+        const expected = expectedModule(worn)
+        assert(expected.attrs.length && expected.skills.length)
+        assert.deepEqual(module.attrs.attrs, expected.attrs)
+        assert.deepEqual(module.skills.skills, [])
+    }
+    f.view('MoveSoulEssence', { hero_id: other.guid, guid: universal.guid }, () =>
+        cachedEquipment(f, other.guid, f.soul(universal.guid)),
+    )
+    f.view('QuickWear', { hero_guid: other.guid, soulessence_guid: target.guid }, checkForeign)
+    assert.equal(f.soul(universal.guid).wear_hero, '0')
+    f.send('SetLockSoulEssence', { guids: [donor.guid], lock: false })
+    f.view('RisingStarSoulEssence', { guid: target.guid, guids: [donor.guid] }, checkForeign)
+    assert.equal(f.soul(target.guid).advance, 2)
+    f.login()
+    checkForeign()
+    f.view('MoveSoulEssence', { hero_id: hero.guid, guid: target.guid }, () => {
+        cachedEquipment(f, other.guid, null)
+        cachedEquipment(f, hero.guid, f.soul(target.guid))
+    })
 })
 
 test('old string soul binding restores numeric ownership and combat bonuses across login and SQLite reopen', (t) => {

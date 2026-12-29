@@ -33,6 +33,10 @@ test('grade selection excludes locked future skills and keeps distinct subskills
         [10],
     )
     assert.equal(soulSkillsAtGrade(fake, 1, 1).length, 2)
+    assert.deepEqual(
+        soulSkillsAtGrade(fake, 1, 1, false).map((s) => s.skill_id),
+        [11],
+    )
     assert.equal(soulSkillsAtGrade(fake, 1, 9)[0].skill_lv, 3)
 })
 test('fixed pet skills include usable slots and tolerate empty table delimiters', () => {

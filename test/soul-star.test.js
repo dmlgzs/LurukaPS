@@ -25,7 +25,7 @@ function fixture(name, id = 10044) {
     }
     call('EnterGame', { open_id: name })
     call('GMCommands', {
-        cmds: [`give 9 ${id} 1`, 'give 1 107002 1'].map((command) => ({
+        cmds: [`give 9 ${id} 1`, 'give 1 108001 1'].map((command) => ({
             command: Buffer.from(command).toString('base64'),
         })),
     })
@@ -94,7 +94,7 @@ test('6050 follows batch-unlock then consumes same-name copies, preserves target
         let fodders, heroGuid
         f.store.transact(f.session.id, 0, (s) => {
             fodders = grantRewards(tables, s, [{ itemtype: 9, itemid: 10044, itemnum: 2 }]).map((r) => Number(r.guid))
-            const hero = s.player.heros_info.heros.find((h) => h.conf_id === 107002),
+            const hero = s.player.heros_info.heros.find((h) => h.conf_id === 108001),
                 target = s.player.soulessence_infos.soulessences.find((i) => i.guid === f.targetGuid)
             heroGuid = hero.guid
             hero.wguid = target.guid

@@ -8,11 +8,11 @@ export function isPetSignatureSkill(pet, skillId) {
 }
 // TDSoulessenceGradeTable groups the exclusive and normal skills by
 // subSkillId. All current exclusive rows use 1.
-export function soulSkillsAtGrade(tables, id, grade) {
+export function soulSkillsAtGrade(tables, id, grade, allowExclusive = true) {
     if (!Number.isInteger(grade) || grade < 0) throw Error('Invalid soul essence grade')
     const selected = new Map()
     for (const row of soulGradeRows(tables, id)) {
-        if (row.grade > grade) continue
+        if (row.grade > grade || (!allowExclusive && row.subSkillId === 1)) continue
         const old = selected.get(row.subSkillId)
         if (!old || old.grade < row.grade) selected.set(row.subSkillId, row)
     }
