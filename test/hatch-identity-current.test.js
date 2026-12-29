@@ -5,6 +5,7 @@ import { createEggs, removePetEggs } from '../src/eggs.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { hatchProductReceipt, hatchSuccessProgress, recordHatchReceipt } from '../src/hatch-effects.js'
 
 const eggId = 20004001
 function claim(f, egg) {
@@ -34,6 +35,67 @@ test('6506 after losing the egg cursor does not recycle a completed egg or block
     assert.deepEqual(f.state().hatchReceipts[key], before[key])
     assert.equal(f.jobs().length, 0)
     assert.deepEqual(f.call('ProductFinish', original.request).find((p) => p.id === 6111).data.reward.rewards, [])
+})
+
+test('6111 recovers a paid reused egg without overwriting the first delivery or doubling its sixth-claim guarantee', (t) => {
+    const f = setupHatchWorker('hatch-collided-receipts')
+    t.after(() => f.close())
+    const id = f.eggIds.at(-1),
+        build = f.build().guid
+    const original = claim(f, id)
+    const first = structuredClone(f.state().hatchReceipts[build + ':' + id])
+    const missingProof = structuredClone(f.state())
+    assert.throws(
+        () => recordHatchReceipt(missingProof, { ...first, productGuid: first.productGuid + 1, petGuid: '9000' }),
+        { code: ErrorCode.GameConfig },
+    )
+    // Simulate an egg issued by the old allocator with the lost cursor.
+    f.store.transact(f.session.id, 0, (s) => {
+        const [egg] = createEggs(f.tables, s, 40003007, 1, () => 0)
+        egg.guid = id
+        s.nextEggGuid = id + 1
+        s.hatchGuarantees = { version: 1, rules: { 4001: { misses: 5 } } }
+    })
+    f.game.rng = (max) => max - 1
+    f.start(id)
+    const job = f.jobs()[0]
+    assert.notEqual(job.petId, 500609)
+    assert.notEqual(job.guid, first.productGuid)
+    f.advance(job.seconds)
+    const req = { guid: build, product_guids: [job.guid] }
+    const before = structuredClone(f.state())
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (name, ...args) {
+            if (name === f.protocol.byId.get(6111).rsp) throw Error('second delivery rollback')
+            return encode.call(this, name, ...args)
+        }
+        assert.throws(() => f.call('ProductFinish', req), /second delivery rollback/)
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const [pet] = f.call('ProductFinish', req).find((p) => p.id === 6111).data.reward.rewards
+    assert.equal(pet.itemid, 500609)
+    assert.notEqual(pet.guid, original.pet.guid)
+    assert.equal(f.jobs().length, 0)
+    const nextSession = {}
+    f.game.dispatch(nextSession, f.frame('EnterGame', { open_id: 'hatch-collided-receipts' }))
+    assert.equal(nextSession.id, f.session.id)
+    const saved = structuredClone(f.state())
+    assert.deepEqual(hatchProductReceipt(saved, build, first.productGuid), first)
+    assert.equal(hatchProductReceipt(saved, build, job.guid).petGuid, pet.guid)
+    assert.equal(saved.hatchGuarantees.rules[4001].misses, 0)
+    assert.equal(saved.hatchSuccessProgress.count, 2)
+    delete saved.hatchSuccessProgress
+    assert.equal(hatchSuccessProgress(saved).count, 2)
+    for (const request of [original.request, req]) {
+        const retry = f.game.dispatch(nextSession, f.frame('ProductFinish', request)).find((p) => p.id === 6111)
+        assert.deepEqual(f.protocol.decode(f.protocol.byId.get(6111).rsp, retry.payload).reward.rewards, [])
+    }
+    assert.equal(f.state().hatchSuccessProgress.count, 2)
+    assert.equal(f.state().pets.length, saved.pets.length)
+    assert.equal(f.state().hatchGuarantees.rules[4001].misses, 0)
 })
 
 test('egg allocation reserves ranch eggs and terminal removals and rejects exhausted IDs before draws', () => {

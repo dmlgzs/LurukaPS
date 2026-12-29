@@ -135,7 +135,7 @@ function takeStock(c, b, request, { cancel = false, aggregate = false, outputs }
             if (cancel) cancelHatch(c, job)
             else if (completed(job, c.now)) {
                 rewards.push(claimHatch(c, job))
-                const receipt = hatchReceipt(c.state, b.guid, job.eggGuid)
+                const receipt = hatchReceipt(c.state, b.guid, job.eggGuid, job.guid)
                 ensure(
                     receipt?.productGuid === job.guid,
                     'Completed hatch receipt is unavailable',

@@ -345,14 +345,18 @@ export function hatchRandom(seed) {
         return n % max
     }
 }
-export function hatchReceipt(state, buildGuid, eggGuid) {
-    const value = privateMap(state, 'hatchReceipts', true)[buildGuid + ':' + eggGuid]
+export function hatchReceipt(state, buildGuid, eggGuid, productGuid) {
+    const key = buildGuid + ':' + eggGuid,
+        receipts = privateMap(state, 'hatchReceipts', true)
+    let value = receipts[key]
+    if (productGuid !== undefined && value?.productGuid !== productGuid) value = receipts[key + ':' + productGuid]
     if (!value) return null
     ensure(
         value.buildGuid === buildGuid &&
             value.eggGuid === eggGuid &&
             uint(value.productGuid) &&
             value.productGuid > 0 &&
+            (productGuid === undefined || value.productGuid === productGuid) &&
             typeof value.petGuid === 'string' &&
             /^[1-9][0-9]*$/.test(value.petGuid) &&
             uint(value.petId) &&
@@ -375,13 +379,14 @@ export function hatchSuccessProgress(state) {
                     value.buildGuid > 0 &&
                     uint(value.eggGuid) &&
                     value.eggGuid > 0 &&
-                    key === value.buildGuid + ':' + value.eggGuid,
+                    (key === value.buildGuid + ':' + value.eggGuid ||
+                        key === value.buildGuid + ':' + value.eggGuid + ':' + value.productGuid),
                 'Invalid hatch progress receipt identity',
                 ErrorCode.GameConfig,
             )
-            const receipt = hatchReceipt(state, value.buildGuid, value.eggGuid)
+            const receipt = hatchReceipt(state, value.buildGuid, value.eggGuid, value.productGuid)
             ensure(
-                receipt.petId > 0 && BigInt(receipt.petGuid) <= 0xffffffffffffffffn,
+                receipt === value && receipt.petId > 0 && BigInt(receipt.petGuid) <= 0xffffffffffffffffn,
                 'Invalid hatch progress pet identity',
                 ErrorCode.GameConfig,
             )
@@ -397,9 +402,32 @@ export function hatchSuccessProgress(state) {
     )
     return progress
 }
+// Older saves can have two paid products with the same egg GUID. Keep
+// the first key intact; only a separately bound delivery gets a qualified key.
+function deliveryKey(state, value, receipts) {
+    const { buildGuid, eggGuid, productGuid, petGuid } = value
+    const key = buildGuid + ':' + eggGuid,
+        qualified = key + ':' + productGuid
+    if (receipts[qualified]) return qualified
+    const old = receipts[key]
+    if (!old || old.productGuid === productGuid) return key
+    const previous = hatchReceipt(state, buildGuid, eggGuid)
+    const card = readDraftField(state, 'hatchCardReceipts')?.[buildGuid + ':' + productGuid]
+    ensure(
+        previous.petGuid !== petGuid &&
+            card?.status === 'claimed' &&
+            card.build_guid === buildGuid &&
+            card.egg_guid === eggGuid &&
+            card.product_guid === productGuid &&
+            card.pet_guid === petGuid,
+        'Reused egg has no distinct paid delivery',
+        ErrorCode.GameConfig,
+    )
+    return qualified
+}
 export function recordHatchReceipt(state, value) {
     const receipts = privateMap(state, 'hatchReceipts'),
-        key = value.buildGuid + ':' + value.eggGuid,
+        key = deliveryKey(state, value, receipts),
         previous = receipts[key],
         progress = hatchSuccessProgress(state)
     ensure(
@@ -432,14 +460,13 @@ export function hatchProductReceipt(state, buildGuid, productGuid) {
         uint(card.egg_guid) &&
         card.egg_guid > 0
     ) {
-        const receipt = hatchReceipt(state, buildGuid, card.egg_guid)
-        return receipt?.productGuid === productGuid ? receipt : null
+        return hatchReceipt(state, buildGuid, card.egg_guid, productGuid)
     }
     // Previously accepted incubations had no payment binding.
     for (const value of Object.values(privateMap(state, 'hatchReceipts', true))) {
         ensure(value && typeof value === 'object', 'Invalid saved hatch receipt record', ErrorCode.GameConfig)
         if (value.buildGuid === buildGuid && value.productGuid === productGuid)
-            return hatchReceipt(state, buildGuid, value.eggGuid)
+            return hatchReceipt(state, buildGuid, value.eggGuid, productGuid)
     }
     return null
 }
