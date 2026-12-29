@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { observeAchievements } from '../src/achievements.js'
+import { recordProductionBatch } from '../src/production-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 test('current production selectors share one validated history per observation without mixing recipe, item and variety counts', () => {
@@ -47,4 +48,38 @@ test('current production selectors share one validated history per observation w
     assert.equal(state.achievements.entries[2020020].value, 2)
     rows['02:3:350000'] = 1
     assert.throws(observe, { code: ErrorCode.GameConfig })
+})
+
+test('one production claim batch validates the previous ledger once and publishes no partial counts on overflow', () => {
+    const tables = new Tables(configuration().tables)
+    const bench = { build_id: 10000, build_type: 2 },
+        pot = { build_id: 100011, build_type: 10 }
+    let scans = 0
+    const initial = { '2:3:350000': 1, '2:25:500370': 0, '10:3:9000101': 0xfffffffe }
+    const saved = {
+        version: 1,
+        counts: new Proxy(initial, {
+            ownKeys(data) {
+                scans++
+                return Reflect.ownKeys(data)
+            },
+        }),
+    }
+    const state = { home: { productionProgress: saved } }
+    const unit = (build, itemid) => ({ build, rewards: [{ itemtype: 3, itemid, itemnum: 1 }] })
+    const batch = [unit(bench, 350000), unit(bench, 350000), unit(pot, 9000101)]
+    assert.throws(() => recordProductionBatch(tables, state, [...batch, unit(pot, 9000101)]), {
+        code: ErrorCode.GameConfig,
+        message: /overflow/,
+    })
+    assert.equal(state.home.productionProgress, saved)
+    assert.equal(initial['2:3:350000'], 1)
+    scans = 0
+    recordProductionBatch(tables, state, batch)
+    assert.equal(scans, 1)
+    assert.deepEqual(state.home.productionProgress.counts, {
+        '2:3:350000': 3,
+        '2:25:500370': 0,
+        '10:3:9000101': 0xffffffff,
+    })
 })

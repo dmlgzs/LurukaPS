@@ -79,7 +79,7 @@ function history(state, visit) {
             'Malformed production progress counter',
             ErrorCode.GameConfig,
         )
-        if (count) visit?.(values, count)
+        visit?.(values, count, key)
     }
     return ledger
 }
@@ -92,6 +92,7 @@ function outputIndex(state, facts) {
     const totals = new Map(),
         items = new Map()
     const { counts } = history(state, ([building, resource, id], value) => {
+        if (!value) return
         const key = building + ':' + resource
         totals.set(key, (totals.get(key) ?? 0) + value)
         if (resource !== 3) return
@@ -107,24 +108,35 @@ function outputIndex(state, facts) {
 // Called only after grantRewards succeeds, in the existing claim transaction.
 // Refunds, hatch receipts, inventory/GM grants and portable crafting never call it.
 export function recordProductionOutput(tables, state, build, rewards) {
-    const type = catalogue(tables).buildings.get(build.build_id)
-    ensure(
-        uint(type) && type > 0 && build.build_type === type,
-        'Production building type does not match configuration',
-        ErrorCode.GameConfig,
-    )
-    const previous = history(state),
-        counts = { ...previous.counts }
-    for (const row of rewards) {
+    recordProductionBatch(tables, state, [{ build, rewards }])
+}
+
+export function recordProductionBatch(tables, state, outputs) {
+    if (!outputs.length) return
+    const { buildings } = catalogue(tables)
+    const counts = {}
+    // Copy while validating, then publish only after every new count fits.
+    history(state, (_, count, key) => {
+        counts[key] = count
+    })
+    for (const { build, rewards } of outputs) {
+        const type = buildings.get(build.build_id)
         ensure(
-            [row.itemtype, row.itemid, row.itemnum].every((value) => uint(value) && value > 0),
-            'Invalid production progress output',
+            uint(type) && type > 0 && build.build_type === type,
+            'Production building type does not match configuration',
             ErrorCode.GameConfig,
         )
-        const key = `${type}:${row.itemtype}:${row.itemid}`,
-            next = (counts[key] ?? 0) + row.itemnum
-        ensure(uint(next), 'Production progress overflow', ErrorCode.GameConfig)
-        counts[key] = next
+        for (const row of rewards) {
+            ensure(
+                [row.itemtype, row.itemid, row.itemnum].every((value) => uint(value) && value > 0),
+                'Invalid production progress output',
+                ErrorCode.GameConfig,
+            )
+            const key = `${type}:${row.itemtype}:${row.itemid}`,
+                next = (counts[key] ?? 0) + row.itemnum
+            ensure(uint(next), 'Production progress overflow', ErrorCode.GameConfig)
+            counts[key] = next
+        }
     }
     markAchievementSource(state, 'production')
     markAchievementSource(state, 'production-category')

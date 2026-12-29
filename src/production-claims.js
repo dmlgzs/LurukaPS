@@ -10,7 +10,7 @@ import { rewardSource } from './reward-source.js'
 import { claimHatch, cancelHatch } from './hatching.js'
 import { completed, refreshProduction, rescheduleJobs } from './production.js'
 import { distinctProductionWork } from './production-identity.js'
-import { recordProductionOutput } from './production-progress.js'
+import { recordProductionBatch } from './production-progress.js'
 import { recordForgeProgressClaim } from './forge-progress.js'
 import { refundAcquisitionContext } from './home-currency-acquisition.js'
 import { productionJobOutput } from './production-output.js'
@@ -44,7 +44,9 @@ export function refreshProductionQueues(c) {
 
 export function claimProductionStock(c, request, { cancel = false } = {}) {
     const { b } = ownedProduction(c, request.guid)
-    const { changed, ...result } = takeStock(c, b, request, { cancel })
+    const outputs = []
+    const { changed, ...result } = takeStock(c, b, request, { cancel, outputs })
+    recordProductionBatch(c.tables, c.state, outputs)
     if (changed) refreshProductionQueues(c)
     // Reconciliation can replace the home draft, including this building.
     return { build: c.reconcileProductionWork ? c.state.home.builds.find((row) => row.guid === b.guid) : b, ...result }
@@ -56,15 +58,17 @@ export function claimProductionBatch(c, builds, add) {
     if (!builds.length) return
     if (c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
     let changed = false
+    const outputs = []
     for (const build of builds) {
-        const result = takeStock(c, build, { is_all: true }, { aggregate: true })
+        const result = takeStock(c, build, { is_all: true }, { aggregate: true, outputs })
         add(build.build_type, result.reward)
         changed ||= result.changed
     }
+    recordProductionBatch(c.tables, c.state, outputs)
     if (changed) refreshProductionQueues(c)
 }
 
-function takeStock(c, b, request, { cancel = false, aggregate = false }) {
+function takeStock(c, b, request, { cancel = false, aggregate = false, outputs }) {
     const tables = productionTables(c.tables),
         h = c.state.home
     const jobs = h.productionJobs?.[b.guid] || []
@@ -152,7 +156,7 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
                     ? { forgeQuality: job.forgeQuality }
                     : undefined
             rewards.push(...grantRewards(tables, c.state, bonus.length ? [...output, ...bonus] : output, 0, context))
-            recordProductionOutput(tables, c.state, b, output)
+            outputs.push({ build: b, rewards: output })
             recordCrisisTrigger(
                 c,
                 12018,
