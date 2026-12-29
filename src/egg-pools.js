@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
-import { hatchGuaranteeRule } from './hatch-guarantees.js'
+import { hatchGuaranteeRule, hatchMisses } from './hatch-guarantees.js'
 function weighted(text) {
     return String(text || '')
         .split('|')
@@ -101,9 +101,23 @@ export function constrainedEggPools(tables, eggId, constraints) {
     return { ...data, groups }
 }
 export function selectBaseHatchSpecies(tables, eggId, rng = randomInt, constraints = undefined) {
-    const data = constrainedEggPools(tables, eggId, constraints)
+    return resolveHatchSpecies(tables, constrainedEggPools(tables, eggId, constraints), rng)
+}
+
+// Admission checks the current rule even when cancellation sealed a species.
+// Only a successful claim can advance the counter or force a target.
+export function resolveHatchSpecies(tables, data, rng = randomInt, state, saved) {
     const { groups, probability } = data
-    hatchGuaranteeRule(tables, data)
+    const rule = hatchGuaranteeRule(tables, data)
+    if (state && rule) hatchMisses(state, rule)
+    if (saved !== undefined) {
+        ensure(
+            groups.some((group) => group.candidates.some((row) => row.id === saved)),
+            'Saved hatch species is outside the current pool',
+            ErrorCode.GameConfig,
+        )
+        return saved
+    }
     ensure(
         !probability.ratio_nonUP_SSR && !probability.ratio_nonUP_SR,
         'Non-UP hatch routing is not yet implemented',

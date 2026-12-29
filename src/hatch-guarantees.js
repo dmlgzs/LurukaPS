@@ -81,7 +81,7 @@ function ledger(state) {
     // Inventory, old hatch receipts and queued work do not establish misses.
     return saved ?? { version: 1, rules: {} }
 }
-function misses(state, rule) {
+export function hatchMisses(state, rule) {
     const value = ledger(state).rules[rule.id]
     ensure(
         value === undefined || (object(value) && uint(value.misses) && value.misses < rule.limit),
@@ -93,7 +93,7 @@ function misses(state, rule) {
 export function planHatchGuarantee(state, rule, basePetId, rng) {
     if (!rule) return null
     ensure(rule.allowed.has(basePetId), 'Saved hatch species is outside the current pool', ErrorCode.GameConfig)
-    const before = misses(state, rule),
+    const before = hatchMisses(state, rule),
         forced = before === rule.limit - 1
     let petId = basePetId
     if (forced) {

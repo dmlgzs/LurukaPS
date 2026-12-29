@@ -466,7 +466,7 @@ test('current Lua strict fatigue boundary accepts full efficiency at10 and11 whi
     assert.equal(rows[1].actual, rows[2].actual)
 })
 
-test('old6507 is not current Lua6111 and guaranteed40003007 remains explicit pending before card debit', () => {
+test('old6507 is not current Lua6111 and 6506 validates the six-claim counter before charging even on requeue', () => {
     const f = setupHatchWorker('hatch-worker-current-pending')
     try {
         assert.equal(f.protocol.byId.has(6507), false)
@@ -480,12 +480,43 @@ test('old6507 is not current Lua6111 and guaranteed40003007 remains explicit pen
         const egg = f.state().petEggs.find((row) => row.configid === 40003007),
             pending = f.raw(),
             card = f.amount(1000001)
-        assert.throws(
-            () => f.start(egg.guid),
-            (error) => error.code === ErrorCode.FunctionClosed && /Guaranteed hatch rules/.test(error.message),
-        )
+        // Keep the pre-debit refusal for a truly unsupported combination.
+        const find = f.tables.find.bind(f.tables)
+        f.tables.find = (table, id, ...args) => {
+            const row = find(table, id, ...args)
+            return table === 'egg_poolitem' && id === egg.configid ? { ...row, guaranteegrouprule: '101|102|201' } : row
+        }
+        try {
+            assert.throws(() => f.start(egg.guid), { code: ErrorCode.FunctionClosed })
+        } finally {
+            f.tables.find = find
+        }
         assert.deepEqual(f.raw(), pending)
         assert.equal(f.amount(1000001), card)
+        const setMisses = (misses) =>
+            f.store.transact(f.session.id, 0, (s) => {
+                s.hatchGuarantees = { version: 1, rules: { 4001: { misses } } }
+            })
+        const rejected = () => {
+            const prior = f.raw()
+            assert.throws(() => f.start(egg.guid), {
+                code: ErrorCode.GameConfig,
+                message: /Invalid saved hatch guarantee counter/,
+            })
+            assert.deepEqual(f.raw(), prior)
+        }
+        setMisses(6)
+        rejected()
+        setMisses(5)
+        f.start(egg.guid)
+        assert.equal(f.amount(1000001), card - 1)
+        assert.equal(f.state().hatchGuarantees.rules[4001].misses, 5)
+        const job = f.jobs()[0]
+        f.call('ProductCancel', { guid: f.build().guid, product_guids: [job.guid] })
+        setMisses(6)
+        rejected()
+        assert.equal(f.amount(1000001), card - 1)
+        assert.equal(f.state().eggOutcomes[egg.guid], job.petId)
     } finally {
         f.close()
     }

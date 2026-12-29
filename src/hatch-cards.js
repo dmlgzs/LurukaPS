@@ -2,7 +2,6 @@ import { catchCardDefinition } from './pet-catch-policy.js'
 import { spend } from './inventory.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { constrainedEggPools } from './egg-pools.js'
 import { planHatchCardAppearance, applyHatchCardAppearance } from './hatch-card-appearance.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
@@ -101,7 +100,7 @@ function receipts(state) {
     )
     return value ?? {}
 }
-export function reserveHatchCard(c, egg, buildGuid, productGuid, seed) {
+export function reserveHatchCard(c, egg, buildGuid, productGuid, seed, pools) {
     const id = savedEggCard(c.tables, egg) || hatchCardSyncFields(c.tables, c.state).default_catch_card_id,
         card = hatchCardDefinition(c.tables, id)
     compatible(c.tables, egg, card)
@@ -111,9 +110,7 @@ export function reserveHatchCard(c, egg, buildGuid, productGuid, seed) {
         ? planHatchCardAppearance(
               c.tables,
               card,
-              constrainedEggPools(c.tables, egg.configid, c.state.eggHatchConstraints?.[egg.guid]).groups.flatMap((g) =>
-                  g.candidates.map((p) => p.id),
-              ),
+              pools.groups.flatMap((g) => g.candidates.map((p) => p.id)),
               seed,
           )
         : null

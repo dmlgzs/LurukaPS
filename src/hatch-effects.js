@@ -158,13 +158,16 @@ function palettes(tables, id, allowAbsent = false) {
     return list
 }
 export { palettes as hatchStarPalettes, variantPool as hatchVariantPool, chooseHatchWeight as hatchWeightedChoice }
-export function validateHatchEffects(
+export function validateHatchEffects(tables, egg, constraints, options) {
+    return prepareHatchEffects(tables, egg, constraints, options).plan
+}
+export function prepareHatchEffects(
     tables,
     egg,
     constraints,
-    { baseEnabled = true, probabilityEnabled = baseEnabled } = {},
+    { baseEnabled = true, probabilityEnabled = baseEnabled, effects = hatchEffects(tables, egg) } = {},
 ) {
-    const plan = { ...hatchEffects(tables, egg), eggId: egg.configid, baseEnabled }
+    const plan = { ...effects, eggId: egg.configid, baseEnabled }
     ensure(
         probabilityEnabled || !plan.probabilities?.length,
         'Accepted legacy hatch has no probability-affix model',
@@ -172,8 +175,8 @@ export function validateHatchEffects(
     )
     const canTrigger = (feature) => plan.probabilities?.some((r) => r.feature === feature && r.permyriad > 0)
     // Do not filter or reweight species to hide missing appearance resources.
-    const { groups } = constrainedEggPools(tables, egg.configid, constraints)
-    for (const candidate of groups.flatMap((g) => g.candidates)) {
+    const pools = constrainedEggPools(tables, egg.configid, constraints)
+    for (const candidate of pools.groups.flatMap((g) => g.candidates)) {
         if (plan.variant || canTrigger('variant')) {
             if (!baseEnabled) legacyVariant(tables, candidate.id)
             else variantPool(tables, candidate.id)
@@ -181,7 +184,7 @@ export function validateHatchEffects(
         if (plan.star || canTrigger('star')) palettes(tables, candidate.id)
         if (baseEnabled) hatchAppearanceProfile(tables, egg.configid, candidate.id)
     }
-    return plan
+    return { plan, pools }
 }
 export function hatchAppearanceProfile(tables, eggId, petId) {
     ensure(

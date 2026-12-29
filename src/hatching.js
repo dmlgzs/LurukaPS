@@ -2,7 +2,7 @@ import { reserveHatchCard, completeHatchCard, settleHatchCardAppearance } from '
 import { nextProductionGuid } from './production-identity.js'
 import { sealHatchAffixProbability, resolvedHatchAffixProbability } from './hatch-affix-probability.js'
 import {
-    validateHatchEffects,
+    prepareHatchEffects,
     hatchEffects,
     hatchSeed,
     hatchRandom,
@@ -13,7 +13,7 @@ import {
 } from './hatch-effects.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { selectBaseHatchSpecies, constrainedEggPools } from './egg-pools.js'
+import { resolveHatchSpecies } from './egg-pools.js'
 import { hatchGuaranteeRule, planHatchGuarantee, recordHatchGuarantee } from './hatch-guarantees.js'
 import { createPets, petGrade, initialPetLock } from './pets.js'
 import { finalizeFlashBirthGenes } from './pet-flash-birth-genes.js'
@@ -40,15 +40,18 @@ export function startHatch(c, buildGuid, eggGuid) {
     ensure(egg, 'Pet egg not owned', ErrorCode.EggNotExist)
     ensure(!egg.lock_state, 'Pet egg is locked', ErrorCode.EggIsLock)
     ensure(!egg.hatch_state && !egg.hatch_build_guid, 'Pet egg is already assigned', ErrorCode.EggInHatch)
-    const probability = !!hatchEffects(c.tables, egg).probabilities?.length,
+    const effects = hatchEffects(c.tables, egg),
+        probability = !!effects.probabilities?.length,
         generation = hatchGenerationVersion(c.state, eggGuid, true, probability),
-        plan = validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[eggGuid], {
+        { plan, pools } = prepareHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[eggGuid], {
+            effects,
             baseEnabled: generation >= 2,
             probabilityEnabled: generation === 3,
         })
     const config = c.tables.find('pet_egg', egg.configid),
         station = c.tables.find('home_building_production', b.build_id)
     ensure(config, 'Missing egg configuration', ErrorCode.EggConfNotExist)
+    ensure(c.tables.find('pet_builder_rule', config.petBuilderRuleId), 'Missing egg pet builder', ErrorCode.GameConfig)
     ensure(station, 'Missing hatch station configuration', ErrorCode.BuildProductConfNotFound)
     ensure(Number.isInteger(config.eggTime) && config.eggTime > 0, 'Invalid incubation duration', ErrorCode.GameConfig)
     const seconds = hatchSeconds(c.tables, c.state, b, config)
@@ -67,20 +70,20 @@ export function startHatch(c, buildGuid, eggGuid) {
         ErrorCode.GameConfig,
     )
     c.state.eggOutcomes ??= {}
-    if (!c.state.eggOutcomes[eggGuid])
-        c.state.eggOutcomes[eggGuid] = selectBaseHatchSpecies(
-            c.tables,
-            egg.configid,
-            c.randomInt,
-            c.state.eggHatchConstraints?.[eggGuid],
-        )
+    c.state.eggOutcomes[eggGuid] = resolveHatchSpecies(
+        c.tables,
+        pools,
+        c.randomInt,
+        c.state,
+        c.state.eggOutcomes[eggGuid],
+    )
     const seed = retainHatchSeed(c, eggGuid, undefined, probability)
     sealHatchAffixProbability(c, egg, plan, seed)
     sealHatchAptitude(c, egg, plan.aptitudes, seed)
     const start = Math.max(c.now, ...jobs.map((j) => j.start + j.seconds)),
         guid = nextProductionGuid(c.state, 1, b.guid)
     ensure(start + seconds <= 0xffffffff, 'Hatch timestamp exhausted', ErrorCode.GameConfig)
-    const card = reserveHatchCard(c, egg, b.guid, guid, seed)
+    const card = reserveHatchCard(c, egg, b.guid, guid, seed, pools)
     home.nextProductGuid = guid + 1
     jobs.push({
         kind: 'hatch',
@@ -115,7 +118,7 @@ export function claimHatch(c, job) {
     const builderRuleId = c.tables.find('pet_egg', egg.configid)?.petBuilderRuleId
     ensure(c.tables.find('pet_builder_rule', builderRuleId), 'Missing egg pet builder', ErrorCode.GameConfig)
     const generation = hatchGenerationVersion(c.state, job.eggGuid),
-        rawPlan = validateHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[job.eggGuid], {
+        { plan: rawPlan, pools } = prepareHatchEffects(c.tables, egg, c.state.eggHatchConstraints?.[job.eggGuid], {
             baseEnabled: generation >= 2,
             probabilityEnabled: generation === 3,
         }),
@@ -124,10 +127,7 @@ export function claimHatch(c, job) {
         rng = hatchRandom(seed),
         guarantee = planHatchGuarantee(
             c.state,
-            hatchGuaranteeRule(
-                c.tables,
-                constrainedEggPools(c.tables, egg.configid, c.state.eggHatchConstraints?.[job.eggGuid]),
-            ),
+            hatchGuaranteeRule(c.tables, pools),
             job.petId,
             hatchRandom(seed + ':guarantee'),
         ),
