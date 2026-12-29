@@ -3,7 +3,7 @@ import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
 import { petGuidAllocationFloor } from './pet-guid.js'
 import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
-import { ensureHome } from './home.js'
+import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
 import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
@@ -967,7 +967,7 @@ function buildHome(tables, state, capture, ids, part) {
             back_ground_scene: { rewards: dorm.back_ground_scene?.rewards ?? [] },
             hero_back_ground: dorm.hero_back_ground ?? [],
         }
-        ensureHome(tables, draft)
+        ensureHomeFarmHouses(tables, draft)
         technologyPayload(tables, draft)
         dormPayload(tables, draft)
         // Building a home also writes the wallet and a few markers beside it.

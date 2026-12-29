@@ -67,12 +67,23 @@ export function ensureHomeCanteens(tables, state) {
 export function ensureHomeFarmHouses(tables, state) {
     return reconcileFarmHouses(tables, state, ensureHome(tables, state))
 }
+// The login snapshot can omit the plot type and water capacity even
+// for a placed field. The client looks up its type by building ID.
+function restoreFieldDefaults(tables, build, crop) {
+    if (crop.field_type && crop.water_max) return false
+    const config = tables.get('home_fieldtype').find((row) => row.homeBuildingId === build.build_id)
+    if (!config || (crop.field_type && crop.field_type !== config.id)) return false
+    if (!crop.field_type) crop.field_type = config.id
+    if (!crop.water_max) crop.water_max = config.waterMax
+    return true
+}
 function reconcileFarmHouses(tables, state, home) {
     let changed = false,
         watering,
         targets
     for (const build of [...home.builds, ...(home.storedBuilds ?? [])]) {
         const crop = build.crop_info
+        if (crop && restoreFieldDefaults(tables, build, crop)) changed = true
         if (crop?.seed_id && crop.water_pet && crop.water_pet !== '0' && build.locate)
             (watering ??= new Map()).set(build.guid, crop.water_pet)
         if (build.auto_info) {

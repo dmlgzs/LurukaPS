@@ -1818,6 +1818,7 @@ export class Game {
                 yield
                 settleSimpleProducts(this.tables, state, now)
                 // Everything the home did while nobody was connected.
+                ensureHomeFarmHouses(this.tables, state)
                 rebaseCanteenFoodValues(this.tables, state)
                 const automatic = this.settleTimedHome(state, now)
                 yield
@@ -1915,7 +1916,6 @@ export class Game {
                 upgradeEggState(state)
                 ensureHome(this.tables, state)
                 ensureHomeCanteens(this.tables, state)
-                ensureHomeFarmHouses(this.tables, state)
                 syncElementStorage(this.tables, state)
                 prepareCropOutcomes(this.tables, state, this.rng)
                 preparePerennialCrops(this.tables, state, now)
