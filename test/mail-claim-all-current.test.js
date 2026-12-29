@@ -7,6 +7,58 @@ import { MailOperationCode, registerMailbox, observeMailbox } from '../src/mailb
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 
+test('5908 validates each bag cursor once per claim batch and rechecks it on the next request', () => {
+    const tables = new Tables(configuration().tables),
+        now = 1796144608
+    let reads = 0
+    const bag = () => [
+        {
+            get guid() {
+                reads++
+                return 40
+            },
+        },
+    ]
+    const mail = (guid) => ({
+        guid,
+        createtm: now,
+        reward: {
+            rewards: [
+                { itemtype: 9, itemid: 10196, itemnum: 1 },
+                { itemtype: 33, itemid: 91110111, itemnum: 1 },
+                { itemtype: 14, itemid: 50001001, itemnum: 1 },
+            ],
+        },
+    })
+    const souls = bag()
+    const state = {
+        player: { soulessence_infos: { soulessences: souls } },
+        ornaments: bag(),
+        petEggs: bag(),
+        mail: [mail('1'), mail('2')],
+    }
+    const handlers = {}
+    registerMailbox((name, handler) => (handlers[name] = handler))
+    const c = { tables, state, now, combatSessionId: 'test', push() {}, pushBefore() {}, randomInt: () => 0 }
+    handlers.StartMailClaimAll(c, { request_seq: '1' })
+    assert.equal(reads, 3)
+    for (const items of [souls, state.ornaments, state.petEggs]) {
+        assert.deepEqual(
+            items.slice(1).map((r) => r.guid),
+            [41, 42],
+        )
+        items.push({ guid: 81 })
+    }
+    state.mail.push(mail('3'), mail('4'))
+    handlers.StartMailClaimAll(c, { request_seq: '2' })
+    assert.equal(reads, 6)
+    for (const items of [souls, state.ornaments, state.petEggs])
+        assert.deepEqual(
+            items.slice(-2).map((r) => r.guid),
+            [82, 83],
+        )
+})
+
 test('5908 preflights multiple egg rows before rolling equipment or copying unrelated player history', () => {
     const tables = new Tables(configuration().tables),
         now = 1796144608

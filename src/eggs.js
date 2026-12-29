@@ -86,13 +86,15 @@ export function eggBagSpace(tables, state) {
     ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid egg capacity', ErrorCode.GameConfig)
     return Math.max(0, limit - (readDraftField(state, 'petEggs')?.length ?? 0))
 }
-export function createEggs(tables, state, id, count, rng = randomInt, constraints = undefined) {
+export function createEggs(tables, state, id, count, rng = randomInt, constraints = undefined, checkedBags) {
     const { quantities, pool } = eggRewardDefinition(tables, id, constraints)
     ensure(Number.isSafeInteger(count) && count > 0, 'Invalid egg quantity')
     ensure(count <= eggBagSpace(tables, state), 'Pet egg bag is full', ErrorCode.PetEggBagFull)
     state.petEggs ??= []
-    const existingMax = state.petEggs.reduce((n, e) => Math.max(n, e.guid), 0)
-    let next = Math.max(state.nextEggGuid || 1, existingMax + 1)
+    let next = Math.max(1, state.nextEggGuid || 1)
+    if (!checkedBags?.has(state.petEggs)) {
+        for (const egg of state.petEggs) next = Math.max(next, Number(egg.guid) + 1)
+    }
     ensure(Number.isSafeInteger(next) && next + count - 1 <= 0xffffffff, 'Egg GUID space exhausted')
     const eggs = []
     for (let i = 0; i < count; i++) {
@@ -117,6 +119,7 @@ export function createEggs(tables, state, id, count, rng = randomInt, constraint
     }
     state.petEggs.push(...eggs)
     state.nextEggGuid = next
+    checkedBags?.add(state.petEggs)
     state.eggRevision = (state.eggRevision || 0) + 1
     return eggs
 }

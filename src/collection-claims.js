@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
+import { eggBagSpace } from './eggs.js'
 import { rewardSource } from './reward-source.js'
 import { ensureCollectionData } from './home-collection.js'
 import { worldCollectionConfiguration } from './world-collection.js'
@@ -116,11 +117,8 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
     const eggs = [...rows, ...detached]
         .filter(({ item }) => item.item_type === 14)
         .reduce((n, { item }) => n + item.item_num, 0)
-    if (eggs) {
-        const limit = Number(c.tables.get('game').find((r) => r.title === 'PET_EGG_LIMITS')?.value)
-        ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid egg capacity configuration', ErrorCode.GameConfig)
-        ensure((c.state.petEggs?.length ?? 0) + eggs <= limit, 'Pet egg inventory is full', ErrorCode.EggBagNumIsMax)
-    }
+    if (eggs) ensure(eggs <= eggBagSpace(c.tables, c.state), 'Pet egg inventory is full', ErrorCode.EggBagNumIsMax)
+    const checkedBags = eggs > 1 ? new Set() : undefined
     const byType = new Map()
     for (const { target, item, drop, seal } of rows) {
         const eggConstraints =
@@ -137,7 +135,7 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
             c.state,
             [{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }],
             0,
-            { randomInt: c.randomInt, eggConstraints },
+            { randomInt: c.randomInt, eggConstraints, checkedBags },
         )
         if (!byType.has(target.type)) byType.set(target.type, [])
         byType.get(target.type).push(...rewards)
@@ -151,6 +149,7 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
             0,
             {
                 randomInt: c.randomInt,
+                checkedBags,
                 eggConstraints:
                     drop && (drop.elementTypeId || drop.raceId)
                         ? {

@@ -295,7 +295,7 @@ function page(c, request) {
         code: MailOperationCode.Ok,
     }
 }
-function grantAttachments(c, mail, items) {
+function grantAttachments(c, mail, items, checkedBags) {
     const plan = planMailClaim(c.tables, c.state, mail, items)
     if (!plan) return null
     // Only direct grants have fully predictable space requirements. Sum all
@@ -326,7 +326,10 @@ function grantAttachments(c, mail, items) {
     const draft = direct ? c.state : copy(c.state)
     let granted
     try {
-        granted = grantRewards(c.tables, draft, plan.take, 0, { randomInt: c.randomInt })
+        granted = grantRewards(c.tables, draft, plan.take, 0, {
+            randomInt: c.randomInt,
+            checkedBags: direct ? checkedBags : undefined,
+        })
     } catch (error) {
         if (direct || !capacityErrors.has(error.code)) throw error
         return null
@@ -341,7 +344,7 @@ function grantAttachments(c, mail, items) {
     if (!direct) Object.assign(c.state, draft)
     return granted
 }
-function claimOne(c, target, positions) {
+function claimOne(c, target, positions, checkedBags) {
     const mail_id = id(target.mail_id),
         claim_id = target.claim_id
     if (!token(claim_id) || Buffer.from(claim_id, 'base64').length !== 16)
@@ -358,7 +361,7 @@ function claimOne(c, target, positions) {
         const items = mail.fetch ? [] : rewards(mail)
         if (!items.length) result.code = MailOperationCode.NoClaimableReward
         else {
-            const granted = grantAttachments(c, mail, items)
+            const granted = grantAttachments(c, mail, items, checkedBags)
             if (granted === null) result.code = MailOperationCode.ClaimCapacityFull
             else {
                 result = {
@@ -388,6 +391,7 @@ function claimMails(c, targets, observed) {
             if (views[key]) positions.set(key, i)
         })
     }
+    const checkedBags = positions ? new WeakSet() : undefined
     const results = targets.map((target) =>
         claimOne(
             c,
@@ -396,6 +400,7 @@ function claimMails(c, targets, observed) {
                 claim_id: target.claim_id || randomBytes(16).toString('base64'),
             },
             positions,
+            checkedBags,
         ),
     )
     // A failed or empty claim can still observe a delivery or an expiry.

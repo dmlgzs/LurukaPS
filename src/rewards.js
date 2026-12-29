@@ -64,7 +64,11 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
     const granted = []
     // Detach once per grant batch, and only on a real addition. The caller
     // keeps the old reference for notification and rollback.
-    let books, saddles, checkedBags
+    // Only append-only grants within the same transaction may share this.
+    // A replacement draft has different bag identities and is checked again.
+    let books,
+        saddles,
+        checkedBags = context.checkedBags
     for (const original of rewards) {
         const reward = starterEchoReward(tables, state, original)
         const { itemtype, itemid, itemnum } = reward
@@ -185,7 +189,16 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             recordResourceAcquisition(state, itemtype, itemid, itemnum)
             addHomeBuildings(tables, state, itemid, itemnum)
         } else if (itemtype === 14) {
-            const eggs = createEggs(tables, state, itemid, itemnum, context.randomInt, context.eggConstraints)
+            if (rewards.length > 1) checkedBags ??= new Set()
+            const eggs = createEggs(
+                tables,
+                state,
+                itemid,
+                itemnum,
+                context.randomInt,
+                context.eggConstraints,
+                checkedBags,
+            )
             granted.push(...eggs.map((e) => ({ itemtype: 14, itemid, itemnum: 1, guid: String(e.guid) })))
             continue
         } else if (itemtype === 33) {
