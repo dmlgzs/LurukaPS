@@ -97,18 +97,24 @@ export function resetFallRecoveryScope(state) {
         minimum_timestamp: '0',
     }
 }
+// Client timestamps use one clock for all actors. Keep wire order for
+// ties and unclocked input. A later array slot can contain an older pose.
+export function latestActorMove(previous, next) {
+    if (!previous) return next
+    const a = time(previous.info.timestamp),
+        b = time(next.info.timestamp)
+    return b !== '0' && BigInt(b) < BigInt(a) ? previous : next
+}
 export function acceptFallRecoveryMovement(c, move, sceneAngle) {
     const info = move.info,
         stamp = time(info.timestamp)
-    if (!c.state.world.fall_recovery && !(info.is_ground === 1 && stamp !== '0')) return true
-    const current = scope(c),
-        minimum = BigInt(current.minimum_timestamp)
-    if (minimum > 0n && (stamp === '0' || BigInt(stamp) <= minimum)) return false
-    if (stamp === '0') return true
-    const next = { ...current },
-        latest = BigInt(current.latest_timestamp)
-    if (BigInt(stamp) > latest) next.latest_timestamp = stamp
-    if (info.is_ground === 1 && BigInt(stamp) > latest) {
+    if (!c.state.world.fall_recovery && stamp === '0') return true
+    const current = scope(c)
+    if (stamp === '0') return current.minimum_timestamp === '0'
+    const at = BigInt(stamp)
+    if (at <= BigInt(current.minimum_timestamp) || at < BigInt(current.latest_timestamp)) return false
+    const next = { ...current, latest_timestamp: stamp }
+    if (info.is_ground === 1) {
         next.ground = {
             pos: { ...info.pos },
             angle: sceneAngle,

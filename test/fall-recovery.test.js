@@ -311,6 +311,34 @@ test('a scene without any real return point fails atomically instead of inventin
     }
 })
 
+test('11073 orders repeated actor poses by exact time without rolling the position behind its recovery record', () => {
+    const f = fixture('movement-actor-order')
+    try {
+        const s = f.state(),
+            manager = s.player.group_mgrs.find((row) => row.type === 1)
+        const uuid = manager.groups.find((row) => row.id === manager.cur_group).control
+        const item = (x, timestamp) => ({ uuid, info: { pos: { ...ground, x }, angle: 42, timestamp, is_ground: 1 } })
+        const send = (...move) => f.call('StateUpdate', { move_msg: { map_id: s.world.map_id, move } })
+        const fresh = item(10, '9007199254740995'),
+            old = item(11, '9007199254740994')
+        const packet = send(fresh, old).find((p) => p.id === 11074)
+        const reply = protocol.decode(protocol.byId.get(11074).rsp, packet.payload)
+        assert.deepEqual(reply.move_msg.move[0].info.pos, fresh.info.pos)
+        const before = structuredClone(f.state().world)
+        assert.deepEqual(send(old), [])
+        assert.deepEqual(f.state().world, before)
+        assert.equal(before.fall_recovery.ground.pos.x, 10)
+        send(item(12, fresh.info.timestamp))
+        assert.equal(f.state().world.pos.x, 12)
+        assert.equal(f.state().world.fall_recovery.ground.pos.x, 12)
+        f.login()
+        send(item(13, '3000'))
+        assert.equal(f.state().world.pos.x, 13)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('uint64 movement boundaries retain precision and reject a pre-recovery timestamp above safe integer range', () => {
     const f = fixture('fall-uint64')
     try {

@@ -22,7 +22,12 @@ import {
     isCurrentMountAction,
     isExitedMountAction,
 } from '../mount-action-lifecycle.js'
-import { recoverFallPosition, acceptFallRecoveryMovement, resetFallRecoveryScope } from '../fall-recovery.js'
+import {
+    recoverFallPosition,
+    acceptFallRecoveryMovement,
+    resetFallRecoveryScope,
+    latestActorMove,
+} from '../fall-recovery.js'
 import {
     resetPlayerBattleRelations,
     publishCombatEnemyActivations,
@@ -810,8 +815,8 @@ export function registerWorld(on) {
                     'Invalid coordinates',
                 )
                 const confirmed = { uuid: item.uuid, info: { ...i, pos, angle: i.angle ?? 0 } }
-                if (mounted && item.uuid === activeMount) mountMove = confirmed
-                else controlMove = confirmed
+                if (mounted && item.uuid === activeMount) mountMove = latestActorMove(mountMove, confirmed)
+                else controlMove = latestActorMove(controlMove, confirmed)
             }
             const confirmed = mountMove ?? controlMove
             if (!confirmed) return
