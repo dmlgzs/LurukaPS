@@ -542,6 +542,15 @@ function pushStarRewards(c, stars) {
     c.pushBefore('CSProtoEntrustOverStarRewardSync', { data })
 }
 
+function syncVictoryChest(c, run) {
+    if (run.kind === 'material') c.pushBefore('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(c.state))
+    else if (run.kind === 'repeat')
+        c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
+    else if (!['weekly', 'crisis'].includes(run.kind))
+        c.pushBefore('CSProtoEntrustInfoSync', entrustInfoSnapshot(c.state))
+    c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
+}
+
 export function syncEntrust(c, run, entering = false, unlocked = false) {
     ensure(
         !(c.state.sharedTeamRun && run.map_id === c.state.world.map_id) || c.sharedTeamRuns,
@@ -570,6 +579,7 @@ export function syncEntrust(c, run, entering = false, unlocked = false) {
                 ? c.sharedTeamRuns.multiSnapshot(c, run)
                 : entrustMultiSnapshot(run, participants)
     const active = [2, 3, 4].includes(run.status) && run.map_id === c.state.world.map_id
+    const soloResult = run.battle_complete && soloDungeonMember(c.state)
     if (active) publishMaterialCampaignClock(c)
     if (isSingleEntrust(c)) {
         if (unlocked && run.kind !== 'repeat')
@@ -595,6 +605,9 @@ export function syncEntrust(c, run, entering = false, unlocked = false) {
               : soloDungeonHistory(run.dungeon_id, run.entrust_id, run.map_id, record, run.enable_end_time)
         if (history) c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [history] })
         if (unlocked) c.pushBefore('CSProtoInstanceInfoSync', { infos: [autoBattleInstance(run.dungeon_id)] })
+        // 9513 refreshes the chest cache and dispatches the win immediately.
+        // A departing solo run must not repopulate that cache after exit.
+        if (soloResult && active) syncVictoryChest(c, run)
         c.pushBefore(
             'CSProtoCurMultiCampaignInfoSync',
             currentEntrustMultiSnapshot(
@@ -612,14 +625,7 @@ export function syncEntrust(c, run, entering = false, unlocked = false) {
             ? c.sharedTeamRuns.damageSnapshot(c)
             : entrustDamageSnapshot(c.state, c.id),
     )
-    if (run.battle_complete) {
-        if (run.kind === 'material') c.pushBefore('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(c.state))
-        else if (run.kind === 'repeat')
-            c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
-        else if (!['weekly', 'crisis'].includes(run.kind))
-            c.pushBefore('CSProtoEntrustInfoSync', entrustInfoSnapshot(c.state))
-        c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
-    }
+    if (run.battle_complete && !soloResult) syncVictoryChest(c, run)
     if (c.state.sharedTeamRun && run.map_id === c.state.world.map_id)
         for (const option of c.sharedTeamRuns.settlementSnapshots(c))
             c.pushBefore('CSProtoMultiCampaignSetTeamOptionSync', option)

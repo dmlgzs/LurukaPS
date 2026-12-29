@@ -81,8 +81,11 @@ test('new material stars grant once before settlement, notify auto battle once, 
                 won.findIndex((p) => p.id === f.protocol.byName.get(name).id) < settlement,
                 'reward cache and unlock notice must precede PageMultiSettlementNew.OnPreOpen',
             )
+        const settlementOrder = (frames) => frames.map((p) => p.id).filter((id) => [11600, 9002, 9513].includes(id))
+        assert.deepEqual(settlementOrder(won), [11600, 9002, 9513])
         assert.equal(f.state().materialDungeonRecords[10202].material_star, 7)
         const loaded = f.call('MultiCampaignPlayerLoadFinish')
+        assert.deepEqual(settlementOrder(loaded), [11600, 9002, 9513])
         assert.equal(read(loaded, 'CSProtoAutoFKSync').length, 0)
         assert.equal(read(loaded, 'CSProtoEntrustOverStarRewardSync').length, 0)
         const chest = f.chest(),
@@ -136,6 +139,7 @@ test('new material stars grant once before settlement, notify auto battle once, 
         assert.equal(amount(f.state()), stable)
         const reentry = f.login()
         assert.equal(read(reentry, 'CSProtoAutoFKSync').length, 0)
+        assert.deepEqual(settlementOrder(reentry), [11600, 9002, 9513])
         assert.deepEqual(f.reply('StaminaBoxSync', reentry).boxes[0], opened)
         f.call('MultiCampaignRestart')
         const again = []
@@ -143,6 +147,9 @@ test('new material stars grant once before settlement, notify auto battle once, 
         assert.equal(read(again, 'CSProtoAutoFKSync').length, 0)
         assert.equal(read(again, 'CSProtoEntrustOverStarRewardSync').length, 0)
         assert.equal(amount(f.state()), stable, 'already earned stars do not grant again')
+        const quit = f.call('MultiCampaignQuit')
+        assert.deepEqual(settlementOrder(quit), [9513])
+        assert.equal(f.reply('CurMultiCampaignInfoSync', quit).status, 1)
     } finally {
         f.close()
     }

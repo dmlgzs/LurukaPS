@@ -128,7 +128,7 @@ test('official24935 weekly102 route35751 admits current intro, accepted kill and
                     (p) => p.id === 9513 && f.protocol.decode(f.protocol.byId.get(9513).rsp, p.payload).status === 4,
                 ),
         )
-        const order = [9004, 9518, 9512, 9001, 9513]
+        const order = [9004, 9518, 9512, 9001, 9002, 9513]
         assert.deepEqual(
             victory
                 .filter(

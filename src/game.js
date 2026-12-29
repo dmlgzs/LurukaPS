@@ -2,7 +2,7 @@ import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
 import { addedRows, bagDelta, removedIds } from './roster-delta.js'
-import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
+import { soloMemberBefore, publishSoloMemberChange, soloDungeonMember } from './current-map-attributes.js'
 import { pendingChargeActors } from './hero-cooldowns.js'
 import { copyData, freezeData, sameData, equalData } from './plain-data.js'
 import { markBorrowedState } from './borrowed-state.js'
@@ -4673,6 +4673,7 @@ export class Game {
             randomInt: this.rng,
             combatSessionId: session.token,
         })
+        const primeSoloChest = soloDungeonMember(state)?.battle_complete
         const activeDungeonPackets = () => {
             const run = state.entrust.run
             const snapshot = state.sharedTeamRun
@@ -4689,6 +4690,8 @@ export class Game {
                     team.star = state.weeklyDungeonRecords?.[run.entrust_id]?.star ?? run.star_mask ?? 0
                 packets.push(this.packet('CSProtoMultiCampaignInfoSync', { camp: [team] }))
             }
+            if (primeSoloChest)
+                packets.push(this.packet('CSProtoStaminaBoxSync', entrustChestSnapshot(this.tables, state, now)))
             packets.push(this.packet('CSProtoCurMultiCampaignInfoSync', currentEntrustMultiSnapshot(run, snapshot)))
             return packets
         }
@@ -4935,7 +4938,9 @@ export class Game {
                                 })
                               : entrustDamageSnapshot(state, session.id),
                       ),
-                      this.packet('CSProtoStaminaBoxSync', entrustChestSnapshot(this.tables, state, now)),
+                      ...(primeSoloChest
+                          ? []
+                          : [this.packet('CSProtoStaminaBoxSync', entrustChestSnapshot(this.tables, state, now))]),
                   ]
                 : []),
             ...(state.storyCampaign?.map_id === state.world.map_id
