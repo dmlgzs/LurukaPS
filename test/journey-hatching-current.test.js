@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { ErrorCode } from '../src/error-codes.js'
 import assert from 'node:assert/strict'
 import { setupHatchWorker } from './hatching-workers-current-fixture.js'
 import { hatchSuccessProgress } from '../src/hatch-effects.js'
@@ -117,7 +118,7 @@ test('current hatching journey restores retained success facts and counts a real
         assert.equal(synced.target_progress[0].condition_val, 10)
         assert.equal(synced.target_reward_status, 1)
         assert.equal(targets()[2030029].complete, true)
-        f.call('ProductFinish', request)
+        assert.throws(() => f.call('ProductFinish', request), { code: ErrorCode.PetEggNotInHatchQueue })
         assert.equal(progress().count, 10, 'fresh retry does not count a receipt twice')
         const retained = structuredClone(f.state())
         retained.pets = []

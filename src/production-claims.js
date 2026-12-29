@@ -108,7 +108,7 @@ function takeStock(c, b, request, { cancel = false, aggregate = false, outputs, 
             const receipt = hatchProductReceipt(c.state, b.guid, id)
             if (receipt) {
                 ensure(!aggregate, 'Aggregate claim excludes incubation', ErrorCode.FunctionClosed)
-                return { kind: 'hatch-receipt', receipt }
+                return { kind: 'hatch-receipt' }
             }
         }
         ensure(
@@ -123,15 +123,19 @@ function takeStock(c, b, request, { cancel = false, aggregate = false, outputs, 
             ensure(!completed(job, c.now), 'Egg has already finished hatching', ErrorCode.PetEggHatchStateFinish)
         return job
     })
+    // petAction.lua closes pageExclusive on error, or after displaying a new pet.
+    // Only a new request reaches this point. Transport retries use the saved reply.
+    ensure(
+        !selected.length || !selected.every((job) => job.kind === 'hatch-receipt'),
+        'Egg already collected and no longer in the hatch queue',
+        ErrorCode.PetEggNotInHatchQueue,
+    )
     const rewards = [],
         triggeredAffixes = new Set()
     let claimed = 0
     if (!aggregate && c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
     for (const job of selected) {
-        if (job.kind === 'hatch-receipt') {
-            if (!cancel) for (const id of job.receipt.triggered) triggeredAffixes.add(id)
-            continue
-        }
+        if (job.kind === 'hatch-receipt') continue
         if (job.kind === 'hatch') {
             if (cancel) cancelHatch(c, job)
             else if (completed(job, c.now)) {
@@ -198,14 +202,7 @@ function takeStock(c, b, request, { cancel = false, aggregate = false, outputs, 
                 )
         }
     }
-    ensure(
-        cancel ||
-            claimed > 0 ||
-            aggregate ||
-            (selected.length > 0 && selected.every((job) => job.kind === 'hatch-receipt')),
-        'No finished production available',
-        ErrorCode.HomeBuildFinishNone,
-    )
+    ensure(cancel || claimed > 0 || aggregate, 'No finished production available', ErrorCode.HomeBuildFinishNone)
     if (claimed || cancel) {
         // Remember retiring IDs even when the save had lost the counter.
         h.productionJobs[b.guid] = jobs.filter((job) => {

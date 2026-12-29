@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { ErrorCode } from '../src/error-codes.js'
 import assert from 'node:assert/strict'
 import { setupHatchWorker } from './hatching-workers-current-fixture.js'
 import { grantRewards } from '../src/rewards.js'
@@ -76,7 +77,7 @@ test('current six-claim hatch guarantee preserves queued outcomes, counts succes
             assert.equal(receipt.guarantee.forced, i === 5)
             assert.equal(receipt.petId, reward.itemid)
             const petCount = f.state().pets.length
-            f.call('ProductFinish', request)
+            assert.throws(() => f.call('ProductFinish', request), { code: ErrorCode.PetEggNotInHatchQueue })
             assert.equal(f.state().pets.length, petCount, 'fresh receipt retry never adds a second pet')
             assert.equal(counter(), i === 5 ? 0 : i + 1)
         }

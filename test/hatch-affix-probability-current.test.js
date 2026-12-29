@@ -155,7 +155,7 @@ test('current6506 probability hatch keeps its plan through cancel and cold login
         assert.equal(synced.colorful, pet.colorful)
         assert.equal(state().eggAffixProbabilityPlans[eggGuid], undefined)
         const count = state().pets.length
-        f.call('ProductFinish', request)
+        assert.throws(() => f.call('ProductFinish', request), { code: ErrorCode.PetEggNotInHatchQueue })
         assert.equal(state().pets.length, count)
         assert.deepEqual(state().hatchReceipts[buildGuid + ':' + eggGuid].affix_probability, accepted)
     } finally {

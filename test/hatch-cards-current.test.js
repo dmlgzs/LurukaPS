@@ -206,11 +206,9 @@ test('6506 binds each accepted queue entry, spends one card once, and current611
         assert.equal(f.state().hatchCardReceipts[first.hatch_card.receipt_key].status, 'claimed')
         assert.equal(f.state().hatchReceipts[f.build().guid + ':1'].hatch_card.item_id, 1000002)
         const paid = amount(f.state(), 1000002)
-        assert.deepEqual(
-            f.call('ProductFinish', { guid: f.build().guid, product_guids: [first.guid] }).find((p) => p.id === 6111)
-                .data.reward.rewards,
-            [],
-        )
+        assert.throws(() => f.call('ProductFinish', { guid: f.build().guid, product_guids: [first.guid] }), {
+            code: ErrorCode.PetEggNotInHatchQueue,
+        })
         assert.equal(amount(f.state(), 1000002), paid)
         assert.equal(f.state().pets.length, count + 1)
         assert.equal(sync(f.reconnect()).default_catch_card_id, 1000004)

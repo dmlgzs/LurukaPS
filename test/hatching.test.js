@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { ErrorCode } from '../src/error-codes.js'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
@@ -116,8 +117,9 @@ test('legacy hatch start and modern ProductFinish produce a unique pet after the
                 .pet_infos.pets.find((pet) => pet.guid === reward.guid).satiety_val,
             60,
         )
-        const repeated = call('ProductFinish', { guid: hatchGuid, product_guids: [job.guid] })
-        assert.deepEqual(p.decode('SCProductFinish', repeated.find((x) => x.id === 6111).payload).reward.rewards, [])
+        assert.throws(() => call('ProductFinish', { guid: hatchGuid, product_guids: [job.guid] }), {
+            code: ErrorCode.PetEggNotInHatchQueue,
+        })
         assert.equal(store.load(session.id).state.pets.length, initialCount + 1)
         const login = call('EnterGame', { open_id: 'hatch' }, {})
         assert.equal(

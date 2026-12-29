@@ -142,11 +142,9 @@ test('6507 modern6111 and legacy6507 receipts prevent cross-entry duplicates and
         assert.equal(repeated.pet_guid, r.guid)
         assert.deepEqual(repeated.triggered_affix_ids, [8])
         assert.deepEqual(f.state().pets, before.pets)
-        assert.deepEqual(
-            f.call('ProductFinish', { guid: 18, product_guids: [job.guid] }).find((p) => p.id === 6111).data.reward
-                .rewards,
-            [],
-        )
+        assert.throws(() => f.call('ProductFinish', { guid: 18, product_guids: [job.guid] }), {
+            code: ErrorCode.PetEggNotInHatchQueue,
+        })
         assert.deepEqual(f.state().pets, before.pets)
     } finally {
         f.close()
