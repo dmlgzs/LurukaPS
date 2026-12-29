@@ -200,12 +200,14 @@ export function withCrisisOpenings(tables, state, camp, now) {
     for (const raw of ids) {
         const id = Number(raw)
         if (!candidates.has(id)) continue
-        const end = deadline(state, id),
-            history = saved.history?.[id]
-        if (end <= now && !history) continue
+        const history = saved.history?.[id]
+        // 0601c302 retains expired deadlines without installing a timer.
+        // 0601ae0a needs that timestamp to distinguish expiry from no limit.
+        const end = deadline(state, id) || (positive(history?.end) && history.end <= now ? history.end : 0)
+        if (!end && !history) continue
         const existing = seen.get(id)
         if (existing) {
-            if (end > now) existing.enable_end_time = end
+            if (end) existing.enable_end_time = end
             if (history) existing.score = Math.max(existing.score, history.score)
         } else camp.push(surpriseRow(tables, state, id, end))
     }

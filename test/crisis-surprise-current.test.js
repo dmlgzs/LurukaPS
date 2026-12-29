@@ -101,6 +101,37 @@ test('imported surprise retains only the remaining time and does not confuse a s
     }
 })
 
+test('9512 keeps expired crisis deadlines on cold login without notices or renewed admission', (t) => {
+    const f = npcArenaFixture('crisis-expired-history', 1003, { layoutVersion: 5 })
+    t.after(() => f.close())
+    const now = Math.floor(f.nowMs / 1000),
+        end = now - 1
+    f.store.transact(f.session.id, 0, (s) => {
+        s.crisisSurprise = {
+            version: 1,
+            counts: {},
+            open: { 3024: end },
+            history: { 3203: { star: 1, score: 649, end: now - 2 } },
+        }
+    })
+    const packets = f.coldLogin()
+    const rows = f.decode(packets, 'CSProtoMultiCampaignInfoSync').flatMap((r) => r.camp)
+    const expired = rows.filter((r) => r.dungeon_id === 3024)
+    assert.equal(expired.length, 1)
+    assert.equal(expired[0].enable_end_time, end)
+    assert.equal(expired[0].status, 0)
+    assert.equal(rows.find((r) => r.dungeon_id === 3203).enable_end_time, now - 2)
+    assert(!packets.some((p) => p.id === 9555))
+    assert.throws(() => requireCrisisOpening({ state: f.state(), now }, { dungeon: f.tables.find('dungeon', 3024) }), {
+        code: ErrorCode.InstanceIdOutTime,
+    })
+    const prior = { dungeon_id: 3024, status: 4, star: 7, stage_id: 30401, dungeon_scene_id: 639, score: 0 }
+    assert.deepEqual(
+        withCrisisOpenings(f.tables, f.state(), [{ ...prior }], now).filter((r) => r.dungeon_id === 3024),
+        [{ ...prior, enable_end_time: end }],
+    )
+})
+
 test('NPC settlement publishes 9555 and 9512 once, admitting the timed solo crisis after reconnect', () => {
     const f = npcArenaFixture('crisis-surprise-current', 1003, { layoutVersion: 5 })
     const enter = () => f.call('MultiCampaignCreate', { scene_type: 12, dungeon_id: 3024 })
