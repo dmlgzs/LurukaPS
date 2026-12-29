@@ -104,6 +104,37 @@ const modified = (name, id, change) => {
     return tables
 }
 
+test('9132 uses the main map birth only until a local transfer marker is available', () => {
+    const f = fixture('main-world-marker-fallback')
+    try {
+        const main = base.get('world_borthpos').find((p) => p.cityId === 100 && p.mainPoint === 1)
+        assert.equal(main.id, 10045)
+        const before = assets(f.state())
+        const frames = f.call('WorldPoint', { point_id: main.id, trans_type: 0, is_stuck: false })
+        const update = frames.findIndex((p) => p.id === 9103)
+        assert(update >= 0 && update < frames.findIndex((p) => p.id === 9132))
+        assert.deepEqual(f.state().world.pos, base.position(main).pos)
+        assert.deepEqual(f.state().world.points, [])
+        assert.deepEqual(assets(f.state()), before)
+        const denied = (request) =>
+            unchanged(
+                f,
+                () => f.call('WorldPoint', request),
+                (e) => e.code === ErrorCode.PointInvalid,
+            )
+        denied({ point_id: 10001 })
+        denied({ point_id: main.id, is_stuck: true })
+        f.edit((s) => s.world.points.push(10050))
+        denied({ point_id: main.id })
+        f.call('WorldPoint', { point_id: 10050 })
+        assert.equal(f.state().world.point_id, 10050)
+        f.enter(101027)
+        denied({ point_id: 10101 }) // default marker 101027 wins over the local main birth
+    } finally {
+        f.close()
+    }
+})
+
 test('neutral default admission uses current city/type2/lock0 and reciprocal transfer source, not all birth defaults or GM flags', () => {
     const eligible = []
     for (const marker of base.get('world_filter_mark').filter((m) => [2, 44].includes(m.markType))) {
@@ -187,12 +218,12 @@ test('current unowned lock1, story birth/clone, other-city default and GM-flag-o
         unchanged(
             f,
             () => f.call('WorldPoint', { point_id: 10050 }),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.PointInvalid,
         )
         unchanged(
             f,
             () => f.call('WorldPoint', { point_id: 20005 }),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.PointInvalid,
         )
         f.edit((s) => {
             s.world.unlockAllMaps = true
@@ -200,7 +231,7 @@ test('current unowned lock1, story birth/clone, other-city default and GM-flag-o
         unchanged(
             f,
             () => f.call('WorldPoint', { point_id: 101027 }),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.PointInvalid,
         )
         const story = base.find('world_borthpos', 10201)
         assert.notEqual(story.type, 2)
@@ -208,7 +239,7 @@ test('current unowned lock1, story birth/clone, other-city default and GM-flag-o
         unchanged(
             f,
             () => f.call('WorldPoint', { point_id: story.id }),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.PointInvalid,
         )
         const object = base.find('worldmap_6219', 1500001),
             clone = base.find('world_borthpos', 621901)
@@ -217,12 +248,12 @@ test('current unowned lock1, story birth/clone, other-city default and GM-flag-o
         unchanged(
             f,
             () => f.call('WorldPoint', { point_id: clone.id }),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.PointInvalid,
         )
         unchanged(
             f,
             () => f.call('WorldPoint', { point_id: object.expandId }),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.PointInvalid,
         )
     } finally {
         f.close()

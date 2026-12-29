@@ -87,6 +87,44 @@ export function currentDefaultTransferPoint(tables, state, point) {
     return candidates[0] ?? null
 }
 
+// PageBigMap.GetNearestNode falls back to GetMainBorthNode only when no
+// unlocked normal or secondary transfer marker leads into the target scene.
+// The Lua same-scene request carries the chosen point, not the traced node.
+export function currentMainMapTransfer(tables, state, point, request) {
+    const map = state.world.map_id
+    if (
+        point.cityId !== map ||
+        point.mainPoint !== 1 ||
+        point.lockPoint !== 0 ||
+        state.sharedTeamRun ||
+        state.storyCampaign ||
+        state.entrust?.run ||
+        state.cultTrial ||
+        request.is_stuck ||
+        request.client_trans_data ||
+        request.is_keep_playable ||
+        request.trans_type
+    )
+        return false
+    const city = tables.find('world_city', map)
+    if (
+        city?.type !== 1 ||
+        !['MainCity', 'Meeting'].includes(city.playModule) ||
+        !rows(tables, 'world_area').some((area) => area.sceneId === map && area.areaMap && area.mapSize)
+    )
+        return false
+    if (!preparedSystemAccess(tables, state, 151)) return false
+    const main = rows(tables, 'world_borthpos').filter((row) => row.cityId === map && row.mainPoint === 1)
+    ensure(main.length === 1 && main[0].id === point.id, 'Map main birth point is ambiguous', ErrorCode.GameConfig)
+    for (const marker of rows(tables, 'world_filter_mark')) {
+        if (marker.worldId !== map || ![2, 44].includes(marker.markType)) continue
+        const destination = tables.find('world_borthpos', marker.posId)
+        if (destination?.cityId === map && (!destination.lockPoint || state.world.points.includes(destination.id)))
+            return false
+    }
+    return true
+}
+
 // Current GetAllAbbysNode/MapAbbysNode use system1700 and markType201;
 // PageBigMap.ExecuteNodeFunction transports to the marker's configured posId.
 // This is a read-only entrance admission, not an activated waypoint grant.

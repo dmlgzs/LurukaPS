@@ -33,6 +33,7 @@ import { currentPlayerTransform } from '../player-transform-vitals.js'
 import { currentWorldPlayer } from '../current-world-player.js'
 import {
     currentDefaultTransferPoint,
+    currentMainMapTransfer,
     currentCampaignTaskTransferPoint,
     currentCampaignTaskRecoveryPoint,
     currentAbyssEntranceTransferPoint,
@@ -639,7 +640,8 @@ export function registerWorld(on) {
                 currentPlayableTransferPoint(c.tables, c.state, p, r) ||
                 currentCampaignTaskTransferPoint(c.tables, c.state, p) ||
                 currentAbyssEntranceTransferPoint(c.tables, c.state, p) ||
-                currentWorldInteractionTransferPoint(c, p, r),
+                currentWorldInteractionTransferPoint(c, p, r) ||
+                currentMainMapTransfer(c.tables, c.state, p, r),
             'Point is not unlocked',
             ErrorCode.PointInvalid,
         )
