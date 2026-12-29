@@ -1,8 +1,7 @@
 import { seedPlayer } from './player.js'
 import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
-import { petGuidAllocationFloor } from './pet-guid.js'
-import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
+import { restoreCapturedPets, restoreCapturedBoxes, capturedEggs } from './capture-pets.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreHomeHubOrder } from './home-hub.js'
 import { buildingGroupLimit } from './home-grid.js'
@@ -75,7 +74,6 @@ function capturedStarRewards(rows) {
 }
 const heroGuid = (config, owner) => String((1n << 56n) | (BigInt(config) << 32n) | BigInt(owner))
 const present = (value) => value !== undefined && value !== '0' && value !== 0
-const encoded = (text) => Buffer.from(text).toString('base64')
 
 // Not part of a login. The page lists these before the import.
 export const NOT_IMPORTED = [
@@ -156,15 +154,8 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     for (const hero of heroes) restoreBaseSkillLevels(tables, hero)
     const heroIds = new Set(heroes.map((hero) => hero.guid))
-    const pets = new Map()
     const petSyncs = messages('CSProtoPetInfoSync')
-    for (const pet of petSyncs.flatMap((data) => data.pet_infos?.pets ?? []))
-        if (ownedWirePet(pet, uid)) pets.set(pet.guid, pet)
-    state.pets = known('奇波', 'pet', [...pets.values()], 'config_id').map((pet) => {
-        const saved = { ...pet, ...idlePet }
-        restoreWirePet(tables, saved)
-        return saved
-    })
+    restoreCapturedPets(tables, state, petSyncs, uid, known)
     const petIds = new Map(state.pets.map((pet) => [pet.guid, pet]))
     // The hero names its partner; the other side must agree.
     for (const pet of state.pets) pet.hero_id = '0'
@@ -173,15 +164,8 @@ export function captureState({ tables, game, capture, openId, now }) {
         if (pet && pet.hero_id === '0') pet.hero_id = hero.guid
         else hero.pet_id = '0'
     }
-    state.recordPets = petSyncs[0].record_pets ?? []
     importStarterPetChoice(tables, state, petSyncs)
-    const named = byKey(rows('CSProtoPetBoxInfoSync', 'box_infos'), 'id')
-    state.petBoxes = [...new Set(state.pets.map((pet) => Math.floor((pet.box_id ?? 0) / 100)).filter(Boolean))]
-        .sort((a, b) => a - b)
-        .map((id) => named[id] ?? { id, box_name: encoded(`奇波小屋${id}`) })
-    delete state.petProvenance
-    delete state.petGuidAllocation
-    state.petGuidAllocation = { version: 1, ownerId: uid, nextIndex: petGuidAllocationFloor(tables, state) }
+    restoreCapturedBoxes(tables, state, petSyncs, rows('CSProtoPetBoxInfoSync', 'box_infos'), skipped)
 
     const items = known('道具', 'common_item', player.sbag_infos.items ?? [], 'itemid').filter((row) => row.itemnum > 0)
     // Bag slots have their own running number in every save.
@@ -278,19 +262,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     syncLinkPower(tables, state)
 
     part('奇波图鉴', () => handbook(tables, state, rows('CSProtoPetHandbookInfoSync', 'infos')))
-    part('奇波蛋', () => {
-        const data = first('CSProtoPetEggInfoSync'),
-            petEggs = known('奇波蛋', 'pet_egg', data.egg_infos?.eggs ?? [], 'configid').map((egg) => ({
-                ...egg,
-                hatch_state: 0,
-                hatch_build_guid: 0,
-            }))
-        return {
-            petEggs,
-            nextEggGuid: Math.max(0, ...petEggs.map((egg) => egg.guid)) + 1,
-            ...(data.default_catch_card_id && { hatchDefaultCatchCardId: data.default_catch_card_id }),
-        }
-    })
+    part('奇波蛋', () => capturedEggs(tables, messages('CSProtoPetEggInfoSync'), known, skipped))
     const achievementRecords = rows('CSProtoAchievementSync', 'achievements')
     part(
         '成就',
@@ -850,17 +822,6 @@ const accountFields = new Set([
     'platform_type',
     'hero_gift_info',
 ])
-const idlePet = {
-    work_status: 0,
-    work_build: 0,
-    work_start_time: 0,
-    work_pause: false,
-    work_hungry: false,
-    canteen_id: 0,
-    show_build_guid: 0,
-    station_time: 0,
-    tour_state: 0,
-}
 
 function formations(managers, starter, heroes, pets) {
     const main = managers.find((row) => row.type === 1)

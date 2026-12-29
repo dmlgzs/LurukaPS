@@ -1,0 +1,111 @@
+import { parsePetGuid, petGuidAllocationFloor } from './pet-guid.js'
+import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
+import { lockedPetBoxes, petBoxCount } from './pet-box-locks.js'
+import { hatchCardSyncFields } from './hatch-cards.js'
+import { GameError } from './handlers/common.js'
+
+import { CaptureError } from './capture-file.js'
+
+const idlePet = {
+    work_status: 0,
+    work_build: 0,
+    work_start_time: 0,
+    work_pause: false,
+    work_hungry: false,
+    canteen_id: 0,
+    show_build_guid: 0,
+    station_time: 0,
+    tour_state: 0,
+}
+
+// petAction.rsp_syncPet and rsp_syncPetEggItem populate by GUID before
+// applying the same packet's removals. Deleting an instance does not erase
+// the species record or allow the allocator to reuse a captured identity.
+export function restoreCapturedPets(tables, state, syncs, uid, known) {
+    const pets = new Map()
+    const recorded = new Set()
+    let nextIndex = 1
+    for (const data of syncs) {
+        for (const pet of data.pet_infos?.pets ?? []) {
+            if (!ownedWirePet(pet, uid)) continue
+            pets.set(pet.guid, pet)
+            nextIndex = Math.max(nextIndex, parsePetGuid(pet.guid).index + 1)
+        }
+        for (const guid of data.pet_infos?.guid ?? []) {
+            pets.delete(guid)
+            const id = parsePetGuid(guid)
+            if (id.type === 2 && id.ownerId === uid) nextIndex = Math.max(nextIndex, id.index + 1)
+        }
+        for (const id of data.record_pets ?? []) recorded.add(id)
+    }
+    state.recordPets = [...recorded]
+    state.pets = known('奇波', 'pet', [...pets.values()], 'config_id').map((pet) => {
+        const saved = { ...pet, ...idlePet }
+        restoreWirePet(tables, saved)
+        return saved
+    })
+    delete state.petProvenance
+    delete state.petGuidAllocation
+    state.petGuidAllocation = {
+        version: 1,
+        ownerId: uid,
+        nextIndex: Math.max(nextIndex, petGuidAllocationFloor(tables, state)),
+    }
+}
+
+export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
+    const count = petBoxCount(tables)
+    const named = new Map()
+    for (const row of boxes) if (Number.isInteger(row.id) && row.id >= 1 && row.id <= count) named.set(row.id, row)
+    for (const pet of state.pets) {
+        const id = Math.floor((pet.box_id ?? 0) / 100)
+        if (id && !named.has(id)) named.set(id, { id, box_name: Buffer.from('奇波小屋' + id).toString('base64') })
+    }
+    state.petBoxes = [...named.values()].sort((a, b) => a.id - b.id)
+    const locks = syncs.findLast((data) => data.lock_box_id !== undefined)?.lock_box_id
+    if (locks?.length) {
+        try {
+            state.lockedPetBoxes = lockedPetBoxes(tables, { lockedPetBoxes: locks })
+        } catch (error) {
+            if (!(error instanceof GameError)) throw error
+            skipped.push('奇波小屋锁定列表（与当前小屋数量不符）')
+        }
+    }
+}
+
+export function capturedEggs(tables, syncs, known, skipped) {
+    const eggs = new Map()
+    let maximum = 0
+    const reserve = (guid) => {
+        if (!Number.isSafeInteger(guid) || guid <= 0 || guid > 0xffffffff)
+            throw new CaptureError('抓包中奇波蛋编号无效')
+        maximum = Math.max(maximum, guid)
+    }
+    for (const data of syncs) {
+        for (const row of data.egg_infos?.eggs ?? []) {
+            eggs.set(row.guid, row)
+            reserve(row.guid)
+        }
+        for (const guid of data.egg_infos?.guid ?? []) {
+            eggs.delete(guid)
+            reserve(guid)
+        }
+    }
+    const petEggs = known('奇波蛋', 'pet_egg', [...eggs.values()], 'configid').map((egg) => ({
+        ...egg,
+        hatch_state: 0,
+        hatch_build_guid: 0,
+    }))
+    const fields = { petEggs, nextEggGuid: maximum + 1 }
+    const id = syncs.at(-1)?.default_catch_card_id
+    if (id) {
+        try {
+            hatchCardSyncFields(tables, { hatchDefaultCatchCardId: id })
+            fields.hatchDefaultCatchCardId = id
+        } catch (error) {
+            if (!(error instanceof GameError)) throw error
+            skipped.push(`默认孵化卡 ${id}（当前表中不可用）`)
+        }
+    }
+    return fields
+}

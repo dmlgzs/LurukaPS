@@ -183,6 +183,48 @@ test('a captured login becomes a new player that can log in', async (t) => {
     )
 })
 
+test('6517 and 6518 merge login rows, remove instances and keep species, empty box names and the last hatch card', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert.ok(pos > 0)
+    const add = (msgId, protoData) => JSON.stringify({ direction: 'receive', msg: { msgId, protoData } })
+    const removed = f.state(f.from).pets[0].guid
+    const boxName = Buffer.from('空房').toString('base64')
+    const egg = { guid: 9, configid: 50001001, hatchState: 0, lockState: false }
+    lines.splice(
+        pos,
+        0,
+        add(6517, { recordPets: [500023, 500035], lockBoxIds: [7, 4], petInfos: { guids: [removed] } }),
+        add(6547, { boxInfos: [{ id: 7, boxName }] }),
+        add(6518, { eggInfos: { eggs: [egg, { ...egg, guid: 12 }] }, defaultCatchCardId: 1000001 }),
+        add(6518, { eggInfos: { eggs: [{ ...egg, lockState: true }], guids: [12] }, defaultCatchCardId: 1000002 }),
+    )
+    const preview = await f.preview('split-pets', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    const client = await f.play('split-pets')
+    const read = (id) => f.protocol.decode(f.protocol.byId.get(id).rsp, client.trace.find((p) => p.id === id).payload)
+    const saved = f.state(made.data.playerId)
+    assert.equal(saved.pets.length, 0)
+    assert.ok(saved.player.heros_info.heros.every((h) => !h.pet_id || h.pet_id === '0'))
+    assert.ok(saved.petGuidAllocation.nextIndex > parsePetGuid(removed).index)
+    assert.deepEqual(read(6517).record_pets, [500023, 500035])
+    assert.deepEqual(read(6517).lock_box_id, [4, 7])
+    assert.equal(read(6547).box_infos.find((r) => r.id === 7).box_name, boxName)
+    const eggs = read(6518)
+    assert.deepEqual(
+        eggs.egg_infos.eggs.map((e) => [e.guid, e.lock_state]),
+        [[9, true]],
+    )
+    assert.equal(saved.nextEggGuid, 13)
+    assert.equal(eggs.default_catch_card_id, 1000002)
+})
+
 test('11020 import preserves survey-only progress without ownership and promotes the same row on first gain', async (t) => {
     const f = await fixture(t)
     const lines = f.capture()
