@@ -113,6 +113,45 @@ test('9854 never resolves an omitted instance selection to an arbitrary pet', ()
         c.store.close()
     }
 })
+test('delivery clears a consumed reserve pet but retains the hero and adjacent partner', () => {
+    const state = base()
+    state.pets = [
+        { guid: '100', config_id: 500098 },
+        { guid: '101', config_id: 500098 },
+    ]
+    const slots = [
+        { hero_id: '42', pet_id: '100' },
+        { hero_id: '43', pet_id: '101' },
+    ]
+    state.player.group_mgrs = [
+        {
+            type: 1,
+            cur_group: 1,
+            groups: [
+                { id: 1, heros: [] },
+                { id: 2, heros: slots },
+            ],
+        },
+    ]
+    const events = []
+    const ctx = { taskId: 205008, nodeId: 12, index: 0 }
+    const condition = fixed(5, 500098)
+    submitTaskItems({ state, tables, now: 1, pushBefore: (name, data) => events.push([name, data]) }, condition, ctx, [
+        entry(5, 500098, 100),
+    ])
+    assert(deliveryComplete(state, condition, ctx))
+    assert.deepEqual(
+        state.pets.map((p) => p.guid),
+        ['101'],
+    )
+    assert.deepEqual(slots, [
+        { hero_id: '42', pet_id: '0' },
+        { hero_id: '43', pet_id: '101' },
+    ])
+    assert.equal(events[0][0], 'CSProtoSyncPlayerData')
+    assert.deepEqual(events[0][1].group_mgrs[0].groups, [{ id: 2, heros: slots }])
+})
+
 test('locked, equipped, formation, mounted, working and trial pets are rejected without mutation', () => {
     for (const mutate of [
         (s) => (s.pets[0].is_lock = true),

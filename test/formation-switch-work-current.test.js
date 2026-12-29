@@ -9,42 +9,77 @@ import { prepareFormationPets } from '../src/formation-pet-transfer.js'
 
 import { taskResourcePlan } from '../src/task-resource-consumption.js'
 
-test('5981 protects only the saved reserve instance from release and material consumption until removed', (t) => {
-    const f = petModelFixture('reserve-protection')
+test('6512 clears only consumed instances from every saved reserve and still protects the active team', (t) => {
+    const f = petModelFixture('reserve-release')
     t.after(() => f.store.close())
     const [saved, other] = f.store.transact(f.session.id, 0, (s) =>
         grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500023, itemnum: 2 }]).map((r) => r.guid),
     )
     for (const guid of [saved, other]) f.call('PetLock', { guid, lock_operate: false })
     const hero = f.state().player.heros_info.heros[0].guid
-    const reserve = (pet_guid) =>
-        f.call('QuickChangeGroupInfo', { type: 1, id: 2, infos: [{ hero_guid: hero, pet_guid }] })
-    const release = (guid) => f.call('DelPet', { pet_list: [guid] })
-    reserve(saved)
+    const save = (id, pet_guid) =>
+        f.call('QuickChangeGroupInfo', { type: 1, id, infos: [{ hero_guid: hero, pet_guid }] })
+    const release = (...pet_list) => f.call('DelPet', { pet_list })
+    save(1, other)
+    save(2, saved)
+    save(3, saved)
+    save(4, other)
     const state = f.state()
-    const formation = state.player.group_mgrs.find((m) => m.type === 1)
-    assert.equal(formation.cur_group, 1)
-    assert.equal(formation.groups.find((g) => g.id === 2).heros[0].pet_id, saved)
+    const normal = (s) => s.player.group_mgrs.find((m) => m.type === 1)
+    const expected = structuredClone(normal(state))
+    assert.equal(expected.cur_group, 1)
     assert.equal(state.pets.find((p) => p.guid === saved).hero_id, '0')
     assert.throws(
-        () => release(saved),
+        () => release(saved, other),
         (e) => e.code === ErrorCode.PetInHero,
     )
     assert.throws(
         () =>
             taskResourcePlan({ tables: f.tables, state, now: 1800000000 }, [
-                { item_type: 5, item_id: 500023, item_guid: saved, item_count: 1 },
+                { item_type: 5, item_id: 500023, item_guid: other, item_count: 1 },
             ]),
         (e) => e.code === ErrorCode.PetInBattle,
     )
     assert.deepEqual(f.state(), state)
-    release(other)
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (name, value, ...args) {
+            if (name === this.byId.get(5008).rsp && value.group_mgrs?.some((m) => m.type === 1))
+                throw Error('reserve-sync-codec')
+            return encode.call(this, name, value, ...args)
+        }
+        assert.throws(() => release(saved), /reserve-sync-codec/)
+        assert.deepEqual(f.state(), state)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const frames = release(saved)
+    const ack = frames.findIndex((p) => p.id === 6512)
+    assert(ack > 0)
+    const updates = frames
+        .slice(0, ack)
+        .filter((p) => p.id === 5008)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(5008).rsp, p.payload).group_mgrs ?? [])
+        .filter((m) => m.type === 1)
+    assert.equal(updates.length, 1)
+    assert.equal(updates[0].cur_group, 1)
+    assert.deepEqual(
+        updates[0].groups.map((g) => [g.id, g.heros[0].hero_id, g.heros[0].pet_id]),
+        [
+            [2, hero, '0'],
+            [3, hero, '0'],
+        ],
+    )
+    for (const group of expected.groups.filter((g) => [2, 3].includes(g.id))) group.heros[0].pet_id = '0'
+    assert.deepEqual(normal(f.state()), expected)
     assert.deepEqual(
         f.state().pets.map((p) => p.guid),
-        [saved],
+        [other],
     )
-    reserve('0')
-    release(saved)
+    f.call('SwitchWorldGroup', { type: 1, group_id: 2 })
+    assert.equal(f.state().pets[0].hero_id, '0')
+    save(4, '0')
+    release(other)
     assert.equal(f.state().pets.length, 0)
 })
 

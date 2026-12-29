@@ -5,6 +5,7 @@ import { migratePetPresetWire } from './pet-guid-preset-wire.js'
 import { lockedNpcDuels } from './kibo-duel-progress.js'
 import { detachBattlePets } from './pet-combat-retirement.js'
 import { detachPuzzlePets } from './handlers/roulette.js'
+import { detachReservePets } from './pet-removal-bindings.js'
 
 // 10740 and the type-6 manager in 5008 feed separate client caches.
 // Only edit future formations. The active match has a separate snapshot
@@ -48,6 +49,7 @@ function detachDuelPets(c, ids) {
 // Selection, spending and refunds remain specific to release, training or delivery.
 export function removeOwnedPets(c, ids) {
     const state = c.state
+    detachReservePets(c, ids)
     detachDuelPets(c, ids)
     detachBattlePets(state, ids)
     if (detachDisplayedPets(c, [...ids])) state.homeRevision = (state.homeRevision ?? 0) + 1

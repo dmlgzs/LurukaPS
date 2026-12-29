@@ -342,6 +342,28 @@ test('all324 current type2 tier pairs are guaranteed; local weighted outcomes st
     }
 })
 
+test('11913 clears the consumed training partner in a reserve before acknowledgement', (t) => {
+    const f = fixture('reserve-partner')
+    t.after(() => f.close())
+    const hero = f.state().player.heros_info.heros[0].guid
+    f.call('QuickChangeGroupInfo', { type: 1, id: 2, infos: [{ hero_guid: hero, pet_guid: f.ids[1] }] })
+    const frames = f.train()
+    const ack = frames.findIndex((p) => p.id === 11913)
+    assert(ack > 0)
+    const groups = frames
+        .slice(0, ack)
+        .filter((p) => p.id === 5008)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(5008).rsp, p.payload).group_mgrs ?? [])
+        .filter((m) => m.type === 1)
+        .flatMap((m) => m.groups)
+    assert.deepEqual(
+        groups.map((g) => [g.id, g.heros[0].hero_id, g.heros[0].pet_id]),
+        [[2, hero, '0']],
+    )
+    assert.equal(f.pet(f.ids[1]), undefined)
+    assert(f.pet())
+})
+
 test('real11913 charges recommended and other costs, consumes one partner and publishes native6517 before the success callback', () => {
     const f = fixture('flow')
     try {
