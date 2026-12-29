@@ -294,18 +294,28 @@ function value(tables, state, row, taskPeriod, now) {
         return state.battlePassResources?.[state.battlePass?.activeKey]?.[row.args[0] + ':' + row.args[1]] ?? 0
     return 0
 }
+// Import prepares the same day/week keys and terminal times as live play.
+export { periods as initializeBattlePassPeriods }
+export function battlePassTaskDeadline(row, p, season) {
+    if (row.endTime) return DateTime(row.endTime)
+    if (row.type === 1) return p.dayEnd
+    if (row.type === 2) return p.weekEnd
+    return season.effectiveEnd
+}
 function taskInfo(tables, state, now, prepared, p, row) {
     if (row.showRules && !showReady(tables, row, state, now)) return
     if (row.showTime && DateTime(row.showTime) > now) return
     const t = period(p.tasks, row.type),
-        end = row.endTime
-            ? DateTime(row.endTime)
-            : row.type === 1
-              ? p.dayEnd
-              : row.type === 2
-                ? p.weekEnd
-                : prepared.season.effectiveEnd
-    const count = Math.min(row.param, value(tables, state, row, t, now)),
+        end = battlePassTaskDeadline(row, p, prepared.season),
+        captured = t.captured?.[row.id],
+        base =
+            captured?.condition === row.condition &&
+            Number.isSafeInteger(captured.count) &&
+            captured.count > 0 &&
+            captured.count <= row.param
+                ? captured.count
+                : 0
+    const count = Math.min(row.param, base + value(tables, state, row, t, now)),
         status = t.claimed.includes(row.id) ? 2 : end <= now ? 3 : count >= row.param ? 1 : 0
     return {
         task_id: row.id,

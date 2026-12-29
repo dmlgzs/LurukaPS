@@ -16,7 +16,8 @@ import { importCultInstances, importCultTrialHistory } from './cult-trial-histor
 import { importStoryInstances } from './story-instance-history.js'
 import { journeySnapshot, observeJourney } from './journey.js'
 import { capturedJourney } from './journey-capture.js'
-import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
+import { battlePassSnapshot } from './battle-pass.js'
+import { capturedBattlePass } from './battle-pass-capture.js'
 import { activeCatalogue, initialActiveSnapshot, observeActiveSession } from './daily-active.js'
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
 import { bossFirstChestCatalogue, bossFirstChestInfo } from './boss-first-chests.js'
@@ -368,7 +369,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     part(
         '战令',
-        () => battlePass(tables, first('SCProtoBattlePassSync'), at),
+        () => capturedBattlePass(tables, capture.login, at),
         (draft) => battlePassSnapshot(tables, draft, at),
     )
     part(
@@ -1116,27 +1117,6 @@ function activities(game, syncs, daySyncs, trialSyncs, at, uid, skipped) {
         }
     }
     return result
-}
-function battlePass(tables, data, at) {
-    const info = data?.info,
-        draft = {},
-        prepared = info && prepareBattlePass(tables, draft, at)
-    if (!prepared || prepared.season.row.id !== info.battlepass_id) return
-    battlePassSnapshot(tables, { ...draft, player: { attr_infos: { attrs: [] } } }, at)
-    const claimed = (rows) => (rows ?? []).filter((row) => row.state === 2).map((row) => row.task_id)
-    Object.assign(prepared.ledger, {
-        level: info.level,
-        exp: info.exp ?? 0,
-        curr_week_exp: info.curr_week_exp ?? 0,
-        pay_state: info.pay_state ?? 0,
-        free: info.recved_free_rewards ?? [],
-        paid: info.recved_pay_rewards ?? [],
-    })
-    const { tasks } = prepared.ledger
-    tasks.day.claimed = claimed(info.day_task)
-    tasks.week.claimed = claimed(info.week_task)
-    tasks.forever.claimed = claimed(info.forever_task)
-    return { battlePass: draft.battlePass }
 }
 function dailyActive(tables, login, at) {
     if (!login.some((row) => row.name === 'CSProtoDailyActiveInfoSync')) return
