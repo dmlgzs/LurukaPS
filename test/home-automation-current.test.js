@@ -1381,6 +1381,67 @@ test('production requested between capped farm passes starts at the request and 
     assert.equal(f.pet('maker').satiety_val, 8)
 })
 
+function boundedHome(cap) {
+    const f = fixture({
+        pets: {
+            animal: {},
+            gather: { labor_infos: [{ labor_id: 9, labor_grade: 1 }] },
+            plant: { ...farmers.plant, satiety_val: 11 },
+        },
+        food: 1,
+        fields: 4,
+        seeds: 4,
+    })
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.plant, work_type: 1001 })
+    f.call('RanchSetPetOption', { block_id: 201, slot: 1, pet_guid: f.guids.animal, work_type: 1 })
+    f.call('RanchSetPetOption', { block_id: 201, slot: 0, pet_guid: f.guids.gather, work_type: 2 })
+    f.stock()
+    f.wait(705)
+    f.disconnect()
+    const policy = f.game.homeAutomationPolicy
+    f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: cap } }
+    f.wait(25)
+    f.relogin()
+    return f
+}
+
+test('capped home login keeps pre-login sowing and ranch pickup through a meal, then returns control to the client', (t) => {
+    const f = boundedHome(1)
+    t.after(() => f.close())
+    const login = f.now(),
+        farm = () => f.state().home.automation.farm,
+        ranch = () => f.state().home.ranches[201]
+    assert.equal(farm().backgroundUntil, login)
+    assert.equal(farm().from, login - 25)
+    f.call('SetHomeName', { name: Buffer.from('same').toString('base64') })
+    assert.equal(ranch().drops.length, 0)
+    assert.equal(ranch().stores.length, 0)
+    f.wait(20)
+    f.tick()
+    assert.equal(farm().backgroundUntil, login)
+    assert.equal(farm().behind, true)
+    assert.deepEqual(
+        ranch().stores.map((x) => x.itemnum),
+        [1, 1],
+    )
+    f.wait(1)
+    f.tick()
+    assert(!farm().behind)
+    assert.equal(farm().backgroundUntil, undefined)
+    assert.deepEqual(
+        [100, 101, 102, 103].map((id) => f.build(id).crop_info.state_start_time),
+        [login - 25, login - 15, login - 5, undefined],
+    )
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 1)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    assert.equal(ranch().drops.length, 0)
+    const before = structuredClone(ranch().stores)
+    f.wait(720)
+    f.tick()
+    assert.deepEqual(ranch().stores, before)
+    assert.equal(ranch().drops.length, 2)
+    assert(!f.build(103).crop_info.seed_id)
+})
 test('orchard catch-up resumes from a capped pass and rolls back a failed home sync', () => {
     const f = orchard(1000),
         encode = protocol.encode

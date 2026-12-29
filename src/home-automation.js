@@ -109,6 +109,8 @@ function ledger(state, now) {
     ensure(
         saved.version === 1 &&
             uint(saved.farm?.from) &&
+            (saved.farm.backgroundUntil === undefined ||
+                (uint(saved.farm.backgroundUntil) && saved.farm.backgroundUntil >= saved.farm.from)) &&
             (saved.treeFrom === undefined || uint(saved.treeFrom)) &&
             saved.labor &&
             typeof saved.labor === 'object',
@@ -166,10 +168,15 @@ export function settleHomeAutomation(
         treeRevision = readDraftField(state.home, 'treePlantProgress')?.revision,
         laborIds = Object.keys(next.labor),
         before = satietySignature(state, laborIds)
+    // A meal boundary can finish only part of a saved backlog. Keep its
+    // original handoff time independent of each intermediate advance.
+    const backgroundUntil = clientDriven ? Math.min(next.farm.backgroundUntil ?? now, now) : now
+    let background = !clientDriven || !!next.farm.behind
     let actions = 0
     const farmTo = (at) => {
-        // Work left over from a long absence is finished even at home.
-        if (at < next.farm.from || (!next.farm.behind && (clientDriven || at === next.farm.from))) return
+        if (!background) return
+        at = Math.min(at, backgroundUntil)
+        if (at < next.farm.from || (!next.farm.behind && at === next.farm.from)) return
         const result = advanceFarm(
             tables,
             state,
@@ -179,19 +186,25 @@ export function settleHomeAutomation(
             policy.farm.maxActionsPerPass - actions,
             next.treeFrom,
         )
-        next.farm = { ...result.ledger, ...(result.limited ? { behind: true } : {}) }
+        next.farm = { ...result.ledger, ...(result.limited ? { behind: true, backgroundUntil } : {}) }
         next.farmAt = result.nextAt
         actions += result.actions
         if (result.actions) state.homeRevision = (state.homeRevision ?? 0) + 1
     }
-    const pickup = clientDriven ? undefined : (ranch, at) => harvestDueFloor(tables, state, ranch, next.labor, at)
+    const pickup = (ranch, at) => harvestDueFloor(tables, state, ranch, next.labor, at)
     let stoppedAt
     const settleTo = (at) => {
         farmTo(at)
         if (next.farm.behind && at >= next.farm.from) at = stoppedAt = next.farm.from
-        settleRanches(tables, state, at, rng, pickup)
+        if (background && at > backgroundUntil) {
+            // Only pre-login drops are eligible for remote automatic pickup.
+            settleRanches(tables, state, backgroundUntil, rng, pickup)
+            storeRanchDropsInBackground(tables, state, backgroundUntil)
+            background = false
+        }
+        settleRanches(tables, state, at, rng, background ? pickup : undefined)
         settleCollections(tables, state, at, rng)
-        if (!clientDriven) storeRanchDropsInBackground(tables, state, at)
+        if (background) storeRanchDropsInBackground(tables, state, at)
     }
     delete next.farmAt
     // Workers sharing a deadline use the same pre-meal production interval.

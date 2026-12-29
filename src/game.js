@@ -2908,7 +2908,10 @@ export class Game {
                             settleTogether && this.settleTimedHome(state, now, clientDriven, (meals ??= new Map()))
                         if (automated?.plantedTrees) ndaySourceChanged = true
                         laborDisplayChanged = !!automated?.displayChanged
-                        if (!automated?.changed) {
+                        if (
+                            !automated?.changed &&
+                            !(automation && readDraftField(readDraftBranch(state, 'home'), 'automation')?.farm?.behind)
+                        ) {
                             settleRanches(this.tables, state, now, this.rng)
                             settleCollections(this.tables, state, now, this.rng)
                         }
