@@ -61,7 +61,7 @@ export function productionProgressRule(tables, tokens) {
     return type > 0 && resource > 0 && target > 0 && catalogue(tables).keys.has(`${type}:${resource}:${id}`)
 }
 
-function history(state) {
+function history(state, visit) {
     const ledger = state.home?.productionProgress
     if (ledger === undefined) return { version: 1, counts: {} }
     ensure(
@@ -79,8 +79,29 @@ function history(state) {
             'Malformed production progress counter',
             ErrorCode.GameConfig,
         )
+        if (count) visit?.(values, count)
     }
     return ledger
+}
+
+// All three selectors share one validated view for this evaluation only.
+// Do not consult the cooking or item catalogue for unrelated conditions.
+function outputIndex(state, facts) {
+    const cached = facts.get('production:history')
+    if (cached) return cached
+    const totals = new Map(),
+        items = new Map()
+    const { counts } = history(state, ([building, resource, id], value) => {
+        const key = building + ':' + resource
+        totals.set(key, (totals.get(key) ?? 0) + value)
+        if (resource !== 3) return
+        let rows = items.get(building)
+        if (!rows) items.set(building, (rows = new Map()))
+        rows.set(id, value)
+    })
+    const result = { counts, totals, items }
+    facts.set('production:history', result)
+    return result
 }
 
 // Called only after grantRewards succeeds, in the existing claim transaction.
@@ -117,13 +138,9 @@ export function productionProgressValue(tables, state, tokens, facts = new Map()
     const [, type, resource, id] = tokens,
         key = `production:${type}:${resource}:${id}`
     if (facts.has(key)) return facts.get(key)
-    const ledger = facts.get('production:history') ?? history(state)
-    facts.set('production:history', ledger)
-    let count = 0
-    for (const [selector, value] of Object.entries(ledger.counts)) {
-        const [building, itemtype, itemid] = selector.split(':').map(Number)
-        if (building === type && itemtype === resource && (id === 0 || itemid === id)) count += value
-    }
+    const { totals, counts } = outputIndex(state, facts)
+    const prefix = type + ':' + resource
+    const count = id === 0 ? (totals.get(prefix) ?? 0) : (counts[prefix + ':' + id] ?? 0)
     ensure(Number.isSafeInteger(count) && count >= 0, 'Production progress total overflow', ErrorCode.GameConfig)
     facts.set(key, count)
     return count
@@ -198,14 +215,10 @@ export function productionCategoryValue(tables, state, tokens, facts = new Map()
     const [, type, category] = tokens,
         key = 'production-category:' + type + ':' + category
     if (facts.has(key)) return facts.get(key)
-    const ledger = facts.get('production:history') ?? history(state)
-    facts.set('production:history', ledger)
+    const { items } = outputIndex(state, facts)
     const { itemCategories } = categoryCatalogue(tables)
     let count = 0
-    for (const [selector, value] of Object.entries(ledger.counts)) {
-        const [building, resource, id] = selector.split(':').map(Number)
-        if (building === type && resource === 3 && itemCategories.get(id) === category) count += value
-    }
+    for (const [id, value] of items.get(type) ?? []) if (itemCategories.get(id) === category) count += value
     ensure(Number.isSafeInteger(count) && count >= 0, 'Production category total overflow', ErrorCode.GameConfig)
     facts.set(key, count)
     return count
@@ -247,13 +260,10 @@ export function cookingVarietyValue(tables, state, tokens, facts = new Map()) {
     if (!cookingVarietyRule(tables, tokens)) return null
     const key = 'cooking-variety:food-groups'
     if (facts.has(key)) return facts.get(key)
-    const ledger = facts.get('production:history') ?? history(state)
-    facts.set('production:history', ledger)
+    const { items } = outputIndex(state, facts)
     const model = cookingCatalogue(tables),
         known = new Set()
-    for (const [selector, value] of Object.entries(ledger.counts)) {
-        const [building, resource, id] = selector.split(':').map(Number)
-        if (building !== 10 || resource !== 3 || value === 0) continue
+    for (const id of items.get(10)?.keys() ?? []) {
         const group = model.outputGroups.get(id)
         if (group !== undefined) known.add(group)
         else if (!model.nonCookingOutputs.has(id)) {
