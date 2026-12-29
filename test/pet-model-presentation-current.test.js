@@ -244,6 +244,7 @@ test('actual Game full login, ordinary delta, idle tick and reconnect retain all
         const delta = f.call('WearPet', { hero_guid: hero.guid, pet_guid: legal.guid })
         assert(packetPayloads(f, delta).length)
         check(delta)
+        check(f.call('OrderPetBoxInfo', { is_all: true, is_seq_order: true, order_id: [5, 2] }))
         check(f.game.tick(f.session.id, f.session))
         check(f.call('EnterGame', { open_id: f.name }, {}))
         assert.deepEqual(

@@ -195,6 +195,35 @@ test('6542 locked box is protected in single/globalscope; pet lock alone permits
         f.close()
     }
 })
+test('6542 protects retained unavailable positions but does not hide arbitrary missing configs', (t) => {
+    const f = petModelFixture('pet-box-retired-position')
+    t.after(() => f.store.close())
+    const pets = [
+        { guid: '1', config_id: 500001, box_id: 104, lv: 3 },
+        { guid: '2', config_id: 500189, box_id: 102, lv: 2 },
+        { guid: '3', config_id: 500002, box_id: 103, lv: 1 },
+        { guid: '4', config_id: 500190, box_id: 0, lv: 2 },
+        { guid: ((31n << 56n) | 1n).toString(), config_id: 500001, box_id: 0, lv: 1 },
+    ]
+    const context = { state: { pets }, tables: f.tables }
+    const req = { box: 1, is_seq_order: true, order_id: [2] }
+    orderPetBoxes(context, req)
+    assert.deepEqual(
+        pets.map((row) => row.box_id),
+        [103, 102, 101, 0, 0],
+    )
+    assert.deepEqual([...context.petBoxMove.guids], ['3', '1'])
+    pets[1].guid = pets[0].guid
+    assert.throws(() => orderPetBoxes(context, req), { code: ErrorCode.GameConfig })
+    pets[1].guid = '2'
+    pets[1].config_id = 99999999
+    assert.throws(() => orderPetBoxes(context, req), { code: ErrorCode.PetConfNotExist })
+    assert.deepEqual(
+        pets.map((row) => row.box_id),
+        [103, 102, 101, 0, 0],
+    )
+})
+
 test('6542 carriedbox0 and trialactors are never packed into persistent slots or alter formations', () => {
     const f = setup()
     try {

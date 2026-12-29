@@ -37,6 +37,11 @@ function currentCatalog(tables) {
     catalogs.set(tables, ids)
     return ids
 }
+// A previously retired configuration becomes usable again if a later
+// current table actually contains it. Never hide arbitrary missing rows.
+export function isRetiredPetConfig(tables, id) {
+    return retired.has(id) && !currentCatalog(tables).has(id)
+}
 function guid(value) {
     const text = String(value)
     ensure(
