@@ -58,9 +58,10 @@ export function claimProductionBatch(c, builds, add) {
     if (!builds.length) return
     if (c.randomInt) sealProductionBonuses(c.tables, c.state, c.now, c.randomInt)
     let changed = false
-    const outputs = []
+    const outputs = [],
+        checkedBags = new Set()
     for (const build of builds) {
-        const result = takeStock(c, build, { is_all: true }, { aggregate: true, outputs })
+        const result = takeStock(c, build, { is_all: true }, { aggregate: true, outputs, checkedBags })
         add(build.build_type, result.reward)
         changed ||= result.changed
     }
@@ -68,7 +69,7 @@ export function claimProductionBatch(c, builds, add) {
     if (changed) refreshProductionQueues(c)
 }
 
-function takeStock(c, b, request, { cancel = false, aggregate = false, outputs }) {
+function takeStock(c, b, request, { cancel = false, aggregate = false, outputs, checkedBags }) {
     const tables = productionTables(c.tables),
         h = c.state.home
     const jobs = h.productionJobs?.[b.guid] || []
@@ -151,9 +152,11 @@ function takeStock(c, b, request, { cancel = false, aggregate = false, outputs }
         if (available > 0) {
             const { rewards: output, productCounts } = productionJobOutput(job, job.claimed, available)
             const bonus = takeProductionBonus(tables, c.state, job)
+            // Each job has a separate sealed quality, but all grants in this
+            // claim only append. Reconcile the inventory cursor once per bag.
             const context =
-                job.kind === 'accessory' && job.forgeQuality !== undefined
-                    ? { forgeQuality: job.forgeQuality }
+                job.kind === 'accessory'
+                    ? { forgeQuality: job.forgeQuality, checkedBags: (checkedBags ??= new Set()) }
                     : undefined
             rewards.push(...grantRewards(tables, c.state, bonus.length ? [...output, ...bonus] : output, 0, context))
             outputs.push({ build: b, rewards: output })

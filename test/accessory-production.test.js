@@ -9,6 +9,7 @@ import { ensureHome } from '../src/home.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { accessoryProductionPlan, accessoryProductionChoices } from '../src/accessory-production.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { claimProductionStock } from '../src/production-claims.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { enemyDefinition } from '../src/enemy-state.js'
@@ -167,6 +168,46 @@ test('all22 current recipes and every designated leaf plan with current selected
                 id,
             )
         }
+    } finally {
+        f.store.close()
+    }
+})
+
+test('forged batch checks the existing bag once and keeps separate job qualities with a stale cursor', () => {
+    const f = fixture('forge-bag-cursor')
+    try {
+        f.call('ProductOrnamentStart', { ...request, count: 4, designated_item_id: 50017 })
+        f.advance(255)
+        const state = structuredClone(f.state())
+        const qualities = [1, 2, 3, 4]
+        state.home.productionJobs[20].forEach((job, index) => {
+            job.forgeQuality.quality = qualities[index]
+        })
+        const rows = Array.from({ length: 32 }, (_, i) => ({ guid: i + 2 }))
+        const size = rows.length
+        let reads = 0
+        state.ornaments = new Proxy(rows, {
+            get(list, key) {
+                if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+                return list[key]
+            },
+        })
+        state.nextOrnamentGuid = 1
+        const { reward } = claimProductionStock(
+            { state, tables: f.tables, now: f.now(), randomInt: () => 0 },
+            { guid: 20, is_all: true },
+        )
+        assert.equal(reads, size)
+        assert.deepEqual(
+            reward.rewards.map((item) => item.guid),
+            ['34', '35', '36', '37'],
+        )
+        assert.equal(state.nextOrnamentGuid, 38)
+        assert.deepEqual(
+            rows.slice(size).map((item) => item.quality),
+            qualities,
+        )
+        assert.equal(state.home.productionJobs[20].length, 0)
     } finally {
         f.store.close()
     }
