@@ -3568,10 +3568,6 @@ export class Game {
                 const medicineCleanup = personalBuffFrames(takeMedicineCleanupPayload(state)).map((value) =>
                     this.packet('CSProtoWorldBuffSync', value),
                 )
-                const systemPlan =
-                    readDraftField(state, 'systemUnlockProgress') === undefined
-                        ? null
-                        : this.systemUnlocks.observe(state)
                 publishSoloMemberChange(context, memberBefore)
                 const battleNotices = progressBefore && publishBattleProgress(this, context, progressBefore)
                 // MountStore merges 6592 by GUID. Wheel edits only change
@@ -3630,6 +3626,13 @@ export class Game {
                         ? [this.packet('CSProtoWorldExplorationSync', killExplorationSnapshot(this.tables, state))]
                         : []),
                 ]
+                // observe() advances permanent grants but defers the public locks
+                // to deliver(). Keep these adjacent so battle/Journey readers see
+                // a consistent pair and the original 5008 still precedes 10600.
+                const systemPlan =
+                    readDraftField(state, 'systemUnlockProgress') === undefined
+                        ? null
+                        : this.systemUnlocks.observe(state)
                 const delivered = this.systemUnlocks.deliver(state, systemPackets, systemPlan, (name, value) =>
                     this.packet(name, value),
                 )
