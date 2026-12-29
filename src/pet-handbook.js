@@ -265,8 +265,8 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
         if (!owned.has(pet.config_id)) owned.set(pet.config_id, [])
         owned.get(pet.config_id).push(pet)
     }
-    let levelChanged = !readDraftField(state, 'petHandbookBonuses'),
-        changed = false
+    let levelChanged = !readDraftField(state, 'petHandbookBonuses')
+    const changed = []
     const rows = { ...(state.petHandbook ?? {}) }
     // 11020 also contains discovered species absent from 6517.record_pets.
     // Rebuild those on full recovery only, without granting ownership or
@@ -279,8 +279,9 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
           )
         : null
     if (discovered?.size) for (const id of records) discovered.delete(id)
+    const selected = Array.isArray(only) ? new Set(only) : only
     for (const id of discovered?.size ? [...records, ...discovered] : records) {
-        if (only && !only.includes(id)) continue
+        if (selected && !selected.has(id)) continue
         const plan = data.plans.get(id)
         if (!plan) continue
         if (plan.ambiguous && !warnedAmbiguities.has(id)) {
@@ -354,19 +355,17 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
             completed_tasks: completed,
         }
         rows[id] = row
-        if (!old || JSON.stringify(wire(old)) !== JSON.stringify(wire(row))) {
-            markHandbookDirty(state, id)
-            changed = true
-        }
+        if (!old || JSON.stringify(wire(old)) !== JSON.stringify(wire(row))) changed.push(id)
         if (!old || old.lv !== lv) levelChanged = true
     }
     state.petHandbook = rows
+    if (changed.length) markHandbookDirty(state, ...changed)
     if (levelChanged) rebuildBonuses(data, state)
     if (!only) {
         state.handbookObservedPetRevision = revision
         state.handbookObservedRecords = key
     }
-    return changed
+    return changed.length > 0
 }
 export function petHandbookAttributes(tables, state, pet, bonuses = readDraftField(state, 'petHandbookBonuses')) {
     const result = new Map()

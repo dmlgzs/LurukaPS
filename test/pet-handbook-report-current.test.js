@@ -7,6 +7,14 @@ import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { createGMRunner } from '../src/handlers/gm.js'
 import { createPets } from '../src/pets.js'
+import { seedPlayer, Tables } from '../src/player.js'
+import { configuration } from '../src/config.js'
+import {
+    observePermanentPetAcquisition,
+    withPetAcquisitionRequest,
+    PetAcquisitionSource,
+} from '../src/pet-acquisition-context.js'
+import { settlePetHandbookReports } from '../src/pet-handbook-report.js'
 import { grantRewards } from '../src/rewards.js'
 import { petHandbookSnapshot } from '../src/pet-handbook.js'
 import { setup as hatchFixture, start as startHatch } from './hatching-workers-fixture.js'
@@ -29,6 +37,42 @@ const xp = (f) => {
             .reduce((n, r) => n + r.exp, 0)
     )
 }
+
+test('11023 settles interleaved gains in GUID order with one roster pass and preserves pending deliveries', () => {
+    const tables = new Tables(configuration().tables)
+    const state = seedPlayer(tables, 1, 'report-batch')
+    const [a, b] = createPets(tables, state, 500001, 2, 1001, () => 0)
+    const [c] = createPets(tables, state, 500002, 1, 1001, () => 0)
+    const pending = Object.freeze([{ pet_id: 500004 }])
+    state.petHandbookReportPending = pending
+    const roster = state.pets
+    let scans = 0
+    Object.defineProperty(roster, Symbol.iterator, {
+        value() {
+            scans++
+            return Array.prototype.values.call(this)
+        },
+    })
+    withPetAcquisitionRequest(() => {
+        for (const pet of [a, c, a, b]) observePermanentPetAcquisition(state, pet, PetAcquisitionSource.GM)
+        assert.equal(settlePetHandbookReports(tables, state), true)
+        assert.equal(settlePetHandbookReports(tables, state), false)
+    })
+    assert.equal(scans, 1)
+    assert.equal(state.petHandbookReportPending[0], pending[0])
+    assert.deepEqual(
+        state.petHandbookReportPending
+            .slice(1)
+            .map((r) => [r.pet_guid, r.report_reward_times, r.reward.rewards[0].itemnum]),
+        [
+            [a.guid, 1, 100],
+            [c.guid, 1, 100],
+            [b.guid, 2, 50],
+        ],
+    )
+    assert.deepEqual(state.petHandbookDirtyIds, [500001, 500002])
+    assert.equal(state.petHandbook[500001].obtain_count, 2)
+})
 
 test('current GM and ordinary acquisitions pay indexed handbook reports, rollback, cap, and retain offline notices without old-inventory backfill', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'handbook-report-current-')),
