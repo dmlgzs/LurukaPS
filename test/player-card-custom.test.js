@@ -5,7 +5,18 @@ import path from 'node:path'
 import os from 'node:os'
 import { chatShieldFixture } from './chat-shield-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
-const fixture = (n, file) => chatShieldFixture('card-custom-' + n, file)
+function fixture(n, file) {
+    const f = chatShieldFixture('card-custom-' + n, file)
+    // No customizable 203 slot in the current catalog. Exercise the historical
+    // contract with a test-only slot, retaining the real static role unchanged.
+    const find = f.tables.find.bind(f.tables)
+    if (!find('playercard_dress', 20301)) {
+        const slot = { ...find('playercard_dress', 20305), id: 20301, customize: 1, defaultComponent: 0 }
+        f.tables.find = (table, id, ...args) =>
+            table === 'playercard_dress' && id === slot.id ? slot : find(table, id, ...args)
+    }
+    return f
+}
 const key = (f, slot = 20301, stamp = 1800000000) =>
     'project-3/playerdata/standee/hero/' +
     f.a.id +
@@ -25,6 +36,7 @@ test('6142 saves real client object keys to only table-defined custom slots and 
         const out = f.call(f.a, 'SetStandPlatesRole', { config: 20301, url })
         assert(out.findIndex((p) => p.id === 5104) < out.findIndex((p) => p.id === 6142))
         const bag = f.protocol.decode('AllStandPlatesBagInfo', out.find((p) => p.id === 5104).payload)
+        assert.equal(bag.bags.length, 1)
         assert.deepEqual(
             bag.bags.find((r) => r.config === 20301),
             { config: 20301, url },
@@ -40,7 +52,10 @@ test('6142 saves real client object keys to only table-defined custom slots and 
         })
         f.call(f.a, 'ChangeStandPlates', { role: { config: 20301, url } })
         const next = key(f, 20301, 1800000001)
-        f.call(f.a, 'SetStandPlatesRole', { config: 20301, url: next })
+        const replaced = f.call(f.a, 'SetStandPlatesRole', { config: 20301, url: next })
+        assert.deepEqual(f.protocol.decode('AllStandPlatesBagInfo', replaced.find((p) => p.id === 5104).payload).bags, [
+            { config: 20301, url: next },
+        ])
         assert.equal(f.state(f.a).player.basic_info.stand_plates.role.url, next)
         const revision = f.state(f.a).playerCardRevision
         const again = f.call(f.a, 'SetStandPlatesRole', { config: 20301, url: next })

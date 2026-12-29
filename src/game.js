@@ -220,7 +220,7 @@ import { observePhotoExploration } from './photo-exploration.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
-import { ensurePlayerCardStandPlates, playerCardSnapshot } from './player-card-items.js'
+import { ensurePlayerCardStandPlates, playerCardSnapshot, playerCardChanges } from './player-card-items.js'
 import { refreshPlayerShowcase } from './player-showcase.js'
 import { registerActivities } from './handlers/activities.js'
 import { registerFirstShare, firstShareSnapshot } from './activity-first-share.js'
@@ -2902,6 +2902,7 @@ export class Game {
                 const eggRevision = state.eggRevision || 0
                 const ornamentRevision = state.ornamentRevision || 0
                 const cardRevision = state.playerCardRevision || 0
+                const cardBefore = readDraftField(state, 'playerCardItems')
                 const reputationRevision = state.reputationRevision ?? 0
                 const household = !battleReport && !observation?.householdReady
                 if (transactionPolicy?.equipmentAttributes)
@@ -3049,7 +3050,7 @@ export class Game {
                     context.pushBefore('CSProtoReputationInfo', reputationSnapshot(this.tables, state))
                 if (!battleReport) check('novice-tasks', (c) => this.noviceTasks?.notify(c))
                 if ((state.playerCardRevision || 0) !== cardRevision)
-                    context.pushBefore('CSProtoStandPlatesBagInfo', playerCardSnapshot(this.tables, state))
+                    context.pushBefore('CSProtoStandPlatesBagInfo', playerCardChanges(this.tables, state, cardBefore))
                 if (household) {
                     const driven = homeClientDriven(this.tables, state, session),
                         homeAfter = homeBefore && householdInputs(state),

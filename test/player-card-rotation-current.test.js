@@ -24,6 +24,8 @@ test('11453 credits one frame per claimed rotation and 5104/6141 show the same a
     }
     const bag = (packets) => {
         const data = protocol.decode(protocol.byId.get(5104).rsp, packets.find((x) => x.id === 5104).payload)
+        if (packets.some((p) => p.id === 5001)) assert.ok(data.bags.length > 1)
+        else assert.equal(data.bags.length, 1)
         const owned = data.bags.filter((x) => x.config === frame.id)
         assert.equal(owned.length, 1)
         return owned[0].num

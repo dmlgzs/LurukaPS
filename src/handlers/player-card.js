@@ -64,10 +64,12 @@ export function registerPlayerCard(on, tables) {
             ErrorCode.HeroNotExist,
         )
         const bags = playerCardSnapshot(tables, c.state).bags
-        const item = bags.find((item) => item.config === r.config)
+        const index = bags.findIndex((item) => item.config === r.config)
+        const item = bags[index]
         if (item?.url === r.url) return {}
-        if (item) item.url = r.url
-        else bags.push({ config: r.config, url: r.url })
+        c.state.playerCardItems = item
+            ? bags.with(index, { ...item, url: r.url })
+            : [...bags, { config: r.config, url: r.url }]
         c.state.playerCardRevision = (c.state.playerCardRevision ?? 0) + 1
         const basic = c.state.player.basic_info
         if (basic.stand_plates?.role?.config === r.config) {
