@@ -1,13 +1,12 @@
 import { petView, editPet, editPets, heroView, editHeroes } from '../roster-draft.js'
-import { readDraftBranch, readDraftField } from '../dirty-rows.js'
-import { currentHeroAvailable } from '../hero-compatibility.js'
+import { formationHeroHp, livingFormationMember } from '../formation-vitals.js'
 import { reconcileMedicineContext } from '../medicine-state.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { registerHeroEquipment } from './hero-equipment.js'
 import { isPreviousTrialActor } from './trial-groups.js'
 import { temporaryHeroes } from '../trial-actors.js'
 import { findActor } from '../roster-index.js'
-import { heroBattleLimits, heroModules, syncBattle } from '../battle.js'
+import { syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlotEditable } from '../mounts.js'
 import { ensure, textValue, hero, manager, group, syncPlayer, syncGroupControl } from './common.js'
@@ -27,26 +26,8 @@ function ownedPet(state, guid) {
     return row
 }
 
-// FormationManager.GetFormationHeroHp reads current HP when present, and
-// only falls back to the attribute maximum for a hero without a vitals row.
-function formationHeroHp(c, h) {
-    ensure(h && currentHeroAvailable(c.tables, h), 'Formation hero unavailable', ErrorCode.HeroNotExist)
-    const vitals = readDraftField(readDraftBranch(c.state.player, 'heros_info'), 'battle_infos')
-    ensure(Array.isArray(vitals), 'Missing formation battle data', ErrorCode.GameConfig)
-    const info = vitals.find((row) => row.hero_id === h.guid)
-    const hp = info ? info.hp : heroBattleLimits(heroModules(c.tables, c.state, h, true)).hp
-    ensure(Number.isSafeInteger(hp) && hp >= 0, 'Invalid formation HP', ErrorCode.GameConfig)
-    return hp
-}
 function livingControl(c, ids, preferred, code) {
-    const heroes = heroView(c.state)
-    let control
-    for (const id of ids) {
-        const hp = formationHeroHp(c, findActor(heroes, id))
-        if (hp > 0 && (!control || id === preferred)) control = id
-    }
-    ensure(control, 'Formation has no living hero', code)
-    return control
+    return livingFormationMember(c, ids, preferred, code).hero.guid
 }
 
 // Resolve the complete request before transferring a worker. Both sides

@@ -5,6 +5,50 @@ import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { beginSceneTransition } from '../src/scene-transition.js'
 import { playerTransformMode } from '../src/player-transform-vitals.js'
+import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+
+test('10791 checks the deployed party before creating a form and skips a fallen control without rewriting the group', () => {
+    const f = petModelFixture('transform-living-control')
+    try {
+        const edit = (fn) => f.store.transact(f.session.id, 0, fn)
+        const start = () => f.call('TransformStart', { tran_id: 310095 })
+        const backup = edit((s) => {
+            fundCurrentCombatActors(f.tables, s)
+            const mgr = s.player.group_mgrs.find((m) => m.type === 1),
+                group = mgr.groups.find((r) => r.id === mgr.cur_group)
+            const hero = s.player.heros_info.heros.find((h) => h.conf_id === 107002)
+            assert.notEqual(hero.guid, group.control)
+            group.heros = [
+                { hero_id: group.control, pet_id: '0' },
+                { hero_id: '0', pet_id: '0' },
+            ]
+            Object.assign(
+                s.player.heros_info.battle_infos.find((h) => h.hero_id === group.control),
+                { hp: 0, alive_state: 1 },
+            )
+            return hero.guid
+        })
+        const dead = f.state()
+        assert.throws(start, { code: ErrorCode.CurGroupAllDead })
+        assert.deepEqual(f.state(), dead)
+        edit((s) => {
+            const mgr = s.player.group_mgrs.find((m) => m.type === 1)
+            mgr.groups.find((r) => r.id === mgr.cur_group).heros[1].hero_id = backup
+        })
+        const before = f.state()
+        start()
+        const after = f.state()
+        assert.equal(after.world.transform.owner_id, backup)
+        assert.equal(
+            after.world.transform.hp,
+            before.player.heros_info.battle_infos.find((h) => h.hero_id === backup).hp,
+        )
+        assert(after.world.transform.hp > 0)
+        assert.deepEqual(after.player.group_mgrs, before.player.group_mgrs)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('current500002 server-HP transform uses its native89HP template, applies indexed damage once and retires old identities', () => {
     const f = petModelFixture('player-transform-server-hp-current'),
