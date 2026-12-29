@@ -407,7 +407,11 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 16042 && row.supported) return journeyAstraxiomLevelValue(tables, state, row.tokens, facts)
     if ([15000, 15001].includes(row.tokens[0]) && row.supported) return levelUpSuccessValue(state, row.tokens)
     if (row.tokens[0] === 15044 && row.supported) return petGeneProgressValue(tables, state, row.tokens, facts)
-    if (row.tokens[0] === 16074 && row.supported) return homeSaleIncomeValue(tables, state, row.tokens, facts)
+    if (row.tokens[0] === 16074 && row.supported) {
+        const earned = homeSaleIncomeValue(tables, state, row.tokens, facts)
+        const captured = readDraftField(state, 'journey')?.capturedSaleIncome
+        return earned === null || !uint(captured) ? earned : Math.min(0xffffffff, captured + earned)
+    }
     if (row.tokens[0] === 12061) return shopPurchaseValue(tables, state, row.tokens)
     if (row.tokens[0] === 15012 && row.supported) return resourceSpendingValue(tables, state, row.tokens)
     if (row.tokens[0] === 15049 && row.supported) return worldBossKillValue(tables, state, row.tokens, facts)
@@ -700,7 +704,9 @@ export function claimedJourneyPoints(rows, targets) {
 function wireTarget(row, saved) {
     return {
         target_id: row.id,
-        target_progress: [{ condition_id: row.tokens[0], condition_val: saved?.value ?? 0 }],
+        // An imported completed counter can display more than its goal.
+        // Only the bounded ledger value is used for eligibility and points.
+        target_progress: [{ condition_id: row.tokens[0], condition_val: saved?.reportedValue ?? saved?.value ?? 0 }],
         target_reward_status: saved?.claimed ? 2 : saved?.complete ? 1 : 0,
     }
 }

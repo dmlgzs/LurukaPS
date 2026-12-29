@@ -14,7 +14,8 @@ import { importStarterPetChoice } from './starter-pet-choice.js'
 import { importGrowupBook } from './growup-permanent.js'
 import { importCultInstances, importCultTrialHistory } from './cult-trial-history.js'
 import { importStoryInstances } from './story-instance-history.js'
-import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
+import { journeySnapshot, observeJourney } from './journey.js'
+import { capturedJourney } from './journey-capture.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
 import { initialActiveSnapshot } from './daily-active.js'
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
@@ -315,31 +316,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     part(
         '旅程',
-        () => {
-            const data = first('SCProtoJourneySync'),
-                { byTarget } = journeyModel(tables),
-                targets = {}
-            for (const row of messages('SCProtoJourneySync').flatMap((value) => value.journey_target ?? [])) {
-                const param = byTarget.get(row.target_id)?.targetParam,
-                    status = row.target_reward_status ?? 0,
-                    value = status ? param : Math.min(row.target_progress?.[0]?.condition_val ?? 0, param)
-                if (param !== undefined && value)
-                    targets[row.target_id] = { value, complete: status > 0, claimed: status === 2 }
-            }
-            const claimed = messages('SCProtoJourneySync')
-                .flatMap((value) => value.journey_task ?? [])
-                .filter((row) => row.task_reward_status === 2)
-            return {
-                journey: {
-                    version: 1,
-                    targets,
-                    tasks: Object.fromEntries(claimed.map((row) => [row.task_id, { complete: true, claimed: true }])),
-                    traceId: data.trace_id ?? 0,
-                    pointMask: data.reward_index ?? 0,
-                    windowShow: data.window_show ?? 0,
-                },
-            }
-        },
+        () => ({ journey: capturedJourney(tables, list('SCProtoJourneySync')) }),
         (draft) => [observeJourney(tables, draft, undefined, at), journeySnapshot(tables, draft, at)],
     )
     part(
