@@ -216,23 +216,33 @@ export function heroSkillSlotBindings(tables, state, hero) {
 // Only the equipped battle definition and the grade change the permanent
 // cast-to-slot mapping. Never cache an actor, trained level or abyss snapshot.
 const permanentSlots = new WeakMap()
-export function heroSkillSlots(tables, state, hero, skillId) {
+function currentHeroBindings(tables, state, hero) {
     if (hero.abyss || hero.trail || hero.trial || hero.is_trial || hero.type === 2)
-        return heroSkillSlotBindings(tables, state, hero).get(skillId)
+        return heroSkillSlotBindings(tables, state, hero)
     const battle = heroBattleConfig(tables, hero)
-    if (!battle) return heroSkillSlotBindings(tables, state, hero).get(skillId)
+    if (!battle) return heroSkillSlotBindings(tables, state, hero)
     let layouts = permanentSlots.get(battle)
     if (!layouts) permanentSlots.set(battle, (layouts = new Map()))
     const grade = hero.hero_grade ?? 0
-    if (!Number.isSafeInteger(grade)) return heroSkillSlotBindings(tables, state, hero).get(skillId)
+    if (!Number.isSafeInteger(grade)) return heroSkillSlotBindings(tables, state, hero)
     const key = hero.conf_id + ':' + grade
     let bindings = layouts.get(key)
     if (!bindings) {
         bindings = heroSkillSlotBindings(tables, state, hero)
         layouts.set(key, bindings)
     }
-    const slots = bindings.get(skillId)
+    return bindings
+}
+
+export function heroSkillSlots(tables, state, hero, skillId) {
+    const slots = currentHeroBindings(tables, state, hero).get(skillId)
     return slots && new Set(slots)
+}
+
+// Cooldown replay only checks membership. Keep the mutable map private.
+export function heroSkillFilter(tables, state, hero) {
+    const bindings = currentHeroBindings(tables, state, hero)
+    return { has: (skillId) => bindings.has(skillId) }
 }
 
 // Numeric attribute IDs in the module 5 profile are not cast bindings.

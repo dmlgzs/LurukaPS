@@ -1,6 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
 import { matchesHeroSkillEvidence } from './hero-skill-evidence.js'
-import { heroSkillSlotBindings, petSkillSlotBindings } from './battle.js'
+import { heroSkillFilter, petSkillSlotBindings } from './battle.js'
 import { readFormationManager, temporaryHeroes, temporaryPets } from './trial-actors.js'
 import { findActor } from './roster-index.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
@@ -408,7 +408,7 @@ function publishCooldowns(c, readyActors) {
         const pet = hero ? undefined : (findActor(temporaryPets(c.state), guid) ?? findActor(petView(c.state), guid))
         if (!hero && !pet) continue
         const bindings = hero
-            ? heroSkillSlotBindings(c.tables, c.state, hero)
+            ? heroSkillFilter(c.tables, c.state, hero)
             : guid === mount && ownedPetMount(c, pet)
               ? mountBindings(c, pet)
               : petBindings(c, pet)

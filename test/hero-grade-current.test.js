@@ -48,6 +48,34 @@ test('6055 keeps grade changes visible for missing legacy star fields through a 
     )
     assert(heroSkillSlotBindings(f.tables, f.state(), hero()).get(10100343).has(3))
     assert.equal(heroPublishedSkills(f.tables, f.state(), hero()).find((row) => row.skill_id === 10100343).skill_lv, 3)
+    const begin = f.game.clock() * 1000
+    const skill = 10100343
+    const logic = f.tables.get('skillsub_logic').find((r) => r.skillId === skill)
+    assert.equal(logic.coolDownCount, 2)
+    const cast = (offset, segment) =>
+        f.call('SkillStart', {
+            unit_id: id,
+            skill: {
+                skill_id: skill,
+                slot: 3,
+                begin_time: String(begin + offset),
+                cd_time_p: String(begin + offset + logic.coolDown),
+                segment,
+            },
+            op_time: String(begin + offset),
+            verify_info: { source_type: 0, source_id: '0', battle_index: '0', related_index: '0' },
+        })
+    cast(0, 1)
+    cast(100, 0)
+    f.call('SwitchWorldGroup', { type: 1, group_id: 1 })
+    f.call('SwitchWorldGroup', { type: 1, group_id: 2 })
+    const ready = f.call('RequestHeroElement', { u64s: [id] })
+    const cooldown = read(ready.find((p) => p.id === 10800))
+    assert.equal(cooldown.guid, id)
+    const restored = cooldown.skill_info.find((r) => r.skill_id === skill)
+    assert.equal(restored.segment, 0)
+    assert.equal(restored.cd_time_p, String(begin + logic.coolDown))
+    assert.equal(cooldown.force_flush, false)
     const login = f.call('EnterGame', { open_id: f.name }, {})
     check(read(login.find((p) => p.id === 5001)).data.heros_info.heros.find((h) => h.guid === id))
     assert.equal(hero().hero_star, undefined)
