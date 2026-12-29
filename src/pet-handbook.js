@@ -153,7 +153,8 @@ function wire(row) {
         tasks: row.tasks,
         lv: row.lv,
         exp: row.exp,
-        had: true,
+        had: row.had !== false,
+        ...(row.survey_count !== undefined && { survey_count: row.survey_count }),
         rewarded_lv: row.rewarded_lv,
         colors: row.colors ?? [],
         colorfuls: row.colorfuls ?? [],
@@ -262,7 +263,18 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
     let levelChanged = !readDraftField(state, 'petHandbookBonuses'),
         changed = false
     const rows = { ...(state.petHandbook ?? {}) }
-    for (const id of records) {
+    // 11020 also contains discovered species absent from 6517.record_pets.
+    // Rebuild those on full recovery only, without granting ownership or
+    // deriving training history from unrecorded (e.g. starter) specimens.
+    const discovered = force
+        ? new Set(
+              Object.values(rows)
+                  .filter((row) => row.had === false)
+                  .map((row) => row.pet_id),
+          )
+        : null
+    if (discovered?.size) for (const id of records) discovered.delete(id)
+    for (const id of discovered?.size ? [...records, ...discovered] : records) {
         if (only && !only.includes(id)) continue
         const plan = data.plans.get(id)
         if (!plan) continue
@@ -283,7 +295,7 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
             }
         }
         const old = rows[id],
-            specimens = owned.get(id) ?? []
+            specimens = discovered?.has(id) ? [] : (owned.get(id) ?? [])
         const maxLevel = Math.max(
             old?.max_level ?? 0,
             0,
@@ -324,6 +336,7 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
         const row = {
             ...old,
             ...observeHandbookAppearance(tables, plan.pet, old, specimens),
+            ...(old?.had === false && !discovered?.has(id) && { had: true }),
             pet_id: id,
             tasks: active,
             lv,

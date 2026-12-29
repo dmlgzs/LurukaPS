@@ -183,6 +183,69 @@ test('a captured login becomes a new player that can log in', async (t) => {
     )
 })
 
+test('11020 import preserves survey-only progress without ownership and promotes the same row on first gain', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert.ok(pos > 0)
+    const row = {
+        petId: 500370,
+        had: false,
+        lv: 2,
+        exp: 0,
+        rewardedLv: 1,
+        reportRewardTimes: 0,
+        surveyCount: 0,
+        obtainCount: 0,
+        source: 5,
+        tasks: [
+            { taskId: 2144, count: 3 },
+            { taskId: 2148, count: 0 },
+            { taskId: 2155, count: 0 },
+        ],
+    }
+    lines.splice(pos, 0, JSON.stringify({ direction: 'receive', msg: { msgId: 11020, protoData: { infos: [row] } } }))
+    const preview = await f.preview('seen-import', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const client = await f.play('seen-import')
+    const state = () => f.state(made.data.playerId)
+    const book = () =>
+        f.protocol
+            .decode(f.protocol.byId.get(11020).rsp, client.trace.filter((p) => p.id === 11020).at(-1).payload)
+            .infos.filter((r) => r.pet_id === row.petId)
+    const seen = book()
+    assert.equal(seen.length, 1)
+    assert.deepEqual(
+        [
+            seen[0].had,
+            seen[0].source,
+            seen[0].lv,
+            seen[0].tasks[0].count,
+            seen[0].obtain_count,
+            seen[0].report_reward_times,
+            seen[0].survey_count,
+        ],
+        [false, 5, 2, 3, 0, 0, 0],
+    )
+    assert.ok(!state().recordPets.includes(row.petId))
+    assert.ok(!state().pets.some((p) => p.config_id === row.petId))
+    await client.call('GMCommand', { command: Buffer.from('give 5 500370 1').toString('base64') })
+    const gained = book()
+    assert.equal(gained.length, 1)
+    // The acquired pet can also complete aptitude tasks, in addition to the
+    // three historical casts. Only the cast progress must stay fixed.
+    assert.deepEqual([gained[0].had, gained[0].obtain_count, gained[0].tasks[0].count], [true, 1, 3])
+    assert.ok(gained[0].lv >= seen[0].lv)
+    assert.equal(gained[0].lv, state().petHandbook[row.petId].lv)
+    assert.equal(gained[0].rewarded_lv, 1)
+    assert.equal(state().recordPets.filter((id) => id === row.petId).length, 1)
+})
+
 test('5104 capture merges decorations and restores only evidenced permanent titles on 10300', async (t) => {
     const f = await fixture(t)
     const lines = f.capture().map((line) => {

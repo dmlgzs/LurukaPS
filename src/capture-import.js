@@ -1137,8 +1137,13 @@ function handbook(tables, state, infos) {
         recorded = new Set(state.recordPets),
         draft = { ...structuredClone(state), petHandbook: {}, petHandbookCasts: {} },
         rewarded = new Map()
-    for (const { tasks = [], rewarded_lv = 1, ...row } of infos) {
-        const plan = recorded.has(row.pet_id) && handbookPlan(tables, row.pet_id)
+    // Later rows replace earlier snapshots of the same species. A negative
+    // ownership flag is not permission to synthesize a capture or report.
+    const latest = new Map(infos.map((row) => [row.pet_id, row]))
+    for (const { tasks = [], rewarded_lv = 1, ...row } of latest.values()) {
+        const acquired = recorded.has(row.pet_id)
+        if (!acquired && (row.had !== false || row.obtain_count || row.report_reward_times)) continue
+        const plan = handbookPlan(tables, row.pet_id)
         if (!plan) continue
         const reached = {}
         for (const chain of plan.chains) {
@@ -1151,7 +1156,7 @@ function handbook(tables, state, infos) {
                 chain[step - 1]?.target ?? 0,
             )
         }
-        const entry = (draft.petHandbook[row.pet_id] = { ...row, rewarded_lv: 1 })
+        const entry = (draft.petHandbook[row.pet_id] = { ...row, had: acquired, rewarded_lv: 1 })
         for (const [kind, field] of Object.entries(best)) entry[field] = reached[kind] ?? 0
         if (reached[13081]) draft.petHandbookCasts[row.pet_id] = reached[13081]
         rewarded.set(row.pet_id, rewarded_lv)
