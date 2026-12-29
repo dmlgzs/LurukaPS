@@ -23,7 +23,7 @@ import { completedEnemyGroup } from './enemy-group-completion.js'
 import { activityTables } from './activity-tables.js'
 import { recordCultArchiveResult } from './cult-archive-trial.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
-import { recordCultTrialHistory } from './cult-trial-history.js'
+import { cultTrialStarCount, recordCultTrialHistory } from './cult-trial-history.js'
 import { cultActivityAttrExtra } from './cult-activity-attributes.js'
 import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
 import { cultExecutionPlan, validateCultExecutionRun } from './cult-execution.js'
@@ -86,11 +86,7 @@ export function refreshCultTrialResult(tables, state, layout) {
             if (run.status === 2) run.status = 3
             return old !== score
         }
-        run.star_mask = cultTrialStarMask(trial.goal, score)
-        run.star = String(trial.goal)
-            .split('|')
-            .map(Number)
-            .filter((goal) => score >= goal).length
+        run.star = cultTrialStarCount(trial.goal, score)
         run.status = run.star > 0 ? 3 : 4
         run.attr_changes = []
         if (run.star) {

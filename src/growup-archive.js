@@ -1,21 +1,14 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { cultivationScore } from './growup-score.js'
+import { freshCultArchive } from './cult-trial-history.js'
 import { growupEndingMatchesTrial } from './growup-ending.js'
 // CBT3 GlobalData.get_GetMaxSaveNum (06004f89) and IsValidSaveIndex
 // (060050b3) define four numbered slots; cul.endless is a rating gate instead.
 export const GROWUP_ARCHIVE_SLOT_MAX = 4
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 function archiveLedger(entry) {
-    const ledger = (entry.growupArchive ??= {
-        version: 1,
-        archive: [],
-        history_trail_stage: 0,
-        endless_max_score: '0',
-        endless_max_wave: 0,
-        rank_permyriad_max: 0,
-        trails: [],
-    })
+    const ledger = (entry.growupArchive ??= freshCultArchive())
     ensure(
         ledger.version === 1 &&
             Array.isArray(ledger.archive) &&

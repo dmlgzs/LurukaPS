@@ -4,6 +4,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fixture } from './cult-archive-fixture.js'
+import { readCapture } from '../src/capture-file.js'
+import { captureState } from '../src/capture-import.js'
+import { officialCapture } from './helpers/official-capture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { recordCultTrialHistory } from '../src/cult-trial-history.js'
 import { cultAttributeRank } from '../src/cult-scoring.js'
@@ -48,6 +51,41 @@ function realFirstWin(f) {
     f.call('CultTrialSwitchStep', request)
     f.call('WorldPoint', { point_id: 0 })
 }
+test('9616 login import restores only matching ordinary history for 9613 and applies snapshot replacement and deletion', (t) => {
+    const f = fixture('cult-import-sweep')
+    t.after(() => f.store.close())
+    const { game, protocol, tables } = f
+    const result = { trail_id: 101, star: 3, score: '6000', rate: 10000, guid: '126455266737913862' }
+    const save = (id, trails) => ({ activity_id: id, history_trail_stage: 4, trails, archive: [{ archive_id: 1 }] })
+    const frames = [
+        ...f.login,
+        game.packet(10400, { activitys: [{ id: 60001 }, { id: 60002 }] }),
+        game.packet(9616, { data: [save(60001, [{ ...result, trail_id: 201 }])] }),
+        game.packet(9616, {
+            data: [
+                save(60001, [result, { ...result, trail_id: 111 }, { ...result, trail_id: 301, score: '3000' }]),
+                save(60002, [{ ...result, trail_id: 111 }]),
+            ],
+            del_activitys: [60002],
+        }),
+    ]
+    const capture = readCapture(protocol, officialCapture(protocol, frames).join('\n'))
+    const { state, skipped } = captureState({ game, tables, capture, openId: 'cult-import-test', now: game.clock() })
+    const ledger = state.activities[60001].growupArchive
+    assert.deepEqual(ledger.trails, [result])
+    assert.equal(ledger.history_trail_stage, 4)
+    assert.deepEqual(ledger.archive, [])
+    assert.equal(state.activities[60002].growupArchive, undefined)
+    assert.equal(skipped.filter((reason) => reason.includes('无法核对普通试炼成绩')).length, 2)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.activities[60001].growupArchive = ledger
+    })
+    f.start()
+    atTrial(f, 1, 101, 100)
+    f.call('SweepCultTrial', request)
+    assert.equal(f.g().cur_stage, 2)
+    assert.deepEqual(f.state().activities[60001].growupArchive.trails, [result])
+})
 test('ordinary trial history keeps best real star count and never mutates the prior transaction ledger', () => {
     const old = {
             version: 1,
