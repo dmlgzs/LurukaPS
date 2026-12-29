@@ -1,5 +1,7 @@
 import { seedPlayer } from './player.js'
 import { capturedBag } from './capture-inventory.js'
+import { capturedShortcuts } from './shortcuts.js'
+import { capturedWheels } from './handlers/roulette.js'
 import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
 import { restoreCapturedPets, restoreCapturedBoxes, capturedEggs, restoreCapturedRelease } from './capture-pets.js'
@@ -614,12 +616,11 @@ export function captureState({ tables, game, capture, openId, now }) {
         },
         (draft) => mountPayload(tables, draft),
     )
-    part('快捷轮盘', () => ({
-        roulettes: byKey(
-            rows('CSProtoAllRouletteInfoSync', 'roulettes').filter((row) => row.type === 1),
-            'type',
-        ),
-    }))
+    // Both stores replace the previous layout. Empty final packets also count.
+    const bar = list('CSProtoShortcutDataSync').at(-1)
+    if (bar) state.itemShortcuts = capturedShortcuts(state, bar.item_infos ?? [], now)
+    const wheels = list('CSProtoAllRouletteInfoSync').at(-1)
+    if (wheels) state.roulettes = capturedWheels(tables, state, wheels.roulettes ?? [], petIds, now)
     part(
         '零食袋',
         () => {

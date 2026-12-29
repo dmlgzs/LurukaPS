@@ -8,8 +8,8 @@ import { ErrorCode } from '../error-codes.js'
 const itemSlots = 8
 const puzzleSlots = 9
 
-function puzzleLayout(row, keep) {
-    const guid = Array.from({ length: puzzleSlots }, (_, i) => {
+function wheelLayout(row, keep) {
+    const guid = Array.from({ length: row.type === 1 ? puzzleSlots : itemSlots }, (_, i) => {
         const id = row.guid?.[i]
         return id && id !== '0' && keep(id) ? id : '0'
     })
@@ -17,12 +17,38 @@ function puzzleLayout(row, keep) {
     return { ...row, guid, pos }
 }
 
+function heldItem(state, id, now) {
+    return state.player.sbag_infos.items.some(
+        (i) => i.itemid === id && i.itemnum > 0 && (!i.deadtime || i.deadtime > now),
+    )
+}
+
+export function capturedWheels(tables, state, entries, petIds, now) {
+    const result = {}
+    for (const row of entries) {
+        if (row.type !== 1 && row.type !== 3) continue
+        const seen = new Set()
+        result[row.type] = wheelLayout(row, (id) => {
+            if (seen.has(id)) return false
+            seen.add(id)
+            if (row.type === 1) return petIds.has(id)
+            const item = Number(id)
+            return (
+                Number.isSafeInteger(item) &&
+                tables.find('common_item', item)?.rouletteType === 3 &&
+                heldItem(state, item, now)
+            )
+        })
+    }
+    return result
+}
+
 export function roulettePayload(state) {
     return {
         roulettes: Object.values(readDraftField(state, 'roulettes') ?? {}).map((row) => {
             if (row.type === 1) {
                 const keep = actorGuidMatcher(petView(state), row.guid?.filter((id) => id !== '0').length > 1)
-                return puzzleLayout(row, keep)
+                return wheelLayout(row, keep)
             }
             if (row.type !== 3) return row
             // Project an old ninth slot without deleting it from the save.
@@ -39,7 +65,7 @@ export function detachPuzzlePets(c, ids) {
     const saved = readDraftField(c.state, 'roulettes')
     const row = saved?.[1]
     if (!row?.guid?.some((id) => ids.has(id))) return
-    c.state.roulettes = { ...saved, 1: puzzleLayout(row, (id) => !ids.has(id)) }
+    c.state.roulettes = { ...saved, 1: wheelLayout(row, (id) => !ids.has(id)) }
     c.pushBefore('CSProtoAllRouletteInfoSync', roulettePayload(c.state))
 }
 export function registerRoulette(on) {
@@ -68,12 +94,7 @@ export function registerRoulette(on) {
                     Number.isSafeInteger(number) && item?.rouletteType === 3,
                     'Item cannot be placed in this roulette',
                 )
-                ensure(
-                    c.state.player.sbag_infos.items.some(
-                        (i) => i.itemid === number && i.itemnum > 0 && (!i.deadtime || i.deadtime > c.now),
-                    ),
-                    'Item not owned',
-                )
+                ensure(heldItem(c.state, number, c.now), 'Item not owned')
             }
         }
         ;(c.state.roulettes ??= {})[type] = { type, guid, pos }

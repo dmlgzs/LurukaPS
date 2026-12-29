@@ -40,6 +40,14 @@ export function shortcutSnapshot(state, now) {
     }
 }
 
+// BagManager reconstructs the slot dictionary on each 6568, keeping the last entry per slot.
+export function capturedShortcuts(state, entries, now) {
+    const slots = new Map()
+    for (const row of entries) if (slot(row.slot_id)) slots.set(row.slot_id, row)
+    const itemShortcuts = [...slots.values()].filter((row) => quickItems.has(row.item_id))
+    return shortcutSnapshot({ player: state.player, itemShortcuts }, now).item_infos
+}
+
 export function pruneItemShortcuts(state, now) {
     if (state.itemShortcuts === undefined) {
         compatibility.validate(state)

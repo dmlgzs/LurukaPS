@@ -164,6 +164,66 @@ test('5008 login stacks replace counts by uint64 identity before import and zero
     assert.equal(new Set(items.map((row) => row.guid)).size, items.length)
 })
 
+test('6568 and 6563 restore the last usable bar and wheels after bag changes and pet identity remapping', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const packet = (msgId, protoData) => JSON.stringify({ direction: 'receive', msg: { msgId, protoData } })
+    const pet = f.state(f.from).pets[0].guid
+    lines.splice(
+        pos,
+        0,
+        packet(6568, { itemInfos: [{ slotId: 1, itemId: 306000 }] }),
+        packet(6563, { roulettes: [{ type: 1, guids: [pet], pos: 1 }] }),
+        packet(6568, {
+            itemInfos: [
+                { slotId: 2, itemId: 306000 },
+                { slotId: 2, itemId: 306001 },
+                { slotId: 4, itemId: 300000 },
+                { slotId: 5, itemId: 306002 },
+                { slotId: 6, itemId: 306000 },
+            ],
+        }),
+        packet(6563, {
+            roulettes: [
+                { type: 1, guids: ['111', pet], pos: 2 },
+                { type: 3, guids: ['1000001', '306000'], pos: 1 },
+            ],
+        }),
+        packet(5008, {
+            sbagInfos: {
+                items: [
+                    { guid: '90001', itemid: 306000, itemnum: 2 },
+                    { guid: '90002', itemid: 306001, itemnum: 1, deadtime: 1 },
+                    { guid: '90003', itemid: 1000001, itemnum: 1 },
+                ],
+            },
+        }),
+    )
+    const preview = await f.preview('shortcut-login', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    const client = await f.play('shortcut-login')
+    const read = (id) => f.protocol.decode(f.protocol.byId.get(id).rsp, client.trace.find((p) => p.id === id).payload)
+    const saved = f.state(made.data.playerId)
+    assert.notEqual(saved.pets[0].guid, pet)
+    assert.deepEqual(read(6568).item_infos, [{ slot_id: 6, item_id: 306000 }])
+    assert.deepEqual(saved.itemShortcuts, read(6568).item_infos)
+    const wheels = read(6563).roulettes
+    assert.deepEqual(
+        wheels.find((r) => r.type === 1),
+        { type: 1, guid: ['0', saved.pets[0].guid, ...Array(7).fill('0')], pos: 2 },
+    )
+    assert.deepEqual(
+        wheels.find((r) => r.type === 3),
+        { type: 3, guid: ['1000001', ...Array(7).fill('0')], pos: 1 },
+    )
+})
+
 test('a captured login becomes a new player that can log in', async (t) => {
     const f = await fixture(t, { trained: true }),
         source = f.state(f.from)
