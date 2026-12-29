@@ -12,7 +12,8 @@ import {
     restoreCultArchiveClock,
 } from './cult-trial-clock.js'
 import { indexCombatGroupMembers, combatEntityView } from './combat-enemy-lifecycle.js'
-import { worldView, putWorld } from './world-object-draft.js'
+import { worldView } from './world-object-draft.js'
+import { publishPartialDungeonDeaths } from './dungeon-enemy-visibility.js'
 import { sameData } from './plain-data.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
@@ -432,63 +433,6 @@ export function startCultTrialBattle(c) {
     syncCultTrialWave(c, layout, previous)
 }
 
-// 9103 BATTLE_FINISH preserves the original slot indices. Only dead
-// members have a body on the wire; the saved roster stays complete.
-function publishPartialCultDeaths(c, run, wave, deaths) {
-    if (!deaths?.size || !wave) return
-    const updates = []
-    let scene
-    for (const objectId of wave.object_ids) {
-        const key = run.map_id + ':' + objectId,
-            record = worldView(c.state)?.[key],
-            group = record?.expand_data?.battle_group
-        if (!record?.active || record.complete || !group?.monsters?.some((m) => deaths.has(m.uid))) continue
-        const states = Object.create(null)
-        const monsters = group.monsters.map((m) => {
-            const life = combatEntityView(c.state.combat, m.uid)
-            if (!life || life.pack_id !== m.enemy_pack) return m
-            states[m.uid] = life
-            return m.hp === life.hp ? m : { ...m, hp: life.hp }
-        })
-        const world_indexes = visibleEnemySlots(monsters, states)
-        const saved = putWorld(c.state, key, {
-            ...record,
-            expand_data: { ...record.expand_data, battle_group: { ...group, monsters, world_indexes } },
-        })
-        scene ??= run.scene_objects.slice()
-        const index = scene.findIndex((o) => o.obj_id === objectId)
-        if (index >= 0) {
-            const { claims, ...wire } = saved
-            scene[index] = wire
-        }
-        const sparse = monsters.map((m) => {
-            const life = states[m.uid]
-            return life?.hp === 0 && life.alive_state === 1
-                ? { id: m.id, level: m.level, hp: 0, sp: life.sp ?? 0, time: life.updated_at ?? c.now }
-                : {}
-        })
-        updates.push({
-            obj_id: objectId,
-            active: true,
-            complete: false,
-            time: c.now,
-            next_time: 0,
-            across_day: true,
-            expand_data: { battle_group: { world_indexes, monsters: sparse } },
-        })
-    }
-    if (!updates.length) return
-    c.state.cultTrial = { ...run, scene_objects: scene }
-    const packet = {
-        cmd: 4,
-        creator_id: c.id,
-        map_id: run.map_id,
-        map_info: { creator_id: c.id, map_id: run.map_id, objs: updates },
-    }
-    // HP was confirmed by combat. Partial retirement is not a scene reload.
-    if (c.pushWorldObjects) c.pushWorldObjects(packet)
-    else c.push('CSProtoWorldMapSync', packet)
-}
 export function advanceCultTrialCombat(c, ownedDeaths, deaths) {
     let run = c.state.cultTrial
     if (!run || run.map_id !== c.state.world.map_id || run.status !== 2 || !run.current_wave || run.battle_complete)
@@ -502,7 +446,8 @@ export function advanceCultTrialCombat(c, ownedDeaths, deaths) {
         !wave ||
         !wave.object_ids.every((id) => completedEnemyGroup(c.tables, c.state, ((3n << 56n) | BigInt(id)).toString()))
     ) {
-        publishPartialCultDeaths(c, run, wave, deaths)
+        const scene = publishPartialDungeonDeaths(c, run, wave?.object_ids, deaths)
+        if (scene) c.state.cultTrial = { ...run, scene_objects: scene }
         if (refreshCultTrialResult(c.tables, c.state, layout)) {
             pushCultTrialLiveScore(c)
             c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))

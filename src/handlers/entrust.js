@@ -8,6 +8,7 @@ import { captureRepeatFormation } from '../repeat-formation.js'
 import { beginSoloStats, dungeonDetailedStats } from '../solo-dungeon-stats.js'
 import { campaignEnemySlots } from '../campaign-stage-plan.js'
 import { combatEntityView } from '../combat-enemy-lifecycle.js'
+import { publishPartialDungeonDeaths } from '../dungeon-enemy-visibility.js'
 import { captureDungeonFavorEntry } from '../dungeon-favor-entry.js'
 import { settleDungeonPetFavor } from '../dungeon-pet-favor.js'
 import { dungeonFavorRewardContext } from '../hero-favor-rewards.js'
@@ -508,7 +509,13 @@ export function advanceEntrustCombat(c, deadGroups, ownedDeaths) {
     const enemies = []
     for (const { uuid, pack } of slots) {
         const enemy = combatEntityView(c.state.combat, uuid)
-        if (enemy?.hp !== 0 || enemy.alive_state !== 1 || enemy.pack_id !== pack || enemy.captured) return false
+        if (enemy?.hp !== 0 || enemy.alive_state !== 1 || enemy.pack_id !== pack || enemy.captured) {
+            if (!c.state.sharedTeamRun) {
+                const scene = publishPartialDungeonDeaths(c, run, [stage.row.id], deadGroups)
+                if (scene) run.scene_objects = scene
+            }
+            return false
+        }
         enemies.push(enemy)
     }
     if (!isSingleEntrust(c)) {

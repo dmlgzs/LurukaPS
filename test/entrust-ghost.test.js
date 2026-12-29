@@ -82,8 +82,11 @@ for (const entrustId of [1, 6])
                 state = store.load(session.id).state
                 if (enemies.length > 1) {
                     assert.equal(state.entrust.run.stage_index, stage.index)
-                    // A later world refresh during the wave must also exclude the
-                    // single dead slot, without renumbering the living slots.
+                    check(state.entrust.run.scene_objects, state)
+                    // Simulate an older save that still advertises the dead slot.
+                    state = structuredClone(state)
+                    const group = state.worldObjects[`${state.world.map_id}:${stage.row.id}`].expand_data.battle_group
+                    group.world_indexes = group.monsters.map((_, i) => i)
                     assert.equal(ensureEntrustSceneObjects(tables, state, 1800000000), true)
                     check(state.entrust.run.scene_objects, state)
                 }
@@ -98,6 +101,7 @@ for (const entrustId of [1, 6])
             state = store.load(session.id).state
             assert.equal(state.entrust.run.battle_complete, true)
             // Repair old snapshots in place, retaining clear/chest/HP receipts.
+            state = structuredClone(state)
             const run = structuredClone(state.entrust.run)
             for (const row of state.entrust.run.scene_objects.filter((x) => x.expand_data?.battle_group)) {
                 const record = state.worldObjects[`${state.world.map_id}:${row.obj_id}`]

@@ -36,11 +36,36 @@ test('current entrust maps live display slots but keeps group control until the 
         check(started, first.row.id, f.living(first.row.id))
         const enemy = f.living(first.row.id)[0],
             hero = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail).guid
-        const died = f.call('BattleInfoReduce', {
+        const hit = {
             base_time: '1800000000001',
             uint64_dic: [hero, enemy.uuid],
             battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
-        })
+        }
+        const died = f.call('BattleInfoReduce', hit)
+        const sync = read(died, 'CSProtoWorldMapSync')
+        assert.deepEqual(
+            sync.map((p) => p.cmd),
+            [4],
+        )
+        assert.deepEqual(
+            sync[0].map_info.objs.map((o) => o.obj_id),
+            [first.row.id],
+        )
+        const delta = sync[0].map_info.objs[0].expand_data.battle_group,
+            remaining = f
+                .living(first.row.id)
+                .map((e) => e.slot)
+                .sort((a, b) => a - b)
+        assert.equal(remaining.length, 7)
+        assert.deepEqual(delta.world_indexes, remaining)
+        assert.equal(delta.monsters.length, 8)
+        assert.equal(delta.monsters[enemy.slot].id, enemy.config_id)
+        assert(remaining.every((i) => !delta.monsters[i].id))
+        const stored = f.state().worldObjects[`${f.run().map_id}:${first.row.id}`].expand_data.battle_group
+        assert.deepEqual(stored.world_indexes, remaining)
+        assert.equal(stored.monsters[enemy.slot].hp, 0)
+        assert.deepEqual(f.run().scene_objects.find((o) => o.obj_id === first.row.id).expand_data.battle_group, stored)
+        assert.deepEqual(read(f.call('BattleInfoReduce', hit), 'CSProtoWorldMapSync'), [])
         assert.equal(f.state().combat.entities[enemy.uuid].hp, 0)
         assert.equal(f.run().stage_index, first.index)
         // ServerMap.RemoveControlObjID removes a group key, so deleting one
