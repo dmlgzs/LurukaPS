@@ -1,43 +1,68 @@
 import { readTable } from './table-source.js'
-const rows = readTable('hero_grade')
-const effects = readTable('hero_grade_effect')
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
-// Read the current external grade/effect tables. Resource admission is a
-// separate current-MMap projection; historical table overrides are not used.
+// The two external tables live for this process. Compile a tier only on
+// demand so bad data for an unrelated hero cannot block login or combat.
+const grades = Map.groupBy(readTable('hero_grade'), (row) => row.heroId)
+const effects = Map.groupBy(readTable('hero_grade_effect'), (row) => row.heroId)
+for (const rows of grades.values()) rows.sort((a, b) => a.grade - b.grade)
+const compiled = new WeakMap()
+const rootSets = new WeakMap()
+
 export function heroGradeRows(heroId) {
-    return rows.filter((row) => row.heroId === heroId).sort((a, b) => a.grade - b.grade)
+    return grades.get(heroId)?.map((row) => ({ ...row })) ?? []
 }
+
+function appendElements(set, effect) {
+    for (const token of String(effect.gradeSkill || '').split('|')) {
+        if (!token) continue
+        const id = Number(token)
+        ensure(Number.isSafeInteger(id) && id > 0, 'Invalid hero grade element', ErrorCode.HeroGradeConfigInvalid)
+        set.add(id)
+    }
+}
+
 export function heroGradeElementIds(heroId) {
-    const ids = new Set()
-    for (const row of effects.filter((entry) => entry.heroId === heroId))
-        for (const id of String(row.gradeSkill || '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number)) {
-            ensure(Number.isSafeInteger(id) && id > 0, 'Invalid hero grade element', ErrorCode.HeroGradeConfigInvalid)
-            ids.add(id)
-        }
-    return ids
+    const rows = effects.get(heroId)
+    if (!rows) return new Set()
+    let ids = rootSets.get(rows)
+    if (!ids) {
+        ids = new Set()
+        for (const row of rows) appendElements(ids, row)
+        rootSets.set(rows, ids)
+    }
+    return new Set(ids)
 }
+
 export function heroGradeEffects(hero) {
-    const configured = heroGradeRows(hero.conf_id)
-    // Some non-playable trial actors have no hero_grade rows. Their other
-    // trial attributes remain in their existing source, not a fabricated tier.
-    if (!configured.length) return { attrs: new Map(), skills: [], elements: [], switches: new Map() }
+    const configured = grades.get(hero.conf_id)
+    if (!configured) return { attrs: new Map(), skills: [], elements: [], switches: new Map() }
     const grade = hero.hero_grade ?? 0
     ensure(
         Number.isInteger(grade) && grade >= 0 && grade <= configured.at(-1).grade,
         'Invalid saved hero grade',
         ErrorCode.GameConfig,
     )
+    const current = configured[grade]
+    ensure(current?.grade === grade, 'Missing hero grade tier', ErrorCode.HeroGradeConfigInvalid)
+    let spec = compiled.get(current)
+    if (!spec) {
+        spec = compileTier(configured, current)
+        compiled.set(current, spec)
+    }
+    // A caller may sort or extend its projection, never the shared definition.
+    return { attrs: new Map(spec.attrs), skills: [], elements: [...spec.elements], switches: new Map(spec.switches) }
+}
+
+function compileTier(configured, current) {
+    const grade = current.grade
     const attrs = new Map(),
         switches = new Map(),
-        elements = []
+        elements = new Set()
     for (let tier = 0; tier <= grade; tier++) {
-        const row = configured.find((row) => row.grade === tier)
-        ensure(row, 'Missing hero grade tier', ErrorCode.HeroGradeConfigInvalid)
+        const row = configured[tier]
+        ensure(row?.grade === tier, 'Missing hero grade tier', ErrorCode.HeroGradeConfigInvalid)
         for (const token of String(row.mainAttr || '')
             .split('|')
             .filter(Boolean)) {
@@ -53,20 +78,13 @@ export function heroGradeEffects(hero) {
     // mainSkill is a hero_grade_effect key, not a battle skill ID. Native
     // InitHeroGradeElement/ReplaceHeroGradeSkill reads the current tier only;
     // these effect rows already contain cumulative lists.
-    const current = configured.find((row) => row.grade === grade)
     for (const key of String(current.mainSkill || '')
         .split('|')
         .filter(Boolean)
         .map(Number)) {
-        const effect = effects.find((row) => row.id === key && row.heroId === hero.conf_id)
+        const effect = effects.get(current.heroId)?.find((row) => row.id === key)
         ensure(effect, 'Hero grade effect unavailable', ErrorCode.HeroGradeConfigInvalid)
-        for (const id of String(effect.gradeSkill || '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number)) {
-            ensure(Number.isSafeInteger(id) && id > 0, 'Invalid hero grade element', ErrorCode.HeroGradeConfigInvalid)
-            if (!elements.includes(id)) elements.push(id)
-        }
+        appendElements(elements, effect)
         for (const token of String(effect.switchSkill || '')
             .split('|')
             .filter(Boolean)) {
@@ -81,7 +99,7 @@ export function heroGradeEffects(hero) {
     }
     // Runtime grade elements are supplied by11904's owned-element lifecycle;
     // never serialize their config keys as UnitSkillInfo skills.
-    return { attrs, skills: [], elements, switches }
+    return { attrs, elements, switches }
 }
 export function nextHeroGrade(tables, hero) {
     const config = tables.find('hero', hero.conf_id)
@@ -109,7 +127,7 @@ export function nextHeroGrade(tables, hero) {
         'Invalid hero grade cost',
         ErrorCode.HeroGradeConfigInvalid,
     )
-    const reward = heroGradeRows(hero.conf_id).find((row) => row.grade === grade + 1)
+    const reward = grades.get(hero.conf_id)?.find((row) => row.grade === grade + 1)
     ensure(reward, 'Next hero grade configuration unavailable', ErrorCode.HeroGradeConfigInvalid)
     return { grade: grade + 1, costs: new Map([[id, count]]), reward: reward.reward }
 }

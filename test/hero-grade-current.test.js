@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
-import { nextHeroGrade, heroGradeEffects } from '../src/hero-grade.js'
+import { nextHeroGrade, heroGradeEffects, heroGradeElementIds, heroGradeRows } from '../src/hero-grade.js'
 import { combatState } from '../src/combat-state.js'
 import { heroSkillSlotBindings, heroPublishedSkills } from '../src/battle.js'
 
@@ -51,6 +51,23 @@ test('6055 keeps grade changes visible for missing legacy star fields through a 
     const login = f.call('EnterGame', { open_id: f.name }, {})
     check(read(login.find((p) => p.id === 5001)).data.heros_info.heros.find((h) => h.guid === id))
     assert.equal(hero().hero_star, undefined)
+})
+
+test('grade definitions stay independent of caller edits, actor identity and later grade changes', () => {
+    const h = { conf_id: 101003, hero_grade: 2 }
+    const current = heroGradeEffects(h)
+    current.elements.length = 0
+    current.switches.clear()
+    current.attrs.set(77, 9000)
+    heroGradeElementIds(h.conf_id).clear()
+    heroGradeRows(h.conf_id)[2].mainSkill = ''
+    const other = heroGradeEffects({ ...h })
+    assert.deepEqual(other.elements, [101003214])
+    assert.equal(other.switches.get(10100312), 10100343)
+    assert(!other.attrs.has(77))
+    assert(heroGradeElementIds(h.conf_id).has(101003214))
+    h.hero_grade = 1
+    assert(!heroGradeEffects(h).switches.has(10100312))
 })
 
 test('current103002 grade-up sends current profile before6055 and restores its native9204 roots without old replay or partial codec writes', () => {
