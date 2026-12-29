@@ -44,6 +44,8 @@ test('10705 retires partial cultivation slots once and retains survivors across 
     assert.deepEqual(f.state(), before)
     const frames = f.call('BattleInfoReduce', hit)
     const changes = world(f, frames)
+    assert(!frames.some((p) => p.id === 11055))
+    assert(frames.some((p) => p.id === 10009))
     assert.equal(changes.length, 1)
     assert.equal(changes[0].cmd, 4)
     assert.equal(changes[0].map_info.objs.length, 1)
@@ -66,4 +68,22 @@ test('10705 retires partial cultivation slots once and retains survivors across 
     f.call('MultiCampaignPlayerLoaded')
     assert.deepEqual(group().world_indexes, living)
     assert.equal(f.state().combat.entities[dead.uid].hp, 0)
+    const next = world(f, f.kill()).find((row) => row.cmd === 47)
+    const groups = next.map_info.objs.filter((row) => row.expand_data?.battle_group)
+    assert.deepEqual(
+        groups.map((row) => row.obj_id),
+        run.object_ids.slice(0, 2),
+    )
+    assert.equal(groups[0].complete, true)
+    assert.equal(groups[0].active, false)
+    assert.deepEqual(groups[0].expand_data.battle_group.world_indexes, [])
+    assert(groups[0].expand_data.battle_group.monsters.every((m) => m.hp === 0))
+    assert.equal(groups[1].active, true)
+    assert(groups[1].expand_data.battle_group.monsters.every((m) => m.hp > 0))
+    const full = world(f, f.call('MultiCampaignPlayerLoaded')).find((row) => row.cmd === 47)
+    assert.equal(full.map_info.objs.length, run.scene_objects.length)
+    assert.deepEqual(
+        full.map_info.objs.filter((o) => o.expand_data?.battle_group && o.active).map((o) => o.obj_id),
+        [groups[1].obj_id],
+    )
 })

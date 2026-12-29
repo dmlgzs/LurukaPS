@@ -13,6 +13,7 @@ import {
 } from './cult-trial-clock.js'
 import { combatEntityStates, combatEntityView } from './combat-enemy-lifecycle.js'
 import { worldView, putWorld } from './world-object-draft.js'
+import { sameData } from './plain-data.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
 import fs from 'node:fs'
@@ -342,7 +343,20 @@ export function expireCultTrialRequest(c) {
     syncCultTrialWave(c)
     return true
 }
-export function syncCultTrialWave(c, layout = cultTrialLayout(c.tables, c.state.cultTrial)) {
+// The client merges 9103 by object ID. Keep full loading and explicit
+// resync snapshots, but send only the wave boundary and changed props
+// during a live transition. Always publish the new active roster.
+function waveObjects(run, previous) {
+    if (!previous || previous.length !== run.scene_objects.length) return run.scene_objects
+    return run.scene_objects.filter((row, i) => {
+        const before = previous[i]
+        if (before?.obj_id !== row.obj_id || row.active !== before.active || row.complete !== before.complete)
+            return true
+        if (row.expand_data?.battle_group) return row.active
+        return !sameData(row, before)
+    })
+}
+export function syncCultTrialWave(c, layout = cultTrialLayout(c.tables, c.state.cultTrial), previous) {
     ensureCultTrialScene(c.tables, c.state, c.now, receiptMs(c), layout)
     const run = c.state.cultTrial
     if (run.battle_complete) publishCultTrialResult(c)
@@ -356,17 +370,18 @@ export function syncCultTrialWave(c, layout = cultTrialLayout(c.tables, c.state.
         })
     publishCultClock(c)
     c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
+    const objects = waveObjects(run, previous)
     c.push('CSProtoWorldMapSync', {
         cmd: 47,
         creator_id: c.id,
         map_id: run.map_id,
         extra_data: cultActivityAttrExtra(c.state),
-        map_info: { creator_id: c.id, map_id: run.map_id, objs: run.scene_objects },
+        map_info: { creator_id: c.id, map_id: run.map_id, objs: objects },
     })
     const infos = []
     const activeWave = layout.waves.find((w) => w.wave_id === run.current_wave)
     if (!activeWave || run.status !== 2) return
-    for (const object of run.scene_objects) {
+    for (const object of objects) {
         if (!object.active || !activeWave.object_ids.includes(object.obj_id)) continue
         const monsters = object.expand_data.battle_group.monsters.filter((x) => x.hp > 0)
         if (!monsters.length) continue
@@ -402,7 +417,9 @@ export function startCultTrialBattle(c) {
     const layout = cultTrialLayout(c.tables, run)
     ensure(run.loading_complete_at, 'Cultivation scene has not finished loading', ErrorCode.InvalidLogic)
     run = c.state.cultTrial = { ...run }
+    let previous
     if (run.status === 2 && !run.current_wave && !run.battle_complete) {
+        previous = run.scene_objects
         run.current_wave = layout.waves[0].wave_id
         run.real_start_time = c.now
         startCultClock(c, run)
@@ -411,7 +428,7 @@ export function startCultTrialBattle(c) {
         if (run.archive_id) publishCultTrialResult(c)
         else c.activityCatalog.notify({ ...c, pushBefore: c.push }, true)
     }
-    syncCultTrialWave(c, layout)
+    syncCultTrialWave(c, layout, previous)
 }
 
 // 9103 BATTLE_FINISH preserves the original slot indices. Only dead
@@ -461,12 +478,15 @@ function publishPartialCultDeaths(c, run, wave, deaths) {
     }
     if (!updates.length) return
     c.state.cultTrial = { ...run, scene_objects: scene }
-    c.push('CSProtoWorldMapSync', {
+    const packet = {
         cmd: 4,
         creator_id: c.id,
         map_id: run.map_id,
         map_info: { creator_id: c.id, map_id: run.map_id, objs: updates },
-    })
+    }
+    // HP was confirmed by combat. Partial retirement is not a scene reload.
+    if (c.pushWorldObjects) c.pushWorldObjects(packet)
+    else c.push('CSProtoWorldMapSync', packet)
 }
 export function advanceCultTrialCombat(c, ownedDeaths, deaths) {
     let run = c.state.cultTrial
@@ -496,7 +516,7 @@ export function advanceCultTrialCombat(c, ownedDeaths, deaths) {
         run.battle_complete = true
         run.end_time = c.now
     }
-    syncCultTrialWave(c, layout)
+    syncCultTrialWave(c, layout, run.scene_objects)
     return true
 }
 
