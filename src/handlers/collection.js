@@ -6,6 +6,8 @@ import { registerHeroEquipment } from './hero-equipment.js'
 import { isPreviousTrialActor } from './trial-groups.js'
 import { temporaryHeroes } from '../trial-actors.js'
 import { findActor } from '../roster-index.js'
+import { repeatFormationIsLocked } from '../repeat-formation.js'
+import { ensurePetNotInKiboTour } from '../kibo-tour-ledger.js'
 import { syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlotEditable } from '../mounts.js'
@@ -32,28 +34,43 @@ function livingControl(c, ids, preferred, code) {
 
 // Resolve the complete request before transferring a worker. Both sides
 // then read the same final assignment even when two heroes swap pets.
-function assignPets(c, infos, activeGroup) {
+function planPets(c, infos) {
     const byHero = new Map(),
         byPet = new Map()
     for (const { hero_guid: h = '0', pet_guid: p = '0' } of infos) {
         if (h === '0') {
-            ensure(p === '0', 'Pet assigned to empty slot')
+            ensure(p === '0', 'Pet assigned to empty slot', ErrorCode.InvalidArgument)
             continue
         }
         ensure(!byHero.has(h), 'Duplicate heroes', ErrorCode.SetGroupSendSameHero)
-        hero(c.state, h)
+        ensure(findActor(heroView(c.state), h), 'Hero not owned', ErrorCode.HeroNotExist)
         byHero.set(h, p)
         if (p !== '0') {
-            ensure(!byPet.has(p), 'Duplicate pets')
-            const row = ownedPet(c.state, p)
-            requirePetModel(c.tables, row)
-            byPet.set(p, { row, owner: h })
+            ensure(!byPet.has(p), 'Duplicate pets', ErrorCode.InvalidArgument)
+            requirePetModel(c.tables, findActor(petView(c.state), p))
+            byPet.set(p, h)
         }
     }
     ensure(byHero.size, 'Empty formation', ErrorCode.SetGroupNotSendHero)
-    if (activeGroup)
-        activeGroup.control = livingControl(c, byHero.keys(), activeGroup.control, ErrorCode.CurGroupAllDead)
-    for (const { row } of byPet.values()) prepareFormationPet(c, row)
+    return { byHero, byPet }
+}
+
+function checkReserve(c, manager, { byHero, byPet }) {
+    for (const id of byPet.keys()) ensurePetNotInKiboTour(c.state, id)
+    if (!repeatFormationIsLocked(c.tables, c.state)) return
+    for (const { hero_id, pet_id } of group(c.state, manager.type).heros) {
+        if (!hero_id || hero_id === '0') continue
+        ensure(
+            (!byHero.has(hero_id) || byHero.get(hero_id) === pet_id) &&
+                (!byPet.has(pet_id) || byPet.get(pet_id) === hero_id),
+            'Cannot reassign a repeat dungeon participant',
+            ErrorCode.InDungeon,
+        )
+    }
+}
+
+function assignPets(c, { byHero, byPet }) {
+    for (const id of byPet.keys()) prepareFormationPet(c, ownedPet(c.state, id))
     const owners = new Set(),
         reassignedPets = new Set()
     editHeroes(
@@ -68,7 +85,7 @@ function assignPets(c, infos, activeGroup) {
         c.state,
         (p) => byPet.has(p.guid) || byHero.has(p.hero_id),
         (p) => {
-            p.hero_id = byPet.get(p.guid)?.owner ?? '0'
+            p.hero_id = byPet.get(p.guid) ?? '0'
             // A missing model must block equipping, but republishing it in
             // 6517/10006 would also roll back removal from a legacy formation.
             if (p.hero_id === '0') {
@@ -85,7 +102,6 @@ function assignPets(c, infos, activeGroup) {
         },
     )
     c.heroGrowth = { owners, attributesChanged: true, reassignedPets }
-    return byHero
 }
 export function registerCollection(on) {
     const checkNormalPets = (c, formation, type) => {
@@ -142,11 +158,25 @@ export function registerCollection(on) {
         const slots = Number(c.tables.get('game').find((row) => row.title === 'FORMATION_NUMBER')?.value)
         ensure(Number.isSafeInteger(slots) && slots > 0, 'Invalid formation size configuration', ErrorCode.GameConfig)
         ensure(infos.length <= slots, 'Too many formation slots', ErrorCode.SetGroupSendHeroNumFail)
-        const assignments = assignPets(c, infos, m.type === 1 && g.id !== 0 && g.id === m.cur_group ? g : null)
+        const plan = planPets(c, infos)
+        const normal = m.type === 1 && g.id !== 0
+        const reserve = normal && g.id !== m.cur_group
+        // Inactive formations save slots. Only the enable button confirms withdrawal.
+        if (reserve) checkReserve(c, m, plan)
+        else {
+            if (normal) g.control = livingControl(c, plan.byHero.keys(), g.control, ErrorCode.CurGroupAllDead)
+            assignPets(c, plan)
+        }
         g.heros = infos.map((info) => ({ hero_id: info.hero_guid || '0', pet_id: info.pet_guid || '0' }))
+        if (!plan.byHero.has(g.control)) g.control = plan.byHero.keys().next().value
+        if (reserve) {
+            c.pushBefore('CSProtoSyncPlayerData', {
+                group_mgrs: [{ type: m.type, cur_group: m.cur_group, src: 1, groups: [g] }],
+            })
+            return {}
+        }
         reconcileMedicineContext(c.state, c.now)
         reconcileFormationPets(c.state)
-        if (!assignments.has(g.control)) g.control = assignments.keys().next().value
         return {}
     })
     on('ChangeHeroGroupIndex', (c, r) => {
@@ -169,25 +199,20 @@ export function registerCollection(on) {
             normal = m.type === 1 && target.id !== 0
         checkNormalPets(c, target, r.type)
         if (normal) {
-            // The current enable-team page confirms leaving home work before
-            // 5982. Old saved bindings can still retain that work reference.
-            const ids = new Set(),
-                owners = new Set()
-            for (const slot of target.heros ?? []) {
-                if (!slot.hero_id || slot.hero_id === '0') continue
-                ensure(!owners.has(slot.hero_id), 'Duplicate formation hero', ErrorCode.SetGroupSendSameHero)
-                owners.add(slot.hero_id)
-                const owner = heroView(c.state).find((entry) => entry.guid === slot.hero_id)
-                for (const id of [slot.pet_id, owner?.pet_id]) if (id && id !== '0') ids.add(id)
-            }
-            ensure(owners.size, 'Empty formation', ErrorCode.SetGroupNotSendHero)
-            target.control = livingControl(c, owners, target.control, ErrorCode.GroupAllDead)
-            for (const id of ids) prepareFormationPet(c, ownedPet(c.state, id))
-            c.heroGrowth = { owners, attributesChanged: true, skipHeroProfile: true, reassignedPets: ids }
+            // Explicit zero means no partner. Old slots without a pet field inherit the worn partner.
+            const heroes = heroView(c.state)
+            const infos = (target.heros ?? []).map((slot) => ({
+                hero_guid: slot.hero_id ?? '0',
+                pet_guid: slot.pet_id ?? findActor(heroes, slot.hero_id)?.pet_id ?? '0',
+            }))
+            const plan = planPets(c, infos)
+            target.control = livingControl(c, plan.byHero.keys(), target.control, ErrorCode.GroupAllDead)
+            assignPets(c, plan)
         }
         settleCombatEnergy(c)
         m.last_group = m.cur_group
         m.cur_group = r.group_id
+        if (normal) reconcileFormationPets(c.state)
         reconcileMedicineContext(c.state, c.now)
         if (!normal) syncGroups(c)
         return {}
@@ -221,7 +246,7 @@ export function registerCollection(on) {
         return {}
     })
     on('WearPet', (c, r) => {
-        assignPets(c, [r])
+        assignPets(c, planPets(c, [r]))
         reconcileFormationPets(c.state)
         return {}
     })

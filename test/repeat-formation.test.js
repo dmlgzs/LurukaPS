@@ -6,14 +6,20 @@ import path from 'node:path'
 import { ornamentFixture } from './helpers/ornament-fixture.js'
 import { repeatFormationIsLocked, repeatEntryFavorCandidates } from '../src/repeat-formation.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
+import { grantRewards } from '../src/rewards.js'
 
 const request = { activity: 10001, chapter: 101, level: 10101, mode: 1 }
 function fixture(name, filename = ':memory:') {
     const f = ornamentFixture(name, { filename })
     if (!f.state().entrust?.run)
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.lv = 45
-            ;(s.taskRecords ??= []).push({ task_id: 106015, count: 1 })
+            qualifyCurrentCombatWorld(f.tables, s)
+            s.player.basic_info.lv = 80
+            s.taskRecords.push({ task_id: 106015, count: 1, time: 1 }, { task_id: 108016, count: 1, time: 1 })
+            if (s.pets.length < 3)
+                grantRewards(f.tables, s, [{ itemtype: 5, itemid: 500126, itemnum: 3 - s.pets.length }])
+            fundCurrentCombatActors(f.tables, s, { heroes: [107002, 108001, 108002] })
             const heroes = s.player.heros_info.heros,
                 main = heroes.find((hero) => hero.type === 1)
             const eligible = heroes.filter((hero) => f.tables.find('hero', hero.conf_id)?.favor === 1).slice(0, 3)
@@ -33,8 +39,11 @@ function fixture(name, filename = ':memory:') {
             other.heros = [{ hero_id: eligible[2].guid, pet_id: '0' }]
             other.control = eligible[2].guid
         })
+    // Apply the current activity unlock projection after preparing the isolated account.
+    const session = {}
+    f.call('EnterGame', { open_id: name }, session)
     const manager = () => f.state().player.group_mgrs.find((manager) => manager.type === 1)
-    return { ...f, manager }
+    return { ...f, manager, session, call: (name, data, who = session) => f.call(name, data, who) }
 }
 const stable = (f) => f.state().entrust.run.repeat_formation
 const expectBlocked = (f, name, data) => {

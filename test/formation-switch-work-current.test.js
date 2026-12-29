@@ -6,6 +6,66 @@ import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
 import { refreshBattleState } from '../src/battle.js'
 
+test('5981 saves independent reserve slots without withdrawing workers until 5982, including after login', (t) => {
+    const f = petModelFixture('independent-reserve')
+    t.after(() => f.store.close())
+    f.call('GMCommand', { command: Buffer.from('give 5 500126 2').toString('base64') })
+    const [a, b] = f.state().pets
+    const hero = f.state().player.heros_info.heros[0].guid
+    let session = f.session
+    const save = (id, pet) =>
+        f.call('QuickChangeGroupInfo', { type: 1, id, infos: [{ hero_guid: hero, pet_guid: pet }] }, session)
+    const activate = (group_id) => f.call('SwitchWorldGroup', { type: 1, group_id }, session)
+    const check = (current, worn) => {
+        const s = f.state(),
+            m = s.player.group_mgrs.find((r) => r.type === 1)
+        assert.equal(m.cur_group, current)
+        assert.deepEqual(
+            m.groups.slice(0, 2).map((g) => g.heros[0].pet_id),
+            [a.guid, b.guid],
+        )
+        assert.equal(s.player.heros_info.heros.find((h) => h.guid === hero).pet_id, worn)
+        for (const p of [a, b])
+            assert.equal(s.pets.find((x) => x.guid === p.guid).hero_id, p.guid === worn ? hero : '0')
+    }
+    save(1, a.guid)
+    f.call('EnterHome')
+    f.call('PetStationInHomeHub', { pet_guid: b.guid, type: 0 })
+    const saved = save(2, b.guid)
+    check(1, a.guid)
+    assert(f.state().home.stationPets.includes(b.guid))
+    assert(!saved.some((p) => [6517, 6102, 10006, 10009].includes(p.id)))
+    const index = saved.findIndex((p) => p.id === 5008)
+    assert(index >= 0 && index < saved.findIndex((p) => p.id === 5981))
+    const group = f.protocol.decode(f.protocol.byId.get(5008).rsp, saved[index].payload).group_mgrs[0]
+    assert.equal(group.src, 1)
+    assert.deepEqual(
+        group.groups.map((g) => g.id),
+        [2],
+    )
+    session = {}
+    f.call('EnterGame', { open_id: f.name }, session)
+    check(1, a.guid)
+    const out = activate(2)
+    assert(!f.state().home.stationPets.includes(b.guid))
+    check(2, b.guid)
+    const sync = out.findIndex(
+        (p) =>
+            p.id === 5008 &&
+            f.protocol
+                .decode(f.protocol.byId.get(p.id).rsp, p.payload)
+                .heros_info?.heros.some((h) => h.guid === hero && h.pet_id === b.guid),
+    )
+    assert(sync >= 0 && sync < out.findIndex((p) => p.id === 5982))
+    activate(1)
+    check(1, a.guid)
+    save(2, '0')
+    activate(2)
+    assert.equal(f.state().player.heros_info.heros.find((h) => h.guid === hero).pet_id, '0')
+    activate(1)
+    assert.equal(f.state().player.heros_info.heros.find((h) => h.guid === hero).pet_id, a.guid)
+})
+
 test('5981 permits a reserve with no living hero, but 5982 and active edits require a living control', () => {
     const f = petModelFixture('normal-formation-health')
     try {
