@@ -331,7 +331,14 @@ function registry() {
     bind('home-currency', [12029], homeCurrencyProgressRule, homeCurrencyProgressValue)
     bind('farm-harvest', [12005, 15090], farmHarvestProgressRule, farmHarvestProgressValue)
     bind('login-days', [15048, 20003], loginDayProgressRule, loginDayProgressValue)
-    bind('state-counter', [12046, 12072, 13104, 15017, 16022], (_, t) => achievementStateRule(t), achievementStateValue)
+    bind(
+        'state-counter',
+        [12046, 12072, 13104, 15017, 16022],
+        (_, t, ctx) => (ctx.scope === 'achievement' || t[0] === 12046) && achievementStateRule(t),
+        achievementStateValue,
+        tail,
+        ['achievement', 'event-reward'],
+    )
     bind('ornaments', [12212, 12275, 13005, 13036, 15033, 15034, 16018], ornamentProgressRule, ornamentProgressValue)
     bind('home-shop-unit-price', [15024], homeShopUnitPriceRule, homeShopUnitPriceValue, (t) => t[1])
     bind('world-collection-restore', [13106], worldCollectionRestoreRule, worldCollectionRestoreValue)

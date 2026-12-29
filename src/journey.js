@@ -35,7 +35,7 @@ import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { guidedConditionValue } from './guided-conditions.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
-import { capturedPetVarieties } from './capture-variety.js'
+import { achievementStateValue } from './achievement-state-progress.js'
 import { productionProgressRule, productionProgressValue } from './production-progress.js'
 import { forgeProgressRule, forgeProgressValue, forgeProgressRevision } from './forge-progress.js'
 import { worldChestsOpened } from './world-chest-progress.js'
@@ -444,7 +444,7 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
             state.noviceCounters?.captures ??
             Object.values(readDraftField(state, 'petCaptureResults') ?? {}).filter((r) => r.guid && r.pet_id > 0).length
         )
-    if (kind === 12046) return capturedPetVarieties(tables, state)
+    if (kind === 12046) return achievementStateValue(tables, state, row.tokens, facts)
     if (kind === 12229) return countHeroesAtFavorLevel(tables, state, p[0], facts)
     if (kind === 12235) return journeySoulWearValue(tables, state, row.tokens)
     if (kind === 15038) return journeyTeamSoulValue(tables, state, row.tokens)

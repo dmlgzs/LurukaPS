@@ -3,6 +3,60 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { recordActiveProgress, ensureActivePeriods } from '../src/daily-active.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { journeyModel, journeyValue } from '../src/journey.js'
+import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from '../src/finish-condition-service.js'
+
+test('12046 shares successful species between seven-day, Journey and achievement targets and ignores incomplete receipts', (t) => {
+    const f = petModelFixture('nday-varieties-current')
+    t.after(() => f.store.close())
+    const { tables, game } = f,
+        state = structuredClone(f.state()),
+        now = game.clock()
+    state.tasks = []
+    state.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+    state.player.basic_info.lv = 35
+    game.systemUnlocks.prepare(state)
+    state.activities[70001] = { opened: now - 6 * 86400, claims: [], sign: { count: 0, time: 0, reward_count: 0 } }
+    const species = tables
+        .get('pet_rank')
+        .slice(0, 6)
+        .map((r) => r.petId)
+    const receipts = Object.fromEntries(species.slice(0, 4).map((pet_id, i) => [i, { pet_id, guid: String(i + 1) }]))
+    const ranked = new Set(tables.get('pet_rank').map((r) => r.petId))
+    const unranked = tables.get('pet').find((r) => !ranked.has(r.id))
+    Object.assign(receipts, {
+        zero: { guid: '0', pet_id: species[4] },
+        missing: { pet_id: species[5] },
+        unranked: { guid: '7', pet_id: unranked.id },
+        duplicate: { guid: '8', pet_id: species[1] },
+    })
+    let scans = 0
+    state.petCaptureResults = new Proxy(receipts, {
+        ownKeys(rows) {
+            scans++
+            return Reflect.ownKeys(rows)
+        },
+    })
+    const captures = () =>
+        game.activities
+            .nday(state, now)
+            .target_infos.filter((row) => [10103, 10203, 10303, 10403, 10503, 10603, 10703].includes(row.id))
+    assert.deepEqual(
+        captures().map((row) => row.progress),
+        Array(7).fill(4),
+    )
+    assert.equal(scans, 1)
+    const facts = new Map()
+    const targets = journeyModel(tables).byKind.get(12046)
+    for (const row of targets) assert.equal(journeyValue(tables, state, row, facts), 4)
+    assert.equal(scans, 2)
+    const program = compileCurrentFinishCondition(tables, '12046#0#5', { scope: 'achievement' })
+    assert.equal(evaluateCurrentFinishCondition(program, { tables, state }).rawValue, 4)
+    receipts.zero.guid = '9'
+    assert.deepEqual(captures()[0], { id: 10103, progress: 5, state: 1 })
+    delete receipts.zero
+    assert.deepEqual(captures()[0], { id: 10103, progress: 5, state: 1 }, 'do not revoke prior completion')
+})
 
 test('seven-day current sources unlock all seven pages and 10771 grants the 35-target total once', () => {
     const f = petModelFixture('nday-current')
@@ -27,9 +81,9 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
         )
         state.petCaptureResults = Object.fromEntries(
             tables
-                .get('pet')
+                .get('pet_rank')
                 .slice(0, 50)
-                .map((x) => [x.id, { pet_id: x.id }]),
+                .map((x, index) => [x.petId, { pet_id: x.petId, guid: String(index + 1) }]),
         )
         state.home.craftCounts = { 501002: 10, 501003: 10 }
         state.home.worldCollections = Object.fromEntries(

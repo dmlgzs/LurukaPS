@@ -231,7 +231,7 @@ export class ActivityCatalog {
     }
     resolveFinishLeaf(tokens) {
         const kind = tokens[0]
-        const shapes = { 16083: 3, 13123: 3, 81002: 3, 61014: 3, 80004: 3, 80006: 3, 13044: 3, 12046: 3, 13025: 4 }
+        const shapes = { 16083: 3, 13123: 3, 81002: 3, 61014: 3, 80004: 3, 80006: 3, 13044: 3, 13025: 4 }
         if (tokens.length !== shapes[kind]) return null
         if (!tokens.slice(1).every((n) => Number.isSafeInteger(n) && n >= 0)) return null
         const target = [13123, 61014, 80004].includes(kind) ? 1 : tokens.at(-1)
@@ -276,7 +276,7 @@ export class ActivityCatalog {
         }
         return (this.finishRewardIndex.get(tokens.join('#')) ?? []).filter((row) => row.groupId === activityId)
     }
-    readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false, facts = new Map()) {
+    readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false) {
         const [kind, a, b] = tokens
         if (kind === 16083) return activityLoginDayValue(this, state, tokens, activityId, now, strict)
         if (kind === 13123) return activityAbyssStarValue(this.external, state, tokens)
@@ -289,18 +289,6 @@ export class ActivityCatalog {
         }
         if (kind === 61014) return Number(!!teachingRewardSource(this.external, state, a, b, activityId))
         if (kind === 13044) return (readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
-        if (kind === 12046) {
-            if (!facts.has(kind))
-                facts.set(
-                    kind,
-                    new Set(
-                        Object.values(readDraftField(state, 'petCaptureResults') ?? {})
-                            .map((x) => x.pet_id)
-                            .filter((id) => this.tables.find('pet', id)),
-                    ).size,
-                )
-            return facts.get(kind)
-        }
         if (kind === 13025) {
             const key = `${a}:${b}`
             if (!this.productionTargets.has(key)) {
@@ -685,7 +673,7 @@ export class ActivityCatalog {
                 readScoped: (ctx, leaf) =>
                     leaf.sourceKey === 'nday'
                         ? readNday(ctx, leaf.tokens)
-                        : this.readFinishLeaf(leaf.tokens, state, row.id, undefined, now, false, ctx.facts),
+                        : this.readFinishLeaf(leaf.tokens, state, row.id, undefined, now),
             },
             'event-reward',
         )
