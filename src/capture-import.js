@@ -1,6 +1,6 @@
 import { seedPlayer } from './player.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
-import { capturedHeroes } from './capture-roster.js'
+import { capturedHeroes, capturedGroups } from './capture-roster.js'
 import { capturedShortcuts } from './shortcuts.js'
 import { capturedWheels } from './handlers/roulette.js'
 import { runeBonuses } from './hero-equipment.js'
@@ -131,7 +131,10 @@ export function captureState({ tables, game, capture, openId, now }) {
     const messages = (name) => list(name).map((data) => owned(data, ids)),
         first = (name) => messages(name)[0],
         rows = (name, field) => messages(name).flatMap((data) => data[field] ?? [])
-    const player = owned({ ...entry.data, heros_info: roster }, ids),
+    const player = owned(
+            { ...entry.data, heros_info: roster, group_mgrs: capturedGroups(entry.data.group_mgrs, updates) },
+            ids,
+        ),
         state = seedPlayer(tables, uid, openId)
     const known = (kind, table, items, key) => {
         const kept = items.filter((row) => tables.find(table, row[key]))
@@ -832,7 +835,8 @@ function formations(managers, starter, heroes, pets) {
         const current = groups.find((group) => group.id === main.cur_group && group.control !== '0')?.id
         const cur_group = current ?? groups.find((group) => group.control !== '0')?.id
         if (cur_group === undefined) return manager
-        return { ...manager, groups, cur_group, last_group: cur_group }
+        const previous = groups.find((group) => group.id === main.last_group && group.control !== '0')
+        return { ...manager, groups, cur_group, last_group: previous?.id ?? cur_group }
     })
 }
 function merged(messages, keys) {

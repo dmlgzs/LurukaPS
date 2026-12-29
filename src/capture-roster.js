@@ -30,3 +30,25 @@ export function capturedHeroes(initial, updates) {
     for (const data of updates) merge(data.heros_info)
     return { heros: [...heroes.values()], battle_infos: [...battle.values()].filter((row) => heroes.has(row.hero_id)) }
 }
+
+// FormationStore updates each manager and group by ID. Formation.Populate
+// clears member slots but only changes the name or control when supplied.
+// Only ordinary exploration teams can survive a login capture import.
+export function capturedGroups(initial, updates) {
+    const groups = new Map()
+    let current, previous
+    function merge(managers) {
+        for (const manager of managers ?? []) {
+            if (manager.type !== 1) continue
+            if (manager.cur_group !== undefined) current = manager.cur_group
+            if (manager.last_group !== undefined) previous = manager.last_group
+            for (const row of manager.groups ?? []) {
+                if (!row.id) continue
+                groups.set(row.id, { ...groups.get(row.id), ...row, heros: row.heros ?? [] })
+            }
+        }
+    }
+    merge(initial)
+    for (const update of updates) merge(update.group_mgrs)
+    return groups.size ? [{ type: 1, cur_group: current, last_group: previous, groups: [...groups.values()] }] : []
+}

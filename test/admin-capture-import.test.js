@@ -389,6 +389,81 @@ test('5008 hero updates precede identity remapping and rune normalization withou
     )
 })
 
+test('5008 formation updates replace only the named team slots and preserve omitted control and name', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const initial = f.state(f.from).player
+    const [a, b] = initial.heros_info.heros
+    const extra = '72057599819588082'
+    const name = Buffer.from('新队').toString('base64')
+    const sync = (data) => JSON.stringify({ direction: 'receive', msg: { msgId: 5008, protoData: data } })
+    lines.splice(
+        pos,
+        0,
+        sync({
+            herosInfo: {
+                heros: [
+                    {
+                        guid: extra,
+                        confId: 108001,
+                        heroLv: 2,
+                        heroRank: 1,
+                        type: 0,
+                        systemSkillLevels: [1, 1, 1, 1, 1, 1],
+                    },
+                ],
+            },
+            groupMgrs: [
+                {
+                    type: 1,
+                    groups: [
+                        {
+                            id: 2,
+                            groupName: name,
+                            control: extra,
+                            heros: [{ heroId: extra }, { heroId: b.guid }, { heroId: a.guid }],
+                        },
+                    ],
+                },
+            ],
+        }),
+        sync({ groupMgrs: [{ type: 1, groups: [{ id: 2, heros: [{ heroId: b.guid }, { heroId: extra }] }] }] }),
+        sync({
+            groupMgrs: [
+                { type: 1, curGroup: 2, lastGroup: 1, groups: [] },
+                { type: 8, curGroup: 1, groups: [{ id: 1, control: a.guid, heros: [{ heroId: a.guid }] }] },
+            ],
+        }),
+    )
+    const preview = await f.preview('group-update', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    const client = await f.play('group-update')
+    const data = f.protocol.decode(
+        f.protocol.byId.get(5001).rsp,
+        client.trace.find((row) => row.id === 5001).payload,
+    ).data
+    const normal = data.group_mgrs.find((m) => m.type === 1)
+    const saved = f.state(made.data.playerId).player.group_mgrs.find((m) => m.type === 1)
+    const guid = (id) => data.heros_info.heros.find((h) => h.conf_id === id).guid
+    assert.equal(normal.cur_group, 2)
+    assert.equal(saved.last_group, 1)
+    assert(normal.groups.find((g) => g.id === 1).heros.some((slot) => slot.hero_id === guid(a.conf_id)))
+    const team = normal.groups.find((g) => g.id === 2)
+    assert.equal(team.group_name, name)
+    assert.equal(team.control, guid(108001))
+    assert.deepEqual(
+        team.heros.map((slot) => slot.hero_id),
+        [guid(b.conf_id), guid(108001), '0'],
+    )
+    assert(!data.group_mgrs.some((m) => m.type === 8 && m.groups.length))
+})
+
 test('a captured login becomes a new player that can log in', async (t) => {
     const f = await fixture(t, { trained: true }),
         source = f.state(f.from)
