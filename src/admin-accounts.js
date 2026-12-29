@@ -627,7 +627,7 @@ export class AdminAccounts {
         const { game, protocol, store } = this.gm
         let built
         try {
-            const capture = readCapture(protocol, input.capture)
+            const capture = readCapture(protocol, input.capture, input.puzzleCaptures)
             if (capture.missing.length) return { missing: capture.missing }
             built = captureState({
                 tables: game.tables,
@@ -674,6 +674,7 @@ export class AdminAccounts {
             summary: [
                 ['玩家', `${name}（官服 UID ${uid}）`],
                 ['抓包里的登录时间', new Date(at * 1000).toLocaleString('zh-CN')],
+                ['已核对的区域解谜记录', String(Object.keys(state.regionalPuzzleExploration?.entries ?? {}).length)],
                 ['玩家等级 / 家园等级', `${player.basic_info.lv} / ${state.home?.level ?? 1}`],
                 [
                     '角色 / 奇波 / 灵子 / 装备',

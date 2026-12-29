@@ -3182,9 +3182,58 @@ $('#copy-form').addEventListener('submit', (event) => {
         showAccountPreview(result.playerId, 'copy', result.target.name, result, input)
     })
 })
+// Supplemental files contribute only map boundaries, ownership and object
+// completion fields. No bag, chat, raw bytes or player profiles are needed.
+function puzzleSceneLine(line) {
+    let row
+    try {
+        row = JSON.parse(line)
+    } catch {
+        return
+    }
+    const packet = row?.msg,
+        data = packet?.protoData
+    if (row?.direction !== 'receive' || packet?.msgId !== 9103 || packet.errorId || !data) return
+    const { cmd, creatorId, playerId, mapId, mapInfo } = data
+    if (![256, 1, 5, 6, 49].includes(cmd)) return
+    const objs = []
+    for (const obj of mapInfo?.objs ?? []) {
+        if (
+            !obj ||
+            obj.active !== false ||
+            obj.complete !== true ||
+            obj.acrossDay !== true ||
+            !obj.time ||
+            obj.nextTime ||
+            obj.gmLevel ||
+            obj.gmDungeonId ||
+            obj.gmDungeonGroupIdx ||
+            obj.expand_data?.dynamicObj ||
+            obj.expandData?.dynamicObj ||
+            obj.expand_data?.dynamic_obj
+        )
+            continue
+        const { objId, time, active, complete, acrossDay } = obj
+        objs.push({ objId, time, active, complete, acrossDay })
+    }
+    if (!objs.length && (cmd === 1 || cmd === 5)) return
+    const protoData = {
+        cmd,
+        creatorId,
+        playerId,
+        mapId,
+        mapInfo: {
+            creatorId: mapInfo?.creatorId,
+            mapId: mapInfo?.mapId,
+            players: cmd === 256 ? (mapInfo?.players ?? []).map((p) => ({ playerId: p?.playerId })) : [],
+            objs,
+        },
+    }
+    return JSON.stringify({ direction: 'receive', msg: { msgId: 9103, protoData } })
+}
 // Keeps the last complete login and what follows from it. A capture may be far
 // larger than that, and what the player sent stays on this computer.
-async function trimCapture(file, progress) {
+async function trimCapture(file, progress, scenesOnly = false) {
     const id = (line) => Number(/"msgId":\s*(\d+)/.exec(line)?.[1])
     let current = null,
         complete = null,
@@ -3195,6 +3244,11 @@ async function trimCapture(file, progress) {
     const take = (line) => {
         const message = id(line)
         if (!message) return
+        if (scenesOnly) {
+            const scene = message === 9103 && puzzleSceneLine(line)
+            if (scene) sample.push(scene)
+            return
+        }
         if (sample.length < 3) sample.push(line.slice(0, 1e6))
         const sent = /"direction":\s*"send"/.test(line)
         if (sent) {
@@ -3211,7 +3265,11 @@ async function trimCapture(file, progress) {
         if (current.entered) {
             // Mails come whenever the mailbox is opened, the rest right away.
             const mail = message >= 5900 && message <= 5909
-            if (!mail && !([6102, 9103].includes(message) && ++seen <= 60)) return
+            if (!mail && !([6102, 9103].includes(message) && ++seen <= 60)) {
+                const scene = message === 9103 && puzzleSceneLine(line)
+                if (scene) current.lines.push(scene)
+                return
+            }
         }
         // The text already holds what the raw bytes say.
         current.lines.push(line.replace(/"bytes":\s*"[^"]*"/, '"bytes":null'))
@@ -3287,6 +3345,7 @@ $('#capture-open').addEventListener('click', () => {
 $('#capture-cancel').addEventListener('click', () => $('#capture-dialog').close())
 $('#capture-back').addEventListener('click', () => {
     $('#capture-form').elements.file.value = ''
+    $('#capture-form').elements.scenes.value = ''
     captureStep('input')
 })
 $('#capture-dialog').addEventListener('cancel', (event) => {
@@ -3294,7 +3353,7 @@ $('#capture-dialog').addEventListener('cancel', (event) => {
 })
 $('#capture-form').addEventListener('submit', async (event) => {
     event.preventDefault()
-    const { file, openId } = $('#capture-form').elements,
+    const { file, scenes, openId } = $('#capture-form').elements,
         submit = $('#capture-submit'),
         step = state.captureStep
     if (step === 'done') {
@@ -3317,8 +3376,20 @@ $('#capture-form').addEventListener('submit', async (event) => {
             const capture = await trimCapture(file.files[0], (percent) => {
                 submit.textContent = `正在读取 ${percent}%`
             })
+            const puzzleCaptures = []
+            for (const extra of scenes.files) {
+                const scene = await trimCapture(
+                    extra,
+                    (percent) => {
+                        submit.textContent = `补充抓包 ${puzzleCaptures.length + 1}/${scenes.files.length} · ${percent}%`
+                    },
+                    true,
+                )
+                if (!scene) throw Error(`${extra.name} 中未找到可用的场景记录`)
+                puzzleCaptures.push(scene)
+            }
             submit.textContent = '正在检查…'
-            const result = await api('capture-preview', { openId: openId.value, capture })
+            const result = await api('capture-preview', { openId: openId.value, capture, puzzleCaptures })
             if (result.missing.length) showMissing(result.missing)
             else {
                 state.captureCommit = { token: result.token, requestId: requestId(), confirmed: true }

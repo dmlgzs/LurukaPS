@@ -72,7 +72,9 @@ function records(text) {
 
 // Returns the messages of the last complete login, by name and in order, or
 // what is missing from it. `later` holds the messages after the world entry.
-export function readCapture(protocol, text) {
+export function readCapture(protocol, text, puzzleCaptures = []) {
+    if (!Array.isArray(puzzleCaptures) || !puzzleCaptures.every((part) => typeof part === 'string' && part.trim()))
+        throw new CaptureError('补充抓包应为包含场景记录的文件列表')
     const rows = records(text)
     if (!rows.length) throw new CaptureError('这不是能识别的抓包文件，请选择客户端抓包工具生成的 .jsonl 文件')
     const id = (name) => protocol.byName.get(name).id,
@@ -187,5 +189,25 @@ export function readCapture(protocol, text) {
             absent = (summary.unclaimed_reward_mail_count ?? 0) - found
         if (absent > 0) missing.push({ data: `${absent} 封附件未领取的邮件`, action: REOPEN })
     }
-    return { missing, login, later, homes, mails: [...mails.values()], summary }
+    const capture = { missing, login, later, homes, mails: [...mails.values()], summary }
+    if (missing.length || !puzzleCaptures.length) return capture
+    if (!player.time) throw new CaptureError('主抓包缺少登录时间，无法核对补充记录')
+    const uid = player.data.basic_info.id,
+        sync = id('CSProtoWorldMapSync')
+    // Keep file boundaries. Only world snapshots can contribute receipts.
+    capture.puzzleScenes = puzzleCaptures.map((part, index) => {
+        const scene = read(records(part).filter((row) => row.id === sync))
+        if (
+            !scene.some(
+                ({ data }) =>
+                    data.cmd === 256 &&
+                    data.creator_id === uid &&
+                    data.player_id === uid &&
+                    data.map_info?.players?.some((p) => p.player_id === uid),
+            )
+        )
+            throw new CaptureError(`第 ${index + 1} 份补充抓包缺少同一账号进入自己世界的记录，请检查文件或取消选择`)
+        return scene
+    })
+    return capture
 }

@@ -135,67 +135,83 @@ function remember(book, key, source) {
     }
     return true
 }
-// 9125 has totals only. Bind a root only when the owner's initial
-// scene also shows a permanent, pre-login collection. Never treat a
-// component's solved state or a later pickup as evidence for that total.
-export function restoreCapturedRegionalPuzzles(tables, state, capture, uid, at) {
-    if (!positive(at) || !state.exploration?.mission_info?.length) return
-    const data = model(tables),
-        totals = new Map(state.exploration.mission_info.map((row) => [row.exploration_id, row.num]))
-    const candidates = new Map(),
-        seen = new Map()
+// A 9103 reset can contain a fuller snapshot than the initial area.
+// Establish ownership with an actual ENTER in the same capture first.
+function* capturedSceneObjects(tables, uid, streams, firstOnly) {
     let map
-    // WorldMapCmdType: ENTER 256, MOVE 1 (more visible objects), QUIT 6.
-    scene: for (const stream of [capture.login, capture.later]) {
+    for (const stream of streams) {
         for (const { name, data: msg } of stream) {
             if (name !== 'CSProtoWorldMapSync') continue
             const info = msg.map_info
-            if (msg.cmd === 256) {
-                if (map) break scene
+            if (msg.cmd === 6 || msg.cmd === 49 || msg.cmd === 256) {
+                if (map && firstOnly) return
+                map = undefined
                 if (
+                    msg.cmd !== 256 ||
                     msg.creator_id !== uid ||
                     msg.player_id !== uid ||
                     !info?.players?.some((p) => p.player_id === uid) ||
+                    (info.creator_id && info.creator_id !== uid) ||
+                    (info.map_id && info.map_id !== msg.map_id) ||
                     tables.find('world_city', msg.map_id)?.type !== 1
                 )
                     continue
                 map = msg.map_id
-            } else if (map && msg.cmd === 6) break scene
+            }
+            if (!map || msg.map_id !== map || msg.creator_id !== uid || !info) continue
+            if (msg.cmd === 5) {
+                // RESET is broadcast with player_id zero and explicit map ownership.
+                if (info.creator_id !== uid || info.map_id !== map || (msg.player_id && msg.player_id !== uid)) continue
+            } else if (msg.cmd === 1) {
+                if ((info.creator_id && info.creator_id !== uid) || (info.map_id && info.map_id !== map)) continue
+            } else if (msg.cmd !== 256) continue
+            for (const obj of info.objs ?? []) yield { map, obj }
+        }
+    }
+}
+
+// 9125 has totals only. Bind a root only when the owner's scene shows a
+// permanent, pre-login collection. Neither a component nor a later pickup
+// proves a prior reward. Optional files may fill gaps but never displace
+// the login's own evidence.
+export function restoreCapturedRegionalPuzzles(tables, state, capture, uid, at) {
+    if (!positive(at) || !positive(uid) || !state.exploration?.mission_info?.length) return
+    const data = model(tables),
+        totals = new Map(state.exploration.mission_info.map((row) => [row.exploration_id, row.num]))
+    const candidates = new Map(),
+        primary = new Map(),
+        combined = new Map()
+    function collect(streams, supplemental) {
+        for (const { map, obj } of capturedSceneObjects(tables, uid, streams, !supplemental)) {
             if (
-                !map ||
-                (msg.cmd !== 1 && msg.cmd !== 256) ||
-                msg.map_id !== map ||
-                msg.creator_id !== uid ||
-                !info ||
-                (info.creator_id && info.creator_id !== uid) ||
-                (info.map_id && info.map_id !== map)
+                obj.active !== false ||
+                obj.complete !== true ||
+                obj.across_day !== true ||
+                !positive(obj.time) ||
+                obj.time > at ||
+                obj.next_time ||
+                obj.expand_data?.dynamic_obj ||
+                obj.gm_level ||
+                obj.gm_dungeon_id ||
+                obj.gm_dungeon_group_idx
             )
                 continue
-            for (const obj of info.objs ?? []) {
-                if (
-                    obj.active !== false ||
-                    obj.complete !== true ||
-                    obj.across_day !== true ||
-                    !positive(obj.time) ||
-                    obj.time > at ||
-                    obj.next_time ||
-                    obj.expand_data?.dynamic_obj ||
-                    obj.gm_level ||
-                    obj.gm_dungeon_id ||
-                    obj.gm_dungeon_group_idx
-                )
-                    continue
-                const key = map + ':' + obj.obj_id,
-                    source = data.sources.get(key)
-                if (!source?.oneTime || candidates.has(key) || state.worldObjects?.[key]) continue
-                candidates.set(key, { source, time: obj.time })
-                for (const id of source.goals) seen.set(id, (seen.get(id) ?? 0) + 1)
+            const key = map + ':' + obj.obj_id,
+                source = data.sources.get(key)
+            if (!source?.oneTime || candidates.has(key) || state.worldObjects?.[key]) continue
+            candidates.set(key, { source, time: obj.time, supplemental })
+            for (const id of source.goals) {
+                combined.set(id, (combined.get(id) ?? 0) + 1)
+                if (!supplemental) primary.set(id, combined.get(id))
             }
         }
     }
+    collect([capture.login, capture.later], false)
+    for (const stream of capture.puzzleScenes ?? []) collect([stream], true)
     if (!candidates.size) return
     const book = readLedger(state)
-    for (const [key, { source, time }] of candidates) {
+    for (const [key, { source, time, supplemental }] of candidates) {
+        const seen = supplemental ? combined : primary
         if (
             !source.goals.every(
                 (id) =>

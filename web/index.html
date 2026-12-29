@@ -984,7 +984,15 @@
                     </ol>
                     <div class="capture-fields">
                         <label
-                            ><span>抓包文件</span><input name="file" type="file" accept=".jsonl,.json,.txt" required
+                            ><span>主抓包文件（含完整登录）</span
+                            ><input name="file" type="file" accept=".jsonl,.json,.txt" required
+                        /></label>
+                        <label>
+                            <span>补充场景抓包（可选，可多选）</span>
+                            <span class="muted"
+                                >同一账号进入自己大世界的记录，仅用于核对主抓包登录前已完成的解谜、乌咪和星律。</span
+                            >
+                            <input name="scenes" type="file" accept=".jsonl,.json,.txt" multiple
                         /></label>
                         <label
                             ><span>新玩家的 openid（不能是已有账号）</span
