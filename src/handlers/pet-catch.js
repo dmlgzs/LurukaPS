@@ -466,6 +466,8 @@ export function registerPetCatch(on, policy = catchPolicy) {
         c.rebornDoors?.settle(c)
         settleWorldEnemyCapture(c, id)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
+        // The replay and failed paths above never create this marker.
+        c.newCatch = { guid: pet.guid, petId, previousReports: c.state.petHandbook?.[petId]?.report_reward_times ?? 0 }
         // This response only starts the client's catch animation. The actor is
         // removed by the 10009 that answers CatchPetPlayOver.
         const item = { itemtype: 5, itemid: petId, itemnum: 1 }

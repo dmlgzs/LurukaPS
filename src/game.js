@@ -99,7 +99,7 @@ import { growupArchiveSnapshot } from './growup-archive.js'
 import { battlePassPeriod, notifyBattlePassTasks, notifyCombatBattlePass } from './battle-pass-tasks.js'
 import { registerBattlePass } from './handlers/battle-pass.js'
 import { withPetAcquisitionRequest } from './pet-acquisition-context.js'
-import { settlePetHandbookReports, takePetHandbookReports } from './pet-handbook-report.js'
+import { captureHandbookUpdates, settlePetHandbookReports, takePetHandbookReports } from './pet-handbook-report.js'
 import { battlePassSnapshot } from './battle-pass.js'
 import {
     withCurrencySpendingRequest,
@@ -3241,13 +3241,16 @@ export class Game {
                             (readDraftField(state, 'crisisDungeons')?.revision ?? 0) !== progressBefore.crisis))
                 )
                     this.activities.nday(state, now, (snapshot) => context.pushBefore('SCProtoNDayInfoSync', snapshot))
-                const reportSync = battleReport
+                const reports = battleReport
                     ? []
-                    : takePetHandbookReports(this.tables, state, session.petHandbookReportReady).map((value) =>
-                          this.packet('SCProtoPetHandbookReportReward', value),
-                      )
+                    : takePetHandbookReports(this.tables, state, session.petHandbookReportReady)
                 const handbookPayload = battleReport ? null : takePetHandbookSync(state, this.tables)
-                const handbookSync = handbookPayload ? [this.packet('CSProtoPetHandbookInfoSync', handbookPayload)] : []
+                const split = context.newCatch && captureHandbookUpdates(context.newCatch, handbookPayload, reports)
+                const handbookSync = handbookPayload
+                    ? [this.packet('CSProtoPetHandbookInfoSync', split?.acquired ?? handbookPayload)]
+                    : []
+                for (const report of reports) handbookSync.push(this.packet('SCProtoPetHandbookReportReward', report))
+                if (split) handbookSync.push(this.packet('CSProtoPetHandbookInfoSync', split.paid))
                 // Mutation earning changes only the credited permanent records. Select
                 // this delta here, after all ordinary task/derived processing; any
                 // other pet revision, insertion, deletion or presentation change
@@ -3650,6 +3653,9 @@ export class Game {
                 // The 6118 success callback reads the old field's follower
                 // list to mark the whole footprint before 6102 empties it.
                 const unplantReplyFirst = e.name === 'CSProtoFieldUnplant' && homeSync.length > 0
+                // A fresh 10714 publishes the instance, handbook, report
+                // and updated XP before the client starts its animation.
+                const catchFirst = !!context.newCatch && !attributesFirst
                 const systemPackets = [
                     ...medicineCleanup,
                     ...((state.appearanceRevision ?? 0) !== appearanceRevision
@@ -3662,11 +3668,10 @@ export class Game {
                     ...((state.worldPointRewardRevision ?? 0) !== worldPointRewardRevision
                         ? [this.packet('CSProtoWorldMapPointSync', { u32s: state.world.points })]
                         : []),
-                    ...(attributesFirst ? before : playerSync),
+                    ...(catchFirst ? petSync : attributesFirst ? before : playerSync),
                     ...bookSync,
                     ...handbookSync,
-                    ...reportSync,
-                    ...petSync,
+                    ...(catchFirst ? playerSync : petSync),
                     ...(petExploration ? [this.packet('CSProtoWorldExplorationSync', petExploration)] : []),
                     ...saddleSync,
                     ...(attributesFirst ? playerSync : before),

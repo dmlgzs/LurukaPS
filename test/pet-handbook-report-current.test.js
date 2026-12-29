@@ -14,7 +14,7 @@ import {
     withPetAcquisitionRequest,
     PetAcquisitionSource,
 } from '../src/pet-acquisition-context.js'
-import { settlePetHandbookReports } from '../src/pet-handbook-report.js'
+import { captureHandbookUpdates, settlePetHandbookReports } from '../src/pet-handbook-report.js'
 import { grantRewards } from '../src/rewards.js'
 import { petHandbookSnapshot } from '../src/pet-handbook.js'
 import { setup as hatchFixture, start as startHatch } from './hatching-workers-fixture.js'
@@ -245,7 +245,23 @@ test('current GM and ordinary acquisitions pay indexed handbook reports, rollbac
     }
 })
 
-test('current real capture counts once and publishes its report before pet sync and catch callback', () => {
+test('capture report projection isolates the exact new instance and preserves the settled rows', () => {
+    const caught = { petId: 500035, guid: '144158259494593010', previousReports: 2 }
+    const report = { pet_guid: caught.guid, pet_id: caught.petId, report_reward_times: 3 }
+    const row = Object.freeze({ pet_id: caught.petId, report_reward_times: 3, obtain_count: 3 })
+    const another = { pet_id: 500001, report_reward_times: 1 }
+    const book = { infos: [another, row] }
+    const stale = { ...report, pet_guid: '144158259494593011' }
+    assert.equal(captureHandbookUpdates(caught, book, [stale]), undefined)
+    assert.equal(captureHandbookUpdates(caught, book, []), undefined)
+    assert.equal(captureHandbookUpdates({ ...caught, previousReports: 3 }, book, [report]), undefined)
+    const split = captureHandbookUpdates(caught, book, [stale, report])
+    assert.deepEqual(split.acquired.infos, [another, { ...row, report_reward_times: 2 }])
+    assert.deepEqual(split.paid.infos, [row])
+    assert.deepEqual(book.infos, [another, row])
+})
+
+test('current real capture counts once and publishes the instance and both report stages before the catch callback', () => {
     const f = petModelFixture('handbook-report-capture'),
         target = '216172782119884241',
         cardId = 1000002
@@ -270,8 +286,21 @@ test('current real capture counts once and publishes its report before pet sync 
                 f,
                 card.find((p) => p.id === f.protocol.byName.get('CSProtoCatchPetCard').id),
             ),
-            request = { tar_id: target, item_id: cardId, catch_key: reservation.catch_key },
-            caught = f.call('CatchPet', request),
+            request = { tar_id: target, item_id: cardId, catch_key: reservation.catch_key }
+        const before = structuredClone(f.state()),
+            encode = f.protocol.encode
+        let stage = 0
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === f.protocol.byId.get(11020).rsp && ++stage === 2) throw Error('paid handbook sync failed')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => f.call('CatchPet', request), /paid handbook sync failed/)
+            assert.deepEqual(f.state(), before)
+        } finally {
+            f.protocol.encode = encode
+        }
+        const caught = f.call('CatchPet', request),
             report = reports(f, caught)[0]
         assert(report)
         assert.equal(count(f, report.pet_id), 1)
@@ -298,8 +327,20 @@ test('current real capture counts once and publishes its report before pet sync 
         assert.deepEqual(gained.record_pets, [report.pet_id])
         assert.ok(gained.pet_infos.pets.some((row) => row.guid === report.pet_guid))
         assert.ok(f.state().recordPets.includes(500399))
-        assert(caught.findIndex((p) => p.id === 11023) < caught.findIndex((p) => p.id === 6517))
-        assert.equal(reports(f, f.call('CatchPet', request)).length, 0)
+        // 20261212034611 lines 142–148 resolve the earlier provisional order.
+        const sequence = caught.filter((p) => [6517, 11020, 11023, 5008, 10714].includes(p.id))
+        assert.deepEqual(
+            sequence.map((p) => p.id),
+            [6517, 11020, 11023, 11020, 5008, 10714],
+        )
+        const beforePay = decode(f, sequence[1]).infos.find((r) => r.pet_id === report.pet_id)
+        const paid = decode(f, sequence[3]).infos
+        assert.equal(beforePay.report_reward_times, 0)
+        assert.deepEqual(paid, [{ ...beforePay, report_reward_times: 1 }])
+        assert.equal(decode(f, sequence[5]).guid, report.pet_guid)
+        const replay = f.call('CatchPet', request)
+        assert.equal(reports(f, replay).length, 0)
+        assert.ok(!replay.some((p) => p.id === 11020 || p.id === 6517))
         assert.equal(count(f, report.pet_id), 1)
     } finally {
         f.store.close()

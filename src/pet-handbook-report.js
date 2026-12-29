@@ -91,6 +91,33 @@ export function settlePetHandbookReports(tables, state) {
     return true
 }
 
+// The capture UI sees the acquisition before the report and its paid
+// counter afterwards. Only split the matching live grant, never a queued
+// delivery, replay, unrelated species or an acquisition past the cap.
+export function captureHandbookUpdates(caught, handbook, reports) {
+    if (!handbook || !reports.length) return
+    const { guid, petId, previousReports } = caught
+    const row = handbook.infos.find((entry) => entry.pet_id === petId)
+    if (
+        row?.report_reward_times !== previousReports + 1 ||
+        !reports.some(
+            (entry) =>
+                entry.pet_guid === guid &&
+                entry.pet_id === petId &&
+                entry.report_reward_times === row.report_reward_times,
+        )
+    )
+        return
+    return {
+        acquired: {
+            infos: handbook.infos.map((item) =>
+                item === row ? { ...item, report_reward_times: previousReports } : item,
+            ),
+        },
+        paid: { infos: [row] },
+    }
+}
+
 export function takePetHandbookReports(tables, state, ready = false) {
     // Offline GM and login-recovery rewards remain durable until there is an
     // initialized world. Draining sends notifications, never grants again.
