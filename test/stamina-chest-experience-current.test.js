@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
-import { EntrustCatalog } from '../src/entrust.js'
+import { EntrustCatalog, ensureEntrustSceneObjects } from '../src/entrust.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { parseRewards } from '../src/rewards.js'
 import { staminaChestExperience } from '../src/stamina-chest-experience.js'
@@ -26,9 +26,15 @@ test('9974 and 9979 reject the exact deadline and reject unsupported shares with
         assert.throws(() => get(1), { code: ErrorCode.StaminaBoxExpired })
         assert.throws(() => f.call('StaminaBoxGiveUp', { box_id }), { code: ErrorCode.StaminaBoxExpired })
         assert.deepEqual(f.state(), before)
+        const obj = f.chest().worldmapid
+        const expired = f.tick()
+        assert.equal(f.reply('StaminaBoxSync', expired).boxes[0].finish_time, 0)
+        assert.equal(f.state().worldObjects[f.run().map_id + ':' + obj].active, false)
+        assert.equal(f.run().scene_objects.find((row) => row.obj_id === obj).complete, false)
+        assert(!expired.some((p) => [9513, 9606, 9609].includes(p.id)))
+        assert(!f.tick().some((p) => p.id === 9002))
         const reload = [...f.login(), ...f.call('MultiCampaignPlayerLoadFinish')]
         assert.equal(f.reply('StaminaBoxSync', reload).boxes[0].finish_time, 0)
-        const obj = f.chest().worldmapid
         assert.equal(f.state().worldObjects[f.run().map_id + ':' + obj].active, false)
         const appear = f.protocol.byName.get('SCProtoObjAppearNtf')
         assert(!reload.some((p) => p.id === appear.id && f.protocol.decode(appear.rsp, p.payload).obj?.obj_id === obj))
@@ -39,6 +45,62 @@ test('9974 and 9979 reject the exact deadline and reject unsupported shares with
         f.close()
     }
 })
+test('an expired crisis chest retires its static object once without a give-up or reward', () => {
+    const f = materialServerFixture('crisis-box-expire', { layoutVersion: 5 })
+    try {
+        const route = f.catalog.get(10101, 'crisis'),
+            box = route.chest
+        f.call('MultiCampaignCreate', { dungeon_id: route.dungeon.id, scene_type: 12 })
+        f.call('MultiCampaignPlayerLoadFinish')
+        // Only the final encounter is relevant to this timer.
+        const boss = f.catalog.stages(10101, 'crisis').at(-2)
+        f.store.transact(f.state().player.basic_info.id, f.game.clock(), (s) => {
+            const run = s.entrust.run
+            run.stage_index = boss.index
+            run.battle_start_time = f.game.clock() - 10
+            run.materialStory = { phase: 'done', mid_run: true }
+            s.combat.entities = {}
+            ensureEntrustSceneObjects(f.tables, s, f.game.clock())
+        })
+        const hero = f.state().player.heros_info.heros.find((h) => h.type === 1 && !h.trail)
+        const enemies = f.living(boss.row.id)
+        f.call('BattleInfoReduce', {
+            base_time: String(f.game.arenaTime(0)),
+            uint64_dic: [hero.guid, ...enemies.map((e) => e.uuid)],
+            battle_info: enemies.flatMap((e, i) =>
+                (e.hp_phases ?? [e.hp]).map((hp) => ({
+                    hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -hp },
+                })),
+            ),
+        })
+        assert(f.run().battle_complete)
+        const tick = () =>
+            f.tick().filter((p) => p.id === 9002 || (p.id === 9103 && f.reply('WorldMapSync', [p]).cmd === 47))
+        f.advanceMs((f.run().chest_ready_time + box.time) * 1000 - f.game.arenaTime(0) - 1)
+        assert.deepEqual(tick(), [])
+        const saved = structuredClone(f.state().crisisDungeons)
+        f.advanceMs(1)
+        const expired = tick()
+        assert.deepEqual(
+            expired.map((p) => p.id),
+            [9002, 9103],
+        )
+        assert.deepEqual(
+            f.reply('WorldMapSync', expired).map_info.objs.map((o) => [o.obj_id, o.active, o.complete]),
+            [[box.worldmapid, false, false]],
+        )
+        assert.equal(f.reply('StaminaBoxSync', expired).boxes[0].finish_time, 0)
+        assert(!f.run().chest_given_up && !f.run().chest_claimed)
+        assert.deepEqual(tick(), [])
+        assert.deepEqual(f.state().crisisDungeons, saved)
+        assert.throws(() => f.call('StaminaBoxGet', { box_id: box.id, times: 1 }), {
+            code: ErrorCode.StaminaBoxExpired,
+        })
+    } finally {
+        f.close()
+    }
+})
+
 const totalExperience = (f) => {
     const basic = f.state().player.basic_info
     let total = basic.exp

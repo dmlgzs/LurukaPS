@@ -903,6 +903,27 @@ export function loadedSoloChestStage(tables, state) {
         return last
 }
 
+// Static type-4 boxes do not tick on the client. The active flag is the
+// one-shot gate, so a closed box never schedules another write.
+export function expiredSoloChestStage(tables, state, now) {
+    const run = state.entrust?.run
+    if (
+        !run?.battle_complete ||
+        state.sharedTeamRun ||
+        run.map_id !== state.world.map_id ||
+        run.chest_claimed ||
+        run.chest_given_up ||
+        run.chest_pause_at_ms !== undefined ||
+        !['material', 'weekly', 'crisis'].includes(run.kind)
+    )
+        return
+    const [box] = chestsFor(tables, 4, run.dungeon_id)
+    if (!box || !worldView(state)?.[`${run.map_id}:${box.worldmapid}`]?.active || !unclaimedChestExpired(run, box, now))
+        return
+    const stage = loadedSoloChestStage(tables, state)
+    if (stage?.row.id === box.worldmapid) return stage
+}
+
 export function refreshSharedEntrustChest(tables, state) {
     const run = state.entrust?.run
     if (!state.sharedTeamRun || !run?.battle_complete || state.world.map_id !== run.map_id) return false
@@ -911,14 +932,15 @@ export function refreshSharedEntrustChest(tables, state) {
     return refreshPersonalChest(tables, state, last)
 }
 
-export function refreshPersonalChest(tables, state, last) {
+export function refreshPersonalChest(tables, state, last, expired = false) {
     const run = state.entrust.run
     const record = editWorld(state, `${run.map_id}:${last.row.id}`),
         givenUp = entrustChestGivenUp(tables, run),
         finished = !!run.chest_claimed || givenUp
     ensure(record, 'Personal chest object is unavailable', ErrorCode.GameConfig)
-    const changed = record.active !== !givenUp || record.complete !== finished
-    record.active = !givenUp
+    const active = !givenUp && !expired
+    const changed = record.active !== active || record.complete !== finished
+    record.active = active
     record.complete = finished
     record.state_data = { ...record.state_data, step: finished ? 1 : 0, complete: finished }
     run.stage_index = last.index + (finished ? 1 : 0)

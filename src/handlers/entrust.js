@@ -114,9 +114,9 @@ function syncClaimedChest(c, loadedChest) {
     syncClosedChest(c, loadedChest)
 }
 
-function syncClosedChest(c, loadedChest) {
+export function syncClosedChest(c, loadedChest, expired = false) {
     if (!loadedChest) return syncEntrustStage(c)
-    refreshPersonalChest(c.tables, c.state, loadedChest)
+    refreshPersonalChest(c.tables, c.state, loadedChest, expired)
     c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
     // ShouldKeepMultiCampaignChest keeps a spawned crisis chest even with
     // finish_time=0. Publish its open or hidden state without replaying waves.

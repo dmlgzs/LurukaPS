@@ -319,7 +319,13 @@ import { registerChat, chatSnapshots } from './handlers/chat.js'
 import { registerPlayableEnemies } from './handlers/playable-enemies.js'
 import { registerGM } from './handlers/gm.js'
 import { registerWorldEvents } from './handlers/world-events.js'
-import { registerEntrust, entrustCorpsesDue, flushEntrustCorpses, syncEntrust } from './handlers/entrust.js'
+import {
+    registerEntrust,
+    entrustCorpsesDue,
+    flushEntrustCorpses,
+    syncEntrust,
+    syncClosedChest,
+} from './handlers/entrust.js'
 import {
     registerStoryCampaign,
     settleStoryCampaignScene,
@@ -336,6 +342,7 @@ import {
     entrustMultiBaseSnapshot,
     campaignSnapshot,
     entrustChestSnapshot,
+    expiredSoloChestStage,
     entrustDamageSnapshot,
 } from './entrust.js'
 import {
@@ -3915,6 +3922,7 @@ export class Game {
         const ownsTimer = !!session?.entered && session.id === id && this.abyssTickOwners.get(id) === session
         const timerAt = session?.receivedAtMs ?? arenaNowMs
         const soloExpired = ownsTimer && soloTimeoutDue(this.tables, current, timerAt)
+        const expiredChest = ownsTimer && expiredSoloChestStage(this.tables, current, now)
         const waveExpired = ownsTimer && storyWaveTimeoutDue(current, timerAt)
         const cultExpired = ownsTimer && cultTimeoutDue(current, timerAt)
         const timedItemsReady = ownsTimer && staminaItemsDue(this.tables, current, now)
@@ -3956,6 +3964,7 @@ export class Game {
                 taskStuckReady ||
                 achievementReady ||
                 entrustCorpseReady ||
+                !!expiredChest ||
                 !!soloExpired ||
                 !!waveExpired ||
                 !!cultExpired ||
@@ -4000,6 +4009,7 @@ export class Game {
             achievementReady,
             energyReady,
             entrustCorpseReady,
+            expiredChest,
             soloExpired,
             waveExpired,
             cultExpired,
@@ -4083,6 +4093,7 @@ export class Game {
             achievementReady,
             energyReady,
             entrustCorpseReady,
+            expiredChest,
             soloExpired,
             waveExpired,
             cultExpired,
@@ -4171,6 +4182,18 @@ export class Game {
                             pushBefore: (name, value) => packets.push(this.packet(name, value)),
                         },
                         state.entrust.run,
+                    )
+                if (expiredChest)
+                    syncClosedChest(
+                        {
+                            id,
+                            state,
+                            tables: this.tables,
+                            now,
+                            push: (name, value) => packets.push(this.packet(name, value)),
+                        },
+                        expiredChest,
+                        true,
                     )
                 if (entrustCorpseReady)
                     flushEntrustCorpses({

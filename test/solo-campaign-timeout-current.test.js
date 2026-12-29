@@ -38,6 +38,8 @@ test('9002 and 9974 keep the final partial second alive during a pause and stop 
         f.advanceMs(deadline - 100 - f.game.arenaTime(0))
         f.call('GamePause', { operate: true, game_time: String(deadline - 100) })
         f.advanceMs(4100)
+        assert(!f.tick().some((p) => p.id === 9002), 'do not expire an open pause on the original deadline')
+        assert(f.state().worldObjects[f.run().map_id + ':' + chest.worldmapid].active)
         const reload = () => f.reply('StaminaBoxSync', f.call('MultiCampaignPlayerLoadFinish')).boxes[0]
         const active = reload()
         assert.equal(active.finish_time, finish)
