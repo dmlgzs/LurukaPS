@@ -101,6 +101,37 @@ async function rehearsePlay(game, id, call) {
     await attempt('SkillStop', { unit_id: hero, skill_id: skill, op_time: time, verify_info })
     await attempt('TryDeleteWorldObj', { u64s: [enemy] })
 }
+// Teleport, then enter and leave one dungeon. A scene change runs code that
+// nothing before it needed, so the first one took several times as long.
+async function rehearseScenes(game, id, call) {
+    const { tables } = game,
+        attempt = async (name, value) => {
+            try {
+                await call('CSProto' + name, value)
+                return true
+            } catch {}
+        },
+        { world, player } = game.store.load(id).state,
+        point = tables
+            .get('world_borthpos')
+            .find((row) => row.cityId === world.map_id && world.points?.includes(row.id))
+    if (point)
+        for (let i = 0; i < 2; i++) {
+            await attempt('WorldPoint', { point_id: point.id })
+            await attempt('WorldPointAck', {})
+            await attempt('EnterWorldMap', { map_id: world.map_id, point_id: point.id })
+            await attempt('MapLoadFinish', {})
+        }
+    const lesson = tables.get('train_task').find((row) => {
+        const [kind, level] = String(row.unlockCondition).split('#').map(Number)
+        return [1, 2].includes(row.groupType) && kind === 2004 && level <= player.basic_info.lv
+    })
+    if (!lesson || !(await attempt('TeachStart', { id: lesson.taskid }))) return
+    await attempt('EnterDungeonScene', {})
+    await attempt('MultiCampaignPlayerLoaded', {})
+    await attempt('CampaignQuit', {})
+    await attempt('MapLoadFinish', {})
+}
 // Tables, task graphs and codecs load on first use. Without this the first
 // player pays for hundreds of file reads while every other client waits.
 // Rehearse one login in a private memory database before listening. The live
@@ -139,6 +170,7 @@ export async function warmUp({ protocol, store, createGame, logger = console }) 
         prepareEquipmentRules(game)
         // A save inside a dungeon may have no such map; the login is still warm.
         await rehearsePlay(game, session.id, call).catch(() => {})
+        await rehearseScenes(game, session.id, call).catch(() => {})
         logger.info?.(`Warm-up finished in ${Math.round(performance.now() - started)} ms`)
         return true
     } catch (error) {

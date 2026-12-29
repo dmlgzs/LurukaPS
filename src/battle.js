@@ -885,6 +885,26 @@ function sharedPetSource(c, heroes) {
         )
     }
 }
+// The first scene change after a login lists every actor. A login works on its
+// own copy, whose rows cannot keep what they were encoded as, so this writes
+// those of the saved state, a few at a time. Returns where to go on.
+export function prepareActorAttributes(c, from) {
+    const { tables, state, protocol } = c,
+        heroes = [...heroRoster(state), ...temporaryHeroes(state)].filter((hero) => currentHeroAvailable(tables, hero)),
+        pets = [...petView(state), ...temporaryPets(state)],
+        prepare = sharedPetSource(
+            c,
+            heroes.map((hero) => ({ hero_guid: hero.guid })),
+        )
+    if (!prepare || pets.some((pet) => !Object.isFrozen(pet))) return
+    const count = heroes.length + pets.length
+    for (let i = from; i < count; i++) {
+        if (i === from + 24) return i
+        const pet = pets[i - heroes.length]
+        if (!pet) sharedAttributes(protocol, sharedHeroModules(tables, state, heroes[i]))
+        else if (tables.find('template_value', pet.config_id)) prepare(pet, i - heroes.length)
+    }
+}
 // Current 10006 separates speed for both owned and customized trial pets.
 // Riding bonuses are transient and never change the saved individual speed.
 function petSpeedModule(tables, pet, base, rates) {

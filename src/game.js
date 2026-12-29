@@ -474,7 +474,7 @@ import { playerWithSoulStoryRecords } from './soul-story-records.js'
 import { registerStory } from './handlers/story.js'
 import { registerTasks } from './handlers/tasks.js'
 import { registerProgression } from './handlers/progression.js'
-import { publishMountSpeed, syncBattle, syncHeroGrowthBattle } from './battle.js'
+import { prepareActorAttributes, publishMountSpeed, syncBattle, syncHeroGrowthBattle } from './battle.js'
 import { mountSpeedBand } from './mount-speed.js'
 import { findActor } from './roster-index.js'
 import { upgradeSkillState } from './skills.js'
@@ -5294,5 +5294,24 @@ export class Game {
         session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
         recordEntryWork(this, session, now)
         return output
+    }
+    // Between other work, once the client has loaded its first scene.
+    async prepareActors(session, pause) {
+        try {
+            let next = 0
+            while (next !== undefined) {
+                await pause()
+                // Reading now would wait for the disk.
+                if (this.store.activeFlush) {
+                    await this.store.activeFlush
+                    continue
+                }
+                next = this.store.read(session.id, (state) =>
+                    prepareActorAttributes({ tables: this.tables, protocol: this.protocol, state }, next),
+                )
+            }
+        } catch {
+            // Whatever is missing is written when it is first sent.
+        }
     }
 }

@@ -1,5 +1,6 @@
 // Only schemas with verified client keyed/optional-field merge semantics live
 // here. This cache describes SENT data, never persistent game state.
+import { EncodedMessage } from './protocol-encoder.js'
 import { decodeWithRows, sameSignature, SentRow } from './sync-rows.js'
 const json = (value) => JSON.stringify(value)
 const forceRequests = new Set([
@@ -84,6 +85,9 @@ export function finishPreparedSync(protocol, session, packets, enabled) {
     for (const packet of result) void packet.payload
     return result
 }
+// The client's pet store keeps owned pets by GUID and no scene change clears it.
+// The official server likewise sends no attributes of unchanged pets then.
+const ownedPet = (id) => BigInt(id) >> 56n === 2n
 const nonempty = (value) => Object.keys(value).some((key) => !Array.isArray(value[key]) || value[key].length > 0)
 class Delta {
     constructor(cache, force, taskId, forceActive, copyBuckets = false) {
@@ -125,6 +129,30 @@ class Delta {
             group?.heros?.some((slot) => String(slot.hero_id) === String(id) || String(slot.pet_id) === String(id)) ??
             false
         )
+    }
+    // Everyone in a formation of any kind.
+    formationActors() {
+        const actors = new Set()
+        for (const [path, rows] of this.cache)
+            if (path.startsWith('player.groups.') && path.endsWith('.rows'))
+                for (const row of rows.values())
+                    for (const slot of JSON.parse(row).heros ?? [])
+                        actors.add(String(slot.hero_id)).add(String(slot.pet_id))
+        return actors
+    }
+    // The attributes a new scene needs: all but the pets the client has already.
+    sceneAttributes(input = []) {
+        const known = new Map(this.bucket('battle.attrs')),
+            actors = this.formationActors()
+        this.rows('battle.attrs', input, 'hero_guid')
+        return input.filter((row) => {
+            const id = String(row.hero_guid)
+            return !(
+                ownedPet(id) &&
+                !actors.has(id) &&
+                sameSignature(known.get(id), row instanceof SentRow ? row : json(row))
+            )
+        })
     }
     rows(path, input = [], key, removed = []) {
         const bucket = this.bucket(path),
@@ -514,8 +542,13 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
     if (requestName === 'CSProtoPetBoxLock') delta.bucket('CSProtoPetInfoSync.meta').delete('lock_box_id')
     if (scene || allPlay)
         for (const key of cache.keys()) {
-            if (key.startsWith('playable.') || (scene && key.startsWith('battle.'))) cache.delete(key)
+            if (key.startsWith('playable.') || (scene && key.startsWith('battle.') && key !== 'battle.attrs'))
+                cache.delete(key)
         }
+    if (scene) {
+        const sent = delta.bucket('battle.attrs')
+        for (const id of sent.keys()) if (!ownedPet(id)) sent.delete(id)
+    }
     let restoreBattleCache = requestName === 'CSProtoMapLoadFinish'
     let formationUnlockRefresh = false
     for (const packet of packets) {
@@ -536,8 +569,28 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
             result.push(packet)
             continue
         }
-        const input = read(packet),
-            output = delta.apply(name, input)
+        const input = read(packet)
+        if (scene && !login && name === 'CSProtoHeroAttrInfoSync') {
+            const rows = delta.sceneAttributes(input.heros),
+                type = protocol.rowType(name, ['heros'])
+            if (rows.length === input.heros?.length) result.push(packet)
+            else if (rows.length)
+                result.push(
+                    withPayload(
+                        packet,
+                        protocol.encode(protocol.byId.get(packet.id).rsp, {
+                            heros: rows.map((row) =>
+                                row instanceof SentRow ? new EncodedMessage(type, row.bytes) : row,
+                            ),
+                        }),
+                    ),
+                )
+            continue
+        }
+        // A removed pet takes its attributes with it on the client.
+        if (name === 'CSProtoPetInfoSync')
+            for (const id of input.pet_infos?.guid ?? []) delta.bucket('battle.attrs').delete(String(id))
+        const output = delta.apply(name, input)
         // Combat events already contain only changed UUIDs; keep their event
         // semantics while updating the cache without copying the whole map.
         const refreshFormation = name === 'CSProtoSyncPlayerData' && formationUnlockRefresh && !!input.heros_info

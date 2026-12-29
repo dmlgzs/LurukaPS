@@ -1225,7 +1225,8 @@ function encodeRow(previous, changes, order, k, kind, key, value, ordinal, held)
 }
 const bagItems = 'player.sbag_infos.items'
 const walletFields = new Set(['basic_info', 'attr_infos', 'sbag_infos'])
-const positionFields = new Set(['pos', 'angle', 'area_id'])
+// Columns of their own. A new map also changes how the battle is stored.
+const positionFields = new Set(['pos', 'angle', 'area_id', 'point_id'])
 const isLocated = (name) => Object.hasOwn(location, name) || isCoreField(name, 'world')
 // These decide how the rest of the battle is stored.
 const wholeCombat = new Set(['energyModel', 'npcDuel', 'runtimeEpoch', 'summonSession'])
@@ -2481,12 +2482,9 @@ export class CombatLayout {
             // Only plain coordinates of the shape already stored; see packMovement().
             const { pos } = state.world,
                 old = base.world.pos
-            if (!object(pos) || !object(old) || previous.rows.has(rowKey('ext.world', 'angle'))) return
-            if (
-                previous.rows.has(rowKey('ext.world', 'area_id')) ||
-                Object.keys(pos).join() !== Object.keys(old).join()
-            )
-                return
+            const numbers = ['angle', 'area_id', 'point_id']
+            if (!object(pos) || !object(old) || Object.keys(pos).join() !== Object.keys(old).join()) return
+            if (numbers.some((key) => previous.rows.has(rowKey('ext.world', key)))) return
             position = position.slice()
             for (const key of Object.keys(pos)) {
                 if (!['x', 'y', 'z'].includes(key)) {
@@ -2495,7 +2493,7 @@ export class CombatLayout {
                     position[coords.indexOf(location[key])] = pos[key]
                 else return
             }
-            for (const key of ['angle', 'area_id']) {
+            for (const key of numbers) {
                 const value = state.world[key]
                 if (!Number.isSafeInteger(value) && value !== undefined) return
                 position[coords.indexOf(location[key])] = value ?? null

@@ -1,6 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
 import { soloMemberBefore, publishSoloMemberChange } from './current-map-attributes.js'
-import { heroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
+import { sharedHeroModules, petModules, heroBattleLimits, battleAttributeTotals } from './battle.js'
 import { activeFormationManager, temporaryHeroes, temporaryPets, readFormationManager } from './trial-actors.js'
 import { linkedPets, energySnapshot } from './roster-index.js'
 import { friendlyPetSp, friendlyPetBattleInfo } from './friendly-pet-state.js'
@@ -47,7 +47,7 @@ function energyActors(c, battle) {
     if (battle.energyModel === 3 && battle.energyActorKey === key && battle.energySpecs)
         return specMap(battle.energySpecs)
     const heroes = [...heroView(c.state), ...temporaryHeroes(c.state)].filter((hero) => heroIds.has(hero.guid)),
-        modules = heroes.map((hero) => heroModules(c.tables, c.state, hero)),
+        modules = heroes.map((hero) => sharedHeroModules(c.tables, c.state, hero)),
         specs = new Map()
     const add = (id, info, kind, owner = id) => {
         const totals = battleAttributeTotals(info, true)

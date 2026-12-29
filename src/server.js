@@ -126,6 +126,7 @@ export async function startServer(config, logger = console) {
             return [entry?.req, entry?.rsp].filter(Boolean)
         }),
     )
+    const sceneLoadedId = protocol.byName.get('CSProtoMapLoadFinish').id
     const store = await Store.openServer(
             config.database,
             {
@@ -688,6 +689,10 @@ export async function startServer(config, logger = console) {
                             blocked: store.saves.blocked - blocked,
                             replyBytes: encoded.reduce((bytes, buffer) => bytes + buffer.length, 0),
                         })
+                    if (!session.actorsPrepared && session.entered && frame.id === sceneLoadedId) {
+                        session.actorsPrepared = true
+                        void game.prepareActors(session, pauseEntry)
+                    }
                     if (session.expelled) break
                     if (session.close) {
                         closeReasons.set(socket, 'server-requested')
