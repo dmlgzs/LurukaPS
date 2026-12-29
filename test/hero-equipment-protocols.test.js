@@ -148,6 +148,61 @@ test('rune material compose validates table unlocks and leaf costs without grant
         f.store.close()
     }
 })
+test('6028 transfers an active set and merges unlocked entries, 6027 explicitly clears both bonus rows', () => {
+    const f = fixture('quick-wear-set', { heroes: [108001, 108002] })
+    try {
+        const [a, b] = [108001, 108002].map(
+            (id) => f.state().player.heros_info.heros.find((h) => h.conf_id === id).guid,
+        )
+        const guids = []
+        f.store.transact(f.session.id, 0, (state) => {
+            // Long Sky Concerto, slots 2–5. The third and fifth slots share entry 1005.
+            for (const itemid of [50026, 50027, 50028, 50029]) {
+                const [reward] = grantRewards(t, state, [{ itemtype: 33, itemid, itemnum: 1 }])
+                const guid = Number(reward.guid)
+                state.ornaments.find((item) => item.guid === guid).grade = 1
+                guids.push(guid)
+            }
+        })
+        const wear = (hero_guid, ornament_guids) => f.call('QuickWear', { hero_guid, ornament_guids })
+        function bonuses(packets, guid) {
+            const hero = packets
+                .slice(0, -1)
+                .filter((packet) => packet.id === 10006)
+                .flatMap((packet) => p.decode(p.byId.get(packet.id).rsp, packet.payload).heros)
+                .find((row) => row.hero_guid === guid)
+            assert.ok(hero, 'missing equipment update before acknowledgement for ' + guid)
+            const rows = hero.modules.find((row) => row.module_type === 2).sub_modules
+            const read = (id) => {
+                const part = rows.find((row) => row.sub_module_id === id)
+                assert.ok(part?.attrs && part.skills)
+                const attrs = part.attrs.attrs ?? []
+                assert.equal(new Set(attrs.map((row) => row.attr_id)).size, attrs.length)
+                return {
+                    attrs: Object.fromEntries(attrs.map((row) => [row.attr_id, Number(row.attr_val)])),
+                    skills: (part.skills.skills ?? []).map((row) => row.skill_id),
+                }
+            }
+            return { set: read(6), entries: read(7) }
+        }
+        const expected = (set, attrs) => ({ set, entries: { attrs, skills: [] } })
+        const empty = expected({ attrs: {}, skills: [] }, {})
+        const two = { attrs: { 2229: 120 }, skills: [] }
+        const four = { attrs: two.attrs, skills: [19998201] }
+        const full = expected(four, { 1003: 700, 2001: 40, 2005: 400 })
+        assert.deepEqual(bonuses(wear(a, guids), a), full)
+        const split = wear(b, guids.slice(2))
+        assert.deepEqual(bonuses(split, a), expected(two, { 1003: 700, 2005: 300 }))
+        assert.deepEqual(bonuses(split, b), expected(two, { 2001: 40, 2005: 300 }))
+        const transfer = wear(b, guids.slice(0, 2))
+        assert.deepEqual(bonuses(transfer, a), empty)
+        assert.deepEqual(bonuses(transfer, b), full)
+        assert.deepEqual(bonuses(f.call('RemoveOrnament', { hero_id: b, remove_all: true }), b), empty)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('QuickWear transfers five distinct equipment slots, rejects duplicate slots, and clears the former owner', () => {
     const f = fixture('quick-wear', { heroes: [108001, 108002], souls: [10032] })
     try {
