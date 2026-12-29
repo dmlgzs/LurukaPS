@@ -200,8 +200,8 @@ export function archiveGrowupData(c, r, catalog) {
         ledger.archive = ledger.archive.filter((x) => x.archive_id !== r.archive_id)
         ledger.archive.push(saved)
     }
-    // Snapshot the current actual run, never the ending book's merged best run.
-    // The normal run, book, grade and archive_guid remain unchanged.
+    // Populate the client's slots before linking this result to its save.
     c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
+    catalog.notifyOne(c, row, false, { skipEconomy: true })
     return {}
 }

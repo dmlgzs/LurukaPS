@@ -26,7 +26,7 @@ export function growupDayStartPresentation(tables, snapshot) {
     return { ...snapshot, statuses: statusPresentation(tables, snapshot.statuses) }
 }
 
-export function growupPresentation(tables, g, systemId) {
+export function growupPresentation(tables, g, systemId, history) {
     const data = {
         ...g,
         // Both activities publish FinalScore only when PlayDone is true.
@@ -58,6 +58,9 @@ export function growupPresentation(tables, g, systemId) {
                 ErrorCode.ActivityInvalidGrowUpConf,
             )
             data.action_count = limit
+            // The local save uses the completed run's ID. A different run
+            // with the same ending must not advertise the previous save.
+            data.archive_guid = history?.archive?.find((slot) => slot.guid === g.guid)?.guid ?? '0'
         }
     }
     if (g.day_start_snapshot) data.day_start_snapshot = growupDayStartPresentation(tables, g.day_start_snapshot)

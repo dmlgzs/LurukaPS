@@ -140,7 +140,7 @@ export function registerGrowup(on, catalog) {
                 ErrorCode.InvalidArgument,
             )
             if (r.optional_id) catalog.notifyGrowupTurn(c, row, g)
-            else catalog.notifyOne(c, row, false, { travelOnly: true })
+            else catalog.notifyOne(c, row, false, { skipEconomy: true })
             return structuredClone(saved.reply)
         }
         // Only a selected option can grant effects. Travel appends assistants
@@ -148,7 +148,7 @@ export function registerGrowup(on, catalog) {
         const attrs = r.optional_id && new Map(g.growup_train_attr.map((x) => [x.attr_id, x.attr_value]))
         const bonds = r.optional_id && g.assist_chars.map((x) => x.bond)
         const reply = system.selectEvent(entry, row.systemId, r, c.randomInt)
-        if (!r.optional_id) catalog.notifyOne(c, row, false, { travelOnly: true })
+        if (!r.optional_id) catalog.notifyOne(c, row, false, { skipEconomy: true })
         else {
             const changes = g.growup_train_attr
                 .map((x) => ({ attr_id: x.attr_id, attr_value: x.attr_value - attrs.get(x.attr_id) }))
@@ -192,7 +192,7 @@ export function registerGrowup(on, catalog) {
             delete g.cur_event_data
         }
         g.cur_cost_expedition_count = 0
-        catalog.notifyOne(c, row, false, { travelOnly: true })
+        catalog.notifyOne(c, row, false, { skipEconomy: true })
         return {}
     })
     on('ActivityGrowUpEndQueryReq', (c, r) => {

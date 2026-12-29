@@ -400,7 +400,7 @@ export class ActivityCatalog {
         } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
         else if (row.type === 60) {
             const g = this.growup.ensure(entry, row.systemId)
-            if (facts) data.grow_up = growupPresentation(this.tables, g, row.systemId)
+            if (facts) data.grow_up = growupPresentation(this.tables, g, row.systemId, entry.growupArchive)
         } else if (row.type === 80) data.tour_group = this.tours.snapshot(entry, row, now)
         else if (row.type === 150) data.activity_follow = followActivitySnapshot(this.tables, entry, row)
         else if (row.type === 130 && facts)
@@ -529,13 +529,13 @@ export class ActivityCatalog {
     }
     // Use only for actions local to one event. The client already knows
     // its config from login. Keep calendar rollover on the full path.
-    notifyOne(c, row, forceExtras = false, { daySnapshot, travelOnly = false } = {}) {
+    notifyOne(c, row, forceExtras = false, { daySnapshot, skipEconomy = false } = {}) {
         const full = this.due(c.state, c.now)
         if (!full && this.rewardCardClosed(c.state, row.id)) return
         const activity = full ? null : this.activityRow(c.state, row, c.now, this.rankFacts(c))
         if (row.type === 60) {
-            // A dialogue Next or travel exit cannot execute shop or wallet effects.
-            if (!full && !travelOnly) {
+            // Travel navigation and exam snapshots do not change the shop or wallet.
+            if (!full && !skipEconomy) {
                 publishGrowupCredit(c, this, forceExtras, [row])
                 publishGrowupShop(c, this, forceExtras, [row])
             }

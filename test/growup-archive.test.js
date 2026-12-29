@@ -88,6 +88,17 @@ test('9615 archives the actual completed S-rated run before ACK without changing
         assert.deepEqual(entry.trails, [])
         assert.equal(saved.archive_id, 1)
         assert.equal(saved.guid, before.guid)
+        assert.deepEqual(
+            packets.map((p) => p.id).filter((id) => [9616, 10400, 9615, 10429, 10430].includes(id)),
+            [9616, 10400, 9615],
+        )
+        const { activitys } = f.decode(packets, 'CSProtoActivitySync')
+        assert.deepEqual(
+            activitys.map((x) => x.id),
+            [60001],
+        )
+        assert.equal(activitys[0].data.grow_up.archive_guid, saved.guid)
+        assert.equal(activitys[0].data.grow_up.guid, before.guid)
         assert.equal(saved.ending_id, 101)
         assert.equal(saved.final_score, before.final_score)
         assert.deepEqual(saved.growup_train_attr, before.growup_train_attr)
@@ -153,8 +164,14 @@ test('9615 overwrites the explicitly selected slot using a lower current valid r
         f.complete([975, 975, 975, 975])
         assert.equal(f.g().end_data.complete_end[0].top_rating, first.final_score)
         assert(Number(f.g().final_score) < Number(first.final_score))
+        const current = () =>
+            f.game.activities
+                .snapshot(structuredClone(f.state()), f.game.clock(), { id: f.session.id })
+                .activitys.find((x) => x.id === 60001).data.grow_up
+        assert.equal(current().archive_guid, '0')
         f.call('ArchiveGrowupData', request())
         const second = f.state().activities[60001].growupArchive.archive[0]
+        assert.equal(current().archive_guid, second.guid)
         assert.notEqual(second.guid, first.guid)
         assert.equal(second.final_score, f.g().final_score)
         assert.deepEqual(second.growup_train_attr, f.g().growup_train_attr)
