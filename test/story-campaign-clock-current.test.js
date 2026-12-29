@@ -80,6 +80,69 @@ test('9503 wave trial keeps the downed pet on its own recovery clock through wor
     assert.equal(petLife().hp, petLife().max_hp)
 })
 
+test('380 partial kills keep the current wave until the last enemy dies', (t) => {
+    const f = petModelFixture('trial-partial-deaths')
+    t.after(() => f.store.close())
+    let now = 1800000000000
+    f.game.clock = () => Math.floor(now / 1000)
+    f.game.arenaClockMs = () => now
+    enterWaveTrial(f)
+    f.call('MapLoadFinish')
+    f.store.transact(f.session.id, 0, (s) => {
+        s.world.pos = { ...s.worldObjects['6501:3'].pos }
+    })
+    f.call('WorldObjInteract', {
+        objs: [{ obj: { obj_id: 3, complete: true, state_data: { step: 1, complete: true } } }],
+    })
+    const before = f.state(),
+        initial = before.worldObjects['6501:5'].expand_data.battle_group.monsters
+    const hit = (slots) => ({
+        base_time: String(++now),
+        uint64_dic: [before.player.heros_info.heros[0].guid, ...slots.map((i) => initial[i].uid)],
+        battle_info: slots.map((i, n) => ({
+            hurt_info: { from_id: '1', tar_id: String(n + 2), hp_change: -initial[i].hp },
+        })),
+    })
+    const changes = (frames) =>
+        frames.filter((p) => p.id === 9103).map((p) => f.protocol.decode(f.protocol.byId.get(9103).rsp, p.payload))
+    const pair = hit([1, 4]),
+        frames = f.call('BattleInfoReduce', pair),
+        delta = changes(frames)
+    assert.deepEqual(
+        delta.map((x) => x.cmd),
+        [4],
+    )
+    assert.deepEqual(
+        delta[0].map_info.objs.map((o) => o.obj_id),
+        [5],
+    )
+    assert(!frames.some((p) => p.id === 9505))
+    const remaining = [0, 2, 3, 5],
+        state = f.state(),
+        group = state.worldObjects['6501:5'].expand_data.battle_group
+    assert.deepEqual(delta[0].map_info.objs[0].expand_data.battle_group.world_indexes, remaining)
+    assert.deepEqual(group.world_indexes, remaining)
+    assert.deepEqual(
+        group.monsters.map((m) => m.hp),
+        initial.map((m, i) => (remaining.includes(i) ? m.hp : 0)),
+    )
+    assert.deepEqual(state.storyCampaign.scene_objects.find((o) => o.obj_id === 5).expand_data.battle_group, group)
+    assert.equal(state.storyCampaign.stage_index, 1)
+    assert.equal(state.worldObjects['6501:6'].active, false)
+    assert.deepEqual(changes(f.call('BattleInfoReduce', pair)), [])
+    const next = f.call('BattleInfoReduce', hit(remaining))
+    assert.deepEqual(
+        changes(next).map((x) => x.cmd),
+        [47],
+    )
+    // All three waves belong to finish_con_intlist_1. Only the active
+    // group changes until all three are defeated.
+    assert.equal(f.state().storyCampaign.stage_index, 1)
+    assert.equal(f.state().worldObjects['6501:5'].complete, true)
+    assert.equal(f.state().worldObjects['6501:6'].active, true)
+    assert.equal(f.state().worldObjects['6501:7'].active, false)
+})
+
 test('3009 stops a started wave trial without a clear and 9501 restores the formation', () => {
     const f = petModelFixture('trial-formation-defeat')
     let now = 1800000000000

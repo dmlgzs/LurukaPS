@@ -98,7 +98,12 @@ import { finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-ti
 import { soloFormationDefeated } from '../current-dungeon-failure.js'
 import { entrustDamageSnapshot } from '../entrust.js'
 import { soloStatsRecorder, isDungeonBoss } from '../solo-dungeon-stats.js'
-import { expireStoryWaveRequest, settleStoryCampaignScene, settleStoryCampaignDefeat } from './story-campaign.js'
+import {
+    expireStoryWaveRequest,
+    settleStoryCampaignScene,
+    syncStoryCampaignDeaths,
+    settleStoryCampaignDefeat,
+} from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js'
 import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
@@ -1272,7 +1277,8 @@ export function registerCombat(on) {
         if (activeChanged || (advanced && entrustRun?.battle_complete)) notifyActive(c)
         // A destroyed objective takes priority over a simultaneous final wave.
         if (deadGroups.size && c.state.storyCampaign && settleStoryCampaignDefeat(c, { deaths: deadGroups })) return
-        settleStoryCampaignScene(c)
+        if (c.state.storyCampaign && !settleStoryCampaignScene(c) && deadGroups.size)
+            syncStoryCampaignDeaths(c, deadGroups)
         // Damage confirmations must reach the client before the failure UI.
         // Keep the existing victory path for a terminal wave already settled.
         if (fallenHeroes && c.state.storyCampaign) {

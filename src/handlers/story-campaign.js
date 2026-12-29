@@ -8,7 +8,8 @@ import {
     storyCampaignStoryProof,
 } from '../story-campaign-story-receipts.js'
 import { resetCampaignPlayableEntry, resetPlayableEntries } from '../campaign-playable-ledger.js'
-import { combatEntityStates } from '../combat-enemy-lifecycle.js'
+import { combatEntityStates, combatEntityView } from '../combat-enemy-lifecycle.js'
+import { publishPartialDungeonDeaths } from '../dungeon-enemy-visibility.js'
 import { activateSceneCombatGroup } from '../scene-combat-group-lifecycle.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { localCampaignSatisfied } from '../campaign-playable-route.js'
@@ -120,6 +121,28 @@ export function settleStoryCampaignDefeat(c, { fallen, deaths }) {
     finishStoryClock(c, run)
     c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
     return true
+}
+
+// A stage transition already publishes the whole scene. For other accepted
+// deaths, leave task progression and exit activation to their own callbacks.
+export function syncStoryCampaignDeaths(c, deaths) {
+    const run = c.state.storyCampaign
+    if (
+        !deaths.size ||
+        run?.status !== 2 ||
+        run.map_id !== c.state.world.map_id ||
+        run.map_id !== c.state.combat?.map_id ||
+        run.completed_scenes.includes(run.map_id)
+    )
+        return
+    const groups = new Set()
+    for (const id of deaths) {
+        const enemy = combatEntityView(c.state.combat, id)
+        if (enemy?.object_id && enemy.hp === 0 && enemy.alive_state === 1 && !enemy.captured)
+            groups.add(enemy.object_id)
+    }
+    const scene = publishPartialDungeonDeaths(c, run, [...groups], deaths)
+    if (scene) run.scene_objects = scene
 }
 
 export function settleStoryCampaignScene(c, { interaction = false } = {}) {

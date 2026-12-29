@@ -14,7 +14,7 @@ import { worldView } from './world-object-draft.js'
 import { recordCombatEnemyDeath } from './combat-enemy-lifecycle.js'
 import { teachingKillReady } from './teaching-kill-conditions.js'
 import { taskOverrideNodeIds } from './task-action-data.js'
-import { settleStoryCampaignScene, endStoryCampaignScene } from './handlers/story-campaign.js'
+import { settleStoryCampaignScene, syncStoryCampaignDeaths, endStoryCampaignScene } from './handlers/story-campaign.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 import currentFsms from '../configs/current-battle-fsm-trials.json' with { type: 'json' }
 export function activeStoryGroup(tables, state, def, world, graphs) {
@@ -190,9 +190,10 @@ export function registerStoryBattle(on, tables) {
         // Only a fully defeated configured group emits the reset; retries can
         // also repair a prior death whose relation cleanup was omitted.
         for (const uuid of ids) finishEnemyGroupRelations(c, uuid)
-        if (c.state.storyCampaign?.teaching_id) {
-            settleStoryCampaignScene(c)
-            const run = c.state.storyCampaign
+        const run = c.state.storyCampaign
+        const advanced = run?.teaching_id && settleStoryCampaignScene(c)
+        if (run && !advanced && infos.length) syncStoryCampaignDeaths(c, new Set(infos.map((info) => info.uuid)))
+        if (run?.teaching_id) {
             if (run.pending_end_scene === run.map_id && run.completed_scenes.includes(run.map_id)) {
                 delete run.pending_end_scene
                 endStoryCampaignScene(c, { result: 3 })

@@ -294,6 +294,38 @@ test('current2001 actual element reports require selected attacker and40 distinc
     }
 })
 
+test('current3001 partial StoryKill keeps the door shut until the whole group is defeated', (t) => {
+    const f = currentTeachingFsmFixture(203)
+    t.after(() => f.store.close())
+    const enemies = targets(f),
+        hero = f.trialActor(108003).guid
+    let uid = 940000
+    for (const [cfg, executor] of [
+        [250, f.playerActorId()],
+        [296, enemies[0].uid],
+    ]) {
+        for (let i = 0; i < 3; i++)
+            f.dispatch(element(f, { cfg, executor, attacker: hero, receiver: enemies[0].uid, uid: uid++ }))
+        f.advanceMs(1000)
+    }
+    const one = { guid: [enemies[1].uid] },
+        frames = f.call('StoryKill', one)
+    const updates = frames
+        .filter((p) => p.id === 9103)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(9103).rsp, p.payload))
+    assert.deepEqual(
+        updates.map((p) => p.cmd),
+        [4],
+    )
+    assert.deepEqual(updates[0].map_info.objs[0].expand_data.battle_group.world_indexes, [0, 2])
+    const run = f.state().storyCampaign,
+        door = f.tables.get('worldmap_' + run.map_id).find((row) => row.commonTag === '11')
+    assert.equal(run.scene_objects.find((o) => o.obj_id === door.id).active, false)
+    assert(!run.completed_scenes.includes(run.map_id))
+    assert(!f.call('StoryKill', one).some((p) => p.id === 9103))
+    completeRoom(f, false)
+})
+
 test('current3001 real Player24 and Monster executors satisfy current3+3 elements with both server waits', () => {
     assert.equal(currentTeachingProofCapability(3001).available, true, 'Main must install the current source IR')
     const f = currentTeachingFsmFixture(203)
