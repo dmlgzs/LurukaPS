@@ -106,11 +106,11 @@ export function technologyParents(tree, tech) {
         .map(Number)
         .every((id) => (tech.levels[id]?.level || 0) > 0)
 }
-function technologyNode({ tree, maxSubLevel }, record) {
+function technologyNode({ tree, maxSubLevel }, record, unlearnedTimes) {
     return {
         subType: tree.id,
         subLevel: record?.level || 0,
-        lastTime: record?.lastTime || 0,
+        lastTime: record ? (record.lastTime ?? 0) : (unlearnedTimes?.[tree.id] ?? 0),
         maxSubLevel,
         // First-open is a presentation receipt, independent of eligibility.
         // Preserve the old default for already-owned automatic nodes.
@@ -120,8 +120,8 @@ function technologyNode({ tree, maxSubLevel }, record) {
 export function technologyType(tables, state, type) {
     const nodes = technologyCatalog(tables).categories.get(type)
     ensure(nodes, 'Unknown technology category', ErrorCode.HomeNotFoundScienceInfo)
-    const { levels } = technologyState(tables, state)
-    return { type, list: nodes.map((node) => technologyNode(node, levels[node.tree.id])) }
+    const { levels, unlearnedTimes } = technologyState(tables, state)
+    return { type, list: nodes.map((node) => technologyNode(node, levels[node.tree.id], unlearnedTimes)) }
 }
 export function requestedTechnology(tables, { type, subType }) {
     const node = technologyCatalog(tables).byId.get(subType)
@@ -138,7 +138,7 @@ export function technologyFirstOpenSync(tables, state, id) {
 }
 export function technologyPayload(tables, state) {
     const points = technologyPoints(tables, state)
-    const { levels } = state.home.technology
+    const { levels, unlearnedTimes } = state.home.technology
     const list = []
     // 6102 rebuilds from the hot table, filling missing nodes with level 0.
     // Include manual candidates at their level gate even if parents are locked.
@@ -147,7 +147,7 @@ export function technologyPayload(tables, state) {
         for (const node of nodes) {
             const record = levels[node.tree.id]
             if (record || homeCondition(node.upgrades[1]?.unlockCondi1, state))
-                group.list.push(technologyNode(node, record))
+                group.list.push(technologyNode(node, record, unlearnedTimes))
         }
         list.push(group)
     }

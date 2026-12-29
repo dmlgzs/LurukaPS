@@ -1015,13 +1015,24 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         draft.player.attr_infos.attrs = wallet
         delete draft.technologyPointVersion
         home.technology = { levels: {}, spent: Math.max(0, granted - point) }
-        for (const node of (head.technology?.list ?? []).flatMap((row) => row.list ?? []))
-            if (node.subLevel > 0)
-                home.technology.levels[node.subType] = {
-                    level: node.subLevel,
-                    lastTime: node.lastTime ?? 0,
-                    isOpened: !!node.isOpened,
+        for (const group of head.technology?.list ?? []) {
+            for (const node of group.list ?? []) {
+                if (node.subLevel > 0) {
+                    home.technology.levels[node.subType] = {
+                        level: node.subLevel,
+                        lastTime: node.lastTime ?? 0,
+                        isOpened: !!node.isOpened,
+                    }
+                } else if (
+                    (node.subLevel ?? 0) === 0 &&
+                    node.lastTime > 0 &&
+                    tables.find('home_technology_tree', node.subType)?.category === group.type
+                ) {
+                    // A timestamp on an unlearned node is not a study or first-open receipt.
+                    ;(home.technology.unlearnedTimes ??= {})[node.subType] = node.lastTime
                 }
+            }
+        }
         if (head.tree) home.tree = { stage: head.tree.stage || 1, is_new: !!head.tree.is_new }
         const dorm = head.dorm ?? {}
         home.dorm = {
