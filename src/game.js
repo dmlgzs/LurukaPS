@@ -3152,22 +3152,27 @@ export class Game {
                 // Survey reads the same settled acquisition fact as11020.
                 // Publish after settlement, including hatch/evolution/reward
                 // producers that are not named CatchPet or GMCommand.
-                // Ordinary crafts update seven-day progress. Rebuild the full
-                // activity directory only when another source can change it.
-                // 6111 is also the hatch receipt, with its own survey updates.
-                const productionActivity = context.productionCollected
-                    ? this.activities.productionRewards ||
-                      levelChanged ||
-                      updatedTasks.length ||
-                      newTasks.length ||
-                      gainedPets?.length ||
-                      this.activities.due(state, now)
-                    : e.name === 'CSProtoProductFinish'
+                // 11223 reserves/refunds a card, 11224 ends presentation, and
+                // even 10714 can replay a prior success. Only a fresh acquisition
+                // or another changed source needs a new activity directory.
+                const catchAction =
+                    e.name === 'CSProtoCatchPet' ||
+                    e.name === 'CSProtoCatchPetCard' ||
+                    e.name === 'CSProtoCatchPetPlayOver'
+                const grantActivity =
+                    context.productionCollected || catchAction
+                        ? (context.productionCollected && this.activities.productionRewards) ||
+                          levelChanged ||
+                          updatedTasks.length ||
+                          newTasks.length ||
+                          gainedPets?.length ||
+                          this.activities.due(state, now)
+                        : e.name === 'CSProtoProductFinish'
                 if (
                     notifySystems &&
                     (reportRewardsChanged ||
-                        productionActivity ||
-                        /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust|CSProtoCatchPet)/.test(
+                        grantActivity ||
+                        /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust)/.test(
                             e.name,
                         ))
                 )

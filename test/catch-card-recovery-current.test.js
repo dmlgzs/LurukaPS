@@ -97,6 +97,12 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
         assert.equal(catchCardRecoveryRate(tables, state(), 1000091), 0)
         const chance = read(call('KiboCatchProbability', { cardId: item_id, objId: tar_id }), 11914).probability
         assert.ok(chance > 0 && chance < 10000)
+        const snapshot = game.activities.snapshot
+        let directories = 0
+        game.activities.snapshot = function (...args) {
+            directories++
+            return snapshot.apply(this, args)
+        }
         const unused = reserve('1')
         assert.equal(cancel(unused).item_id, item_id)
         assert.equal(cancel(unused).item_id, 0)
@@ -152,7 +158,14 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
         // Keep strict draws for the catch and recovery, and on replay.
         const catchRoll = game.rng
         game.rng = (max) => (draws.length ? catchRoll(max) : 0)
-        const success = read(hit(third), 10714)
+        assert.equal(directories, 0, 'reservations, refunds and failed hits do not rebuild the activity directory')
+        const successful = hit(third)
+        const success = read(successful, 10714)
+        assert.equal(directories, 1)
+        assert(
+            successful.some((p) => p.id === 10400),
+            'publish survey and handbook progress on a fresh catch',
+        )
         game.rng = catchRoll
         assert.deepEqual(draws, [])
         assert.ok(success.success)
@@ -164,6 +177,8 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
         assert.equal(success.rewards.rewards[1].itemid, item_id)
         assert.equal(state().pets.find((p) => p.guid === success.guid).catch_item, item_id)
         assert.deepEqual(read(hit(third), 10714).rewards.rewards, [])
+        call('CatchPetPlayOver', { tar_id })
+        assert.equal(directories, 1, 'replays and animation completion are not new catches')
         assert.equal(stock(), before - 1)
         assert.deepEqual(draws, [])
     } finally {
