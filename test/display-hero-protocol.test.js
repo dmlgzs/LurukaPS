@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { modelCommand } from './pet-model-fixture.js'
 
 test('6137 stores the full one-based three-slot selection, syncs before callback and survives login', () => {
     const cfg = configuration(),
@@ -22,7 +23,12 @@ test('6137 stores the full one-based three-slot selection, syncs before callback
     const state = () => store.load(session.id).state
     try {
         call('EnterGame', { open_id: 'display-hero' })
-        const heroes = state().player.heros_info.heros.slice(0, 3)
+        call('GMCommand', modelCommand('give', [1, 101010, 1]))
+        call('GMCommand', modelCommand('give', [39, 1010101, 1]))
+        const heroes = [
+            state().player.heros_info.heros[0],
+            state().player.heros_info.heros.find((h) => h.conf_id === 101010),
+        ]
         store.transact(session.id, 0, (s) => {
             s.player.basic_info.info = { achievement: [1], pet: [] }
         })
@@ -75,6 +81,13 @@ test('6137 stores the full one-based three-slot selection, syncs before callback
             { id: enter.id, seq: seq++, payload: protocol.encode(enter.req, { open_id: 'display-hero' }) },
         )
         assert.deepEqual(state().player.basic_info.info.hero, shown)
+        const skin = call('HeroUpdateSkin', { hero_guid: heroes[1].guid, skin_id: 1010101 })
+        const delta = skin
+            .filter((p) => p.id === 5008)
+            .map((p) => protocol.decode(sync.rsp, p.payload))
+            .find((data) => data.basic_info?.info)
+        assert.equal(delta.basic_info.info.hero.find((h) => h.pos === 3).skin, 1010101)
+        assert.equal(state().player.basic_info.info.hero[1].skin, 1010101)
         call('ChangeShowHero', { hero: [] })
         assert.deepEqual(state().player.basic_info.info.hero, [])
         assert.deepEqual(state().player.basic_info.info.achievement, [1])

@@ -1,4 +1,6 @@
-import { petView } from '../roster-draft.js'
+import { petByGuid, heroView } from '../roster-draft.js'
+import { findActor } from '../roster-index.js'
+import { shownHero, shownPet } from '../player-showcase.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { queryPlayerInfo } from '../query-player-info.js'
 import { ErrorCode } from '../error-codes.js'
@@ -34,7 +36,7 @@ export function registerProfileQueries(on, tables, store) {
                         !guids.has(guid),
                     'Duplicate or invalid displayed pet slot',
                 )
-                const pet = petView(c.state).find((row) => row.guid === guid)
+                const pet = petByGuid(c.state, guid)
                 ensure(pet, 'Displayed pet is not owned', ErrorCode.PetNotExist)
                 ensure(
                     tables.find('pet', pet.config_id),
@@ -43,7 +45,7 @@ export function registerProfileQueries(on, tables, store) {
                 )
                 positions.add(entry.pos)
                 guids.add(guid)
-                return { guid, id: pet.config_id, lv: pet.lv, pos: entry.pos }
+                return shownPet(pet, entry.pos)
             })
             .sort((a, b) => a.pos - b.pos)
         const basic = c.state.player.basic_info
@@ -68,19 +70,12 @@ export function registerProfileQueries(on, tables, store) {
                         !guids.has(guid),
                     'Duplicate or invalid displayed hero slot',
                 )
-                const hero = c.state.player.heros_info.heros.find((row) => row.guid === guid)
-                ensure(hero && !hero.trail, 'Displayed hero is not owned', ErrorCode.HeroNotExist)
+                const hero = findActor(heroView(c.state), guid)
+                ensure(hero && !hero.trail && hero.type !== 2, 'Displayed hero is not owned', ErrorCode.HeroNotExist)
                 ensure(tables.find('hero', hero.conf_id), 'Displayed hero configuration missing', ErrorCode.GameConfig)
                 positions.add(entry.pos)
                 guids.add(guid)
-                return {
-                    id: guid,
-                    config: hero.conf_id,
-                    lv: hero.hero_lv,
-                    pos: entry.pos,
-                    star: hero.hero_star,
-                    skin: hero.hero_skin ?? hero.conf_id,
-                }
+                return shownHero(hero, entry.pos)
             })
             .sort((a, b) => a.pos - b.pos)
         const basic = c.state.player.basic_info

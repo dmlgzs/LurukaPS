@@ -171,6 +171,7 @@ test('6510 keeps the uint64 identity, aptitudes, DNA and formation while publish
             p.inherent_skills.find((s) => s.skill_id === 502151).skill_lv = 3
             p.inherent_skills.find((s) => s.skill_slot === 206).skill_lv = 4
         })
+        f.call('ChangeShowPet', { pet: [{ pet_guid: f.guid, pos: 3 }] })
         const first = structuredClone(f.state())
         assert.throws(
             () => f.call('RankUpPet', { u64: f.guid }),
@@ -188,6 +189,11 @@ test('6510 keeps the uint64 identity, aptitudes, DNA and formation while publish
             ack = packets.findIndex((p) => p.id === 6510)
         assert.equal(after.guid, before.guid)
         assert.equal(after.config_id, 500003)
+        const [card] = f.state().player.basic_info.info.pet
+        assert.deepEqual(
+            [card.guid, card.id, card.lv, card.rank, card.pos],
+            [f.guid, after.config_id, after.lv, after.rank, 3],
+        )
         assert.equal(after.rank, before.rank + 1)
         for (const key of [
             'comprehension',

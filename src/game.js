@@ -221,6 +221,7 @@ import { astraxiomSnapshot } from './astraxiom.js'
 import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
 import { ensurePlayerCardStandPlates, playerCardSnapshot } from './player-card-items.js'
+import { refreshPlayerShowcase } from './player-showcase.js'
 import { registerActivities } from './handlers/activities.js'
 import { registerFirstShare, firstShareSnapshot } from './activity-first-share.js'
 import { registerCultRank } from './handlers/cult-rank.js'
@@ -2018,6 +2019,7 @@ export class Game {
                     !state.abyssRun
                 )
                     this.clearSoloCampaignMembers(entryContext)
+                refreshPlayerShowcase(state)
                 yield
                 const own = () => [
                     ...battle,
@@ -3545,6 +3547,9 @@ export class Game {
                     const other = context.battleHeroUpdates?.filter((row) => !owners.has(row.guid))
                     playerDelta.heros_info = { heros: other?.length ? [...other, ...heros] : heros, battle_infos }
                 }
+                const refreshHeroes = !!playerDelta.heros_info || e.name === 'CSProtoHeroUpdateSkin'
+                const refreshPets = (state.petRevision ?? 0) !== petRevision
+                if (refreshHeroes || refreshPets) refreshPlayerShowcase(state, refreshHeroes, refreshPets)
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {
                     if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
