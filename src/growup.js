@@ -42,6 +42,13 @@ import { growupEndingMatchesTrial } from './growup-ending.js'
 import { refreshGrowupSkills } from './growup-skills.js'
 import { changeGrowupAssistantBond, repairGrowupAssistantEffects, trainingBondGain } from './growup-assistant-bond.js'
 import trainingBondPolicy from '../configs/growup-training-bond-local.json' with { type: 'json' }
+import travelPolicy from '../configs/growup-travel-local.json' with { type: 'json' }
+const travelOptionLimit = travelPolicy.normalOptionLimit
+ensure(
+    Number.isSafeInteger(travelOptionLimit) && travelOptionLimit > 0,
+    'Invalid travel option limit',
+    ErrorCode.GameConfig,
+)
 const ids = (value) =>
     String(value ?? '')
         .split('|')
@@ -80,6 +87,8 @@ function restChance(g) {
 export class GrowupSystem {
     #endingCompletionProofs = new WeakMap()
     #eventSteps
+    #eventOptions
+    #stepOptions = new WeakMap()
     constructor(tables) {
         this.tables = tables
         this.trainingBondPolicy = trainingBondPolicy
@@ -214,9 +223,52 @@ export class GrowupSystem {
         }
         return this.#eventSteps.get(eventId) ?? []
     }
-    setEventStep(event, step) {
+    eventOption(id) {
+        this.#eventOptions ??= new Map(this.tables.get('game_events_cul_eventoption').map((row) => [row.optionId, row]))
+        return this.#eventOptions.get(id)
+    }
+    setEventStep(event, step, randomInt) {
+        let choices = this.#stepOptions.get(step)
+        if (!choices) {
+            choices = ids(step.option)
+            this.#stepOptions.set(step, choices)
+        }
+        const limit = travelOptionLimit
+        const saved = event.event_option_ids
+        // ensure() also runs on login and on read-only snapshots. Preserve the
+        // issued order, including a complete pre-migration list already shown.
+        if (!randomInt && event.cur_step === step.step && Array.isArray(saved)) {
+            if (saved.length === choices.length && saved.every((x, i) => x === choices[i])) return
+            if (
+                choices.length > limit &&
+                saved.length === limit &&
+                new Set(saved).size === limit &&
+                saved.every((x) => choices.includes(x))
+            )
+                return
+        }
+        let offered = choices.slice()
+        if (choices.length > limit) {
+            const pool = choices.map((x) => this.eventOption(x))
+            ensure(
+                pool.every(Boolean) && new Set(choices).size === choices.length,
+                'Invalid travel option table',
+                ErrorCode.GameConfig,
+            )
+            if (pool.every((x) => x.buttonType === 0 && x.weight > 0)) {
+                if (!randomInt) offered = choices.slice(0, limit)
+                else {
+                    offered = []
+                    while (offered.length < limit) {
+                        const choice = this.weighted(pool, 'weight', randomInt)
+                        offered.push(choice.optionId)
+                        pool.splice(pool.indexOf(choice), 1)
+                    }
+                }
+            }
+        }
         event.cur_step = step.step
-        event.event_option_ids = ids(step.option)
+        event.event_option_ids = offered
     }
     normalizeTrainingExperience(entry, id) {
         const g = entry.growup,
@@ -956,9 +1008,10 @@ export class GrowupSystem {
         ensure(
             g.cur_starting_id > 0 && !g.rest_interact_pending_id && g.cur_growup_trail_stage !== g.cur_stage,
             'Cultivation event is unavailable in current phase',
+            ErrorCode.ActivityGrowUpInvalidStage,
         )
         const event = g.event_datas.find((x) => x.event_id === request.event_id)
-        ensure(event, 'Cultivation event was not offered')
+        ensure(event, 'Cultivation event was not offered', ErrorCode.ActivityGrowUpInvalidEvent)
         const steps = this.eventSteps(request.event_id)
         const responseActivity = request.activity_id ?? id
         if (event.finish) {
@@ -976,24 +1029,30 @@ export class GrowupSystem {
                     Number.isSafeInteger(receipt?.complete_cnt) &&
                     receipt.complete_cnt > 0,
                 'Cultivation event was not offered',
+                ErrorCode.ActivityGrowUpInvalidEvent,
             )
             return {
                 activity_id: responseActivity,
                 event_id: event.event_id,
                 optional_id: 0,
-                is_identify_success: true,
+                is_identify_success: false,
             }
         }
         if (!g.cur_event_data?.event_id) {
-            ensure(g.cur_cost_expedition_count > 0, 'No cultivation expedition points remain')
+            ensure(
+                g.cur_cost_expedition_count > 0,
+                'No cultivation expedition points remain',
+                ErrorCode.ActivityGrowUpExpedMax,
+            )
             const first = steps.find((x) => x.isFirstStep === 1)
             ensure(first, 'Missing cultivation event first step', ErrorCode.ActivityGrowUpInvalidEvent)
             // Current ModuleTravelPanel submits the first entrance option
             // directly; a separate zero-option handshake is not required.
             if (request.optional_id)
                 ensure(
-                    ids(first.option).includes(request.optional_id),
+                    event.cur_step === first.step && event.event_option_ids.includes(request.optional_id),
                     'Option does not belong to current cultivation step',
+                    ErrorCode.ActivityGrowUpInvalidOption,
                 )
             g.cur_event_data = {
                 activity_id: responseActivity,
@@ -1007,14 +1066,18 @@ export class GrowupSystem {
                     activity_id: responseActivity,
                     event_id: event.event_id,
                     optional_id: 0,
-                    is_identify_success: true,
+                    is_identify_success: false,
                 }
         }
-        ensure(g.cur_event_data.event_id === event.event_id, 'Another cultivation event is active')
+        ensure(
+            g.cur_event_data.event_id === event.event_id,
+            'Another cultivation event is active',
+            ErrorCode.ActivityGrowUpInvalidEvent,
+        )
         const step = steps.find((x) => x.step === g.cur_event_data.cur_step)
         ensure(step, 'Missing cultivation event step', ErrorCode.ActivityGrowUpInvalidEvent)
         let next = step.nextStep
-        let identified = true
+        let identified = false
         let checkResult
         const selected = request.optional_id ?? 0
         ensure(
@@ -1023,10 +1086,23 @@ export class GrowupSystem {
             ErrorCode.ActivityGrowUpInvalidOption,
         )
         if (selected) {
-            ensure(ids(step.option).includes(selected), 'Option does not belong to current cultivation step')
-            const option = this.tables.get('game_events_cul_eventoption').find((x) => x.optionId === selected)
-            ensure(option && this.condition(option.unlockCondition, g), 'Cultivation event option is locked')
-            ensure(option.costPoints <= g.cur_cost_expedition_count, 'No cultivation expedition points remain')
+            ensure(
+                event.event_option_ids.includes(selected),
+                'Option does not belong to current cultivation step',
+                ErrorCode.ActivityGrowUpInvalidOption,
+            )
+            const option = this.eventOption(selected)
+            ensure(option, 'Cultivation event option configuration is missing', ErrorCode.ActivityInvalidGrowUpConf)
+            ensure(
+                this.condition(option.unlockCondition, g),
+                'Cultivation event option is locked',
+                ErrorCode.ActivityGrowUpCondLimit,
+            )
+            ensure(
+                option.costPoints <= g.cur_cost_expedition_count,
+                'No cultivation expedition points remain',
+                ErrorCode.ActivityGrowUpExpedMax,
+            )
             let attrBonus = 0
             if (option.checkType) {
                 const attr = g.growup_train_attr.find((x) => x.attr_id === option.checkType)
@@ -1100,15 +1176,9 @@ export class GrowupSystem {
             })
         } else ensure(!step.option, 'Select an offered cultivation event option')
         if (next > 0) {
-            ensure(
-                steps.some((x) => x.step === next),
-                'Missing cultivation event next step',
-                ErrorCode.ActivityGrowUpInvalidEvent,
-            )
-            this.setEventStep(
-                event,
-                steps.find((x) => x.step === next),
-            )
+            const target = steps.find((x) => x.step === next)
+            ensure(target, 'Missing cultivation event next step', ErrorCode.ActivityGrowUpInvalidEvent)
+            this.setEventStep(event, target, randomInt ?? secureRandomInt)
             g.cur_event_data.cur_step = next
         } else this.finishEvent(g, event)
         return {

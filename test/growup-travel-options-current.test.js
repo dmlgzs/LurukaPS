@@ -1,8 +1,87 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture } from './cult-archive-fixture.js'
+import { qualifiedGrowupFixture } from './growup-shared-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { enterCultEventDay } from './cult-event-day-fixture.js'
+
+test('10411 draws three book offers once, 10437 preserves them and hidden choices cannot spend money', () => {
+    const f = qualifiedGrowupFixture('growup-book-offer-current')
+    const request = (optional_id) => ({ activity_id: 60002, event_id: 3452, optional_id })
+    const row = f.protocol.byId.get(10411)
+    const select = (optional_id) => f.call('ActivityGrowUpEventSelectReq', request(optional_id))
+    const options = (frames) =>
+        f.protocol
+            .decode(f.protocol.byId.get(10400).rsp, frames.find((p) => p.id === 10400).payload)
+            .activitys.find((r) => r.id === 60002)
+            .data.grow_up.event_datas.find((r) => r.event_id === 3452).event_option_ids
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            const { growup: g, growupRuntime } = s.activities[60002]
+            // This day's travel offers have already been populated.
+            growupRuntime.eventsPreparedDay = 2
+            growupRuntime.eventsDay = 2
+            g.cur_growup_stage = 2
+            g.cur_cost_expedition_count = 3
+            g.event_datas = [
+                { event_id: 3452, cur_step: 3452000, finish: false, duration: 2, event_option_ids: [3452000, 999] },
+            ]
+        })
+        const frame = { id: row.id, seq: 41002, payload: f.protocol.encode(row.req, request(3452000)) }
+        // 20261219192045 line 195. Inject draws only, never a saved offer.
+        const draws = new Map([
+            [400, 300],
+            [300, 0],
+            [200, 100],
+        ])
+        f.game.rng = (n) => draws.get(n) ?? 0
+        const expected = [3452004, 3452001, 3452003]
+        assert.deepEqual(options(f.game.dispatch(f.session, frame)), expected)
+        f.game.rng = (n) => {
+            if (n === 400 || n === 300 || n === 200) throw Error('rerolled offer')
+            return 0
+        }
+        assert.deepEqual(options(f.game.dispatch(f.session, frame)), expected)
+        assert.deepEqual(options(f.call('ActivityGrowUpEnterReq', { activity_id: 60002 })), expected)
+        const before = structuredClone(f.entry())
+        assert.throws(() => select(3452002), { code: ErrorCode.ActivityGrowUpInvalidOption })
+        assert.deepEqual(f.entry(), before)
+        select(3452003)
+        assert.equal(f.entry().growup.cur_event_data.cur_step, 3452004)
+        const next = select(0)
+        const reply = f.protocol.decode(row.rsp, next.find((p) => p.id === row.id).payload)
+        assert.equal(reply.is_identify_success, false)
+        assert.equal(reply.check_result, undefined)
+        assert.equal(f.entry().growup.cur_event_data.cur_step, 3452006)
+        assert.equal(f.entry().growup.cur_cost_expedition_count, 2)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('60001 zero-option Next samples a twelve-book step without rolling an identification check', () => {
+    const f = fixture('growup-book-next')
+    try {
+        f.start()
+        f.store.transact(f.session.id, 0, (s) => {
+            const g = s.activities[60001].growup
+            g.cur_growup_stage = 2
+            g.cur_cost_expedition_count = 2
+            g.event_datas = [{ event_id: 1001, cur_step: 102, finish: false, duration: 999, event_option_ids: [] }]
+            g.cur_event_data = { activity_id: 60001, event_id: 1001, cur_step: 102, event_option_infos: [] }
+        })
+        f.game.rng = (n) => {
+            assert.notEqual(n, 6)
+            return n - 1
+        }
+        const packets = f.call('ActivityGrowUpEventSelectReq', { activity_id: 60001, event_id: 1001, optional_id: 0 })
+        assert.equal(f.decode(packets, 'CSProtoActivityGrowUpEventSelectReq').is_identify_success, false)
+        assert.deepEqual(f.g().event_datas[0].event_option_ids, [100112, 100111, 100110])
+        assert.equal(f.g().cur_event_data.cur_step, 103)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('10411/10400 keep native travel choices and client next-step resolution aligned, including legacy empty lists', () => {
     const f = fixture('growup-travel-options-current'),
