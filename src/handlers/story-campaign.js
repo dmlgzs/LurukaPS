@@ -8,7 +8,7 @@ import {
     storyCampaignStoryProof,
 } from '../story-campaign-story-receipts.js'
 import { resetCampaignPlayableEntry, resetPlayableEntries } from '../campaign-playable-ledger.js'
-import { combatEntityStates, combatEntityView } from '../combat-enemy-lifecycle.js'
+import { combatEntityView, indexCombatGroupMembers } from '../combat-enemy-lifecycle.js'
 import { publishPartialDungeonDeaths } from '../dungeon-enemy-visibility.js'
 import { activateSceneCombatGroup } from '../scene-combat-group-lifecycle.js'
 import { enemyDefinition } from '../enemy-state.js'
@@ -224,6 +224,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
         advanced = true
     }
     if (!advanced) return false
+    const groupMembers = indexCombatGroupMembers(c.state.combat)
     if (!hasWorldDraft(c.state)) c.state.worldObjects = { ...c.state.worldObjects }
     for (const row of c.tables.get(`worldmap_${run.map_id}`)) {
         if (c.tables.find('world_spawner', row.spawnerId)?.objectType !== 50) continue
@@ -238,11 +239,12 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
             .filter(Boolean)
         activateSceneCombatGroup(c.state, run, row, packs, {
             kind: 'story',
+            groupMembers,
             phase: `legacy-wave:${index}`,
             active,
             now: c.now,
         })
-        const states = combatEntityStates(c.state.combat)
+        const states = Object.create(null)
         const record = {
             ...old,
             active,
@@ -254,6 +256,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
                     ...old.expand_data?.battle_group,
                     monsters:
                         old.expand_data?.battle_group?.monsters?.map((monster) => {
+                            states[monster.uid] = combatEntityView(c.state.combat, monster.uid)
                             if (!states[monster.uid] && active) {
                                 const definition = enemyDefinition(c.tables, c.state, monster.uid)
                                 ensure(

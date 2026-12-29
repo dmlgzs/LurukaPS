@@ -5,7 +5,7 @@ import { currentTaskChainFinished } from './task-chain-completion.js'
 import { storyCampaignStorySatisfied } from './story-campaign-story-receipts.js'
 import { storyWaveElapsed } from './story-wave-timeout.js'
 import { localPlayableCampaignRoute, localCampaignSatisfied } from './campaign-playable-route.js'
-import { combatEntityView } from './combat-enemy-lifecycle.js'
+import { combatEntityView, indexCombatGroupMembers } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { campaignSceneGroupPhase } from './campaign-scene-group-policy.js'
 import { currentCampaignStageRoute } from './current-campaign-stage-route.js'
@@ -356,6 +356,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
         changed = true
     }
     const battle = combatState(state, now)
+    let groupMembers
     const scene = tables.find('dungeon_scene', run.map_id)
     const exit = run.teaching_id ? teachingSceneExit(tables, scene) : null
     const spawnerId = Number(String(scene?.victoryCondition).split('#')[1])
@@ -412,7 +413,14 @@ export function ensureStoryCampaignScene(tables, state, now) {
             .split('|')
             .filter(Boolean)
         ensure(packs.length > 0 && packs.length <= 24, 'Campaign enemy group unavailable', ErrorCode.GameConfig)
-        activateSceneCombatGroup(state, run, row, packs, { kind: 'story', phase, active: record.active, now })
+        groupMembers ??= indexCombatGroupMembers(battle)
+        activateSceneCombatGroup(state, run, row, packs, {
+            kind: 'story',
+            phase,
+            active: record.active,
+            now,
+            groupMembers,
+        })
         if (inactiveCampaignEnemyGroup(tables, state, ((3n << 56n) | BigInt(row.id)).toString())) {
             if (record.expand_data?.battle_group) {
                 const { battle_group, ...other } = record.expand_data

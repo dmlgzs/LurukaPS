@@ -5,7 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { combatState } from './combat-state.js'
 import { enemyDefinition } from './enemy-state.js'
 import { visibleEnemySlots } from './enemy-group-visibility.js'
-import { combatEntityView } from './combat-enemy-lifecycle.js'
+import { combatEntityView, indexCombatGroupMembers } from './combat-enemy-lifecycle.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 
 // Current AbyssGraphComponent.OnGraphInitSuccess06031b2f sends empty9509
@@ -72,6 +72,7 @@ export function ensureAbyssScene(external, state, now) {
         run.initialized_map = run.map_id
     }
     const battle = combatState(state, now),
+        groupMembers = indexCombatGroupMembers(battle),
         battleIds = new Set(route.object_ids),
         activeWave = run.wave_objects ?? [],
         deadIds = new Set(run.completed_objects ?? [])
@@ -112,6 +113,7 @@ export function ensureAbyssScene(external, state, now) {
         ensure(packs.length, 'Missing abyss enemy group', ErrorCode.NoEnemyConf)
         activateSceneCombatGroup(state, run, row, packs, {
             kind: 'abyss',
+            groupMembers,
             phase: `room:${run.part_index}:group:${route.object_ids.indexOf(row.id)}`,
             active: record.active,
             now,

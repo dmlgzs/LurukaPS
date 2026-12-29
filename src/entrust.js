@@ -7,7 +7,7 @@ import {
     finishChestPause,
 } from './stamina-chest-rules.js'
 import { repeatDungeon, repeatEventTables, recordRepeatVictory } from './repeat-event.js'
-import { combatEntityView } from './combat-enemy-lifecycle.js'
+import { combatEntityView, indexCombatGroupMembers } from './combat-enemy-lifecycle.js'
 import { clearMapObjects, worldView, editWorld, putWorld } from './world-object-draft.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
 import { currentMapMember } from './current-map-member.js'
@@ -760,6 +760,7 @@ export function ensureEntrustSceneObjects(
     if (state.combat?.map_id === run.map_id)
         for (const field of ['skills', 'bullets', 'elements', 'entities']) state.combat[field] ??= {}
     const battle = combatState(state, run.start_time)
+    const groupMembers = indexCombatGroupMembers(battle)
     const stagesById = new Map(stages.map((stage) => [stage.row.id, stage]))
     const hideChest =
         entrustChestGivenUp(tables, run) ||
@@ -809,6 +810,7 @@ export function ensureEntrustSceneObjects(
         ensure(packs.length > 0 && packs.length <= 24, 'Entrust enemy group unavailable', ErrorCode.GameConfig)
         activateSceneCombatGroup(state, run, row, packs, {
             kind: 'entrust',
+            groupMembers,
             phase: `stage:${stage?.index ?? 'ambient'}`,
             active: record.active,
             now,
