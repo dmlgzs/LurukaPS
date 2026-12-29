@@ -3877,7 +3877,7 @@ export class Game {
             0,
             (state) => {
                 const output = []
-                tickNpcArena({
+                const settled = tickNpcArena({
                     id,
                     state,
                     tables: this.tables,
@@ -3888,6 +3888,8 @@ export class Game {
                     pushBefore: (name, value) => output.push(this.packet(name, value)),
                     push: (name, value) => output.push(this.packet(name, value)),
                 })
+                if (settled?.result === 1)
+                    this.activities.nday(state, now, (data) => output.push(this.packet('SCProtoNDayInfoSync', data)))
                 return output
             },
             {
@@ -4344,7 +4346,8 @@ export class Game {
                     notifyActive(calendarContext)
                     notifyBattlePassTasks(calendarContext)
                 }
-                if (arenaDue)
+                const arenaResult =
+                    arenaDue &&
                     tickNpcArena({
                         id,
                         state,
@@ -4405,9 +4408,9 @@ export class Game {
                     automationChanged = dispatched || !!automated?.homeChanged || !!automated?.petChanged
                 if (dispatched && this.productionWorkPolicy)
                     this.reviewProduction(state, now, 'reconcile', undefined, meals)
-                // Include new tree roots in a simultaneous calendar refresh.
-                // Ordinary farm ticks without plantings do not evaluate seven-day targets.
-                if (activityDue || automated?.plantedTrees) {
+                // Calendar rollover already includes this tick's new trees and
+                // NPC wins. Animation frames and repeated EXIT do not count.
+                if (activityDue || automated?.plantedTrees || arenaResult?.result === 1) {
                     const pushBefore = (name, value) => packets.push(this.packet(name, value))
                     if (automated?.plantedTrees)
                         notifyJourney({ state, tables: this.tables, now, pushBefore }, 'FieldPlant')

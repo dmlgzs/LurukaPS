@@ -25,6 +25,67 @@ function finishAt(f, elapsedMs) {
     }
 }
 
+test('timed NPC victory publishes seven-day wins and area level once across timer rollback and EXIT', () => {
+    const f = npcArenaFixture('duel-nday-current', 1003, { layoutVersion: 5 })
+    const now = f.game.clock(),
+        encode = f.protocol.encode
+    const targets = (snapshot) =>
+        snapshot.target_infos.filter((t) => [10204, 10604].includes(t.id)).map((t) => [t.id, t.progress, t.state])
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            s.player.basic_info.lv = 35
+            s.tasks = []
+            s.taskRecords = [106010, 106013, 106015, 108016, 106019, 206047].map((task_id) => ({
+                task_id,
+                count: 1,
+                time: 1,
+            }))
+            f.game.systemUnlocks.prepare(s)
+            s.activities[70001] = { opened: now - 5 * 86400, claims: [], sign: { count: 0, time: 0, reward_count: 0 } }
+            s.noviceDuelVictory = { version: 1, revision: 2, counts: { '1:1': 2 } }
+            s.kiboDuelAreas = { 1: { id: 1, lvl: 2, exp: 145, got_lvl_reward: [1] } }
+            assert.deepEqual(targets(f.game.activities.nday(s, now)), [
+                [10204, 2, 0],
+                [10604, 2, 0],
+            ])
+        })
+        enter(f)
+        f.advance(90000)
+        f.store.transact(f.session.id, 0, (s) => {
+            const run = s.combat.npcDuel
+            run.scores[2] = 0
+            s.combat.npcDuel = sealArenaScoreOutcome(run, f.nowMs, run.scores, 'death')
+        })
+        const before = structuredClone(f.state()),
+            saved = f.sql()
+        f.protocol.encode = function (type, ...args) {
+            if (type === f.protocol.byId.get(10772).rsp) throw Error('arena-nday-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => f.game.tick(f.session.id, f.session), /arena-nday-codec/)
+        f.protocol.encode = encode
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(f.sql(), saved)
+        const result = f.tick()
+        const [progress] = f.decode(result, 'SCProtoNDayInfoSync')
+        assert.equal(result.filter((p) => p.id === 10772).length, 1)
+        assert.deepEqual(targets(progress), [
+            [10204, 3, 1],
+            [10604, 3, 1],
+        ])
+        assert.equal(f.state().noviceDuelVictory.revision, 3)
+        assert.equal(f.state().kiboDuelAreas[1].lvl, 3)
+        assert(f.state().activities[70001].nday_finished.includes(10204))
+        f.advance(Math.ceil(f.state().combat.npcDuel.exit_at * 1000) - f.nowMs)
+        const exit = f.tick()
+        assert(exit.some((p) => p.id === 11806))
+        assert(!exit.some((p) => p.id === 10772))
+        assert.equal(f.state().noviceDuelVictory.revision, 3)
+    } finally {
+        f.protocol.encode = encode
+        f.close()
+    }
+})
 test('10740 keeps the fastest 1003 victory while 11806 reports the current elapsed time', () => {
     const f = npcArenaFixture('duel-best-time-current', 1003)
     try {

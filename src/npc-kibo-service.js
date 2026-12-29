@@ -72,6 +72,8 @@ export function forkNpcArenaRuntime(base) {
     }
 }
 
+// Return a result only at the actual settlement boundary. EXIT can replay
+// 11806 for presentation but cannot advance any reward source.
 export function tickNpcArena(c) {
     c = arenaContext(c)
     retireArenaCorpses(c)
@@ -84,8 +86,8 @@ export function tickNpcArena(c) {
     let run = c.state.combat.npcDuel
     if (run.pause) {
         const terminal = npcArenaOutcome(c.state, c.now)
-        if (terminal) settleNpcArena(c, terminal)
-        else expirePausedCasts(c)
+        if (terminal) return settleNpcArena(c, terminal)
+        expirePausedCasts(c)
         return
     }
     if (c.state.multiCampaign.arena_status === 3 && c.now >= run.first_until) startNpcArenaRound(c)
@@ -97,10 +99,7 @@ export function tickNpcArena(c) {
     if (c.state.multiCampaign.arena_status === 4) {
         advanceArenaScores(c)
         publishArenaStatistics(c)
-        if (npcArenaOutcome(c.state, c.now)) {
-            settleNpcArena(c)
-            return
-        }
+        if (npcArenaOutcome(c.state, c.now)) return settleNpcArena(c)
         expireArenaCasts(c)
         advanceArenaEnergy(c)
         publishArenaStageBuffs(c)
