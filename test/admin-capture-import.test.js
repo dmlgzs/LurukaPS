@@ -330,6 +330,65 @@ test('5008 login preserves field presence and clears zero wallet mirrors without
     assert.equal(balances.attrs.find((a) => a.attr_id === 2).attr_val, '0')
 })
 
+test('5008 hero updates precede identity remapping and rune normalization without importing trial actors', async (t) => {
+    const f = await fixture(t, { trained: true })
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const src = f.state(f.from).player.heros_info.heros.find((row) => row.conf_id === 101010)
+    const extra = '72057599819588082'
+    const sync = (herosInfo) => JSON.stringify({ direction: 'receive', msg: { msgId: 5008, protoData: { herosInfo } } })
+    const fresh = {
+        guid: extra,
+        confId: 108001,
+        heroLv: 2,
+        heroRank: 1,
+        heroExp: 11,
+        systemSkillLevels: [1, 1, 1, 1, 1, 1],
+        type: 0,
+    }
+    lines.splice(
+        pos,
+        0,
+        sync({
+            heros: [
+                { guid: src.guid, heroLv: 31, heroExp: 100, favorabilityLv: 2, systemSkillLevels: [5, 3, 1, 2, 1, 1] },
+                fresh,
+                { ...fresh, guid: '72057599819588083', confId: 108002, trail: true, type: 2 },
+            ],
+        }),
+        sync({
+            heros: [
+                { guid: src.guid, heroExp: 0, favorabilityExp: 12 },
+                { guid: extra, heroExp: 22 },
+            ],
+            battleInfos: [{ heroId: src.guid, hp: 152, sp: 8, aliveState: 0 }],
+        }),
+    )
+    const preview = await f.preview('hero-update', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    const client = await f.play('hero-update')
+    const roster = f.state(made.data.playerId).player.heros_info
+    const hero = roster.heros.find((row) => row.conf_id === 101010)
+    assert.equal(hero.hero_lv, 31)
+    assert.equal(hero.hero_exp, 0)
+    assert.equal(hero.favorability_lv, 2)
+    assert.equal(hero.favorability_exp, 12)
+    assert.deepEqual(hero.system_skill_levels, [3, 1, 1, 1, 1, 1])
+    assert.equal(roster.battle_infos.find((row) => row.hero_id === hero.guid).hp, 152)
+    assert.equal(roster.heros.find((row) => row.conf_id === 108001).hero_exp, 22)
+    assert(!roster.heros.some((row) => row.conf_id === 108002))
+    const entry = f.protocol.decode(f.protocol.byId.get(5001).rsp, client.trace.find((p) => p.id === 5001).payload)
+    assert.deepEqual(
+        entry.data.heros_info.heros.find((h) => h.guid === hero.guid).system_skill_levels,
+        [5, 3, 1, 2, 1, 1],
+    )
+})
+
 test('a captured login becomes a new player that can log in', async (t) => {
     const f = await fixture(t, { trained: true }),
         source = f.state(f.from)

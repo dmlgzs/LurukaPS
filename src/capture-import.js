@@ -1,5 +1,6 @@
 import { seedPlayer } from './player.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
+import { capturedHeroes } from './capture-roster.js'
 import { capturedShortcuts } from './shortcuts.js'
 import { capturedWheels } from './handlers/roulette.js'
 import { runeBonuses } from './hero-equipment.js'
@@ -124,11 +125,13 @@ export function captureState({ tables, game, capture, openId, now }) {
         skipped = []
     if (!Number.isSafeInteger(uid) || uid <= 0 || uid > 0xffffffff) throw new CaptureError('抓包里的玩家 UID 无效')
     // Heroes carry a running number there and their configuration here.
-    const ids = new Map(entry.data.heros_info.heros.map((hero) => [String(hero.guid), heroGuid(hero.conf_id, uid)]))
+    const updates = list('CSProtoSyncPlayerData')
+    const roster = capturedHeroes(entry.data.heros_info, updates)
+    const ids = new Map(roster.heros.map((hero) => [String(hero.guid), heroGuid(hero.conf_id, uid)]))
     const messages = (name) => list(name).map((data) => owned(data, ids)),
         first = (name) => messages(name)[0],
         rows = (name, field) => messages(name).flatMap((data) => data[field] ?? [])
-    const player = owned(entry.data, ids),
+    const player = owned({ ...entry.data, heros_info: roster }, ids),
         state = seedPlayer(tables, uid, openId)
     const known = (kind, table, items, key) => {
         const kept = items.filter((row) => tables.find(table, row[key]))
@@ -138,7 +141,6 @@ export function captureState({ tables, game, capture, openId, now }) {
 
     // The currencies of the entry follow in later updates of the same login.
     const attrs = byKey(player.attr_infos.attrs ?? [], 'attr_id')
-    const updates = list('CSProtoSyncPlayerData')
     for (const data of updates) {
         if (data.basic_info) mergeCapturedBasic(player.basic_info, owned(data.basic_info, ids))
         for (const row of data.attr_infos?.attrs ?? []) attrs[row.attr_id] = { ...row }
@@ -153,12 +155,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     basic.gold = amount(2, player.basic_info.gold)
     syncCurrencyMirrors(state.player)
 
-    const heroes = known(
-        '角色',
-        'hero',
-        (player.heros_info.heros ?? []).filter((hero) => !hero.trail && hero.type !== 2),
-        'conf_id',
-    )
+    const heroes = known('角色', 'hero', player.heros_info.heros, 'conf_id')
     for (const hero of heroes) restoreBaseSkillLevels(tables, hero)
     const heroIds = new Set(heroes.map((hero) => hero.guid))
     const petSyncs = messages('CSProtoPetInfoSync')
@@ -181,7 +178,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     state.inventoryVersion = 1
     state.nextItemGuid = String(items.length + 1)
 
-    const soulIds = restoreCapturedEquipment(tables, state, capture.login, heroes, ids, skipped)
+    const soulIds = restoreCapturedEquipment(tables, state, capture.login, heroes, skipped)
 
     state.player.heros_info = {
         heros: heroes,

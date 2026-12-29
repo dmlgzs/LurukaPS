@@ -27,12 +27,11 @@ export function capturedBag(login) {
 
 // The two equipment bags have independent uint32 namespaces. A removed GUID
 // still reserves its number. Deletions in the same packet follow the updates.
-export function restoreCapturedEquipment(tables, state, login, heroes, heroIds, skipped) {
+export function restoreCapturedEquipment(tables, state, login, heroes, skipped) {
     const souls = new Map(),
         ornaments = new Map(),
         seen = new Set(),
         stories = new Set()
-    const byHero = new Map(heroes.map((hero) => [hero.guid, hero]))
     let nextSoul = 1,
         nextOrnament = 1,
         smelt = 0,
@@ -59,13 +58,6 @@ export function restoreCapturedEquipment(tables, state, login, heroes, heroIds, 
                 souls.delete(guid)
             }
             for (const id of bag?.cfg_story_id ?? []) stories.add(id)
-            if (name === 'CSProtoSyncPlayerData')
-                for (const row of data.heros_info?.heros ?? []) {
-                    const hero = byHero.get(heroIds.get(row.guid))
-                    if (!hero || row.trail || row.type === 2) continue
-                    if (row.wguid !== undefined) hero.wguid = row.wguid
-                    if (row.oguid !== undefined) hero.oguid = row.oguid
-                }
         } else if (name === 'CSProtoAllEquipOrnamentSync' || name === 'CSProtoUpdateOrnament') {
             for (const row of data.ornaments ?? []) {
                 nextOrnament = Math.max(nextOrnament, after(row.guid))
