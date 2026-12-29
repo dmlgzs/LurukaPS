@@ -114,7 +114,7 @@ export function cultTrialRoute(tables, catalog, activityId, trialId) {
     cultExecutionPlan(tables, route)
     return { activity, trial, route, dungeon, point }
 }
-export function cultTrialSnapshot(state, { entering = false, includeObjects = true } = {}) {
+export function cultTrialSnapshot(state, { entering = false } = {}) {
     const run = state.cultTrial,
         endMs = run.timeout_at_ms ?? (run.end_time ?? 0) * 1000,
         initial = entering && !run.current_wave && !run.battle_complete
@@ -133,21 +133,22 @@ export function cultTrialSnapshot(state, { entering = false, includeObjects = tr
         status: initial ? 2 : run.status,
         dungeon_id: run.dungeon_id,
         cur_scene_id: run.map_id,
-        dungeon_instance_id: run.instance_id,
+        // The current wire uses the dungeon ID; the local instance counter
+        // is private to combat, retries and rank receipts.
+        dungeon_instance_id: run.dungeon_id,
         score: run.score ?? 0,
         // CampaignInfo uses per-condition bits; GrowUpTrailData and reward
         // selection use the count stored in run.star instead.
         star: initial ? 0 : (run.star_mask ?? 0),
-        star_values: [run.score ?? 0, run.score ?? 0, run.score ?? 0],
-        win_values: [run.completed_waves ?? 0],
-        lose_values: [0, 0],
         waves: initial ? 0 : (run.current_wave ?? 0),
         scene_datas: [
             {
                 scene_id: run.map_id,
-                scene_status: 0,
+                scene_status: run.scene_complete ? 1 : 0,
+                win_values: run.current_wave && run.scene_progress !== undefined ? [run.scene_progress] : [],
                 cur_step: 0,
-                objs: includeObjects ? (run.scene_objects ?? []) : [],
+                // Object states and their combat data travel in 9103.
+                objs: [],
             },
         ],
     }
@@ -180,6 +181,15 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
         run.initialized = true
     }
     const battle = combatState(state, now)
+    // 2500 can select a spawner or a specific instance. Count accepted
+    // groups from this run only, not preloads or metadata-only waves.
+    const condition = String(tables.find('dungeon_scene', run.map_id)?.victoryCondition ?? '')
+        .split('#')
+        .map(Number)
+    const [kind, spawner, tag, object, required] = condition
+    const tracksGroups =
+        condition.length === 5 && kind === 2500 && tag === 0 && (spawner > 0 || object > 0) && required > 0
+    let completedGroups = 0
     const byObject = new Map()
     for (const wave of waves) for (const id of wave.object_ids) if (!byObject.has(id)) byObject.set(id, wave)
     for (const row of rows) {
@@ -207,6 +217,13 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
         const wave = byObject.get(row.id)
         if (!wave) continue
         record.complete = !!wave && wave.wave_id <= (run.completed_waves ?? 0)
+        if (
+            record.complete &&
+            tracksGroups &&
+            (!spawner || row.spawnerId === spawner) &&
+            (!object || row.id === object)
+        )
+            completedGroups++
         record.active =
             !!wave && wave.wave_id === run.current_wave && !record.complete && run.status === 2 && !run.battle_complete
         record.state_data = { ...record.state_data, complete: record.complete }
@@ -249,6 +266,8 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
             battle_group: { monsters, world_indexes: visibleEnemySlots(monsters, combatEntityStates(battle)) },
         }
     }
+    run.scene_progress = tracksGroups ? Math.min(completedGroups, required) : undefined
+    run.scene_complete = tracksGroups && completedGroups >= required
     refreshCultTrialResult(tables, state, layout)
     run = state.cultTrial
     if (run.battle_complete && run.status === 3) {
@@ -410,7 +429,7 @@ export function advanceCultTrialCombat(c, ownedDeaths) {
     ) {
         if (refreshCultTrialResult(c.tables, c.state, layout)) {
             pushCultTrialLiveScore(c)
-            c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state, { includeObjects: false }))
+            c.push('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
         }
         return false
     }

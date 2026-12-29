@@ -30,6 +30,9 @@ test('cult9505 preserves real loading/start, elapsed time, waves and victory whe
             clock = (packets) => f.decode(packets, 'SCProtoPausableClockSync')
         assert(initialPackets.findIndex((p) => p.id === 9205) < initialPackets.findIndex((p) => p.id === 9505))
         assert.equal(clock(initialPackets).now_ms, String(nowMs), 'fresh campaign mirror replaces stale scene clocks')
+        assert.equal(initial.dungeon_instance_id, initial.dungeon_id)
+        assert.deepEqual(initial.scene_datas[0].objs, [])
+        assert.deepEqual(initial.scene_datas[0].win_values, [])
         assert.equal(initial.real_start_time ?? 0, 0, 'scene entry is not the real combat start')
         assert.equal(initial.total_elapse_time, '0')
         nowMs += 3000
@@ -49,6 +52,8 @@ test('cult9505 preserves real loading/start, elapsed time, waves and victory whe
             'wire start uses the campaign domain, stored start remains real time',
         )
         assert.equal(loaded.waves, 1)
+        assert.deepEqual(loaded.scene_datas[0].win_values, [0])
+        assert.equal(loaded.scene_datas[0].scene_status, 0)
         assert.equal(loaded.total_elapse_time, '0')
         nowMs += 12000
         const pauseBefore = f.state(),
@@ -98,6 +103,12 @@ test('cult9505 preserves real loading/start, elapsed time, waves and victory whe
         assert.equal(won.status, 3, 'reconnect does not turn a won result back into START')
         assert.equal(won.star, completed.star_mask)
         assert.equal(won.waves, completed.current_wave)
+        assert.equal(won.scene_datas[0].scene_status, 1)
+        assert.deepEqual(won.scene_datas[0].win_values, [completed.completed_waves])
+        assert.deepEqual(won.scene_datas[0].objs, [])
+        assert.deepEqual(won.win_values, [])
+        assert.deepEqual(won.star_values, [])
+        assert.deepEqual(won.lose_values, [])
         assert.equal(won.end_time, loaded.real_start_time + 12)
         assert.equal(won.total_elapse_time, '12', 'completed elapsed time does not grow while disconnected')
         const after = f.state()
@@ -147,7 +158,10 @@ test('cult306 countdown and server deadline exclude an observed pause instead of
         assert.equal(timed.status, 4)
         assert.equal(timed.total_elapse_time, String(limit))
         assert.equal(timed.end_time - timed.real_start_time, limit)
-        assert.equal(timed.score, 0)
+        assert.equal(f.state().cultTrial.battle_score, 0)
+        assert.equal(timed.score, Number(run.archive.final_score))
+        assert.deepEqual(timed.scene_datas[0].win_values, [0])
+        assert.equal(timed.scene_datas[0].scene_status, 0)
         assert(
             Object.values(f.state().combat.entities)
                 .filter((e) => e.object_id)

@@ -21,6 +21,9 @@ function ready(t, name) {
             history = s.activities[60001].growupArchive
         const result = f.decode(packets, 'CSProtoCampaignInfoSync')
         assert.equal(result.status, 4)
+        assert.equal(result.scene_datas[0].scene_status, 0)
+        assert.deepEqual(result.scene_datas[0].win_values, [1])
+        assert.deepEqual(result.scene_datas[0].objs, [])
         assert.equal(result.score, total)
         assert.equal(result.total_elapse_time, String(limit / 1000))
         assert.equal(history.endless_max_score, String(total))

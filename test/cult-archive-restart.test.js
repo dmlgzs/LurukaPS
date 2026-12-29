@@ -119,7 +119,11 @@ test('9611 validates the active archive and keeps both source and instance intac
         assert.deepEqual(f.state(), before)
         const encode = f.protocol.encode.bind(f.protocol)
         f.protocol.encode = (type, value) => {
-            if (type === 'cs.CampaignInfo' && value.dungeon_instance_id !== before.cultTrial.instance_id)
+            if (
+                type === 'cs.CampaignInfo' &&
+                value.dungeon_instance_id === before.cultTrial.dungeon_id &&
+                value.waves === 0
+            )
                 throw Error('restart codec')
             return encode(type, value)
         }
