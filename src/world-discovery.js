@@ -94,6 +94,7 @@ export function recordWorldDiscovery(tables, state, ids) {
         if (obj.map_id === map) pending.delete(obj.obj_id)
         if (!pending.size) return { ids: unique, changed: false }
     }
-    state.worldDiscoveredObjects = [...discoveries, ...Array.from(pending, (obj_id) => ({ map_id: map, obj_id }))]
-    return { ids: unique, changed: true }
+    const added = Array.from(pending, (obj_id) => ({ map_id: map, obj_id }))
+    state.worldDiscoveredObjects = [...discoveries, ...added]
+    return { ids: unique, changed: true, added }
 }

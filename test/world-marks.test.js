@@ -6,9 +6,40 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { registerWorld } from '../src/handlers/world.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
+test('9126 edits publish only changed pins and new discoveries before packet encoding', () => {
+    const handlers = new Map()
+    registerWorld((name, fn) => handlers.set(name, fn))
+    const [old, added] = tables.get('worldmap_100')
+    const marks = [1, 2].map((guid) => ({ guid, map_id: 100000, mark_id: 1, notes: 'test' }))
+    const state = {
+        world: { map_id: 100 },
+        worldMarks: marks,
+        worldDiscoveredObjects: [{ map_id: 100, obj_id: old.id }],
+    }
+    const updates = []
+    const c = {
+        state,
+        tables,
+        push: (name, value) => {
+            assert.equal(name, 'CSProtoWorldMapMarkListSync')
+            updates.push(structuredClone(value))
+        },
+    }
+    handlers.get('WorldObjDiscovery')(c, { u32s: [old.id, added.id, added.id] })
+    assert.deepEqual(updates.pop(), { objs: [{ map_id: 100, obj_id: added.id }] })
+    handlers.get('WorldMapMarkUpdate')(c, { infos: [{ guid: 2, pos_y: 10, is_set_pos_y: true }] })
+    assert.deepEqual(updates.pop(), { marks: [marks[1]] })
+    handlers.get('WorldMapTracePointSet')(c, { u32: 2 })
+    assert.deepEqual(updates.pop(), { trace: 2 })
+    handlers.get('WorldMapMarkDel')(c, { guids: [2] })
+    assert.deepEqual(updates.pop(), { trace: 0, del_mark_list: [2] })
+    assert.equal(state.worldMarks.length, 1)
+    assert.equal(state.worldDiscoveredObjects.length, 2)
+})
 function fixture() {
     const store = new Store(':memory:'),
         game = new Game(protocol, store, tables),

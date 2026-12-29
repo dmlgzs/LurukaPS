@@ -699,31 +699,34 @@ export function registerWorld(on) {
         endSceneTransition(c.state, 19)
         c.state.world.last_point_ack = { map_id: c.state.world.map_id, point_id: c.state.world.point_id, time: c.now }
     })
+    // MapStore.SyncMarkInfos merges marks and discoveries by identity.
+    // Login and scene entry still publish the full snapshot.
     on('WorldObjDiscovery', (c, r) => {
         const result = recordWorldDiscovery(c.tables, c.state, r.u32s)
-        if (result.changed) c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(c.state))
+        if (result.changed) c.push('CSProtoWorldMapMarkListSync', { objs: result.added })
         return { u32s: result.ids }
     })
     on('WorldMapMarkAdd', (c, r) => {
         const testTeleport = teleportFromTestMark(c, r)
         if (testTeleport) return testTeleport
         const mark = addWorldMark(c.state, r, c.tables)
-        c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(c.state))
+        c.push('CSProtoWorldMapMarkListSync', { marks: [mark] })
         return mark
     })
     on('WorldMapMarkDel', (c, r) => {
         const deleted = deleteWorldMarks(c.state, r.guids ?? [])
-        c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(c.state, deleted))
+        if (deleted.length)
+            c.push('CSProtoWorldMapMarkListSync', { del_mark_list: deleted, trace: c.state.worldMarkTrace ?? 0 })
         return {}
     })
     on('WorldMapTracePointSet', (c, r) => {
-        setWorldMarkTrace(c.state, r.u32 ?? 0)
-        c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(c.state))
+        const trace = setWorldMarkTrace(c.state, r.u32 ?? 0)
+        c.push('CSProtoWorldMapMarkListSync', { trace })
         return {}
     })
     on('WorldMapMarkUpdate', (c, r) => {
         const infos = updateWorldMarks(c.state, r.infos ?? [])
-        c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(c.state))
+        if (infos.length) c.push('CSProtoWorldMapMarkListSync', { marks: infos })
         return { infos }
     })
     on('WorldMapPlayerRevive', (c) => {
