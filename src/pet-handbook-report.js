@@ -2,6 +2,8 @@ import policy from '../configs/pet-handbook-report-policy.json' with { type: 'js
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards, grantRewards } from './rewards.js'
+import { displayRewards } from './reward-display.js'
+import { rewardSource } from './reward-source.js'
 import { preparePetHandbook, markHandbookDirty } from './pet-handbook.js'
 import { parsePetGuid } from './pet-guid.js'
 import { takePermanentPetAcquisitions } from './pet-acquisition-context.js'
@@ -81,12 +83,23 @@ export function settlePetHandbookReports(tables, state) {
     return changed
 }
 
-export function takePetHandbookReports(state, ready = false) {
+export function takePetHandbookReports(tables, state, ready = false) {
     // Offline GM and login-recovery rewards remain durable until there is an
     // initialized world. Draining sends notifications, never grants again.
     if (!ready || state.world.client_loaded !== true) return []
     const pending = state.petHandbookReportPending ?? []
     valid(Array.isArray(pending), 'Invalid pending handbook reports')
-    if (pending.length) state.petHandbookReportPending = []
-    return pending
+    if (!pending.length) return []
+    // Present the stored grant on delivery, including notifications queued
+    // before this projection existed. Never settle it a second time.
+    const src = rewardSource(tables, 'petHandbookReportReward')
+    state.petHandbookReportPending = []
+    return pending.map((entry) => ({
+        ...entry,
+        reward: {
+            ...entry.reward,
+            src: entry.reward.src ?? src,
+            rewards: displayRewards(tables, entry.reward.rewards),
+        },
+    }))
 }

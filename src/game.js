@@ -3243,7 +3243,7 @@ export class Game {
                     this.activities.nday(state, now, (snapshot) => context.pushBefore('SCProtoNDayInfoSync', snapshot))
                 const reportSync = battleReport
                     ? []
-                    : takePetHandbookReports(state, session.petHandbookReportReady).map((value) =>
+                    : takePetHandbookReports(this.tables, state, session.petHandbookReportReady).map((value) =>
                           this.packet('SCProtoPetHandbookReportReward', value),
                       )
                 const handbookPayload = battleReport ? null : takePetHandbookSync(state)
@@ -4675,8 +4675,8 @@ export class Game {
                     this.activities.notify(acquisitionContext)
                     notifyBattlePassTasks(acquisitionContext)
                 }
-                const reportPackets = takePetHandbookReports(state, session?.petHandbookReportReady).map((value) =>
-                    this.packet('SCProtoPetHandbookReportReward', value),
+                const reportPackets = takePetHandbookReports(this.tables, state, session?.petHandbookReportReady).map(
+                    (value) => this.packet('SCProtoPetHandbookReportReward', value),
                 )
                 packets.unshift(...reportPackets)
                 if (reportRewardsChanged) {

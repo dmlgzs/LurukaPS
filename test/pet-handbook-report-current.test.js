@@ -163,6 +163,9 @@ test('current GM and ordinary acquisitions pay indexed handbook reports, rollbac
             reports(f, loaded).map((r) => r.pet_id),
             [500004],
         )
+        const [queued] = reports(f, loaded)
+        assert.equal(queued.reward.src, 105)
+        assert.equal(queued.reward.rewards[0].display_items[0].itemnum, 100)
         assert.equal(xp(f), paidBeforeLoading, 'releasing an offline notification never grants a second reward')
         assert.equal(reports(f, f.call('MultiCampaignPlayerLoaded')).length, 0)
         // Exercise the common ordinary reward API under a real runtime lease;
@@ -227,6 +230,19 @@ test('current real capture counts once and publishes its report before pet sync 
             report = reports(f, caught)[0]
         assert(report)
         assert.equal(count(f, report.pet_id), 1)
+        assert.equal(report.reward.src, 105)
+        const [xpCard] = report.reward.rewards
+        assert.deepEqual(
+            [xpCard.itemtype, xpCard.itemid, xpCard.itemnum, xpCard.sort_arg1, xpCard.sort_arg2],
+            [10, 10, 100, 2, 0],
+        )
+        assert.equal(xpCard.display_items.length, 1)
+        const [detail] = xpCard.display_items
+        assert.deepEqual(
+            [detail.itemtype, detail.itemid, detail.itemnum, detail.sort_arg1, detail.sort_arg2],
+            [10, 10, 100, 2, 0],
+        )
+        assert.deepEqual(detail.display_items, [])
         assert.equal(catalogInfo(f, caught, report.pet_id).obtain_count, 1)
         assert.equal(catalogInfo(f, caught, report.pet_id).source, 1)
         assert.equal(report.pet_guid, f.state().petCaptureResults[target].guid)
