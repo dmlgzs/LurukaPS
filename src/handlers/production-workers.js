@@ -10,6 +10,7 @@ import { clearFarmPetSlots } from './farm-workers.js'
 import { ensure, pet } from './common.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
 import { collectionStation, stopCollection } from '../home-collection.js'
+import { stationLaborGrade, stationSizeAllowed } from '../home-station-fit.js'
 import { playerIsInBattle } from '../player-battle-state.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { clearProductionPetSlots, isFreeStation, markPreciseStation } from '../home-free-station.js'
@@ -55,24 +56,15 @@ export function registerProductionWorkers(on, tables) {
         )
         const id = String(r.pet_guid ?? '0')
         const current = String(build.station_pet_guid ?? '0')
-        // Picking the pet that is only working here freely pins it instead.
-        if (id !== '0' && id === current && isFreeStation(c.state, build.guid, current)) {
-            // The lock is projected from the building. Include this profile
-            // even if the same request also updates another worker's satiety.
-            pet(c.state, current)
-            markPreciseStation(c.state, build.guid)
-            c.state.homeRevision = (c.state.homeRevision || 0) + 1
-            receipt.commit()
-            return {}
-        }
-        markPreciseStation(c.state, build.guid)
-        const chosen = id === '0' || id === current ? null : pet(c.state, id)
+        // Pinning a free worker rechecks eligibility. Precise withdrawal
+        // remains possible even after a configuration change.
+        const pin = id !== '0' && id === current && isFreeStation(c.state, build.guid, current)
+        const chosen = id === '0' || (id === current && !pin) ? null : pet(c.state, id)
         let outHub = !!r.out_hub
         if (chosen) {
             requirePetModel(tables, chosen)
-            const labor = String(station.laborType).split('|').map(Number)
             ensure(
-                chosen.labor_infos?.some((entry) => labor.includes(entry.labor_id) && entry.labor_grade > 0),
+                stationLaborGrade(station, chosen) > 0,
                 'Pet lacks required production ability',
                 ErrorCode.PetLaborNotMatch,
             )
@@ -87,10 +79,16 @@ export function registerProductionWorkers(on, tables) {
                 ErrorCode.GameConfig,
             )
             ensure(
-                String(station.petSize).split('|').map(Number).includes(size),
+                stationSizeAllowed(station, size),
                 'Pet size is not supported by this station',
                 ErrorCode.InvalidArgument,
             )
+            if (pin) {
+                markPreciseStation(c.state, build.guid)
+                c.state.homeRevision = (c.state.homeRevision || 0) + 1
+                receipt.commit()
+                return {}
+            }
             ensure(!chosen.work_status || [1, 2, 5, 6, 7].includes(chosen.work_status), 'Pet is working elsewhere')
             ensure(!r.source_build || chosen.work_build === r.source_build, 'Pet source building does not match')
             const admission = homeHubStationAdmission(
@@ -103,6 +101,7 @@ export function registerProductionWorkers(on, tables) {
             ensure(admission.allowed, 'Home-hub pet slots are full', ErrorCode.HomeHubFull)
             outHub = admission.outHub
         }
+        markPreciseStation(c.state, build.guid)
         if (current !== '0') {
             stopCollection(build, c.state, c.now)
             const old = pet(c.state, current)

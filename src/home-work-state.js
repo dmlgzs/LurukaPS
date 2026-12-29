@@ -6,6 +6,7 @@ import { ErrorCode } from './error-codes.js'
 import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { homeBuildingGroup } from './home-building-availability.js'
 import { matchesRanchHarvester } from './ranch.js'
+import { collectionWorkerGrade } from './home-station-fit.js'
 import { observeHomeEmptyWork } from './home-empty-work-progress.js'
 import { createHash } from 'node:crypto'
 import { editPet, hasPetDraft, petView } from './roster-draft.js'
@@ -141,7 +142,8 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
                 ![1, 2].includes(pet.work_status) ||
                 pet.work_build !== build.guid ||
                 !positive(capacity) ||
-                pet.capacity_id !== capacity
+                pet.capacity_id !== capacity ||
+                (collection && !collectionWorkerGrade(tables, station, build, pet))
             )
                 continue
             const jobs = state.home.productionJobs?.[build.guid] ?? [],

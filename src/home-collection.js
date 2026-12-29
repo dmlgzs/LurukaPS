@@ -13,6 +13,7 @@ import {
 } from './home-production-clock.js'
 import { compileCollectionPlans, resolveCollectionPlan } from './home-collection-plan.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
+import { collectionWorkerGrade } from './home-station-fit.js'
 
 const catalogs = new WeakMap()
 // Table rows never change once loaded. Every request reads the same few again.
@@ -134,7 +135,9 @@ export function collectionPlan(tables, state, build) {
         station = collectionStation(tables, build)
     ensure(station, 'Missing home collection station', ErrorCode.CollectBuildNotExist)
     const guid = String(build.station_pet_guid ?? '0')
-    const pet = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
+    const assigned = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
+    const grade = collectionWorkerGrade(tables, station, build, assigned)
+    const pet = grade ? assigned : undefined
     const selected = resolveCollectionPlan(compileCollectionPlans(tables), build).selected
     const rows = buffRows(tables, state, station, pet),
         ids = new Set(selected.leaves.map((leaf) => leaf.product.id))
@@ -153,10 +156,9 @@ export function collectionPlan(tables, state, build) {
         'Invalid collection storage limits',
         ErrorCode.GameConfig,
     )
-    const labor = pet?.labor_infos?.find((r) => list(station.laborType).includes(r.labor_id) && r.labor_grade > 0)
     let speed = 0
-    if (labor) {
-        const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)
+    if (grade) {
+        const efficiency = tables.find('home_labor_efficiency', grade)
         ensure(
             efficiency && Number.isFinite(efficiency.GatherTimeReduct),
             'Missing collection labor grade',
@@ -422,6 +424,14 @@ export function stopCollection(build, state, now) {
         if (build.status === 4) build.status = 1
     }
 }
+// An invalidated dispatch cannot earn progress during the absence. Freeze
+// at the last billed instant when available, preserving pending output.
+function stopInactiveCollection(build, state, job, plan, now) {
+    const previous = job && state.home.automation?.labor?.[job.pet]?.from
+    const at = !plan.pet && Number.isSafeInteger(previous) && previous > 0 && previous <= now ? previous : now
+    stopCollection(build, state, at)
+    if (at < now) for (const clock of job.clocks) clock.remaining = Math.min(1, clock.remaining)
+}
 // Reconcile after ordinary mutations. Fractional work is retained when a
 // worker/technology changes; integer wire timestamps never award work early.
 export function retimeCollections(tables, state, now) {
@@ -451,7 +461,7 @@ export function retimeCollections(tables, state, now) {
             !plan.pet.work_pause
         if (!active) {
             if ((job?.pet !== undefined && job.pet !== '0') || build.collect_build_data.start_time) {
-                stopCollection(build, state, now)
+                stopInactiveCollection(build, state, job, plan, now)
                 if (plan.pet?.work_pause && plan.pet.work_build === build.guid)
                     build.collect_build_data.pet_guid = plan.pet.guid
                 updated = true
@@ -600,7 +610,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             plan.pet.work_pause ||
             ![1, 2].includes(plan.pet.work_status)
         ) {
-            stopCollection(build, state, now)
+            stopInactiveCollection(build, state, job, plan, now)
             updated = true
             continue
         }

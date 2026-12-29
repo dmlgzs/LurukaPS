@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
 import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { collectionStation } from './home-collection.js'
+import { collectionWorkerGrade } from './home-station-fit.js'
 import { matchesRanchHarvester } from './ranch.js'
 import { editPet, petView, petByGuid } from './roster-draft.js'
 import { actorReader } from './roster-index.js'
@@ -74,12 +75,13 @@ export function laborWorkers(tables, state) {
         if (build.build_type === 24) {
             const pet = assigned(String(build.station_pet_guid ?? '0')),
                 job = home.collectionProduction?.[build.guid]
-            if (!pet || ![1, 2].includes(pet.work_status) || pet.work_build !== build.guid) continue
-            if (!pet.work_pause && job?.pet !== pet.guid) continue
+            if (!pet || (!pet.work_pause && job?.pet !== pet.guid)) continue
+            const station = collectionStation(tables, build)
+            if (!collectionWorkerGrade(tables, station, build, pet)) continue
             offer(
                 pet,
                 build.guid,
-                { 2033: 24, 2034: collectionStation(tables, build)?.groupId },
+                { 2033: 24, 2034: station.groupId },
                 !pet.work_pause && job.blocked ? blockedAt(job) : null,
             )
         }

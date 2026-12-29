@@ -819,6 +819,67 @@ test('empty timed farm work keeps the true depletion time across login, threshol
     }
 })
 
+test('invalid lumber duty stops before catch-up without changing prior stock or billing its replacement', (t) => {
+    const ability = { labor_infos: [{ labor_id: 3, labor_grade: 1 }] }
+    const f = fixture({ pets: { cutter: { ...ability, satiety_val: 11 }, replacement: ability }, food: 100 })
+    t.after(() => f.close())
+    const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+    const assign = (pet_guid) => f.call('PetStationed', { build_guid: wood, build_type: 1, pet_guid })
+    const stock = () => f.build(wood).collect_build_data.items
+    const job = () => f.state().home.collectionProduction[wood]
+    const invalidate = (name) =>
+        f.edit((s) => {
+            const pet = s.pets.find((p) => p.guid === f.guids[name])
+            pet.labor_infos = [{ labor_id: 6, labor_grade: 1 }]
+        })
+    assign(f.guids.cutter)
+    const period = job().clocks[0].seconds
+    f.wait(period)
+    f.tick()
+    const prior = structuredClone(stock())
+    assert(prior.length > 0)
+    const before = f.pet('cutter').satiety_val
+    const remaining = job().clocks[0].next - f.state().home.automation.labor[f.guids.cutter].from
+    invalidate('cutter')
+    f.wait(720)
+    f.relogin()
+    assert.deepEqual(stock(), prior)
+    assert.equal(job().pet, '0')
+    assert.equal(f.pet('cutter').satiety_val, before)
+    assert.equal(f.build(30).pet_canteen.food_value, 100)
+    assert.equal(f.state().home.automation.labor[f.guids.cutter], undefined)
+    assert.equal(f.build(wood).station_pet_guid, f.guids.cutter)
+    assign(f.guids.replacement)
+    assert.equal(job().pet, f.guids.replacement)
+    assert.equal(job().clocks[0].next, f.now() + remaining)
+    assert.deepEqual(stock(), prior)
+    f.wait(remaining)
+    f.tick()
+    assert.notDeepEqual(stock(), prior)
+})
+test('free lumber vacancy releases an ineligible worker without letting it pin or collect on login', (t) => {
+    const f = fixture({
+        pets: { cutter: { labor_infos: [{ labor_id: 3, labor_grade: 1 }], satiety_val: 11 } },
+        food: 100,
+    })
+    t.after(() => f.close())
+    const wood = f.state().home.builds.find((row) => row.build_id === LUMBER.id).guid
+    f.call('SetHomeName', { name: Buffer.from('b').toString('base64') })
+    assert.equal(f.state().home.automation.free[wood], f.guids.cutter)
+    f.edit((s) => {
+        s.pets.find((p) => p.guid === f.guids.cutter).labor_infos = []
+    })
+    assert.throws(() => f.call('PetStationed', { build_type: 1, build_guid: wood, pet_guid: f.guids.cutter }), {
+        code: ErrorCode.PetLaborNotMatch,
+    })
+    f.wait(720)
+    f.relogin()
+    assert.equal(f.build(wood).station_pet_guid, '0')
+    assert.equal(f.build(wood).collect_build_data.items.length, 0)
+    assert.equal(f.pet('cutter').satiety_val, 11)
+    assert.equal(f.build(30).pet_canteen.food_value, 100)
+    assert.equal(f.pet('cutter').work_status, 7)
+})
 test('official lumber cadence preserves separate XP, stock counts and the fraction of an old running clock', () => {
     const f = fixture({
         pets: { cutter: { satiety_val: 0, talent_id: [20010120], labor_infos: [{ labor_id: 3, labor_grade: 20 }] } },

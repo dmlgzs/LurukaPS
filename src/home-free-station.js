@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { completed } from './production.js'
 import { stopCollection } from './home-collection.js'
+import { stationCandidateGrade, collectionWorkerGrade } from './home-station-fit.js'
 import { homeHubStationPets } from './home-hub.js'
 import { editPet, petView, petSlotReader } from './roster-draft.js'
 
@@ -9,10 +10,6 @@ import { editPet, petView, petSlotReader } from './roster-draft.js'
 // Precise dispatch (PetStationed) stays the player's explicit choice. The only
 // difference on the wire is PetbaseInfo.station_lock, so free bindings are kept
 // here and home-station-lock.js leaves them unlocked.
-const list = (value) =>
-    String(value ?? '')
-        .split('|')
-        .map(Number)
 
 export const freeStations = (state) => state.home?.automation?.free ?? {}
 export const isFreeStation = (state, build, guid) =>
@@ -52,16 +49,11 @@ function station(tables, build) {
 // highest matching ability. GetPreviewPetGuid then prefers grade, then level,
 // then the first pet in roster order.
 function candidate(tables, row, idle) {
-    const labor = list(row.laborType),
-        sizes = list(row.petSize)
     let best,
         bestGrade = 0
     for (const entry of idle) {
         const { pet } = entry
-        if (!sizes.includes(tables.find('pet_home_talent', pet.config_id)?.sizeType)) continue
-        let grade = 0
-        for (const info of pet.labor_infos ?? [])
-            if (labor.includes(info.labor_id) && info.labor_grade > grade) grade = info.labor_grade
+        const grade = stationCandidateGrade(tables, row, pet)
         if (grade > bestGrade || (best && grade === bestGrade && pet.lv > best.pet.lv)) {
             best = entry
             bestGrade = grade
@@ -94,7 +86,11 @@ export function reconcileFreeStations(tables, state, now, policy) {
         const slot = slotOf(guid),
             pet = petView(state)?.[slot]
         if (pet?.work_build !== build.guid || ![1, 2].includes(pet.work_status)) continue
-        if (build.build_type !== 24 && !unfinished(state, build, now)) release(build, pet, slot)
+        const eligible =
+            build.build_type === 24
+                ? collectionWorkerGrade(tables, station(tables, build), build, pet) > 0
+                : unfinished(state, build, now)
+        if (!eligible) release(build, pet, slot)
         else free[key] = guid
     }
     const vacant = home.builds
