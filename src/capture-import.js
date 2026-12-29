@@ -454,13 +454,18 @@ export function captureState({ tables, game, capture, openId, now }) {
             nextInstanceId: 1,
             starRewards: capturedStarRewards(rows('CSProtoEntrustStarRewardSync', 'data')),
             records: byKey(
-                rows('CSProtoEntrustInfoSync', 'data')
-                    .filter((row) => tables.find('dungeon_entrust', row.entrust_id))
-                    .map((row) => ({
-                        ...row,
-                        first_reward_claimed:
-                            !!instances[tables.find('dungeon_entrust', row.entrust_id).dungeonId]?.first_reward,
-                    })),
+                rows('CSProtoEntrustInfoSync', 'data').flatMap((row) => {
+                    const entry = tables.find('dungeon_entrust', row.entrust_id)
+                    if (!entry) return []
+                    const instance = instances[entry.dungeonId]
+                    return [
+                        {
+                            ...row,
+                            first_reward_claimed: !!instance?.first_reward,
+                            ...(instance?.success_time !== undefined ? { capturedSeconds: instance.success_time } : {}),
+                        },
+                    ]
+                }),
                 'entrust_id',
             ),
         },

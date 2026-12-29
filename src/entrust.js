@@ -31,6 +31,7 @@ import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-cha
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 import { crisisOverStarRewardSnapshot, recordCrisisVictory } from './crisis-dungeons.js'
 import { campaignEpochMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
+import { soloTimeFields, commissionSeconds } from './solo-dungeon-history.js'
 
 const catalogs = new WeakMap()
 export function getEntrustCatalog(tables) {
@@ -377,10 +378,12 @@ export function settleEntrustVictory(
     }
     const old = state.entrust.records[run.entrust_id]
     // Historical star counts alone cannot identify individual unpaid slots.
-    if (freshMainVictory && !sharedVictory && !state.sharedTeamRun && (!old || old.entrust_start_bit !== undefined))
+    const freshSolo = freshMainVictory && !sharedVictory && !state.sharedTeamRun
+    if (freshSolo && (!old || old.entrust_start_bit !== undefined))
         grantDungeonStars(tables, state, run, entrust, mask & ~(old?.entrust_start_bit ?? 0))
     const record = {
         ...old,
+        ...soloTimeFields(old, run, mask, freshSolo),
         entrust_id: run.entrust_id,
         entrust_star: Math.max(run.star, old?.entrust_star ?? 0),
         success_time: String(old?.success_time ?? run.end_time),
@@ -498,7 +501,7 @@ export function entrustCorpseSnapshot(state, objects) {
 export function entrustInfoSnapshot(state) {
     return {
         data: Object.values(state.entrust?.records ?? {}).map(
-            ({ first_reward_claimed, pending_chest, ...wire }) => wire,
+            ({ first_reward_claimed, pending_chest, bestSoloTime, capturedSeconds, ...wire }) => wire,
         ),
     }
 }
@@ -549,6 +552,8 @@ export function entrustInstanceSnapshot(tables, state, onlyId, camp) {
         // 9001. The best single clear separately controls automatic battle.
         const earned = record?.entrust_start_bit
         if (data.ins_star === undefined && Number.isInteger(earned) && earned > 0 && earned <= 7) data.ins_star = earned
+        const seconds = commissionSeconds(record)
+        if (seconds !== undefined) data.success_time = seconds
         data.first_reward = firstEntrustRewardClaimed(state, row.id)
         infos.push(data)
     }

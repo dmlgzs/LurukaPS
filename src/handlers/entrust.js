@@ -27,7 +27,7 @@ import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
 import { soloDungeonMember } from '../current-map-attributes.js'
-import { soloDungeonHistory } from '../solo-dungeon-history.js'
+import { soloDungeonHistory, commissionSeconds } from '../solo-dungeon-history.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
 import { grantStaminaChest, staminaChestExperience } from '../stamina-chest-experience.js'
 import { materialDungeonSnapshot, materialDungeonUnlocked } from '../material-dungeons.js'
@@ -275,6 +275,7 @@ export function syncEntrustStage(
     } = {},
 ) {
     const repeatActivityBefore = freshRepeatVictory && readDraftField(c.state, 'repeatActivityClearProgress')
+    const oldSeconds = freshMainVictory && commissionSeconds(c.state.entrust.records?.[c.state.entrust.run.entrust_id])
     const checkUnlock =
         (freshMaterialVictory || freshMainVictory || freshRepeatVictory || freshActiveDungeonVictory) &&
         !c.state.sharedTeamRun &&
@@ -300,7 +301,8 @@ export function syncEntrustStage(
     if (freshRepeatVictory && !c.state.sharedTeamRun) claimRepeatFirstPass(output)
     const run = c.state.entrust.run
     const unlocked = checkUnlock && run.battle_complete && autoBattleReady(c.state) === true
-    syncEntrust(output, run, false, unlocked)
+    const timeChanged = freshMainVictory && oldSeconds !== commissionSeconds(c.state.entrust.records?.[run.entrust_id])
+    syncEntrust(output, run, false, unlocked, timeChanged)
     if (c.state.sharedTeamRun) {
         c.sharedTeamRuns.publishPersonalScene(c)
         return
@@ -586,7 +588,7 @@ function syncVictoryChest(c, run) {
     c.pushBefore('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
 }
 
-export function syncEntrust(c, run, entering = false, unlocked = false) {
+export function syncEntrust(c, run, entering = false, unlocked = false, timeChanged = false) {
     ensure(
         !(c.state.sharedTeamRun && run.map_id === c.state.world.map_id) || c.sharedTeamRuns,
         'Shared dungeon snapshot authority is unavailable',
@@ -617,7 +619,7 @@ export function syncEntrust(c, run, entering = false, unlocked = false) {
     const soloResult = run.battle_complete && soloDungeonMember(c.state)
     if (active) publishMaterialCampaignClock(c)
     if (isSingleEntrust(c)) {
-        if ((unlocked || stars?.length) && run.kind !== 'repeat')
+        if ((unlocked || stars?.length || timeChanged) && run.kind !== 'repeat')
             c.pushBefore('CSProtoInstanceInfoSync', entrustInstanceSnapshot(c.tables, c.state, run.entrust_id))
         c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
     } else {

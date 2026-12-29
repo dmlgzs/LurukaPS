@@ -50,6 +50,16 @@ export function soloTimeFields(old, run, mask, freshSolo) {
     return { ...retained, bestSoloTime: next }
 }
 
+// 9001 success_time is a duration in seconds. Never derive it from the
+// identically named 9516 timestamp. As with 9512, imported display fields
+// are separate from timed local runs and are never used to grant rewards.
+export function commissionSeconds(record) {
+    if (validTime(record?.bestSoloTime)) return String(Math.floor(record.bestSoloTime.elapsed / 1000))
+    const saved = record?.capturedSeconds
+    if (typeof saved === 'string' && /^(0|[1-9]\d{0,19})$/.test(saved) && BigInt(saved) <= 0xffffffffffffffffn)
+        return saved
+}
+
 // 9512 is keyed by dungeon ID and replaces the client's entire historical
 // record. Never mix in 9513's current phase, player count or opened chest.
 export function soloDungeonHistory(dungeonId, stageId, sceneId, record, enableEnd) {

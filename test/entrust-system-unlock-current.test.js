@@ -66,7 +66,7 @@ test('commission victory and its system unlock commit atomically after battle Jo
             .filter((info) => info.ins_id === 3690)
     const victory = f.hurt(last.row.id)
     assert.deepEqual(goal(victory), [{ id: 10304, progress: 2, state: 0 }])
-    assert.deepEqual(instance(victory), [{ ins_id: 3690, ins_star: 3, first_reward: false }])
+    assert.deepEqual(instance(victory), [{ ins_id: 3690, ins_star: 3, success_time: '95', first_reward: false }])
     assert(!victory.some((p) => p.id === 9004))
     assert(victory.findIndex((p) => p.id === 9001) < victory.findIndex((p) => p.id === 9505))
     assert.deepEqual(
@@ -97,7 +97,10 @@ test('commission victory and its system unlock commit atomically after battle Jo
     for (const stage of stages.slice(0, -1))
         improved.push(...(stage.type === 13 ? f.interact(stage.row.id) : f.hurt(stage.row.id)))
     assert.equal(f.state().entrust.records[8].entrust_star, 3)
-    assert.deepEqual(instance(improved), [{ ins_id: 3690, ins_star: 7, first_reward: false, auto_afk_unlocked: true }])
+    assert.deepEqual(instance(improved), [
+        { ins_id: 3690, ins_star: 7, success_time: '0', first_reward: false, auto_afk_unlocked: true },
+    ])
+    assert.deepEqual(instance(f.login()), instance(improved))
     assert.deepEqual(
         read(improved, 9518).flatMap((p) => p.data.map((x) => x.star)),
         [3],
