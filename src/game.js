@@ -1694,6 +1694,17 @@ export class Game {
         } catch {
             throw new GameError('Malformed request', ErrorCode.InvalidPacket)
         }
+        if (
+            e.name === 'CSProtoStateUpdate' &&
+            r.move_msg &&
+            session.positionPushSeq !== undefined &&
+            frame.pushSeq !== undefined
+        ) {
+            // A client can send another position between requesting a transfer
+            // and seeing its destination. Compare wrapping uint32 push sequences.
+            if ((frame.pushSeq - session.positionPushSeq) >>> 0 >= 0x80000000) return []
+            delete session.positionPushSeq
+        }
         const reply = (v) => this.packet(e.id, v, { seq: frame.seq, pushSeq: frame.pushSeq })
         if (e.name === 'CSProtoPing')
             return [reply({ time_zone: 8, time: now, time_msec: Date.now() % 1000, client_ts: r.client_ts || '0' })]
@@ -2721,6 +2732,15 @@ export class Game {
                     // Same-scene pose/object deltas do not replay mode or encounters.
                     // Keep this publishing option out of the delivery envelope.
                     const { worldPoseOnly, worldObjectsOnly, ...packetMeta } = meta ?? {}
+                    if (
+                        name === 'CSProtoWorldMapSync' &&
+                        value.cmd === 19 &&
+                        !state.sharedTeamRun &&
+                        value.map_info?.players?.some(
+                            (player) => player.player_id === session.id && player.move?.at(-1)?.move_status === 1,
+                        )
+                    )
+                        packetMeta.positionTransfer = true
                     const p = statePacket(name, value, packetMeta)
                     if (p) target.push(p)
                     if (name === 'CSProtoWorldMapSync')

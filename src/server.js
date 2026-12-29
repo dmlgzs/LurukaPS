@@ -650,6 +650,9 @@ export async function startServer(config, logger = console) {
                                 { encryptionKey: session.wireKey, gcmCipher: session.gcmCipher },
                             ),
                         )
+                        // Only fence an actual published pose on a connection
+                        // that echoes push sequences. No account or disk state.
+                        if (packet.positionTransfer && frame.pushSeq) session.positionPushSeq = session.ntfSeq
                         if (packet.installKey) {
                             session.wireKey = packet.installKey
                             reader.setEncryptionKey(packet.installKey)
