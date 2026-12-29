@@ -36,17 +36,25 @@ const experience = (item) => item.item_type === 10 && item.item_id === 1003
 const rateScale = 10000
 
 function catalog(tables) {
-    if (!catalogs.has(tables))
+    if (!catalogs.has(tables)) {
+        const stations = tables.get('home_building_homecollection')
+        const worlds = tables.get('home_collection_world')
+        const technology = tables
+            .get('home_technology')
+            .filter((row) => list(row.buffId).some((id) => [2001, 2004, 2028, 2029, 4006].includes(id)))
         catalogs.set(tables, {
-            stations: new Map(tables.get('home_building_homecollection').map((r) => [r.id, r])),
+            stations: new Map(stations.map((r) => [r.id, r])),
             products: new Map(tables.get('products_collection').map((r) => [r.id, r])),
             drops: new Map(tables.get('home_drop').map((r) => [r.id, r])),
-            worlds: tables.get('home_collection_world'),
-            buildings: tables.get('home_building_collection'),
+            worlds: new Map(
+                stations.map((s) => [s.id, worlds.filter((w) => list(s.collectiontype).includes(w.collectionType))]),
+            ),
+            buildings: new Map(tables.get('home_building_collection').map((row) => [row.id, row])),
             buffs: new Map(tables.get('home_buff_params').map((r) => [r.id, r])),
-            technology: tables.get('home_technology'),
+            technology,
             constants: new Map(tables.get('game').map((r) => [r.title, Number(r.value)])),
         })
+    }
     return catalogs.get(tables)
 }
 export function collectionStation(tables, build) {
@@ -115,12 +123,15 @@ function buffRows(tables, state, station, pet) {
         saved = (field) => state.home && readDraftField(state.home, field),
         points = saved('worldCollections'),
         levels = saved('technology')?.levels
-    for (const world of data.worlds) {
-        if (!list(station.collectiontype).includes(world.collectionType)) continue
+    for (const world of data.worlds.get(station.id)) {
         const unlocked = points?.[world.id]
         if (!unlocked) continue
-        const building = data.buildings.find((r) => r.id === unlocked.build_id && r.groupId === world.groupId)
-        ensure(building, 'Saved collection point has no matching building', ErrorCode.CollectBuildNotExist)
+        const building = data.buildings.get(unlocked.build_id)
+        ensure(
+            building && building.groupId === world.groupId,
+            'Saved collection point has no matching building',
+            ErrorCode.CollectBuildNotExist,
+        )
         for (const id of list(building.buffParamsId)) {
             const row = data.buffs.get(id)
             ensure(row, 'Missing collection bonus configuration', ErrorCode.GameConfig)
@@ -143,8 +154,14 @@ export function collectionPlan(tables, state, build) {
     const rows = buffRows(tables, state, station, pet),
         ids = new Set(selected.leaves.map((leaf) => leaf.product.id))
     let slots = station.collectionlimit
+    // Keep product-dependent conditions live, but avoid testing unrelated
+    // world unlocks and capacity effects again for every output stream.
+    const reductions = [],
+        doubles = []
     for (const row of rows) {
-        if (![2028, 2029, 4006].some((id) => values(row, id).length)) continue
+        if (values(row, 2001).length) reductions.push(row)
+        if (values(row, 2004).length) doubles.push(row)
+        if (!values(row, 2028).length && !values(row, 2029).length && !values(row, 4006).length) continue
         if (!matches(row, station, 0, selected.id)) continue
         for (const id of [2028, 2029]) for (const product of values(row, id)) ids.add(product)
         for (const amount of values(row, 4006)) slots += amount
@@ -193,10 +210,9 @@ export function collectionPlan(tables, state, build) {
             ErrorCode.GameConfig,
         )
         let reduction = 0
-        for (const row of rows) {
-            const amounts = values(row, 2001)
-            if (!amounts.length || !matches(row, station, id, selected.id)) continue
-            for (const amount of amounts) reduction += amount
+        for (const row of reductions) {
+            if (!matches(row, station, id, selected.id)) continue
+            for (const amount of values(row, 2001)) reduction += amount
         }
         // Preserve the fractional labor bonus through the final integer
         // division. Time reductions add; the XP clock runs at its base rate.
@@ -212,8 +228,8 @@ export function collectionPlan(tables, state, build) {
         // Keep its independent drop rate and amount, even with talent 2004.
         if (homeXp && !policy.doubleHomeExperience) return { product: id, drop, itemIds, seconds, doubleChance: 0 }
         let doubleChance = 0
-        for (const row of rows)
-            if (values(row, 2004).length && matches(row, station, id, selected.id, drop.elementTypeId))
+        for (const row of doubles)
+            if (matches(row, station, id, selected.id, drop.elementTypeId))
                 for (const amount of values(row, 2004)) doubleChance += amount
         return { product: id, drop, itemIds, seconds, doubleChance: Math.min(10000, doubleChance) }
     })
