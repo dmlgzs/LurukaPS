@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { randomInt } from 'node:crypto'
 import { ensure } from './handlers/common.js'
 import { constrainedEggPools } from './egg-pools.js'
-import { readDraftField } from './dirty-rows.js'
+import { readDraftField, readDraftBranch } from './dirty-rows.js'
 
 const incubationFields = [
     'eggOutcomes',
@@ -18,7 +18,11 @@ const incubationFields = [
 export function removePetEggs(state, ids) {
     // Task instance IDs arrive as uint64 strings, bag and hatch IDs as uint32.
     const asText = typeof ids.values().next().value === 'string'
-    state.petEggs = state.petEggs.filter((egg) => !ids.has(asText ? String(egg.guid) : egg.guid))
+    state.petEggs = state.petEggs.filter((egg) => {
+        if (!ids.has(asText ? String(egg.guid) : egg.guid)) return true
+        state.nextEggGuid = Math.max(state.nextEggGuid ?? 1, Number(egg.guid) + 1)
+        return false
+    })
     for (const key of incubationFields) {
         const saved = readDraftField(state, key)
         if (!saved) continue
@@ -86,16 +90,38 @@ export function eggBagSpace(tables, state) {
     ensure(Number.isSafeInteger(limit) && limit > 0, 'Invalid egg capacity', ErrorCode.GameConfig)
     return Math.max(0, limit - (readDraftField(state, 'petEggs')?.length ?? 0))
 }
+// A 6111 receipt outlives the egg and is keyed by building and egg, while
+// pending ranch eggs arrive with their own IDs. Reconcile once per grant
+// batch. Payment history is unbounded and is keyed by product, not by egg.
+function nextEggGuid(state, checkedBags) {
+    let next = state.nextEggGuid ?? 1
+    ensure(Number.isSafeInteger(next) && next >= 0, 'Invalid egg GUID cursor', ErrorCode.GameConfig)
+    next = Math.max(1, next)
+    if (checkedBags?.has(state.petEggs)) return next
+    for (const egg of state.petEggs) next = Math.max(next, Number(egg.guid) + 1)
+    const receipts = readDraftField(state, 'hatchReceipts')
+    if (receipts)
+        for (const receipt of Object.values(receipts)) {
+            if (Number.isSafeInteger(receipt?.eggGuid)) next = Math.max(next, receipt.eggGuid + 1)
+        }
+    const ranches = readDraftField(readDraftBranch(state, 'home'), 'ranches')
+    if (ranches)
+        for (const ranch of Object.values(ranches))
+            for (const egg of ranch.eggs ?? []) next = Math.max(next, Number(egg.guid) + 1)
+    return next
+}
+
 export function createEggs(tables, state, id, count, rng = randomInt, constraints = undefined, checkedBags) {
     const { quantities, pool } = eggRewardDefinition(tables, id, constraints)
     ensure(Number.isSafeInteger(count) && count > 0, 'Invalid egg quantity')
     ensure(count <= eggBagSpace(tables, state), 'Pet egg bag is full', ErrorCode.PetEggBagFull)
     state.petEggs ??= []
-    let next = Math.max(1, state.nextEggGuid || 1)
-    if (!checkedBags?.has(state.petEggs)) {
-        for (const egg of state.petEggs) next = Math.max(next, Number(egg.guid) + 1)
-    }
-    ensure(Number.isSafeInteger(next) && next + count - 1 <= 0xffffffff, 'Egg GUID space exhausted')
+    let next = nextEggGuid(state, checkedBags)
+    ensure(
+        Number.isSafeInteger(next) && next + count - 1 <= 0xffffffff,
+        'Egg GUID space exhausted',
+        ErrorCode.GameConfig,
+    )
     const eggs = []
     for (let i = 0; i < count; i++) {
         const wanted = choose(quantities, rng),
