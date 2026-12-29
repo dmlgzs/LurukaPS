@@ -93,7 +93,7 @@ export function registerRelease(on, tables) {
         ledger.lastTime = c.now
         c.state.releaseLedgers ??= {}
         c.state.releaseLedgers.pet = ledger
-        c.push('CSProtoSyncPlayerData', c.state.player)
+        // Game publishes bag and currency deltas before the reply. Removal handles changed presets.
         return { rewards: granted }
     })
     on('DelEgg', (c, r) => {
@@ -116,7 +116,6 @@ export function registerRelease(on, tables) {
         ledger.lastTime = c.now
         c.state.releaseLedgers ??= {}
         c.state.releaseLedgers.egg = ledger
-        c.push('CSProtoSyncPlayerData', c.state.player)
         return { rewards: granted }
     })
 }

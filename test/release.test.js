@@ -13,10 +13,10 @@ import { committedPlayer } from './helpers/committed-player.js'
 const c = configuration(),
     t = new Tables(c.tables),
     p = new Protocol(c.base)
-function setup(layoutVersion) {
+function setup(layoutVersion, syncOptimization) {
     let now = 1800000000
     const store = new Store(':memory:', { layoutVersion }),
-        game = new Game(p, store, t, { clock: () => now }),
+        game = new Game(p, store, t, { clock: () => now, syncOptimization }),
         session = {}
     let seq = 1
     const call = (name, r) => {
@@ -34,6 +34,33 @@ function setup(layoutVersion) {
         },
     }
 }
+test('6512 and 6513 only sync changed assets even without packet deduplication', (ctx) => {
+    const { store, session, call } = setup(5, false)
+    ctx.after(() => store.close())
+    const [pet, egg] = store.transact(session.id, 0, (s) => {
+        const rewards = grantRewards(t, s, [
+            { itemtype: 5, itemid: 500001, itemnum: 1 },
+            { itemtype: 14, itemid: 40003007, itemnum: 1 },
+        ])
+        s.pets.find((row) => row.guid === rewards[0].guid).is_lock = false
+        return [rewards[0].guid, s.petEggs[0].guid]
+    })
+    const out = call('DelPet', { pet_list: [pet] })
+    const ack = out.findIndex((row) => row.id === 6512)
+    const sync = out.findIndex((row) => row.id === 5008)
+    assert(sync >= 0 && sync < ack)
+    const delta = p.decode(p.byId.get(5008).rsp, out[sync].payload)
+    assert(delta.sbag_infos.items.some((row) => row.itemid === 402000 && row.itemnum > 0))
+    assert.equal(delta.heros_info, undefined)
+    assert(!out.slice(ack + 1).some((row) => row.id === 5008))
+    assert.deepEqual(p.decode('SCPetInfoSync', out.find((row) => row.id === 6517).payload).pet_infos.guid, [pet])
+    const discarded = call('DelEgg', { egg_list: [egg] })
+    assert(!discarded.some((row) => row.id === 5008))
+    assert.deepEqual(p.decode('SCPetEggInfoSync', discarded.find((row) => row.id === 6518).payload).egg_infos.guid, [
+        egg,
+    ])
+    assert.deepEqual(p.decode('Rewards', discarded.find((row) => row.id === 6513).payload).rewards, [])
+})
 test('pet release returns configured experience materials and deletion precedes response', () => {
     const { store, session, call } = setup()
     try {
