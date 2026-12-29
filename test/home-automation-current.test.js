@@ -638,6 +638,33 @@ test('a timed farmer meal protects the active dish target through tick, rollback
     }
 })
 
+test('a single dish at a shared work deadline feeds only the first farmer and leaves both empty clocks intact', (t) => {
+    const pets = Object.fromEntries(Object.entries(farmers).map(([name, data]) => [name, { ...data, satiety_val: 11 }]))
+    const f = fixture({ pets })
+    t.after(() => f.close())
+    f.edit((s) => {
+        const table = s.home.builds.find((b) => b.guid === 30).pet_canteen
+        table.foods = [{ itemtype: 3, itemid: 9002901, itemnum: 1 }]
+        table.food_value = 50
+    })
+    f.farmers()
+    const start = f.now()
+    f.wait(720)
+    const notices = f.tick().filter((p) => p.id === 6551)
+    assert.deepEqual(
+        notices.map((p) => p.data.pet_guid),
+        [f.guids.plant],
+    )
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    const balances = () => ['plant', 'water', 'harvest'].map((k) => f.pet(k).satiety_val)
+    assert.deepEqual(balances(), [60, 10, 10])
+    f.wait(10 * 720)
+    assert(!f.tick().some((p) => p.id === 6551))
+    assert.deepEqual(balances(), [50, 0, 0])
+    const { labor } = f.state().home.automation
+    assert.equal(labor[f.guids.plant].emptySince, undefined)
+    for (const id of [f.guids.water, f.guids.harvest]) assert.equal(labor[id].emptySince, start + 11 * 720)
+})
 test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 once and retain their meal on login', () => {
     const pets = Object.fromEntries(Object.entries(farmers).map(([name, data]) => [name, { ...data, satiety_val: 11 }]))
     const f = fixture({ pets })

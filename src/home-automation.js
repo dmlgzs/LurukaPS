@@ -193,28 +193,44 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         if (!clientDriven) storeRanchDropsInBackground(tables, state, at)
     }
     delete next.farmAt
+    // Workers sharing a deadline use the same pre-meal production interval.
+    // Keep duty order within the batch: later workers see the remaining food.
+    const due = []
     for (let guard = 0; guard < 100000; guard++) {
-        const workers = laborWorkers(tables, state)
-        let first = null
-        for (const [guid, worker] of workers) {
+        due.length = 0
+        let first = Infinity
+        for (const [guid, worker] of laborWorkers(tables, state)) {
             const record = next.labor[guid]
             if (record?.key !== worker.key) continue
             const at = laborEvent(tables, state, record, worker, next.refillAt)
-            if (at !== null && at <= now && (!first || at < first.at)) first = { at, guid, record }
+            if (at === null || at > now || at > first) continue
+            if (at < first) {
+                first = at
+                due.length = 0
+            }
+            due.push(guid)
         }
-        if (!first) break
-        settleTo(first.at)
+        if (!due.length) break
+        settleTo(first)
         if (stoppedAt !== undefined) break
-        // The warehouse may have filled up on the way; read the worker again.
-        const worker = laborWorkers(tables, state).get(first.guid)
-        if (!worker) continue
-        chargeLabor(state, first.record, worker, first.at)
-        if (worker.until !== null) continue
-        // An older ledger settles its old interval under the previous pause
-        // policy. Reconciliation starts the new policy at the current time.
-        settleLaborHunger(tables, state, first.record, worker, next.emptyMode, first.at, next.refillAt, meals)
-        retimeRanches(tables, state, first.at)
-        retimeCollections(tables, state, first.at)
+        // Settlement can fill a warehouse before its worker needs a meal.
+        const workers = laborWorkers(tables, state)
+        let ranchChanged = false,
+            collectionChanged = false
+        for (const guid of due) {
+            const record = next.labor[guid],
+                worker = workers.get(guid)
+            if (worker?.key !== record.key) continue
+            chargeLabor(state, record, worker, first)
+            if (worker.until !== null) continue
+            settleLaborHunger(tables, state, record, worker, next.emptyMode, first, next.refillAt, meals)
+            // Farm actions read the worker's current grade on the next pass.
+            // Only collection and ranch duty have persistent production clocks.
+            if (worker.pet.work_status === 6) ranchChanged = true
+            if (worker.pet.work_status === 1 || worker.pet.work_status === 2) collectionChanged = true
+        }
+        if (ranchChanged) retimeRanches(tables, state, first)
+        if (collectionChanged) retimeCollections(tables, state, first)
     }
     if (stoppedAt === undefined) settleTo(now)
     for (const [guid, worker] of laborWorkers(tables, state)) {
