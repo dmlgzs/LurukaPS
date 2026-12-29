@@ -2,6 +2,7 @@ import { giveCurrentHero, heroCatalogState } from './hero-growth-current-fixture
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
+import { readTable } from '../src/table-source.js'
 import { Tables } from '../src/player.js'
 import { nextHeroGrade, heroGradeEffects, heroGradeRows } from '../src/hero-grade.js'
 import { heroModules } from '../src/battle.js'
@@ -12,9 +13,16 @@ import { ErrorCode } from '../src/error-codes.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables)
 
-test('all 23 usable heroes have six current grade costs and rewards; fresh heroes start at grade zero', () => {
+test('all usable hero definitions have six current grade costs and rewards; fresh heroes start at grade zero', () => {
     const s = heroCatalogState(tables, 1, 'hero-grade')
-    assert.equal(s.player.heros_info.heros.length, 23)
+    // The two avatar definitions use the same item. Count actual templates
+    // against the independent tier table, not the number of materials.
+    const tierHeroes = new Set(tables.get('hero_grade').map((row) => row.heroId))
+    const usable = s.player.heros_info.heros.map((row) => row.conf_id)
+    assert.equal(usable.length, tierHeroes.size)
+    assert.deepEqual(new Set(usable), tierHeroes)
+    assert(usable.includes(199001) && usable.includes(199002))
+    assert.equal(tables.find('hero', 199001).gradeUpItem, tables.find('hero', 199002).gradeUpItem)
     for (const hero of s.player.heros_info.heros) {
         assert.equal(hero.hero_grade, 0)
         for (let grade = 0; grade < 6; grade++) {
@@ -91,7 +99,9 @@ test('6055 spends the next grade cost, synchronizes battle/ownership before ACK,
             s.player.sbag_infos.items.push({ guid: '999999', itemid: 1100015, itemtype: 3, itemnum: 6 })
         })
         for (let grade = 1; grade <= 6; grade++) {
-            const row = heroGradeRows(107002).find((row) => row.grade === grade),
+            // Inject the error into the actual in-memory source. Public grade
+            // rows are detached views and cannot change a later transaction.
+            const row = readTable('hero_grade').find((row) => row.heroId === 107002 && row.grade === grade),
                 reward = row.reward
             const before = structuredClone(state())
             try {
