@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
     puzzleFixture,
+    registerPuzzleTrial,
     puzzlePolicy,
     puzzleProtocol,
     puzzleTables,
@@ -9,11 +10,24 @@ import {
     playableRows,
 } from './pet-puzzle-progress-fixture.js'
 import { petPuzzleContextActor } from '../src/pet-puzzle-progress.js'
-import { populateParty } from './party-fixture.js'
+import { modelCommand } from './pet-model-fixture.js'
+import { petModelEligibility } from '../src/pet-model-eligibility.js'
+function grantElement(f, attribute) {
+    const row = puzzleTables
+        .get('pet')
+        .find(
+            (r) =>
+                r.IsCatch === 1 &&
+                String(r.element).split('|').includes(String(attribute)) &&
+                petModelEligibility(puzzleTables, r.id).eligible,
+        )
+    assert(row)
+    f.call('GMCommand', modelCommand('give', [5, row.id, 1]))
+}
 
 function located(id) {
     for (const map of [100, 101, 102, 200, 610, 6155, 921, 922, 924, 944]) {
-        if (puzzleWorld.get('worldmap_' + map).some((row) => row.expandId === id)) return map
+        if (puzzleWorld.playableObjects(map, id).length) return map
     }
     throw Error('No current playable entry ' + id)
 }
@@ -31,31 +45,36 @@ function start(f, id) {
 test('9404 real start/step/finish counts once; component status and ordinary root context cannot claim puzzle credit', () => {
     const f = puzzleFixture('puzzle-playable-lifecycle')
     try {
-        const entry = puzzlePolicy.playables.find((r) => r.id === 10011)
+        grantElement(f, 3)
+        const entry = puzzlePolicy.playables.find((r) => r.id === 540)
         assert.ok(entry)
         f.edit((s) => {
             s.world.map_id = located(entry.id)
         })
         f.call('PlayableStart', { u32: entry.id })
-        const request = { playId: entry.id, ext_context: f.context(1) }
+        const request = { playId: entry.id, ext_context: f.context(3) }
         assert.throws(() => f.call('PlayableFinish', request), /completed its steps/)
         assert.equal(f.state().petPuzzleProgress, undefined)
         f.call('PlayableStep', {
             playId: entry.id,
             is_step: false,
-            sub_datas: [{ sub_id: 1, finish_step: 4, complete: true }],
+            sub_datas: [{ sub_id: entry.bindings[0].subId, finish_step: 4, complete: true }],
         })
         assert.equal(f.state().petPuzzleProgress, undefined)
-        f.call('PlayableStep', { playId: entry.id, is_step: true, finish_step: 1 })
+        f.call('PlayableStep', {
+            playId: entry.id,
+            is_step: true,
+            finish_step: playableRows.find((r) => r.id === entry.id).stepMax,
+        })
         f.call('PlayableFinish', request)
         assert.equal(f.state().petPuzzleProgress.revision, 1)
         const ledger = f.state().petPuzzleProgress
         f.call('PlayableFinish', request)
         assert.deepEqual(f.state().petPuzzleProgress, ledger)
         start(f, 11028)
-        f.call('PlayableFinish', { playId: 11028, ext_context: f.context(1) })
+        f.call('PlayableFinish', { playId: 11028, ext_context: f.context(3) })
         assert.deepEqual(f.state().petPuzzleProgress, ledger)
-        const next = puzzlePolicy.playables.find((r) => r.id === 10021)
+        const next = puzzlePolicy.playables.find((r) => r.id === 548)
         start(f, next.id)
         f.call('PlayableFinish', { playId: next.id })
         assert.deepEqual(f.state().petPuzzleProgress, ledger)
@@ -68,8 +87,9 @@ test('9404 ACK and SQL failure preserve running state, original finish receipt a
     const f = puzzleFixture('puzzle-playable-rollback'),
         encode = puzzleProtocol.encode
     try {
-        start(f, 10011)
-        const request = { playId: 10011, ext_context: f.context(1) }
+        grantElement(f, 3)
+        start(f, 540)
+        const request = { playId: 540, ext_context: f.context(3) }
         let before = f.state()
         puzzleProtocol.encode = function (type, data) {
             if (type === puzzleProtocol.byId.get(9404).rsp) throw Error('puzzle-playable-ACK')
@@ -88,7 +108,7 @@ test('9404 ACK and SQL failure preserve running state, original finish receipt a
         f.store.db.exec('DROP TRIGGER reject_puzzle_playable')
         f.call('PlayableFinish', request)
         assert.equal(f.state().petPuzzleProgress.revision, 1)
-        assert.equal(f.state().petPuzzleProgress.facts['playable:10011'].kind, 'playable')
+        assert.equal(f.state().petPuzzleProgress.facts['playable:540'].kind, 'playable')
     } finally {
         puzzleProtocol.encode = encode
         f.close()
@@ -98,23 +118,8 @@ test('9404 ACK and SQL failure preserve running state, original finish receipt a
 test('actual TrialGroupChange registers a nonempty pet accepted by context authority; scope/owner and copy checks stay separate from physical completion', () => {
     const f = puzzleFixture('puzzle-trial-authority')
     try {
-        f.edit((s) => {
-            populateParty(s)
-            s.world.map_id = 104
-            s.world.point_id = 10401
-            s.tasks = [
-                {
-                    task_id: 106002,
-                    nodes: [{ node_id: 59, node_values: [0], client_before: true, client_cond_after: [false] }],
-                    finish_nodes: [1, 56, 65, 61, 58, 63, 62, 57],
-                    reward_nodes: [],
-                },
-            ]
-            s.taskRecords = [{ task_id: 106001, count: 1, time: 1 }]
-            s.player.group_mgrs[0].groups.find((g) => g.id === 1).heros[1].pet_id = s.pets[0].guid
-        })
-        f.call('TrialGroupChange', { open: true, force: false, trial_heros: [{ id: 107001, pos: -1 }] })
-        f.call('TrialGroupChange', { open: true, force: false, trial_pets: [{ id: 102, pos: 1 }] })
+        grantElement(f, 3)
+        registerPuzzleTrial(f)
         const actual = f.state(),
             pet = actual.trialGroup.pets[0]
         assert.ok(pet)
@@ -135,6 +140,7 @@ test('actual TrialGroupChange registers a nonempty pet accepted by context autho
             abyss: true,
         }
         copy.abyssRun = { map_id: copy.world.map_id, pets: [copied], heroes: [] }
+        copy.player.group_mgrs = copy.player.group_mgrs.filter((r) => r.type !== 7)
         copy.player.group_mgrs.push({
             type: 7,
             cur_group: 1,

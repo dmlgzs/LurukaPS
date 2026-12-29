@@ -1,4 +1,5 @@
 import { readTable } from '../src/table-source.js'
+import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
@@ -14,6 +15,31 @@ export const puzzleProtocol = new Protocol(cfg.base)
 export const puzzleWorld = new WorldObjectCatalog(puzzleTables)
 export const puzzlePolicy = policy
 export const playableRows = readTable('playable')
+export function registerPuzzleTrial(f) {
+    const graph = new TaskGraphs(puzzleTables).get(106002)
+    f.edit((s) => {
+        Object.assign(s.world, puzzleTables.position(puzzleTables.find('world_borthpos', 10201)))
+        s.tasks = [
+            {
+                task_id: 106002,
+                nodes: [makeNode(graph, 59, s)],
+                finish_nodes: [1, 56, 65, 61, 58, 63, 62, 57],
+                reward_nodes: [],
+                client_trace: true,
+            },
+        ]
+        s.taskRecords = [{ task_id: 106001, count: 1, time: 1799999999 }]
+        s.taskEpochs[106002] = 1
+        delete s.pendingTaskStorySync
+        delete s.pendingTaskScene
+    })
+    f.call('TrialGroupChange', { open: true, trial_id: 2 })
+    f.call('EnterWorldMap', { map_id: 104, point_id: 10401, task_id: 106002, node_id: 59, client_trans_data: 2 })
+    f.call('MultiCampaignPlayerLoaded')
+    f.call('TryCreateWorldObj', { objs: [((3n << 56n) | 600003n).toString()] })
+    f.call('TaskClientBefore', { task_id: 106002, node_id: 59 })
+    f.call('TrialGroupChange', { open: true, trial_id: 3 })
+}
 export function puzzleFixture(name, file = ':memory:', setup = true) {
     const store = new Store(file),
         session = {}
