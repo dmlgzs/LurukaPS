@@ -258,12 +258,16 @@ class Delta {
         if (del_wishlist.length) wishDelta.del_wishlist = del_wishlist
         if (!this.force && !nonempty(fields) && !del_builds.length) {
             if (!builds.length) return wishDelta
-            // 6102 merges these full production rows by GUID. No other
-            // module changed and the receiver already has the baseline.
+            // 6102 merges these full production rows by GUID. No other module
+            // changed and the receiver already has the baseline. Production
+            // queues use the same row merge, so an unrelated cooking tick does
+            // not resend the full home payload and rebuild open hatch panels.
             if (
                 builds.every(
                     (row) =>
-                        (row.build_type === 24 && row.collect_build_data) || (row.build_type === 15 && row.crop_info),
+                        (row.build_type === 24 && row.collect_build_data) ||
+                        (row.build_type === 15 && row.crop_info) ||
+                        (Array.isArray(row.product) && row.product.length > 0),
                 )
             )
                 return { home_builds: builds, ...wishDelta }

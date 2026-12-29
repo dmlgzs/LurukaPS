@@ -192,6 +192,76 @@ test('6102 sends only changed collection and crop rows when other modules match 
     assert.equal(enter.home_builds.length, 2)
     assert.equal(enter.home_level_new_base.exp, 21)
 })
+test('6102 sends only changed production rows so unrelated queues do not rebuild hatch stations', () => {
+    const session = { id: 1 },
+        hatch = {
+            guid: 109,
+            build_id: 30231,
+            build_type: 12,
+            status: 4,
+            product: [
+                {
+                    product_id: 710021,
+                    product_guid: 265,
+                    total_count: 1,
+                    finish_count: 0,
+                    start_time: 100,
+                    finish_time: 1900,
+                    total_finish_time: 1900,
+                    state: 2,
+                },
+            ],
+            hatch: {
+                hatch_infos: [{ egg_guid: 70, start_time: 100, finish_time: 1900, state: 2, slot: 1 }],
+            },
+        },
+        cook = {
+            guid: 55,
+            build_id: 20141,
+            build_type: 2,
+            status: 4,
+            product: [
+                {
+                    product_id: 400301,
+                    product_guid: 259,
+                    total_count: 368,
+                    finish_count: 10,
+                    start_time: 100,
+                    finish_time: 101,
+                    total_finish_time: 600,
+                },
+            ],
+        },
+        home = {
+            home_lv: 35,
+            home_hub: { station_pets: [] },
+            home_builds: [hatch, cook],
+            shortcut_bars: [{ type: 1, item_id: [1, 0, 0] }],
+            home_level_new_base: { level: 35, exp: 20 },
+        },
+        send = () => optimize(session, [packet('CSProtoHomeSync', home)], 'tick')
+    optimize(session, [packet('CSProtoHomeSync', home)], 'CSProtoEnterGame')
+    Object.assign(cook.product[0], { total_count: 367, finish_count: 11, start_time: 101, finish_time: 102 })
+    const first = data(send()[0])
+    assert.deepEqual(
+        first.home_builds.map((row) => row.guid),
+        [55],
+    )
+    assert.equal(first.home_lv, undefined)
+    assert.equal(first.home_hub, undefined)
+    assert.equal(first.home_level_new_base, undefined)
+    assert.deepEqual(first.shortcut_bars, [])
+    Object.assign(hatch.product[0], { total_count: 0, finish_count: 1, state: 3 })
+    hatch.hatch.hatch_infos[0].state = 3
+    const second = data(send()[0])
+    assert.deepEqual(
+        second.home_builds.map((row) => row.guid),
+        [109],
+    )
+    assert.equal(second.home_lv, undefined)
+    assert.equal(second.home_hub, undefined)
+    assert.deepEqual(second.shortcut_bars, [])
+})
 test('building updates/deletes use GUIDs while home-hub guards and other subsystems stay intact', () => {
     const session = { id: 1 },
         house = {
