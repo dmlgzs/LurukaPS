@@ -53,7 +53,12 @@ import { duelAreaClaims } from './kibo-duel-area-levels.js'
 import { worldLevelLogin } from './world-level.js'
 import { CaptureError } from './capture-file.js'
 import { mailEffectValid } from './mail-lifetime.js'
-import { mergeCapturedBasic, restoreCapturedCard, restoreCapturedTitles } from './capture-profile.js'
+import {
+    mergeCapturedBasic,
+    capturedGuideHistory,
+    restoreCapturedCard,
+    restoreCapturedTitles,
+} from './capture-profile.js'
 
 const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
 
@@ -188,7 +193,8 @@ export function captureState({ tables, game, capture, openId, now }) {
         battle_infos: (player.heros_info.battle_infos ?? []).filter((row) => heroIds.has(row.hero_id)),
     }
     state.player.group_mgrs = formations(player.group_mgrs ?? [], state.player.group_mgrs, heroIds, petIds)
-    for (const key of ['guide_infos', 'settings', 'home_settings', 'custom_options', 'catch_world_boss_info'])
+    state.player.guide_infos = capturedGuideHistory(player.guide_infos, updates)
+    for (const key of ['settings', 'home_settings', 'custom_options', 'catch_world_boss_info'])
         if (player[key]) state.player[key] = player[key]
     // This account chose its name and appearance long ago.
     state.characterCustomized = true

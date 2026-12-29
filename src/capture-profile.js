@@ -1,5 +1,21 @@
 import { PLAYER_CARD_SLOT_TYPES, ensurePlayerCardStandPlates } from './player-card-items.js'
 import { grantPlayerTitle } from './player-titles.js'
+import { validateGuideHistory } from './guide-progress.js'
+
+// guideStore.rsp_syncGuideData registers (group, step) pairs. Step 0 is
+// independent of numbered steps, and a later packet need not mention it.
+export function capturedGuideHistory(initial, updates) {
+    const steps = new Map()
+    function merge(data) {
+        for (const row of data?.infos ?? []) {
+            const sub_id = row.sub_id ?? 0
+            steps.set(row.id + ':' + sub_id, { ...row, sub_id })
+        }
+    }
+    merge(initial)
+    for (const update of updates) merge(update.guide_infos)
+    return { infos: validateGuideHistory([...steps.values()]) }
+}
 
 // PlayerInfoData.Populate keeps non-empty text and non-zero identity fields.
 // Experience may reset to zero. Account identity, map and server flags stay local.

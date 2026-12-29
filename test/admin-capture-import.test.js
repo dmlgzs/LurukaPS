@@ -8,6 +8,7 @@ import { grantRewards } from '../src/rewards.js'
 import { parsePetGuid } from '../src/pet-guid.js'
 import { restoreCapturedRelease } from '../src/capture-pets.js'
 import { releaseFields } from '../src/release-ledger.js'
+import { guideGroupComplete } from '../src/guide-progress.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { connectObtClient } from './helpers/obt-tcp-client.js'
 import { officialCapture } from './helpers/official-capture.js'
@@ -462,6 +463,48 @@ test('5008 formation updates replace only the named team slots and preserve omit
         [guid(b.conf_id), guid(108001), '0'],
     )
     assert(!data.group_mgrs.some((m) => m.type === 8 && m.groups.length))
+})
+
+test('5008 guide progress keeps group completion and positive steps separately through import', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const push = (infos) =>
+        JSON.stringify({ direction: 'receive', msg: { msgId: 5008, protoData: { guideInfos: { infos } } } })
+    lines.splice(
+        pos,
+        0,
+        push([
+            { id: 302, subId: 30201, complete: true },
+            { id: 1001, complete: true },
+        ]),
+        push([
+            { id: 1001, subId: 100001, complete: true },
+            { id: 302, subId: 30201, complete: true },
+        ]),
+    )
+    const preview = await f.preview('guide-update', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    const client = await f.play('guide-update')
+    const saved = f.state(made.data.playerId)
+    assert.equal(guideGroupComplete(saved, 1001), true)
+    assert.equal(guideGroupComplete(saved, 302), false)
+    const entry = f.protocol.decode(f.protocol.byId.get(5001).rsp, client.trace.find((row) => row.id === 5001).payload)
+    assert.deepEqual(
+        entry.data.guide_infos.infos
+            .filter((row) => [302, 1001].includes(row.id))
+            .map((row) => [row.id, row.sub_id ?? 0]),
+        [
+            [302, 30201],
+            [1001, 0],
+            [1001, 100001],
+        ],
+    )
 })
 
 test('a captured login becomes a new player that can log in', async (t) => {

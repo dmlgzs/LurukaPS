@@ -34,7 +34,9 @@ function guideCatalog(tables) {
     return result
 }
 function savedSteps(state) {
-    const infos = state.player.guide_infos?.infos ?? []
+    return validateGuideHistory(state.player.guide_infos?.infos ?? [])
+}
+export function validateGuideHistory(infos) {
     ensure(Array.isArray(infos) && infos.length <= 4096, 'Malformed saved guide history', ErrorCode.GameConfig)
     for (const row of infos)
         ensure(
