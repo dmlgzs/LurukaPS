@@ -1,5 +1,6 @@
 import { ErrorCode } from '../error-codes.js'
-import { requirePetFeedable } from '../pet-ability-decay.js'
+import { requirePetFeedable, skillFailureRate } from '../pet-ability-decay.js'
+import { parsePetGuid } from '../pet-guid.js'
 import { editPet, petView } from '../roster-draft.js'
 import { findActor } from '../roster-index.js'
 import { ensure } from './common.js'
@@ -11,19 +12,7 @@ import { recordSuccessfulPetFruitUse } from '../pet-fruit-use-progress.js'
 import { cultPreviewRoster } from '../cult-preview-initialization.js'
 import { petGrade } from '../pets.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
-export function skillFailureRate(tables, state, p) {
-    const suppression = p.suppress_lv ?? 0,
-        force = BigInt(state.player.attr_infos.attrs.find((a) => a.attr_id === 22)?.attr_val ?? '0')
-    ensure(Number.isInteger(suppression) && suppression >= 0 && force >= 0n, 'Invalid pet suppression state')
-    if (BigInt(suppression) <= force) return 0
-    const difference = Number(BigInt(suppression) - force),
-        row = tables.get('pet_level_decay').find((r) => r.lvDif === difference)
-    if (!row) return 0 // Mirrors the client's exact lvDif lookup and missing-row fallback.
-    const rate =
-        row[p.original_type === 1 ? 'bossSkillFail' : p.original_type === 2 ? 'eliteSkillFail' : 'normalSkillFail']
-    ensure(Number.isInteger(rate) && rate >= 0 && rate <= 10000, 'Invalid pet skill failure rate', ErrorCode.GameConfig)
-    return rate
-}
+export { skillFailureRate }
 export function registerPetSkill(on) {
     on('LvUpComprehension', (c, r) => {
         requirePlayerOutOfBattle(c, 1015)
@@ -47,12 +36,22 @@ export function registerPetSkill(on) {
     on(
         'SkillFailVec',
         (c, r) => {
+            ensure(r.unit_id && r.unit_id !== '0', 'Missing pet identity', ErrorCode.InvalidArgument)
             if (isRetiredTrialActor(c.state, r.unit_id)) return
             const p =
                 temporaryPets(c.state).find((p) => p.guid === r.unit_id) ??
                 cultPreviewRoster(c)?.pets.find((p) => p.guid === r.unit_id) ??
                 findActor(petView(c.state), String(r.unit_id))
-            ensure(p, 'Pet not owned')
+            if (!p) {
+                const { type } = parsePetGuid(r.unit_id)
+                const code =
+                    type === 9
+                        ? ErrorCode.TrialPetNotExist
+                        : type === 2 || type === 31
+                          ? ErrorCode.PetNotExist
+                          : ErrorCode.InvalidArgument
+                ensure(false, 'Pet not owned', code)
+            }
             const rate = skillFailureRate(c.tables, c.state, p)
             if (c.readSkillFailure) {
                 // A positive rate needs RNG and a replay receipt. Clear a

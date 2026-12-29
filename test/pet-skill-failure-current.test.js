@@ -5,6 +5,29 @@ import os from 'node:os'
 import path from 'node:path'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { petAbilityDecay, skillFailureRate } from '../src/pet-ability-decay.js'
+import { permanentPetGuid } from '../src/pet-guid.js'
+
+test('11150 and growth share the current level-difference index without sharing the rate or level', () => {
+    const f = petModelFixture('suppression-columns')
+    try {
+        const s = f.state(),
+            force = Number(s.player.attr_infos.attrs.find((a) => a.attr_id === 22).attr_val)
+        const pet = { original_type: 1, lv: force + 10, suppress_lv: force + 4 }
+        assert.equal(petAbilityDecay(f.tables, s, pet), 8000)
+        assert.equal(skillFailureRate(f.tables, s, pet), 1000)
+        pet.suppress_lv = pet.lv
+        assert.equal(skillFailureRate(f.tables, s, pet), 9000)
+        const broken = { player: { attr_infos: { attrs: [{ attr_id: 22, attr_val: 'invalid' }] } } }
+        assert.throws(() => skillFailureRate(f.tables, broken, pet), { code: ErrorCode.GameConfig })
+        const query = (id) => f.call('SkillFailVec', { unit_id: id })
+        assert.throws(() => query(permanentPetGuid(f.session.id, 100)), { code: ErrorCode.PetNotExist })
+        assert.throws(() => query(String((9n << 56n) | 1n)), { code: ErrorCode.TrialPetNotExist })
+        assert.deepEqual(f.state(), s)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('current owned pet failure queries return asynchronous success or fresh bounded batches with rollback and cold login', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-skill-failure-current-')),

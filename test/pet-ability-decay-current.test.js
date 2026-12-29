@@ -9,8 +9,14 @@ test('current pet level gates growth and fruit use before payment and independen
     const f = petModelFixture('current-pet-decay')
     try {
         f.call('GMCommand', modelCommand('give', [5, 500002, 2]))
+        // Use a real level event so system 510 opens before testing the separate suppression gate.
+        const opened = f.call('GMCommand', modelCommand('level', [20]))
+        assert(
+            opened
+                .filter((p) => p.id === 10600)
+                .some((p) => f.protocol.decode(f.protocol.byId.get(10600).rsp, p.payload).unlock_id.includes(510)),
+        )
         f.store.transact(f.session.id, 0, (s) => {
-            s.player.basic_info.lv = 20
             addItems(
                 s,
                 [402000, 1700001, 1750001].map((itemid) => ({ itemid, itemnum: 1 })),

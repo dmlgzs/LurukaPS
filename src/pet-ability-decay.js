@@ -5,11 +5,10 @@ import { isTemporaryPet } from './pet-guid.js'
 
 const curves = new WeakMap()
 
-// PetData.GetPetAbilityAllAttriDecay (0601c585) and petItem.lua both use
-// current pet level and currency 22. The capture level is a separate field.
-export function petAbilityDecay(tables, state, pet) {
-    const level = pet.lv ?? 0
-    ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid current pet level', ErrorCode.GameConfig)
+// Both lookups use the current link power and the same lvDif index.
+// Do not conflate the source level or the two sets of columns.
+function decayRate(tables, state, pet, level, columns) {
+    ensure(Number.isSafeInteger(level) && level >= 0, 'Invalid pet decay level', ErrorCode.GameConfig)
     if (!level) return 0
     const balance =
         readDraftField(state.player, 'attr_infos')?.attrs?.find((row) => row.attr_id === 22)?.attr_val ?? '0'
@@ -25,15 +24,28 @@ export function petAbilityDecay(tables, state, pet) {
     }
     const row = byDifference.get(level - Number(force))
     if (!row) return 0
-    const key =
-        pet.original_type === 1 ? 'bossAttriDown' : pet.original_type === 2 ? 'eliteAttriDown' : 'normalAttriDown'
+    const key = columns[pet.original_type === 1 ? 1 : pet.original_type === 2 ? 2 : 0]
     const amount = row[key]
     ensure(
         Number.isSafeInteger(amount) && amount >= 0 && amount <= 10000,
-        'Invalid pet attribute decay',
+        'Invalid pet decay rate: ' + key,
         ErrorCode.GameConfig,
     )
     return amount
+}
+
+const attributes = ['normalAttriDown', 'bossAttriDown', 'eliteAttriDown']
+const failure = ['normalSkillFail', 'bossSkillFail', 'eliteSkillFail']
+
+// PetData.GetPetAbilityAllAttriDecay (0601c5a4) and petItem.lua use lv.
+export function petAbilityDecay(tables, state, pet) {
+    return decayRate(tables, state, pet, pet.lv ?? 0, attributes)
+}
+
+// LOCAL: retain the captured level for the Q skill. No positive-rate
+// official 11151 sample yet distinguishes this from the current level.
+export function skillFailureRate(tables, state, pet) {
+    return decayRate(tables, state, pet, pet.suppress_lv ?? 0, failure)
 }
 
 export function requirePetFeedable(tables, state, pet) {
