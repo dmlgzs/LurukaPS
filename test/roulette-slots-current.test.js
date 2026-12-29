@@ -6,6 +6,44 @@ import path from 'node:path'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('6512 clears only released puzzle slots through 6563 before acknowledgement', (t) => {
+    const f = petModelFixture('release-puzzle-roulette')
+    t.after(() => f.store.close())
+    f.call('GMCommand', modelCommand('give', [5, 500001, 3]))
+    f.call('GMCommand', modelCommand('give', [3, 1000001, 1]))
+    const [a, b, other] = f.state().pets
+    for (const pet of [a, b, other]) f.call('PetLock', { guid: pet.guid, lock_operate: false })
+    f.call('SetRouletteItem', { type: 3, guid: ['1000001'], pos: 1 })
+    f.call('SetRouletteItem', { type: 1, guid: [a.guid, ...Array(7).fill('0'), b.guid], pos: 9 })
+    const initial = f.state().roulettes
+    assert(!f.call('DelPet', { pet_list: [other.guid] }).some((p) => p.id === 6563))
+    const before = f.state()
+    const encode = f.protocol.encode
+    f.protocol.encode = function (type, value) {
+        if (type === f.protocol.byId.get(6563).rsp) throw new Error('release wheel codec failure')
+        return encode.call(this, type, value)
+    }
+    assert.throws(() => f.call('DelPet', { pet_list: [a.guid] }), /release wheel codec failure/)
+    f.protocol.encode = encode
+    assert.deepEqual(f.state(), before)
+    function release(guid, layout, pos) {
+        const out = f.call('DelPet', { pet_list: [guid] })
+        const sync = out.findIndex((p) => p.id === 6563)
+        assert(sync >= 0 && sync < out.findIndex((p) => p.id === 6512))
+        const rows = f.protocol.decode(f.protocol.byId.get(6563).rsp, out[sync].payload).roulettes
+        assert.deepEqual(
+            rows.find((r) => r.type === 3),
+            initial[3],
+        )
+        const puzzle = rows.find((r) => r.type === 1)
+        assert.deepEqual(puzzle.guid, layout)
+        assert.equal(puzzle.pos ?? 0, pos)
+        assert.deepEqual(f.state().roulettes[1], { type: 1, guid: layout, pos })
+    }
+    release(a.guid, [...Array(8).fill('0'), b.guid], 9)
+    release(b.guid, Array(9).fill('0'), 0)
+})
+
 test('current item wheel has eight slots while pet puzzle keeps nine, with a read-only legacy projection and durable selection', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'roulette-slots-current-')),
         file = path.join(directory, 'private.sqlite'),

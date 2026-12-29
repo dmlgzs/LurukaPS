@@ -4,6 +4,7 @@ import { cancelRemovedMutationPet } from './pet-mutation-state.js'
 import { migratePetPresetWire } from './pet-guid-preset-wire.js'
 import { lockedNpcDuels } from './kibo-duel-progress.js'
 import { detachBattlePets } from './pet-combat-retirement.js'
+import { detachPuzzlePets } from './handlers/roulette.js'
 
 // 10740 and the type-6 manager in 5008 feed separate client caches.
 // Only edit future formations. The active match has a separate snapshot
@@ -51,6 +52,7 @@ export function removeOwnedPets(c, ids) {
     detachBattlePets(state, ids)
     if (detachDisplayedPets(c, [...ids])) state.homeRevision = (state.homeRevision ?? 0) + 1
     state.pets = state.pets.filter((pet) => !ids.has(String(pet.guid)))
+    detachPuzzlePets(c, ids)
     for (const id of ids) {
         if (state.hatchAptitudeOrigins) delete state.hatchAptitudeOrigins[id]
         cancelRemovedMutationPet(state, id, c.now)
