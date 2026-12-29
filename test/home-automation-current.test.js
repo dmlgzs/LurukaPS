@@ -1434,6 +1434,34 @@ function lateCanteen() {
     return f
 }
 
+test('seed transfers on the login second first settle the last outstanding sowing action', (t) => {
+    const f = fixture({ pets: { plant: farmers.plant }, fields: 3, seeds: 3 })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    const stock = (n) => f.call('QuickOperateSeedStore', { build_guid: 20, items: [seed(n)] })
+    stock(2)
+    const policy = f.game.homeAutomationPolicy
+    f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: 1 } }
+    const start = f.now()
+    f.disconnect()
+    f.wait(60)
+    f.relogin()
+    assert(f.state().home.automation.farm.behind)
+    const left = () => total(f.build(20).auto_info.seeds, WHEAT)
+    assert.equal(left(), 1)
+    assert.throws(() => f.call('OperateSeedStorehouse', { build_guid: 20, operate_type: 2, seed: seed(1) }), {
+        code: ErrorCode.SeedNumNotEnough,
+    })
+    assert.equal(left(), 1, 'failed withdrawal rolls back its pre-settlement')
+    stock(1)
+    assert(!f.state().home.automation.farm.behind)
+    assert.equal(f.build(101).crop_info.state_start_time, start + 10)
+    f.wait(1)
+    f.tick()
+    assert.equal(left(), 1)
+    assert(!f.build(102).crop_info.seed_id)
+})
+
 test('6540 between catch-up passes cannot complete a paused unit before the deposit and withdrawal cancels pending food', (t) => {
     const f = lateCanteen()
     t.after(() => f.close())

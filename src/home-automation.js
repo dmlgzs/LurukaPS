@@ -56,8 +56,15 @@ const farmBoundaries = new Set([
     'CSProtoOperateSeedStorehouse',
     'CSProtoExchangeSeedLoc',
     'CSProtoHomeFieldOptionSet',
-    'CSProtoAddPetFood',
     'CSProtoGetAutoWorkCropReward',
+    'CSProtoFieldPlant',
+    'CSProtoFieldWater',
+    'CSProtoFieldHarvest',
+    'CSProtoFieldHarvestList',
+    'CSProtoFieldOpen',
+    'CSProtoFieldClose',
+    'CSProtoFieldUnplant',
+    'CSProtoFieldReplant',
 ])
 // The visible integer can stay unchanged for minutes. Settle the exact work
 // fraction before a handler detaches a worker or changes the cost of that work.
@@ -73,11 +80,16 @@ const laborBoundaries = new Set([
     'CSProtoHomeTechnologyLevelUp',
 ])
 export function homeAutomationBoundary(name, state, now, clientDriven) {
-    const farmEdit = !clientDriven && farmBoundaries.has(name)
+    const farmEdit = farmBoundaries.has(name)
+    // Canteen changes already carry a separate arrival time during catch-up.
+    const remoteMeal = !clientDriven && name === 'CSProtoAddPetFood'
     const laborEdit = laborBoundaries.has(name)
-    if (!farmEdit && !laborEdit) return false
+    if (!farmEdit && !laborEdit && !remoteMeal) return false
     const saved = readDraftField(readDraftBranch(state, 'home'), 'automation')
-    if (farmEdit && (!saved?.farm || saved.farm.from < now)) return true
+    // A home login may still owe a slice of work, including actions at
+    // the cursor itself. Settle it before applying the client's new inputs.
+    if (farmEdit && saved?.farm?.behind) return true
+    if (!clientDriven && (farmEdit || remoteMeal) && (!saved?.farm || saved.farm.from < now)) return true
     return laborEdit && Object.values(saved?.labor ?? {}).some((worker) => !worker.paused && worker.from < now)
 }
 
