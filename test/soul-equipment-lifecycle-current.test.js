@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { configuration } from '../src/config.js'
-import { Tables } from '../src/player.js'
+import { Tables, seedPlayer, heroData } from '../src/player.js'
+import { sharedHeroModules } from '../src/battle.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
@@ -206,6 +207,42 @@ test('old string soul binding restores numeric ownership and combat bonuses acro
     f.view('MoveSoulEssence', { hero_id: hero.guid, guid: 0 }, () => cachedEquipment(f, hero.guid, null))
     assert.equal(saved().wguid, 0)
     assert.equal(f.soul(target.guid).wear_hero, '0')
+})
+
+test('sealed soul bag is indexed once and never read for an empty slot or reused after replacement', () => {
+    const state = seedPlayer(tables, 1, 'soul-index')
+    const empty = Object.freeze(heroData(heroId, 1)),
+        hero = Object.freeze({ ...empty, wguid: 5000 })
+    const item = (guid) =>
+        Object.freeze({ guid, id: soulId, advance: 1, rank: 1, lv: 1, wear_hero: guid === 5000 ? hero.guid : '0' })
+    let reads = 0
+    const rows = Object.freeze(Array.from({ length: 5000 }, (_, i) => item(i + 1)))
+    const bag = new Proxy(rows, {
+        get(array, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) reads++
+            return array[key]
+        },
+    })
+    const slot = (actor) =>
+        sharedHeroModules(tables, state, actor).modules.find((m) => m.module_type === 1).sub_modules[0]
+    state.player.soulessence_infos = { soulessences: bag }
+    assert.equal(slot(empty).attrs.attrs.length, 0)
+    assert.equal(reads, 0)
+    const initial = slot(hero)
+    assert(initial.attrs.attrs.length)
+    assert.equal(reads, rows.length)
+    assert.equal(slot(hero), initial)
+    assert.equal(reads, rows.length)
+    const changed = { ...item(hero.wguid), advance: 2 }
+    state.player.soulessence_infos.soulessences = [changed]
+    assert.equal(slot(hero).skills.skills[0].skill_lv, 2)
+    changed.advance = 3
+    assert.equal(slot(hero).skills.skills[0].skill_lv, 3)
+    state.player.soulessence_infos.soulessences = Object.freeze([])
+    assert.equal(slot(hero).skills.skills.length, 0)
+    state.player.soulessence_infos.soulessences = bag
+    assert.equal(slot(hero).skills.skills[0].skill_lv, 1)
+    assert.equal(reads, rows.length)
 })
 
 test('normal owned producer ->6046 ->paid6047 ->protected6048/6050 ->full attributes ->unequip and SQLite reopen', (t) => {

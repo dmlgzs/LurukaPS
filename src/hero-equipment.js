@@ -125,21 +125,31 @@ export function equippedOrnaments(state, hero) {
     const owned = readDraftField(state, 'ornaments'),
         wanted = (hero.oguid ?? []).filter(Boolean)
     if (!wanted.length) return []
-    const index = ornamentIndex(owned)
+    const index = equipmentIndex(owned)
     return wanted.map((guid) => {
         const item = index?.get(guid)
         return item?.wear_hero === hero.guid ? item : owned?.find((x) => x.guid === guid && x.wear_hero === hero.guid)
     })
 }
-// Only for a sealed list; one a request is editing is searched as it is now.
-const ornamentIndices = new WeakMap()
-function ornamentIndex(owned) {
+// Battle modules follow the hero's forward binding. A one-sided legacy
+// inventory link is never substituted for a missing slot.
+export function equippedSoul(state, hero) {
+    if (!hero.wguid) return
+    const owned = readDraftField(state.player, 'soulessence_infos').soulessences
+    const index = equipmentIndex(owned)
+    return index ? index.get(hero.wguid) : owned.find((row) => row.guid === hero.wguid)
+}
+
+// A published list has immutable identities. A mutable request continues
+// to see its own inventory edits and cannot publish them into the index.
+const equipmentIndices = new WeakMap()
+function equipmentIndex(owned) {
     if (!Array.isArray(owned) || !Object.isFrozen(owned)) return
-    let index = ornamentIndices.get(owned)
+    let index = equipmentIndices.get(owned)
     if (!index) {
         index = new Map()
         for (const item of owned) if (!index.has(item.guid)) index.set(item.guid, item)
-        ornamentIndices.set(owned, index)
+        equipmentIndices.set(owned, index)
     }
     return index
 }

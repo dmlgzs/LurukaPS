@@ -12,7 +12,7 @@ import { geneStartupSkills } from './pet-dna-skills.js'
 import { worldGeneSkills } from './pet-cooldown-fruit.js'
 import { vehicleBattleAttributes } from './vehicles.js'
 import { petSoulAttributes } from './pet-star-soul.js'
-import { runeBonuses, heroSystemSkillLevels, ornamentParts, equippedOrnaments } from './hero-equipment.js'
+import { runeBonuses, heroSystemSkillLevels, ornamentParts, equippedOrnaments, equippedSoul } from './hero-equipment.js'
 import { temporaryHeroes, temporaryPets, readFormationManager } from './trial-actors.js'
 import { heroTrialSoulEssence } from './trial-equipment.js'
 import { soulEssenceGrade } from './equipment.js'
@@ -352,9 +352,7 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
             ],
         },
     ]
-    const soul = hero.trail
-        ? heroTrialSoulEssence(tables, hero)
-        : readDraftField(state.player, 'soulessence_infos').soulessences.find((x) => x.guid === hero.wguid)
+    const soul = hero.trail ? heroTrialSoulEssence(tables, hero) : equippedSoul(state, hero)
     const soulAttributes = new Map(),
         soulSkills = []
     if (soul) {
@@ -410,8 +408,7 @@ export function sharedHeroModules(tables, state, hero) {
     if (gmBattleBoosted(tables, readDraftField(state.player, 'basic_info').id)) return calculate()
     const worn = equippedOrnaments(state, hero)
     if (worn.includes(undefined)) return calculate()
-    const souls = readDraftField(state.player, 'soulessence_infos').soulessences,
-        soul = souls.find((x) => x.guid === hero.wguid),
+    const soul = equippedSoul(state, hero),
         equipment = soul ? [soul, ...worn] : worn,
         totem = [...actorTotemAttributes(tables, state, hero, 'hero')].join(),
         favor = petFavorModule(tables, pet),
