@@ -4,6 +4,45 @@ import { ensure } from './handlers/common.js'
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 const positive = (value) => uint(value) && value > 0
 
+// 6540 can arrive between two slices of old work. Keep the dishes in the
+// visible inventory, but do not offer them to earlier simulated meals.
+export function recordCanteenArrival(home, build, items, adding, now) {
+    const automation = home.automation
+    if (adding) {
+        if (!automation?.farm?.behind || automation.farm.from >= now) return
+    } else if (!automation?.foodArrivals?.length) return
+    const arrivals = (automation.foodArrivals ?? []).map((row) => ({ ...row }))
+    for (const [id, amount] of items) {
+        if (adding) {
+            const existing = arrivals.find((row) => row.build === build && row.id === id && row.at === now)
+            if (existing) existing.count += amount
+            else arrivals.push({ at: now, build, id, count: amount })
+        } else {
+            // A withdrawal first cancels the newest unconsumed deposits.
+            let left = amount
+            for (let i = arrivals.length - 1; i >= 0 && left; i--) {
+                const row = arrivals[i]
+                if (row.build !== build || row.id !== id) continue
+                const take = Math.min(left, row.count)
+                left -= take
+                row.count -= take
+            }
+        }
+    }
+    const kept = arrivals.filter((row) => row.count > 0).sort((a, b) => a.at - b.at)
+    home.automation = { ...automation }
+    if (kept.length) home.automation.foodArrivals = kept
+    else delete home.automation.foodArrivals
+}
+
+export function availableCanteenStock(state, build, id, count) {
+    const pending = state.home?.automation?.foodArrivals
+    if (!pending) return count
+    for (const row of pending) if (row.build === build && row.id === id) count -= row.count
+    ensure(uint(count), 'Canteen arrivals exceed stocked food', ErrorCode.GameConfig)
+    return count
+}
+
 export function canteenFoodScore(tables, id, stored = false) {
     const item = tables.find('common_item', id)
     ensure(item, 'Food item configuration is missing', ErrorCode.GameConfig)

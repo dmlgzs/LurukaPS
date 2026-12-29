@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { readCanteenFoodLedger } from './canteen-food-ledger.js'
+import { readCanteenFoodLedger, availableCanteenStock } from './canteen-food-ledger.js'
 import { homeBuffRate } from './home-buffs.js'
 import {
     workFraction,
@@ -126,6 +126,8 @@ function planMeal(tables, state, { balance, budget, cap }, refill) {
         if (!refill) validateSource(tables, build)
         const canteen = build.pet_canteen ?? emptyCanteen()
         const foods = readCanteenFoodLedger(tables, canteen, (itemId, count, base) => {
+            count = availableCanteenStock(state, build.guid, itemId, count)
+            if (!count) return
             const score = base + Math.floor((base * bonus) / 10000)
             rows.push({ buildGuid: build.guid, itemId, count, score, base })
             if (!refill) total += BigInt(count) * BigInt(score)
@@ -299,7 +301,7 @@ export function applyProductionFeeding(state, plan, meals, petGuid, at) {
         let removed = 0n
         for (const [id, transfer] of rows) {
             ensure(
-                old.has(id) && old.get(id) >= transfer.count,
+                old.has(id) && availableCanteenStock(state, build.guid, id, old.get(id)) >= transfer.count,
                 'Production food transfer exceeds original stock',
                 ErrorCode.GameConfig,
             )

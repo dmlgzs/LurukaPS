@@ -2,7 +2,7 @@ import { ErrorCode } from '../error-codes.js'
 import { ensureHome } from '../home.js'
 import { spend, addItems } from '../inventory.js'
 import { ensure } from './common.js'
-import { canteenFoodScore, readCanteenFoodLedger } from '../canteen-food-ledger.js'
+import { canteenFoodScore, readCanteenFoodLedger, recordCanteenArrival } from '../canteen-food-ledger.js'
 import { recordCanteenFoodAddition } from '../canteen-food-additions.js'
 import { requireHomeManagement } from '../farm-storage.js'
 
@@ -126,6 +126,7 @@ export function registerCanteen(on, tables) {
             food_value: Number(foodValue),
             foods: [...foods].map(([itemid, itemnum]) => ({ itemid, itemnum, itemtype: 3 })),
         }
+        recordCanteenArrival(home, build.guid, items, r.operate_type === 1, c.now)
         if (r.operate_type === 1) recordCanteenFoodAddition(tables, c.state, build, canteen, items)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
         return {}

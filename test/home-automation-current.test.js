@@ -1405,6 +1405,82 @@ function boundedHome(cap) {
     return f
 }
 
+function lateCanteen() {
+    const f = fixture({
+        pets: {
+            plant: { ...farmers.plant, satiety_val: 100 },
+            maker: { labor_infos: [{ labor_id: 2, labor_grade: 1 }], satiety_val: 10 },
+        },
+        food: 0,
+        fields: 4,
+        seeds: 4,
+        technology: { 11005: 1 },
+    })
+    f.edit((s) =>
+        grantRewards(tables, s, [
+            { itemtype: 3, itemid: 300000, itemnum: 60 },
+            { itemtype: 3, itemid: 306000, itemnum: 3 },
+        ]),
+    )
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.plant, work_type: 1001 })
+    f.call('PetStationed', { build_guid: 1, pet_guid: f.guids.maker, build_type: 1 })
+    f.stock()
+    f.wait(680)
+    f.call('ProductStart', { build_guid: 1, product_id: 302001, count: 11 })
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    const policy = f.game.homeAutomationPolicy
+    f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: 1 } }
+    f.wait(50)
+    return f
+}
+
+test('6540 between catch-up passes cannot complete a paused unit before the deposit and withdrawal cancels pending food', (t) => {
+    const f = lateCanteen()
+    t.after(() => f.close())
+    const q = () => f.state().home.productionJobs[1][0]
+    const meal = (operate_type, itemnum) =>
+        f.call('AddPetFood', { build_guid: 30, operate_type, items: [{ itemid: 306000, itemnum }] })
+    f.relogin()
+    assert(f.state().home.automation.farm.behind)
+    const at = f.now()
+    meal(1, 2)
+    meal(0, 1)
+    f.store.flushPending()
+    const saved = () => committedPlayer(f.store, f.state().player.basic_info.id).persisted.home
+    assert.deepEqual(saved().automation.foodArrivals, [{ at, build: 30, id: 306000, count: 1 }])
+    assert.equal(f.build(30).pet_canteen.food_value, 1)
+    assert.equal(q().workCompleted, 10)
+    assert(q().workPaused)
+    const checkpoint = structuredClone(f.state().home)
+    const encode = protocol.encode
+    try {
+        protocol.encode = function (type, ...args) {
+            if (type === protocol.byId.get(6102).rsp) throw Error('rollback-restock')
+            return encode.call(this, type, ...args)
+        }
+        f.wait(1)
+        assert.throws(() => f.tick(), /rollback-restock/)
+    } finally {
+        protocol.encode = encode
+    }
+    assert.deepEqual(f.state().home, checkpoint)
+    const frames = f.tick()
+    assert.equal(frames.filter((p) => p.id === 6551).length, 1)
+    assert.equal(f.state().home.automation.foodArrivals, undefined)
+    f.store.flushPending()
+    assert.equal(saved().automation.foodArrivals, undefined)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    assert.equal(q().workCompleted, 10)
+    assert.equal(q().workProjection.total_finish_time, at + 2)
+    f.wait(1)
+    f.tick()
+    assert.equal(q().workCompleted, 11)
+    assert.equal(q().workProjection.total_finish_time, at + 2)
+    f.relogin()
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    assert.equal(q().workCompleted, 11)
+})
+
 test('capped home login keeps pre-login sowing and ranch pickup through a meal, then returns control to the client', (t) => {
     const f = boundedHome(1)
     t.after(() => f.close())

@@ -1125,9 +1125,14 @@ export class Game {
     settleTimedHome(state, now, clientDriven = false, meals) {
         let productionAtNow
         const petRevision = state.petRevision
-        const beforeMeal = (at) => {
+        let restocked = false
+        const beforeMeal = (at, restock) => {
             const next = state.home.productionWork?.nextAt
-            if (next == null || next > at || !state.home.builds.some((b) => b.pet_canteen?.food_value > 0)) return
+            if (
+                !restock &&
+                (next == null || next > at || !state.home.builds.some((b) => b.pet_canteen?.food_value > 0))
+            )
+                return
             const work = this.reviewProduction(state, at, 'meal', undefined, meals)
             if (at === now) productionAtNow = work
         }
@@ -1135,7 +1140,15 @@ export class Game {
             clientDriven,
             meals,
             beforeMeal: this.productionWorkPolicy ? beforeMeal : undefined,
+            afterRestock: this.productionWorkPolicy
+                ? (at) => {
+                      restocked = true
+                      const work = this.reviewProduction(state, at, 'restock', undefined, meals)
+                      if (at === now) productionAtNow = work
+                  }
+                : undefined,
         })
+        if (restocked) result.restocked = true
         if (productionAtNow) result.productionAtNow = productionAtNow
         if (state.petRevision !== petRevision) result.petChanged = true
         return result
@@ -1145,13 +1158,17 @@ export class Game {
         // A capped farm pass has not processed later meals yet. The meal
         // callback itself already has the live cursor, ahead of the saved one.
         const previousHome = readDraftBranch(state, 'home'),
-            farm = this.homeAutomationPolicy && phase !== 'meal' && readDraftField(previousHome, 'automation')?.farm,
+            farm =
+                this.homeAutomationPolicy &&
+                phase !== 'meal' &&
+                phase !== 'restock' &&
+                readDraftField(previousHome, 'automation')?.farm,
             now = farm?.behind ? Math.min(requestedAt, farm.from) : requestedAt,
             base = revisionBase ?? { home: state.homeRevision ?? 0, pet: state.petRevision ?? 0 },
             // Unmetered jobs can precede metered ones after an upgrade. Resolve
             // their end times before projecting the following queue slots.
             retimed = retimeProduction(this.tables, state, now, this.productionWorkPolicy),
-            result = (phase === 'reconcile' ? reconcileProductionWork : settleProductionWork)(
+            result = (phase === 'reconcile' || phase === 'restock' ? reconcileProductionWork : settleProductionWork)(
                 this.tables,
                 state,
                 now,
@@ -4424,7 +4441,7 @@ export class Game {
                         automation &&
                         this.settleTimedHome(state, now, homeClientDriven(this.tables, state, session), meals),
                     work =
-                        homeDue && this.productionWorkPolicy
+                        (homeDue || automated?.restocked) && this.productionWorkPolicy
                             ? (automated?.productionAtNow ??
                               this.reviewProduction(state, now, 'settle', undefined, meals))
                             : null,

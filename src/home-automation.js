@@ -160,7 +160,7 @@ export function settleHomeAutomation(
     now,
     rng,
     policy,
-    { clientDriven = false, meals, beforeMeal } = {},
+    { clientDriven = false, meals, beforeMeal, afterRestock } = {},
 ) {
     if (!policy || !state.home?.builds) return { changed: false, homeChanged: false, petChanged: false }
     const next = ledger(state, now),
@@ -212,7 +212,8 @@ export function settleHomeAutomation(
     const due = []
     for (let guard = 0; guard < 100000; guard++) {
         due.length = 0
-        let first = Infinity
+        const arrival = next.foodArrivals?.[0]?.at
+        let first = arrival <= now ? arrival : Infinity
         for (const [guid, worker] of laborWorkers(tables, state)) {
             const record = next.labor[guid]
             if (record?.key !== worker.key) continue
@@ -224,20 +225,33 @@ export function settleHomeAutomation(
             }
             due.push(guid)
         }
-        if (!due.length) break
+        const restock = arrival === first
+        if (!due.length && !restock) break
         settleTo(first)
         if (stoppedAt !== undefined) break
         // Queue settlement may replace the home and pet rows. Re-read them
         // once for the entire group sharing this timed meal.
-        beforeMeal?.(first)
+        beforeMeal?.(first, restock)
+        if (restock) {
+            // Settle with the old inventory before making this batch visible
+            // to paused work. Remove its marker in the same transaction.
+            const later = next.foodArrivals.filter((row) => row.at > first)
+            const automation = { ...state.home.automation }
+            if (later.length) automation.foodArrivals = next.foodArrivals = later
+            else {
+                delete automation.foodArrivals
+                delete next.foodArrivals
+            }
+            state.home.automation = automation
+        }
         // Settlement can fill a warehouse before its worker needs a meal.
         const workers = laborWorkers(tables, state)
         let ranchChanged = false,
             collectionChanged = false
-        for (const guid of due) {
+        for (const guid of restock ? workers.keys() : due) {
             const record = next.labor[guid],
                 worker = workers.get(guid)
-            if (worker?.key !== record.key) continue
+            if (!worker || worker.key !== record?.key || record.from > first) continue
             chargeLabor(state, record, worker, first)
             if (worker.until !== null) continue
             settleLaborHunger(tables, state, record, worker, next.emptyMode, first, next.refillAt, meals)
@@ -248,6 +262,7 @@ export function settleHomeAutomation(
         }
         if (ranchChanged) retimeRanches(tables, state, first)
         if (collectionChanged) retimeCollections(tables, state, first)
+        if (restock) afterRestock?.(first)
     }
     if (stoppedAt === undefined) settleTo(now)
     const activeWorkers = laborWorkers(tables, state)
