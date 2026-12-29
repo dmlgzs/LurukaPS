@@ -28,7 +28,15 @@ test('5981 saves independent reserve slots without withdrawing workers until 598
         for (const p of [a, b])
             assert.equal(s.pets.find((x) => x.guid === p.guid).hero_id, p.guid === worn ? hero : '0')
     }
+    const built = []
+    const publish = f.game.packet
+    f.game.packet = function (name, data, ...args) {
+        if (name === 'CSProtoSyncPlayerData' && data.group_mgrs)
+            built.push(data.group_mgrs.map((m) => [m.type, m.cur_group, m.groups.map((g) => g.id)]))
+        return publish.call(this, name, data, ...args)
+    }
     save(1, a.guid)
+    assert.deepEqual(built.splice(0), [[[1, 1, [1]]]])
     f.call('EnterHome')
     f.call('PetStationInHomeHub', { pet_guid: b.guid, type: 0 })
     const saved = save(2, b.guid)
@@ -46,7 +54,10 @@ test('5981 saves independent reserve slots without withdrawing workers until 598
     session = {}
     f.call('EnterGame', { open_id: f.name }, session)
     check(1, a.guid)
+    built.length = 0
     const out = activate(2)
+    assert.deepEqual(built, [[[1, 2, [2]]]])
+    f.game.packet = publish
     assert(!f.state().home.stationPets.includes(b.guid))
     check(2, b.guid)
     const sync = out.findIndex(

@@ -3430,7 +3430,10 @@ export class Game {
                 if (context.heroGrowth?.reassignedPets) {
                     // A simultaneous home withdrawal already sent the complete
                     // pet and attribute updates. Activate groups after either path.
-                    const groups = state.player.group_mgrs
+                    // FormationGroup.Populate replaces only the named team's slots.
+                    // General wear and trial changes can still affect multiple teams.
+                    const selected = context.heroGrowth.formation
+                    const groups = selected ? [selected] : state.player.group_mgrs
                     context.pushBefore('CSProtoSyncPlayerData', {
                         group_mgrs: isHomeMap(this.tables, state) ? groups.map((m) => ({ ...m, src: 1 })) : groups,
                     })

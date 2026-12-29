@@ -176,7 +176,8 @@ export function registerCollection(on) {
             return {}
         }
         reconcileMedicineContext(c.state, c.now)
-        reconcileFormationPets(c.state)
+        if (normal) c.heroGrowth.formation = { ...m, groups: [g] }
+        else reconcileFormationPets(c.state)
         return {}
     })
     on('ChangeHeroGroupIndex', (c, r) => {
@@ -208,11 +209,12 @@ export function registerCollection(on) {
             const plan = planPets(c, infos)
             target.control = livingControl(c, plan.byHero.keys(), target.control, ErrorCode.GroupAllDead)
             assignPets(c, plan)
+            for (const slot of target.heros) slot.pet_id = plan.byHero.get(slot.hero_id) ?? '0'
         }
         settleCombatEnergy(c)
         m.last_group = m.cur_group
         m.cur_group = r.group_id
-        if (normal) reconcileFormationPets(c.state)
+        if (normal) c.heroGrowth.formation = { ...m, groups: [target] }
         reconcileMedicineContext(c.state, c.now)
         if (!normal) syncGroups(c)
         return {}
