@@ -191,6 +191,52 @@ test('9132 follows only the current task map checkpoint, without unlocking it or
     }
 })
 
+test('9132 stuck recovery admits only the nearest extra point and respects unlocked star priority', () => {
+    const f = fixture('out-stuck-unlocked-point')
+    try {
+        const request = (point_id) => f.call('WorldPoint', { point_id, is_stuck: true })
+        const target = base.position(base.find('world_borthpos', 10001))
+        f.edit((s) => {
+            s.world.pos = { ...target.pos, x: target.pos.x + 100 }
+        })
+        const before = assets(f.state())
+        unchanged(
+            f,
+            () => request(10045),
+            (e) => e.code === ErrorCode.PointInvalid,
+        )
+        unchanged(
+            f,
+            () => f.call('WorldPoint', { point_id: 10001 }),
+            (e) => e.code === ErrorCode.PointInvalid,
+        )
+        const packets = request(10001)
+        const sync = packets.findIndex((p) => p.id === 9103)
+        assert(sync >= 0 && sync < packets.findIndex((p) => p.id === 9132))
+        assert.deepEqual(f.state().world.pos, target.pos)
+        assert.deepEqual(f.state().world.points, [])
+        assert.deepEqual(assets(f.state()), before)
+        f.edit((s) => {
+            s.world.pos = { x: 0, y: 900000, z: 0 }
+        })
+        request(10045)
+        assert.equal(f.state().world.point_id, 10045)
+        f.edit((s) => {
+            s.world.pos = target.pos
+            s.world.points = [10050]
+        })
+        unchanged(
+            f,
+            () => request(10001),
+            (e) => e.code === ErrorCode.PointInvalid,
+        )
+        request(10050)
+        assert.deepEqual(f.state().world.points, [10050])
+    } finally {
+        f.close()
+    }
+})
+
 test('9132 uses the main map birth only until a local transfer marker is available', () => {
     const f = fixture('main-world-marker-fallback')
     try {
@@ -210,6 +256,11 @@ test('9132 uses the main map birth only until a local transfer marker is availab
                 (e) => e.code === ErrorCode.PointInvalid,
             )
         denied({ point_id: 10001 })
+        // Recovery has its own nearest-point selection; this main birth is
+        // no longer the selected point after moving to the other location.
+        f.edit((s) => {
+            s.world.pos = base.position(base.find('world_borthpos', 10001)).pos
+        })
         denied({ point_id: main.id, is_stuck: true })
         f.edit((s) => s.world.points.push(10050))
         denied({ point_id: main.id })

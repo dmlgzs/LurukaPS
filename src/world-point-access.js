@@ -24,6 +24,69 @@ export function sceneEntryPoint(tables, mapId) {
     }
     return index.get(mapId)
 }
+// PlayerToOutStuck first looks for a star vein at any distance. If none
+// is unlocked, ClosestUnlockPoint uses a strict 200 m radius in 3D.
+const recoveryPoints = new WeakMap()
+function recoveryCandidates(tables, map) {
+    const source = rows(tables, 'world_borthpos')
+    let index = recoveryPoints.get(source)
+    if (!index) recoveryPoints.set(source, (index = new Map()))
+    if (!index.has(map)) {
+        const candidates = []
+        for (const point of source) {
+            if (point.cityId !== map || point.type === 3) continue
+            const [x, y, z] = String(point.borthPoint).split('|').map(Number)
+            ensure(
+                [x, y, z].every(Number.isFinite) && [0, 1].includes(point.lockPoint),
+                'Invalid recovery point configuration',
+                ErrorCode.GameConfig,
+            )
+            candidates.push({ point, x, y, z })
+        }
+        index.set(map, candidates)
+    }
+    return index.get(map)
+}
+
+export function currentStuckTransfer(tables, state, point, request) {
+    if (
+        request.is_stuck !== true ||
+        request.trans_type ||
+        request.client_trans_data ||
+        request.is_keep_playable ||
+        state.sharedTeamRun ||
+        state.storyCampaign ||
+        state.entrust?.run ||
+        state.cultTrial ||
+        point.cityId !== state.world.map_id ||
+        tables.find('world_city', point.cityId)?.type !== 1
+    )
+        return false
+    // The latest confirmed controller position is the server's observation
+    // of the client's position ledger. No position is accepted from 9132.
+    const pos = state.world.pos
+    if (!pos || ![pos.x, pos.y, pos.z].every(Number.isSafeInteger)) return false
+    const unlocked = new Set(state.world.points)
+    let star,
+        nearest,
+        starDistance = Infinity,
+        nearestDistance = 200 ** 2
+    for (const row of recoveryCandidates(tables, point.cityId)) {
+        if (row.point.lockPoint && !unlocked.has(row.point.id)) continue
+        const distance = (pos.x / 100 - row.x) ** 2 + (pos.y / 100 - row.y) ** 2 + (pos.z / 100 - row.z) ** 2
+        if (row.point.mainPoint === 2 && distance < starDistance) {
+            star = row.point
+            starDistance = distance
+        }
+        if (distance < nearestDistance) {
+            nearest = row.point
+            nearestDistance = distance
+        }
+    }
+    const selected = star ?? nearest ?? sceneEntryPoint(tables, point.cityId)
+    return selected?.id === point.id && (star || nearest || selected.mainPoint === 1) && selected.lockPoint === 0
+}
+
 const recoveryScenes = new WeakMap()
 function recoverySceneIds(tables, dungeon) {
     let cache = recoveryScenes.get(tables)

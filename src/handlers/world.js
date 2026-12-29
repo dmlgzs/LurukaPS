@@ -35,6 +35,7 @@ import {
     sceneEntryPoint,
     currentDefaultTransferPoint,
     currentBigMapTransfer,
+    currentStuckTransfer,
     currentCampaignTaskTransferPoint,
     currentCampaignTaskRecoveryPoint,
     currentAbyssEntranceTransferPoint,
@@ -634,6 +635,7 @@ export function registerWorld(on) {
         ensure(
             recovery ||
                 c.state.world.points.includes(p.id) ||
+                currentStuckTransfer(c.tables, c.state, p, r) ||
                 currentDefaultTransferPoint(c.tables, c.state, p) ||
                 currentTaskTransferPoint(c.tables, c.state, p) ||
                 currentPlayableTransferPoint(c.tables, c.state, p, r) ||
