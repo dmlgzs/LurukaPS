@@ -4396,6 +4396,7 @@ export class Game {
                 // Give the remote harvester the same opportunity as on login.
                 const automation =
                         this.homeAutomationPolicy && (automationReady || homeDue || collectionReady || ranchReady),
+                    treePlantBefore = automation && readDraftField(state.home, 'treePlantProgress')?.revision,
                     automated =
                         automation &&
                         settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
@@ -4411,6 +4412,21 @@ export class Game {
                     automationChanged = dispatched || !!automated?.homeChanged || !!automated?.petChanged
                 if (dispatched && this.productionWorkPolicy)
                     this.reviewProduction(state, now, 'reconcile', undefined, meals)
+                // Login and ordinary requests already observe Journey. The timer
+                // needs one notification for the whole batch of new tree roots.
+                if (
+                    automated?.homeChanged &&
+                    readDraftField(state.home, 'treePlantProgress')?.revision !== treePlantBefore
+                )
+                    notifyJourney(
+                        {
+                            state,
+                            tables: this.tables,
+                            now,
+                            pushBefore: (name, value) => packets.push(this.packet(name, value)),
+                        },
+                        'FieldPlant',
+                    )
                 // A queued job or a timed farm, ranch or gathering worker can
                 // consume the last qualifying meal. Publish the final state once.
                 const mealTaskChanged = (state.taskWorkFoodWitnessRevision ?? 0) !== mealTaskRevision

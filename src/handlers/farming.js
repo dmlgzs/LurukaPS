@@ -186,8 +186,11 @@ export function sowFieldByPet(tables, c, home, build, itemId = 0, worker = null)
     const chance = config.harvestType === 1 ? seedSavingChance(tables, pet) : 0,
         saved = chance > 0 && c.randomInt(10000) < chance
     consumeFarmSeed(tables, c.state, chosen.house, chosen.itemId, 1, { saved })
-    sow(tables, c, home, { build, fields, config, pet })
+    const planting = { build, fields, config, pet, itemId: chosen.itemId }
+    sow(tables, c, home, planting)
     if (home.petPlantAfter) delete home.petPlantAfter[build.guid]
+    // Both 6115 and off-scene workers arrive here after a real seed debit.
+    if (config.harvestType !== 1) recordSuccessfulTreePlantings(tables, c.state, [planting])
     return true
 }
 export function waterField(tables, c, home, build, isPet = false, worker = null) {

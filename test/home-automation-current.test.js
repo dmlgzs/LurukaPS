@@ -1263,6 +1263,73 @@ test('6156 withdrawal during watering releases both references and a late pet fi
     assert.equal(f.state().home.manualWaterCount, 1)
 })
 
+test('worker tree planting counts once through 6115, remote tick and offline login with atomic Journey progress', () => {
+    const f = fixture({
+        pets: { plant: farmers.plant },
+        fields: 0,
+        builds: [100, 101, 102, 103].map((id, i) => orchardField(id, i)),
+    })
+    const stock = (...ids) => {
+        const items = ids.map((itemid) => ({ itemtype: 3, itemid, itemnum: 1 }))
+        f.edit((s) => grantRewards(tables, s, items))
+        f.call('QuickOperateSeedStore', { build_guid: 20, items })
+    }
+    const updates = (packets) => packets.filter((p) => p.id === 11880).flatMap((p) => p.data.journey_target ?? [])
+    const has = (packets, id, count) =>
+        updates(packets).some((t) => t.target_id === id && t.target_progress.some((p) => p.condition_val === count))
+    const encode = protocol.encode
+    try {
+        f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+        f.edit((s) => {
+            // Login sends only visible Journey targets. Tab 2 requires the
+            // chapter receipt, and 30111 opens at level 35 after 30110.
+            s.player.basic_info.lv = 35
+            s.journey.tasks[20000] = { claimed: true, complete: true }
+            s.journey.claimRevision++
+            s.home.cropOptions = 0
+        })
+        stock(310975, 311914, 311915)
+        assert.equal(f.state().home.treePlantProgress, undefined)
+        const planted = f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+        assert.equal(f.build(100).crop_info.seed_id, 58)
+        assert(has(planted, 2030110, 1))
+        assert.equal(f.state().journey.targets[2030111].value, 1)
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.wait(61)
+        const before = structuredClone(f.state())
+        protocol.encode = function (type, data, ...args) {
+            if (type === protocol.byId.get(11880).rsp && data.journey_target.some((t) => t.target_id === 2030109))
+                throw Error('remote-tree-sync')
+            return encode.call(this, type, data, ...args)
+        }
+        assert.throws(() => f.tick(), /remote-tree-sync/)
+        protocol.encode = encode
+        assert.deepEqual(f.state(), before)
+        const remote = f.tick()
+        assert.equal(remote.filter((p) => p.id === 11880).length, 1)
+        assert(has(remote, 2030109, 2))
+        assert.deepEqual(
+            [101, 102].map((id) => f.build(id).crop_info.seed_id),
+            [88, 89],
+        )
+        assert.equal(f.state().journey.targets[2030109].complete, true)
+        assert.equal(f.state().journey.targets[2030106].value, 0)
+        stock(310976)
+        f.wait(65)
+        const login = f.relogin()
+        assert(has(login, 2030111, 2))
+        assert.equal(f.build(103).crop_info.seed_id, 59)
+        assert.equal(f.build(20).auto_info.seeds.length, 0)
+        const counts = f.state().home.treePlantProgress.counts
+        for (const item of [310975, 310976, 311914, 311915]) assert.equal(counts[item].count, 1)
+        f.relogin()
+        assert.deepEqual(f.state().home.treePlantProgress.counts, counts)
+    } finally {
+        protocol.encode = encode
+        f.close()
+    }
+})
+
 test('a sowing pet sends no seed and gets one from the farm house', () => {
     const f = fixture({ pets: farmers, seeds: 1 })
     try {

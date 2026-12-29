@@ -40,6 +40,9 @@ test('actual DNA FieldPlant counts one root, rolls back cost/history/sync, retai
             s.tasks = []
             s.world.map_id = 701
             s.player.basic_info.lv = 30
+            // The current uproot action needs system 156 (106010 node 191).
+            ;(s.taskRecords ??= []).push({ task_id: 106010, count: 1, time: 1790000000 })
+            game.systemUnlocks.prepare(s)
             // Trusted existing reclaimed farmland, not a chapter replay.
             for (let i = 0; i < 4; i++)
                 s.home.builds.push({
