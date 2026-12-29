@@ -80,6 +80,10 @@ test('9001 story victory publishes an untimed result before 9505 and late confir
         infos.map((i) => [i.ins_id, i.success_time, i.ins_star]),
         [[10082, '0', 0]],
     )
+    const scene = sent[ids.indexOf(9505)][1].scene_datas[0]
+    assert.equal(scene.scene_status, 0)
+    assert.deepEqual(scene.win_values, [0])
+    assert.deepEqual(state.storyCampaign.completed_scenes, [6242])
     const victory = structuredClone(state)
     sent.length = 0
     endStoryCampaignScene({ ...c, now: c.now + 30 }, { result: 3 })

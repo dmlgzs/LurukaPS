@@ -624,7 +624,8 @@ export function restartStoryCampaign(c, start) {
 export function advanceStoryCampaignTask(c, taskId) {
     const run = c.state.storyCampaign
     if (!run?.task_ids?.includes(taskId) || run.status !== 2) return
-    const config = storyCampaignConfig(c.tables, run.group_id, run.difficulty)
+    // Validate the admitted route even though the client owns its exit timer.
+    storyCampaignConfig(c.tables, run.group_id, run.difficulty)
     const nextIndex = run.task_ids.indexOf(taskId) + 1
     if (nextIndex === run.task_ids.length) {
         if (storyCampaignStoryRule(c.tables, run.dungeon_id)) {
@@ -636,11 +637,10 @@ export function advanceStoryCampaignTask(c, taskId) {
         run.status = 3
         finishStoryClock(c, run)
         creditStoryCampaign(c, run.dungeon_id)
-        c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
-        // autoExit is explicitly configured by dungeon_task; the client task
-        // after-actions have already finished before its TaskFinish request.
-        if (config.taskMapping.autoExit === 1) exitStoryCampaign(c)
-        return
+        // DungeonTaskRuntime observes 9853 and sends 9503 after its autoExit
+        // delay. Keep the won scene until that request, just like manual exit.
+        c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+        return true
     }
     const nextId = run.task_ids[nextIndex]
     if (!c.state.tasks.some((task) => task.task_id === nextId))

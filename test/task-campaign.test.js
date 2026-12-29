@@ -363,6 +363,8 @@ test('task dungeon216 uses external task/teleport mapping, replays on reentry, a
                 )
             if (index < config.taskIds.length - 1) assert.equal(state().storyCampaignClears?.[10068], undefined)
         }
+        assert.equal(state().storyCampaign.status, 3)
+        call('CampaignQuit')
         assert.equal(state().storyCampaign, undefined)
         assert.equal(state().trialGroup, undefined)
         assert.deepEqual(state().player.group_mgrs[0].groups, originalFormation[0].groups)

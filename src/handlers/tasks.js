@@ -195,11 +195,11 @@ export function registerTasks(register, tables) {
         const rewards = commitTaskCompletion(c, graph, task)
         publishWorldLevelUnlock(c, [r.u32])
         reconcileDuelAreaProgress(c)
-        advanceStoryCampaignTask(c, r.u32)
+        const campaignWon = advanceStoryCampaignTask(c, r.u32)
         clearWorkFoodTaskWitnesses(c.state, r.u32)
         if (c.state.pendingTaskStorySync?.task_id === r.u32) delete c.state.pendingTaskStorySync
         c.push('CSProtoSyncPlayerData', c.state.player)
-        sync(c, { del_tasks: [r.u32], del_trace_list: [r.u32] })
+        sync(c, { del_tasks: [r.u32], del_trace_list: [r.u32] }, campaignWon)
         return taskRewards(tables, rewards, 'taskComplete')
     })
     on('TaskClientTrace', (c, r) => {

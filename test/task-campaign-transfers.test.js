@@ -255,6 +255,48 @@ function seedCompletedEntry(s, config, withClear = true) {
     delete s.storyCampaign
 }
 
+test('905 task completion keeps the won dungeon until client auto-exit 9503', () => {
+    const f = fixture('campaign-client-auto-quit')
+    try {
+        const config = storyCampaignConfig(tables, 905, 1)
+        assert.equal(config.taskMapping.autoExit, 1)
+        f.edit((s) => {
+            seed(s, config, 404001, graphs.get(404001).end, 10100102)
+            s.taskRecords = s.taskRecords.filter((r) => r.task_id !== 404001)
+            s.storyCampaign.entry_tasks = []
+            s.storyCampaign.return_world = tables.position(tables.find('world_borthpos', 10045))
+        })
+        const decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
+        const finish = f.call('TaskFinish', { u32: 404001 })
+        const order = finish.filter((p) => [9001, 9505, 9853, 9852].includes(p.id))
+        assert.deepEqual(
+            order.slice(0, 4).map((p) => p.id),
+            [9001, 9505, 9853, 9852],
+        )
+        const won = decode(order[1])
+        assert.equal(won.status, 3)
+        assert.equal(won.scene_datas[0].scene_status, 0)
+        assert.deepEqual(won.scene_datas[0].win_values, [0])
+        assert(!finish.some((p) => p.id === 9103))
+        assert.equal(f.state().world.map_id, 101002)
+        assert.equal(f.state().storyCampaign.status, 3)
+        assert(!f.call('TaskFinish', { u32: 404001 }).some((p) => [9001, 9505, 9103].includes(p.id)))
+        const clear = f.state().storyCampaignClears[905]
+        const exit = f.call('CampaignQuit')
+        assert.deepEqual(
+            exit.filter((p) => p.id === 9505).map((p) => decode(p).status),
+            [1],
+        )
+        assert(exit.findIndex((p) => p.id === 9505) < exit.findIndex((p) => p.id === 9103))
+        assert(exit.some((p) => p.id === 9503))
+        assert.equal(f.state().storyCampaign, undefined)
+        assert.equal(f.state().world.map_id, 100)
+        assert.deepEqual(f.state().storyCampaignClears[905], clear)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('successful campaign auto-exit reconciles a cached entry Before reset and accepts the actual completion callbacks', () => {
     const f = fixture('campaign-clear-before-race')
     try {
@@ -278,6 +320,8 @@ test('successful campaign auto-exit reconciles a cached entry Before reset and a
             s.storyCampaign.return_world = tables.position(tables.find('world_borthpos', 10053))
         })
         f.call('TaskFinish', { u32: 500016 })
+        assert.equal(f.state().storyCampaign.status, 3)
+        f.call('CampaignQuit')
         assert.equal(f.state().world.map_id, 100)
         assert.equal(f.state().storyCampaign, undefined)
         assert.equal(f.state().storyCampaignClears[10068].count, 1)

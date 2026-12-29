@@ -1,4 +1,4 @@
-import { markAchievementSource } from './dirty-rows.js'
+import { markAchievementSource, readDraftField } from './dirty-rows.js'
 import { clearTaskRangeSignals } from './task-range-signal-state.js'
 import { clearMapObjects, editWorld, putWorld, worldView } from './world-object-draft.js'
 import { currentTaskChainFinished } from './task-chain-completion.js'
@@ -309,6 +309,13 @@ export function storyCampaignConfig(tables, groupId, difficulty) {
 
 export function storyCampaignSnapshot(state, nowMs) {
     const run = state.storyCampaign
+    // A single task can win the dungeon without completing the scene's
+    // independent enemy objective. Keep route receipts internal in that case.
+    const taskVictory =
+        run.status === 3 &&
+        run.scenes?.length === 1 &&
+        run.task_ids?.length === 1 &&
+        readDraftField(state, 'storyCampaignClears')?.[run.dungeon_id]?.task_proof?.victory_task_id === run.task_ids[0]
     return {
         // Client levelPolicy=3 uses this field as a dungeon table key, not a
         // unique run number. A generated instance ID makes every slot level 0.
@@ -332,7 +339,8 @@ export function storyCampaignSnapshot(state, nowMs) {
         // step from 9505. Object state is synchronized separately by 9103.
         scene_datas: [...new Set(run.scenes ?? [...run.completed_scenes, run.map_id])].map((id) => ({
             scene_id: id,
-            scene_status: run.completed_scenes.includes(id) ? 1 : 0,
+            scene_status: !taskVictory && run.completed_scenes.includes(id) ? 1 : 0,
+            ...(taskVictory ? { win_values: [0] } : {}),
             cur_step: id === run.map_id ? (run.stage_index ?? 0) : 0,
             objs: [],
         })),

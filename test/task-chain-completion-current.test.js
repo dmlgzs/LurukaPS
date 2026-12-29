@@ -10,7 +10,7 @@ import { Protocol } from '../src/protocol.js'
 import { currentEmptyVictoryTaskChain } from '../src/task-chain-completion.js'
 import { storySceneDefeated } from '../src/story-campaign.js'
 import { hasVerifiedTaskDungeonClear } from '../src/tasks.js'
-import { advanceStoryCampaignTask } from '../src/handlers/story-campaign.js'
+import { advanceStoryCampaignTask, exitStoryCampaign } from '../src/handlers/story-campaign.js'
 
 const artifacts = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-task-chain-model-'))
 process.env.LURUKAPS_DIAGNOSTICS_FILE = path.join(artifacts, 'diagnostics.jsonl')
@@ -123,6 +123,8 @@ test('actual final advance writes the existing proof shape, auto-exits and prese
             pushBefore: (name, value) => messages.push({ name, value }),
         }
         advanceStoryCampaignTask(context, ids.at(-1))
+        assert.equal(state.storyCampaign.status, 3)
+        exitStoryCampaign(context)
         assert.equal(state.storyCampaign, undefined)
         assert.equal(state.storyCampaignClears[dungeonId].count, 1)
         assert.deepEqual(state.storyCampaignClears[dungeonId].task_proof, {
@@ -157,6 +159,7 @@ test('codec and late SQL failure roll back final-credit/auto-exit state on a pri
             }
             context.pushBefore = context.push
             advanceStoryCampaignTask(context, ids.at(-1))
+            exitStoryCampaign(context)
         })
     let failCodec = true
     try {
