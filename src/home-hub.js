@@ -38,6 +38,30 @@ export function homeHubStationAdmission(state, incomingId, displacedId, limit, r
 export function removeHomeHubStationPet(state, id) {
     state.home.stationPets = (state.home.stationPets ?? []).filter((guid) => String(guid) !== String(id))
 }
+// Restore positions only for buildings that were actually imported. Ranch
+// and world-collection records can have different local instance IDs.
+export function restoreHomeHubOrder(tables, home, hub) {
+    if (!hub?.pos_infos?.length) return
+    const byType = tabs(tables)
+    const owned = new Map(home.builds.map((build) => [build.guid, byType.get(build.build_type)]))
+    for (const { build_type: type, builds } of hub.pos_infos) {
+        const rows = (builds ?? []).filter(
+            (row) =>
+                uint(row.build_guid) &&
+                row.build_guid > 0 &&
+                owned.get(row.build_guid) === type &&
+                uint(type) &&
+                type > 0,
+        )
+        if (!rows.length) continue
+        const positions = rows.map((row) => row.pos ?? 0)
+        const ids = new Set(rows.map((row) => row.build_guid))
+        // Invalid or ambiguous ordering must not make the home unreadable.
+        if (!positions.every(uint) || new Set(positions).size !== rows.length || ids.size !== rows.length) continue
+        rows.sort((a, b) => (a.pos ?? 0) - (b.pos ?? 0))
+        ;(home.hubOrders ??= {})[type] = rows.map((row) => row.build_guid)
+    }
+}
 // The wire build_type is HomeHubTabType; each build_guid is the outer owned
 // WorldMapHomeBuild identity, including fixed ranch and world-collection records.
 export function homeHubPayload(tables, state, builds) {

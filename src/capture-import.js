@@ -4,6 +4,7 @@ import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
 import { petGuidAllocationFloor } from './pet-guid.js'
 import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
+import { restoreHomeHubOrder } from './home-hub.js'
 import { technologyPayload } from './technology.js'
 import { dormPayload } from './home-dorm.js'
 import { achievementCatalogue, achievementSnapshot, completedAchievementCounts } from './achievements.js'
@@ -939,7 +940,10 @@ function buildHome(tables, state, capture, ids, part) {
                 if (build.locate?.block_id && tables.find('home_building', build.build_id))
                     builds.set(build.guid, build)
         }
-        if (builds.size) home.builds = [...builds.values()].map(emptyBuild)
+        if (builds.size) {
+            home.builds = [...builds.values()].map(emptyBuild)
+            restoreHomeHubOrder(tables, home, homes.findLast((data) => data.home_hub)?.home_hub)
+        }
         if (head.builds?.length)
             home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
         home.nextBuildGuid = Math.max(0, ...home.builds.map((row) => row.guid)) + 1
