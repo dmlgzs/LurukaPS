@@ -64,6 +64,12 @@ export function heroCountProgressValue(tables, state, tokens, facts = new Map())
     if (!heroCountProgressRule(tables, tokens)) return null
     const key = 'owned-hero-count:0'
     if (facts.has(key)) return facts.get(key)
+    const count = permanentHeroCount(tables, state)
+    facts.set(key, count)
+    return count
+}
+
+export function permanentHeroCount(tables, state) {
     const data = catalogue(tables)
     let records
     try {
@@ -84,6 +90,5 @@ export function heroCountProgressValue(tables, state, tokens, facts = new Map())
     }
     if (avatarOwned) count++
     ensure(uint(count), 'Owned hero count overflow', ErrorCode.GameConfig)
-    facts.set(key, count)
     return count
 }

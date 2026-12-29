@@ -7,8 +7,37 @@ import { chatShieldFixture } from './chat-shield-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantPlayerCardItem } from '../src/player-card-items.js'
 import { publicProfile } from '../src/public-profile.js'
+import { achievementPoints } from '../src/achievements.js'
+import { modelCommand } from './pet-model-fixture.js'
 const fixture = (name, file) => chatShieldFixture('player-card-' + name, file)
 const stand = (f, who = f.a) => f.state(who).player.basic_info.stand_plates
+
+test('public card counts follow real gains and achievement completion without trusting 6141 or counting duplicate pets', (t) => {
+    const f = fixture('stats')
+    t.after(() => f.store.close())
+    const view = () =>
+        f.reply(f.call(f.b, 'PlayerInfo', { player_ids: [f.a.id] }), f.protocol.byName.get('CSProtoPlayerInfo').id)
+            .player_infos[0].stand_plates
+    const start = view()
+    const give = (type, id) => f.call(f.a, 'GMCommand', modelCommand('give', [type, id, 1]))
+    give(1, 101010)
+    assert.equal(view().hero_count, start.hero_count + 1)
+    give(5, 500399)
+    give(5, 500399)
+    assert.equal(view().pet_count, start.pet_count + 1)
+    const before = view()
+    const packets = f.call(f.a, 'ClientBehaviourRecord', { key: 15080, args: [10] })
+    const after = view()
+    assert.ok(after.achievement_point > before.achievement_point)
+    assert.equal(after.achievement_point, achievementPoints(f.tables, f.state(f.a)))
+    const update = packets
+        .filter((p) => p.id === 5008)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(5008).rsp, p.payload))
+        .find((d) => d.basic_info?.stand_plates)
+    assert.deepEqual(update.basic_info.stand_plates, after)
+    f.call(f.a, 'ChangeStandPlates', { achievement_point: 999, hero_count: 999, pet_count: 999, profile: 10101 })
+    assert.deepEqual(view(), after)
+})
 
 test('fresh accounts initialize table defaults in basic info and the standee bag', () => {
     const f = fixture('fresh')
@@ -23,6 +52,9 @@ test('fresh accounts initialize table defaults in basic info and the standee bag
             role: { config: 20305, url: '' },
             profile: 10101,
             profile_frame: 10201,
+            hero_count: 1,
+            pet_count: 0,
+            achievement_point: 0,
         })
         assert.deepEqual(stand(f), basic.stand_plates)
     } finally {
@@ -46,6 +78,9 @@ test('login repairs missing standee slots without replacing an existing selectio
             role: { config: 20301, url: 'saved-key' },
             profile: 10114,
             profile_frame: 10201,
+            hero_count: 1,
+            pet_count: 0,
+            achievement_point: 0,
         })
     } finally {
         f.store.close()
@@ -95,6 +130,9 @@ test('6141 accepts table defaults, publishes sync before null ACK, and preserves
         })
         assert.deepEqual(publicProfile(f.state(f.a).player.basic_info).stand_plates, stand(f))
         assert.deepEqual(stand(f, f.b), {
+            achievement_point: 0,
+            hero_count: 1,
+            pet_count: 0,
             backboard: 20201,
             baseboard: 20101,
             pet_accessory: 20401,

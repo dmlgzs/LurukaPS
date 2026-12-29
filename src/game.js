@@ -222,6 +222,7 @@ import { registerNoviceTasks } from './handlers/novice-tasks.js'
 import { registerPetEvolution } from './handlers/pet-evolution.js'
 import { ensurePlayerCardStandPlates, playerCardSnapshot, playerCardChanges } from './player-card-items.js'
 import { refreshPlayerShowcase } from './player-showcase.js'
+import { refreshCardStats } from './player-card-stats.js'
 import { registerActivities } from './handlers/activities.js'
 import { registerFirstShare, firstShareSnapshot } from './activity-first-share.js'
 import { registerCultRank } from './handlers/cult-rank.js'
@@ -2705,8 +2706,10 @@ export class Game {
                     }
                     return this.packet(name, value, meta, syncPlan)
                 }
-                let ndaySourceChanged = false
+                let ndaySourceChanged = false,
+                    cardPointsChanged = false
                 const emit = (target, name, value, meta) => {
+                    if (name === 'CSProtoAchievementFinishNotice') cardPointsChanged = true
                     if (
                         name === 'CSProtoTeachInfoSync' ||
                         name === 'SCProtoKiboDuelArenaResultInfoSync' ||
@@ -3551,6 +3554,13 @@ export class Game {
                 const refreshHeroes = !!playerDelta.heros_info || e.name === 'CSProtoHeroUpdateSkin'
                 const refreshPets = (state.petRevision ?? 0) !== petRevision
                 if (refreshHeroes || refreshPets) refreshPlayerShowcase(state, refreshHeroes, refreshPets)
+                const cardHeroesChanged = heroView(state).length !== heroCountBefore
+                if (cardPointsChanged || cardHeroesChanged || handbookPayload)
+                    refreshCardStats(this.tables, state, {
+                        points: cardPointsChanged,
+                        heroes: cardHeroesChanged,
+                        pets: !!handbookPayload,
+                    })
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {
                     if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
@@ -4696,6 +4706,18 @@ export class Game {
                         now,
                         pushBefore: (name, value) => packets.push(this.packet(name, value)),
                     })
+                // Timed rewards and achievements can complete without a request.
+                if (packets.length) {
+                    const noticeId = this.protocol.byName.get('CSProtoAchievementFinishNotice').id
+                    const points = packets.some((p) => p.id === noticeId)
+                    const pets = (state.petRevision ?? 0) !== petRevision
+                    if ((points || pets) && refreshCardStats(this.tables, state, { points, pets, heroes: false }))
+                        packets.push(
+                            this.packet('CSProtoSyncPlayerData', {
+                                basic_info: { stand_plates: state.player.basic_info.stand_plates },
+                            }),
+                        )
+                }
                 const systemPlan =
                     readDraftField(state, 'systemUnlockProgress') === undefined
                         ? null
@@ -4838,7 +4860,8 @@ export class Game {
         // Observe only after they finish, then encode at the original wire slot.
         // This removes both the entry-wide write watcher and a second pass on
         // the first ordinary request; no work is moved into another request.
-        const achievementSlot = Symbol('achievement')
+        const achievementSlot = Symbol('achievement'),
+            playerSlot = Symbol('player')
         const opened = openPageSnapshot(this.tables, state)
         const charge = starHealingSnapshot(this.tables)
         const globalLevel = worldLevelLogin(this.tables, state)
@@ -4873,25 +4896,7 @@ export class Game {
             ...ecologyPackets,
             ...(globalLevel ? [this.packet('CSProtoWorldMapLevelSync', globalLevel)] : []),
             ...(emptySoloWorldBuffs(state) ? [this.packet('CSProtoWorldBuffSync', { forece_refresh: true })] : []),
-            this.packet(
-                id,
-                {
-                    data: projectCurrentHeroes(this.tables, state, playerWithSoulStoryRecords(state)),
-                    reconnect: !!r.reconnect,
-                    time_zone: 8,
-                    time: now,
-                    time_msec: Date.now() % 1000,
-                    player_id: session.id,
-                    server_token: session.token,
-                    rc4_key: '',
-                    ntf_seq: r.ntf_seq || 0,
-                    req_seq: frame.seq,
-                    line_id: 0,
-                    server_id: 'LurukaPS',
-                    node_id: 'lurukaps-0',
-                },
-                { seq: frame.seq, pushSeq: frame.pushSeq },
-            ),
+            playerSlot,
         ]
         yield
         packets.push(
@@ -5158,6 +5163,28 @@ export class Game {
         packets[packets.indexOf(achievementSlot)] = this.packet(
             'CSProtoAchievementSync',
             achievementSnapshot(this.tables, state, now, undefined, tracked ? 'tracked' : false),
+        )
+        // Login can itself complete achievements. Keep 5001 at its
+        // original wire position but encode only after 9900 is settled.
+        refreshCardStats(this.tables, state)
+        packets[packets.indexOf(playerSlot)] = this.packet(
+            id,
+            {
+                data: projectCurrentHeroes(this.tables, state, playerWithSoulStoryRecords(state)),
+                reconnect: !!r.reconnect,
+                time_zone: 8,
+                time: now,
+                time_msec: Date.now() % 1000,
+                player_id: session.id,
+                server_token: session.token,
+                rc4_key: '',
+                ntf_seq: r.ntf_seq || 0,
+                req_seq: frame.seq,
+                line_id: 0,
+                server_id: 'LurukaPS',
+                node_id: 'lurukaps-0',
+            },
+            { seq: frame.seq, pushSeq: frame.pushSeq },
         )
         return { packets, shared }
     }

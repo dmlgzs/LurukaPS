@@ -49,6 +49,9 @@ test('6142 saves real client object keys to only table-defined custom slots and 
             role: { config: 20305, url: '' },
             profile: 10101,
             profile_frame: 10201,
+            hero_count: 1,
+            pet_count: 0,
+            achievement_point: 0,
         })
         f.call(f.a, 'ChangeStandPlates', { role: { config: 20301, url } })
         const next = key(f, 20301, 1800000001)
