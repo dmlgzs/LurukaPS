@@ -165,7 +165,8 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
     const next = ledger(state, now),
         homeRevision = state.homeRevision ?? 0,
         treeRevision = readDraftField(state.home, 'treePlantProgress')?.revision,
-        before = satietySignature(state, Object.keys(next.labor))
+        laborIds = Object.keys(next.labor),
+        before = satietySignature(state, laborIds)
     let actions = 0
     const farmTo = (at) => {
         // Work left over from a long absence is finished even at home.
@@ -234,7 +235,15 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         if (collectionChanged) retimeCollections(tables, state, first)
     }
     if (stoppedAt === undefined) settleTo(now)
-    for (const [guid, worker] of laborWorkers(tables, state)) {
+    const activeWorkers = laborWorkers(tables, state)
+    // A table or roster migration can invalidate duty without advancing
+    // either revision. Reconcile stale clocks before they can bill a rehire.
+    if (
+        laborIds.length !== activeWorkers.size ||
+        laborIds.some((id) => activeWorkers.get(id)?.key !== next.labor[id].key)
+    )
+        delete next.source
+    for (const [guid, worker] of activeWorkers) {
         const record = next.labor[guid]
         if (record?.key !== worker.key) continue
         chargeLabor(state, record, worker, Math.max(record.from, stoppedAt ?? now))
@@ -242,7 +251,7 @@ export function settleHomeAutomation(tables, state, now, rng, policy, { clientDr
         // the exact fill time. A later withdrawal starts a new interval.
         if (worker.until !== null && record.emptySince) delete record.emptySince
     }
-    const petChanged = satietySignature(state, Object.keys(next.labor)) !== before
+    const petChanged = satietySignature(state, laborIds) !== before
     if (petChanged) state.petRevision = (state.petRevision ?? 0) + 1
     const displayChanged = publish(tables, state, next, now, policy, clientDriven)
     return {

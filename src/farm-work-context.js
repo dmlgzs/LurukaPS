@@ -8,12 +8,38 @@ export const farmWorkSlots = new Map([
     [1003, 'harvest_pet'],
 ])
 const capacityBySlot = new Map([...farmWorkSlots].map(([id, name]) => [name, id]))
+const capacities = new WeakMap()
+export function farmCapacity(tables, id) {
+    let index = capacities.get(tables)
+    if (!index) {
+        index = new Map(tables.get('home_labor_capacity').map((row) => [row.laborCapacityId, row]))
+        capacities.set(tables, index)
+    }
+    return index.get(id)
+}
+export function hasFarmLabor(pet, capacity) {
+    return (
+        !!capacity &&
+        Array.isArray(pet?.labor_infos) &&
+        pet.labor_infos.some((info) => info?.labor_id === capacity.laborType && info.labor_grade > 0)
+    )
+}
+// Match the same assignment for online requests, background actions and
+// billing. Keep pause handling separate so a paused worker can eat and resume.
+export function matchesFarmWorker(tables, house, capacity, pet) {
+    return (
+        pet?.work_status === 5 &&
+        pet.work_build === house.guid &&
+        pet.capacity_id === capacity &&
+        hasFarmLabor(pet, farmCapacity(tables, capacity))
+    )
+}
+
 // Prefer the nearest eligible worker. Tired workers still work unless paused.
 export function farmWorkCandidates(tables, state, field, slot) {
     if (!field?.locate) return []
     const capacity = capacityBySlot.get(slot)
     if (!capacity) return []
-    const labor = tables.get('home_labor_capacity').find((row) => row.laborCapacityId === capacity)?.laborType
     const target = gridPosition(field.locate.anchor)
     const candidates = []
     let roster
@@ -30,14 +56,7 @@ export function farmWorkCandidates(tables, state, field, slot) {
             continue
         roster ??= petView(state) ?? []
         const pet = findActor(roster, guid)
-        if (
-            pet?.work_status !== 5 ||
-            pet.work_build !== house.guid ||
-            pet.capacity_id !== capacity ||
-            pet.work_pause ||
-            !pet.labor_infos?.some((row) => row.labor_id === labor && row.labor_grade > 0)
-        )
-            continue
+        if (!matchesFarmWorker(tables, house, capacity, pet) || pet.work_pause) continue
         const pos = gridPosition(house.locate.anchor)
         candidates.push({ house, pet, distance: (pos.x - target.x) ** 2 + (pos.y - target.y) ** 2 })
     }

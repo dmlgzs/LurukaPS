@@ -1,7 +1,7 @@
 import { cropRipe, harvestField, sowFieldByPet, waterField } from './handlers/farming.js'
 import { chooseFarmSeed, storeFarmHarvest } from './farm-storage.js'
 import { farmSeedAllocator } from './farm-seed-identities.js'
-import { farmWorkSlots } from './farm-work-context.js'
+import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { homeConstant } from './home-buffs.js'
 import { petView } from './roster-draft.js'
 import { actorReader } from './roster-index.js'
@@ -36,8 +36,7 @@ function workers(tables, state) {
         if (!house.auto_info || !house.locate || house.status !== 1) continue
         for (const capacity of order) {
             const pet = assigned(house.auto_info[farmWorkSlots.get(capacity)])
-            if (pet?.work_status !== 5 || pet.work_build !== house.guid || pet.capacity_id !== capacity) continue
-            if (pet.work_pause) continue
+            if (!matchesFarmWorker(tables, house, capacity, pet) || pet.work_pause) continue
             result.push({
                 house,
                 pet,

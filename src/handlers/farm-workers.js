@@ -4,7 +4,7 @@ import { workReceipt } from '../home-work-receipt.js'
 import { isPreciseStationLocked } from '../home-station-lock.js'
 import { ErrorCode } from '../error-codes.js'
 import { registerFarmStorage, requireHomeManagement } from '../farm-storage.js'
-import { farmWorkSlots } from '../farm-work-context.js'
+import { farmCapacity, farmWorkSlots, hasFarmLabor } from '../farm-work-context.js'
 import { ensureHome, ensureHomeFarmHouses } from '../home.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
 import { reconcileFormationPets } from '../formation-pets.js'
@@ -41,7 +41,6 @@ export function clearFarmPetSlots(state, guid) {
 
 export function registerFarmWorkers(on, tables) {
     registerFarmStorage(on, tables)
-    const capacities = new Map(tables.get('home_labor_capacity').map((row) => [row.laborCapacityId, row]))
     on('ChoseAutoWorkPet', (c, r) => {
         // Current Req_ChoosePet writes outHub even when false. Legacy
         // requests without it retain their idempotent assignment semantics.
@@ -60,7 +59,7 @@ export function registerFarmWorkers(on, tables) {
         ensure(group.type === 16, 'Building does not support farm dispatch', ErrorCode.BuildTypeNotMatch)
         ensure(build.locate && build.status === 1, 'Farm house is not owned/ready', ErrorCode.HomeBuildInvalidStatus)
         const field = farmWorkSlots.get(r.work_type),
-            capacity = capacities.get(r.work_type)
+            capacity = farmCapacity(tables, r.work_type)
         ensure(field, 'Unknown farm work slot', ErrorCode.InvalidArgument)
         ensure(capacity, 'Farm work slot configuration is missing', ErrorCode.GameConfig)
         ensureHomeFarmHouses(tables, c.state)
@@ -68,11 +67,7 @@ export function registerFarmWorkers(on, tables) {
         let chosen = id === '0' ? null : editPet(c.state, id)
         ensure(id === '0' || chosen, 'Farm worker pet is not owned', ErrorCode.PetNotExist)
         if (chosen) {
-            ensure(
-                chosen.labor_infos?.some((info) => info.labor_id === capacity.laborType && info.labor_grade > 0),
-                'Pet lacks required farming ability',
-                ErrorCode.PetLaborNotMatch,
-            )
+            ensure(hasFarmLabor(chosen, capacity), 'Pet lacks required farming ability', ErrorCode.PetLaborNotMatch)
             ensure(
                 !chosen.work_status || [1, 2, 5, 6, 7].includes(chosen.work_status),
                 'Pet is working elsewhere',

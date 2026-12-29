@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
-import { farmWorkSlots } from './farm-work-context.js'
+import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { collectionStation } from './home-collection.js'
 import { editPet, petView, petByGuid } from './roster-draft.js'
 import { actorReader } from './roster-index.js'
@@ -68,8 +68,7 @@ export function laborWorkers(tables, state) {
         if (build.auto_info && build.status === 1)
             for (const [capacity, slot] of farmWorkSlots) {
                 const pet = assigned(build.auto_info[slot])
-                if (pet?.work_status === 5 && pet.work_build === build.guid && pet.capacity_id === capacity)
-                    offer(pet, build.guid, { 2033: 16 })
+                if (matchesFarmWorker(tables, build, capacity, pet)) offer(pet, build.guid, { 2033: 16 })
             }
         if (build.build_type === 24) {
             const pet = assigned(String(build.station_pet_guid ?? '0')),

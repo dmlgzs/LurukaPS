@@ -1422,6 +1422,45 @@ test('a sowing pet sends no seed and gets one from the farm house', () => {
     }
 })
 
+test('a stale farm labor type cannot spend seeds or meals offline and a qualified replacement starts at dispatch', (t) => {
+    const f = fixture({
+        pets: { plant: { ...farmers.plant, satiety_val: 11 }, replacement: farmers.plant },
+        food: 100,
+        seeds: 1,
+        fields: 1,
+    })
+    t.after(() => f.close())
+    const assign = (pet_guid) => f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid, work_type: 1001 })
+    assign(f.guids.plant)
+    f.stock()
+    // Old assignment still points both ways but the available labor changed.
+    f.edit((s) => {
+        s.pets.find((p) => p.guid === f.guids.plant).labor_infos = [
+            { labor_id: 6, labor_grade: 1 },
+            { labor_id: 5, labor_grade: 0 },
+        ]
+    })
+    f.call('FieldPlant', { is_pet: true, plant_info: [{ build_guid: 100, seed_id: 0 }] })
+    assert(!f.build(100).crop_info.seed_id)
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    f.wait(720)
+    f.relogin()
+    assert(!f.build(100).crop_info.seed_id)
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 1)
+    assert.equal(f.build(30).pet_canteen.food_value, 100)
+    assert.equal(f.pet('plant').satiety_val, 11)
+    assert.equal(f.pet('plant').auto_state, 0)
+    assert.equal(f.state().home.automation.labor[f.guids.plant], undefined)
+    assert.equal(f.build(20).auto_info.plant_pet, f.guids.plant)
+    assert.throws(() => assign(f.guids.plant), { code: ErrorCode.PetLaborNotMatch })
+    const start = f.now()
+    assign(f.guids.replacement)
+    f.wait(60)
+    f.tick()
+    assert.equal(f.build(100).crop_info.state_start_time, start)
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
+    assert.equal(f.pet('plant').satiety_val, 11)
+})
 test('assigned farmers keep working while the player is offline', () => {
     const f = fixture({ pets: farmers, seeds: 5 })
     try {

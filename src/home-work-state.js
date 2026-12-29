@@ -3,7 +3,7 @@ import { parsePetGuid } from './pet-guid.js'
 import { actorSlotsFor } from './roster-index.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { farmWorkSlots } from './farm-work-context.js'
+import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { homeBuildingGroup } from './home-building-availability.js'
 import { observeHomeEmptyWork } from './home-empty-work-progress.js'
 import { createHash } from 'node:crypto'
@@ -165,8 +165,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             if (group?.type !== 16) continue
             for (const [capacity, slot] of farmWorkSlots) {
                 const pet = owned.get(build.auto_info?.[slot])
-                if (!pet || pet.work_status !== 5 || pet.work_build !== build.guid || pet.capacity_id !== capacity)
-                    continue
+                if (!matchesFarmWorker(tables, build, capacity, pet)) continue
                 const target = slot === 'water_pet' ? byBuild.get(build.auto_info.water_target) : null
                 const automation = state.home.automation,
                     labor = automation?.labor?.[pet.guid]
