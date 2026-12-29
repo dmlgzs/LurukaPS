@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { parsePetGuid, isTemporaryPet } from './pet-guid.js'
 import { recordCrisisTrigger } from './crisis-surprise.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
@@ -82,33 +83,46 @@ export function petPuzzleContextActor(tables, state, context) {
     if (context?.ext_type !== policy.contextType || !positive(context.ext_uint32_1)) return null
     const id = uuid(context.ext_uint64_1)
     if (!id) return null
-    const registered = temporaryPets(state)
-    const kind = Number(BigInt(id) >> 56n)
-    const owned = (petView(state) ?? []).filter(
-        (pet) =>
-            (kind === 2 || (kind === 0 && BigInt(id) <= 0xffffffffn)) &&
-            uuid(pet.guid) === id &&
-            !pet.trial &&
-            !pet.trail &&
-            !pet.is_trial &&
-            !pet.abyss,
-    )
-    const transient = registered.filter((pet) => uuid(pet.guid) === id)
-    if (owned.length + transient.length !== 1) return null
-    const pet = owned[0] ?? transient[0]
+    const identity = parsePetGuid(id)
+    const permanent = identity.type === 2 && identity.ownerId === state.player?.basic_info?.id
+    const legacy = identity.type === 0 && BigInt(id) <= 0xffffffffn
+    // Published GUIDs already have canonical decimal text. Still normalize
+    // old numeric or padded rows so aliases cannot hide a duplicate.
+    const matches = (guid) => (typeof guid === 'string' && guid[0] !== '0' ? guid === id : uuid(guid) === id)
+    let pet
+    if (permanent || legacy) {
+        for (const candidate of petView(state) ?? []) {
+            if (!matches(candidate.guid) || isTemporaryPet(candidate)) continue
+            if (pet) return null
+            pet = candidate
+        }
+    }
+    let temporary = false
+    for (const candidate of temporaryPets(state)) {
+        if (!matches(candidate.guid)) continue
+        if (pet) return null
+        pet = candidate
+        temporary = true
+    }
+    if (!pet) return null
     if (!elements(tables, pet.config_id).includes(context.ext_uint32_1)) return null
-    if (transient.length) {
+    if (temporary) {
+        const owner = uuid(pet.hero_id)
+        if (!owner) return null
         const manager = activeFormationManager(state)
         const group = manager?.groups?.find((g) => g.id === manager.cur_group)
         const heroes = [...(state.player.heros_info?.heros ?? []), ...temporaryHeroes(state)]
-        const slots = (group?.heros ?? []).filter((s) => uuid(s.pet_id) === id && uuid(s.hero_id) === uuid(pet.hero_id))
-        if (!slots.some((slot) => heroes.some((hero) => uuid(hero.guid) === uuid(slot.hero_id)))) return null
+        if (
+            !group?.heros?.some((s) => matches(s.pet_id) && uuid(s.hero_id) === owner) ||
+            !heroes.some((hero) => uuid(hero.guid) === owner)
+        )
+            return null
     }
     return {
         petGuid: id,
         configId: pet.config_id,
         attribute: context.ext_uint32_1,
-        scope: transient.length ? 'registered-temporary' : 'owned',
+        scope: temporary ? 'registered-temporary' : 'owned',
     }
 }
 

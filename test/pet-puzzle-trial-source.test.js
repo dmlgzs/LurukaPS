@@ -1,30 +1,35 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { puzzleFixture, puzzlePolicy, puzzleTables } from './pet-puzzle-progress-fixture.js'
-import { populateParty } from './party-fixture.js'
+import { TaskGraphs, makeNode } from '../src/tasks.js'
+import { petPuzzleContextActor } from '../src/pet-puzzle-progress.js'
 
-test('actual map102 trial registration then actual9133 seals a temporary pet puzzle once and retains it after trial exit', () => {
-    const f = puzzleFixture('puzzle-real-trial-source')
+test('current 5987 registration then isolated map102 9133 seals a temporary pet puzzle once and retains it after trial exit', () => {
+    const f = puzzleFixture('puzzle-real-trial-source', ':memory:', false)
     try {
+        const graph = new TaskGraphs(puzzleTables).get(106002)
         f.edit((s) => {
-            populateParty(s)
-            s.world.map_id = 102
-            s.world.point_id = 10201
-            // Isolated legitimate quest/controller prerequisites. The actual
-            // controller declares stateScene=[104,102], not an invented map.
+            Object.assign(s.world, puzzleTables.position(puzzleTables.find('world_borthpos', 10201)))
             s.tasks = [
                 {
                     task_id: 106002,
-                    nodes: [{ node_id: 59, node_values: [0], client_before: true, client_cond_after: [false] }],
+                    nodes: [makeNode(graph, 59, s)],
                     finish_nodes: [1, 56, 65, 61, 58, 63, 62, 57],
                     reward_nodes: [],
+                    client_trace: true,
                 },
             ]
-            s.taskRecords = [{ task_id: 106001, count: 1, time: 1 }]
-            s.player.group_mgrs[0].groups.find((g) => g.id === 1).heros[1].pet_id = s.pets[0].guid
+            s.taskRecords = [{ task_id: 106001, count: 1, time: 1799999999 }]
+            s.taskEpochs[106002] = 1
+            delete s.pendingTaskStorySync
+            delete s.pendingTaskScene
         })
-        f.call('TrialGroupChange', { open: true, force: false, trial_heros: [{ id: 107001, pos: -1 }] })
-        f.call('TrialGroupChange', { open: true, force: false, trial_pets: [{ id: 102, pos: 1 }] })
+        f.call('TrialGroupChange', { open: true, trial_id: 2 })
+        f.call('EnterWorldMap', { map_id: 104, point_id: 10401, task_id: 106002, node_id: 59, client_trans_data: 2 })
+        f.call('MultiCampaignPlayerLoaded')
+        f.call('TryCreateWorldObj', { objs: [((3n << 56n) | 600003n).toString()] })
+        f.call('TaskClientBefore', { task_id: 106002, node_id: 59 })
+        f.call('TrialGroupChange', { open: true, trial_id: 3 })
         const pet = f.state().trialGroup.pets[0]
         const entries = puzzlePolicy.worlds.filter((r) => r.map === 102)
         assert.equal(entries.length, 2)
@@ -35,6 +40,12 @@ test('actual map102 trial registration then actual9133 seals a temporary pet puz
                 .map(Number)
                 .includes(context.ext_uint32_1),
         )
+        assert.equal(petPuzzleContextActor(puzzleTables, f.state(), context)?.scope, 'registered-temporary')
+        const wrongOwner = structuredClone(f.state())
+        wrongOwner.trialGroup.pets[0].hero_id = '0'
+        assert.equal(petPuzzleContextActor(puzzleTables, wrongOwner, context), null)
+        // Map 104 has no marked puzzle. Use the existing map 102 checkpoint
+        // for the interaction only, without claiming this is a story route.
         f.finishWorld(entries[0], context)
         assert.equal(f.state().petPuzzleProgress.revision, 1)
         assert.equal(f.state().petPuzzleProgress.facts[`world:102:${entries[0].id}`].scope, 'registered-temporary')
