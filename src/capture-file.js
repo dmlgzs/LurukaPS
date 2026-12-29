@@ -144,16 +144,32 @@ export function readCapture(protocol, text) {
         ['group_mgrs', '编队'],
     ])
         if (!player?.data?.[field]) missing.push({ data, action: RELOGIN })
-    // Buildings arrive in several parts; this list names all of them.
-    const homes = [...all('CSProtoHomeSync'), ...all('CSProtoHomeSync', later)],
-        known = new Set(homes.flatMap((row) => row.home_builds ?? []).map((row) => row.guid)),
-        listed = new Set(
-            all('CSProtoHomeSync')
-                .flatMap((row) => row.home_hub?.pos_infos ?? [])
-                .flatMap((row) => row.builds ?? [])
-                .map((row) => row.build_guid),
-        ),
-        absent = [...listed].filter((guid) => !known.has(guid)).length
+    // The hub replaces its position list. A later 6102 may finish a split
+    // login, but normal production deltas belong to the live session.
+    const homes = all('CSProtoHomeSync')
+    const pending = new Set(
+        homes
+            .findLast((row) => row.home_hub)
+            ?.home_hub.pos_infos?.flatMap((group) => (group.builds ?? []).map((b) => b.build_guid)),
+    )
+    const known = new Set()
+    for (const row of homes) {
+        for (const id of row.del_builds ?? []) known.delete(id)
+        for (const build of row.home_builds ?? []) known.add(build.guid)
+    }
+    for (const id of known) pending.delete(id)
+    let absent = pending.size
+    for (const { name, data } of later) {
+        if (!pending.size) break
+        if (name !== 'CSProtoHomeSync') continue
+        // Once removed, a replacement cannot prove the original contents.
+        for (const id of data.del_builds ?? []) pending.delete(id)
+        const found = data.home_builds?.filter((build) => pending.delete(build.guid))
+        if (found?.length) {
+            homes.push({ home_builds: found })
+            absent -= found.length
+        }
+    }
     if (absent) missing.push({ data: `家园里的 ${absent} 座建筑`, action: RELOGIN })
     // Mails are only sent when the player opens the mailbox. The first copy
     // counts: what was claimed afterwards is not part of the login either.

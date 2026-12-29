@@ -932,9 +932,13 @@ function buildHome(tables, state, capture, ids, part) {
             ...(head.home_name && { name: head.home_name }),
         })
         const builds = new Map()
-        for (const build of homes.flatMap((data) => data.home_builds ?? []))
-            // Ranches are not built, and an unknown building cannot stand.
-            if (build.locate?.block_id && tables.find('home_building', build.build_id)) builds.set(build.guid, build)
+        for (const data of homes) {
+            for (const id of data.del_builds ?? []) builds.delete(id)
+            for (const build of data.home_builds ?? [])
+                // Ranches are not built, and an unknown building cannot stand.
+                if (build.locate?.block_id && tables.find('home_building', build.build_id))
+                    builds.set(build.guid, build)
+        }
         if (builds.size) home.builds = [...builds.values()].map(emptyBuild)
         if (head.builds?.length)
             home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
