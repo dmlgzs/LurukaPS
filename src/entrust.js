@@ -547,10 +547,13 @@ export function entrustInstanceSnapshot(tables, state, onlyId, camp) {
     for (const row of rows) {
         if (onlyId !== undefined && row.id !== onlyId) continue
         const record = state.entrust?.records?.[row.id]
-        const data = record?.entrust_star === 3 ? autoBattleInstance(row.dungeonId) : { ins_id: row.dungeonId }
+        // 0601f0af distinguishes a missing instance from a zero-star clear.
+        // 0601f0e0 already treats an absent first-clear receipt as free.
+        if (!record) continue
+        const data = record.entrust_star === 3 ? autoBattleInstance(row.dungeonId) : { ins_id: row.dungeonId }
         // GetMainEntrustStarCompleteList decodes the three earned bits of
         // 9001. The best single clear separately controls automatic battle.
-        const earned = record?.entrust_start_bit
+        const earned = record.entrust_start_bit
         if (data.ins_star === undefined && Number.isInteger(earned) && earned > 0 && earned <= 7) data.ins_star = earned
         const seconds = commissionSeconds(record)
         if (seconds !== undefined) data.success_time = seconds

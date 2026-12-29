@@ -54,7 +54,9 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
                 first_reward_claimed: true,
             }
         })
-        assert.equal(instance(f.login()).first_reward, false)
+        const initial = instance(f.login())
+        assert.equal(initial, undefined, 'An unplayed commission has no instance in 9001')
+        assert.equal(firstEntrustChestFree(f.state(), { entrust_id: 4 }, f.catalog.chest(4)), true)
         f.call('EnterEntrust', { entrust_id: 4 })
         const diamond = f.state().player.basic_info.diamond
         assert.deepEqual(
@@ -71,6 +73,7 @@ test('table firstclear grants one zero-stamina first commission reward and9001 s
             ],
         )
         assert.equal(f.state().player.basic_info.diamond, diamond + 50)
+        assert.equal(instance(f.login()).first_reward, false)
         const box = f.catalog.chest(4)
         assert.equal(box.firstclear, 2)
         edit((s) => {

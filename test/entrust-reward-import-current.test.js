@@ -38,6 +38,10 @@ test('9001 captured duration stays separate from the 9516 completion timestamp a
     const login = f.call('EnterGame', { open_id: f.name }, {})
     const data = (id) => protocol.decode(protocol.byId.get(id).rsp, login.find((p) => p.id === id).payload)
     const infos = data(9001).infos
+    assert.deepEqual(
+        infos.map((row) => row.ins_id).sort((a, b) => a - b),
+        [3600, 3690],
+    )
     const saved = infos.find((r) => r.ins_id === 3690)
     assert.equal(saved.success_time, '65')
     assert.equal(saved.first_reward, false)
