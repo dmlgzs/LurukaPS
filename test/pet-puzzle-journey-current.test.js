@@ -11,11 +11,60 @@ import {
     petPuzzleJourneyProgressValue,
     petPuzzleProgressValue,
 } from '../src/pet-puzzle-progress.js'
-import { journeyModel } from '../src/journey.js'
+import { journeyModel, observeJourney, journeyValue } from '../src/journey.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 
-test('actual9133 first typed puzzle root updates four current journey goals atomically and retains12048 progress', () => {
+test('13110 ignores locked events, migrates only active progress and splits a batch at the next unlock', (t) => {
+    const f = petModelFixture('puzzle-stage-resume')
+    t.after(() => f.store.close())
+    const s = structuredClone(f.state()),
+        now = 1800000000,
+        model = journeyModel(f.tables)
+    const goals = [3070301, 3070302, 3070303, 3070304]
+    const pet = f.tables.get('pet').find((row) => String(row.element).split('|').includes('4'))
+    const origins = [300067, 300068, 300408, 300409]
+    const add = () => {
+        const ledger = (s.petPuzzleProgress ??= { version: 1, revision: 0, facts: {} })
+        const objectId = origins[ledger.revision++]
+        const { row, spawner } = new WorldObjectCatalog(f.tables).object(100, objectId)
+        ledger.facts['world:100:' + objectId] = {
+            kind: 'world',
+            mapId: 100,
+            objectId,
+            blueprint: row.blueprint || spawner.blueprint,
+            attribute: 4,
+            petGuid: '500001',
+            configId: pet.id,
+            scope: 'owned',
+            time: now,
+        }
+    }
+    const observe = () => observeJourney(f.tables, s, [13110], now)
+    const values = () => goals.map((id) => journeyValue(f.tables, s, model.byTarget.get(id)))
+    add()
+    observe()
+    assert.deepEqual(values(), [0, 0, 0, 0])
+    s.journey.tasks[20000] = { complete: true, claimed: true }
+    observe()
+    assert.deepEqual(values(), [0, 0, 0, 0])
+    // Legacy save: first claimed, second active, hidden targets prefilled.
+    delete s.journey.puzzleCountedThrough
+    s.journey.targets[3070301] = { value: 1, complete: true, claimed: true }
+    for (const id of goals.slice(1)) s.journey.targets[id] = { value: 4, complete: false, claimed: false }
+    observe()
+    assert.deepEqual(values(), [1, 4, 0, 0])
+    assert(s.journey.targets[3070301].claimed)
+    add()
+    add()
+    observe()
+    assert.deepEqual(values(), [1, 5, 1, 0])
+    assert(s.journey.targets[3070302].complete)
+    assert.deepEqual(observe(), [])
+    assert.equal(petPuzzleProgressValue(f.tables, s, [12048, 0, 0, 20]), 3)
+})
+
+test('actual9133 completes only the unlocked journey stage atomically and retains12048 progress', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-puzzle-journey-')),
         file = path.join(dir, 'runtime.sqlite'),
         f = petModelFixture('pet-puzzle-journey-current', file),
@@ -42,6 +91,7 @@ test('actual9133 first typed puzzle root updates four current journey goals atom
         const pet = f.owned(petRow.id)
         f.store.transact(f.session.id, 0, (s) => {
             s.tasks = []
+            s.journey.tasks[20000] = { complete: true, claimed: true }
             s.world.map_id = 100
             s.world.pos = location.pos
         })
@@ -84,7 +134,11 @@ test('actual9133 first typed puzzle root updates four current journey goals atom
         )
         const sync = f.protocol.decode(f.protocol.byId.get(11880).rsp, packets[index].payload)
         for (const id of goals) {
-            assert.equal(sync.journey_target.find((r) => r.target_id === id).target_progress[0].condition_val, 1)
+            const target = sync.journey_target.find((r) => r.target_id === id)
+            const expected = id === 3070301 ? 1 : 0
+            if (id === 3070301 || id === 3070302) assert(target)
+            if (target) assert.equal(target.target_progress[0].condition_val, expected)
+            assert.equal(f.state().journey.targets[id].value, expected)
             assert.equal(f.state().journey.targets[id].complete, id === 3070301)
         }
         assert.equal(
@@ -109,7 +163,8 @@ test('actual9133 first typed puzzle root updates four current journey goals atom
         const restored = coldStore.load(session.id).state
         assert.deepEqual(restored.petPuzzleProgress, roots)
         assert.equal(restored.journey.targets[3070301].complete, true)
-        assert.equal(restored.journey.targets[3070302].value, 1)
+        assert.equal(restored.journey.targets[3070302].value, 0)
+        assert.equal(restored.journey.puzzleCountedThrough, 1)
     } finally {
         if (!closed) f.store.close()
         coldStore?.close()

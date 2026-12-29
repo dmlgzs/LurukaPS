@@ -262,9 +262,8 @@ export function petPuzzleElementValue(tables, state, tokens, facts = new Map()) 
     if (!petPuzzleElementRule(tables, tokens)) return null
     return puzzleCounts(tables, state, facts).counts.get(tokens[1]) ?? 0
 }
-// LOCAL interpretation of the four current "complete N pet puzzles" targets:
-// use accepted lifetime roots. Whether official PetRiddingAdd starts counting
-// after target activation is not recovered; do not invent a baseline or history.
+// This is the raw event source. Journey applies its own unlock boundary
+// to the delta, independently of the lifetime achievement counters.
 export function petPuzzleJourneyProgressRule(tokens) {
     return tokens?.length === 4 && tokens[0] === 13110 && tokens[1] === 0 && tokens[2] === 0 && positive(tokens[3])
 }

@@ -8,6 +8,7 @@ import { heroPhotoRule, heroPhotoValue, heroPhotoRevision } from './hero-photo-p
 import { crisisClearRule, crisisClearValue } from './crisis-clear-progress.js'
 import { crisisRevision } from './crisis-dungeons.js'
 import { petPuzzleJourneyProgressRule, petPuzzleJourneyProgressValue } from './pet-puzzle-progress.js'
+import puzzlePolicy from '../configs/journey-puzzle-policy.json' with { type: 'json' }
 import { captureTalentProgressRule, captureTalentProgressValue } from './capture-talent-progress.js'
 import {
     duelTeachingProgressRule,
@@ -397,7 +398,10 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (row.tokens[0] === 12240 && row.supported) return mutationChoiceValue(state)
     if (row.tokens[0] === 15070 && row.supported) return duelTeachingProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 15040 && row.supported) return captureTalentProgressValue(tables, state, row.tokens, facts)
-    if (row.tokens[0] === 13110 && row.supported) return petPuzzleJourneyProgressValue(tables, state, row.tokens, facts)
+    if (row.tokens[0] === 13110 && row.supported)
+        return puzzlePolicy.countOnlyAfterUnlock
+            ? (readDraftField(readDraftField(state, 'journey'), 'targets')?.[row.id]?.value ?? 0)
+            : petPuzzleJourneyProgressValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 12253 && row.supported) return crisisClearValue(tables, state, row.tokens, facts)
     if (row.tokens[0] === 16073 && row.supported) return heroPhotoValue(tables, state, row.tokens)
     if ([16016, 2503].includes(row.tokens[0]) && row.supported) return petFruitUseValue(tables, state, row.tokens)
@@ -645,6 +649,45 @@ export function journeyUnlocked(model, state, task, now) {
 export function taskComplete(model, state, id, now) {
     return evaluation(model, state, now).isComplete(id)
 }
+// LOCAL 13110 counts new puzzle receipts while a card is unlocked.
+// The first observation establishes the boundary for an old save or import.
+function observePuzzleStages(tables, state, model, ledger, now, facts, changed) {
+    const stages = model.byKind.get(puzzlePolicy.condition).filter((row) => row.supported && model.owner.has(row.id))
+    if (!stages.length) return
+    const total = petPuzzleJourneyProgressValue(tables, state, stages[0].tokens, facts)
+    const previous = ledger.puzzleCountedThrough
+    ensure(previous === undefined || uint(previous), 'Invalid journey puzzle cursor', ErrorCode.JourneyTargetDateError)
+    if (previous !== undefined && previous >= total) return
+    ledger.puzzleCountedThrough = total
+    const source = sourceFacts(model, state, now)
+    const targets = () => readDraftField(ledger, 'targets')
+    const set = (row, value) => {
+        writableRows(ledger, 'targets')[row.id] = { value, complete: value >= row.targetParam, claimed: false }
+        changed.push(row.id)
+    }
+    if (previous === undefined) {
+        const active = evaluation(model, state, now, source)
+        for (const row of stages) {
+            const saved = targets()[row.id]
+            if (saved?.complete) continue
+            // Older builds pre-counted even the hidden successors.
+            if (!saved || (saved.value && !active.isUnlocked(model.owner.get(row.id)))) set(row, 0)
+        }
+        return
+    }
+    // One 9133 can finish several roots. Recheck eligibility only after
+    // a threshold is crossed. The unlocking root is never counted twice.
+    let left = total - previous
+    while (left > 0) {
+        const active = evaluation(model, state, now, source)
+        const open = stages.filter((row) => !targets()[row.id]?.complete && active.isUnlocked(model.owner.get(row.id)))
+        if (!open.length) break
+        const increment = Math.min(left, ...open.map((row) => row.targetParam - (targets()[row.id]?.value ?? 0)))
+        ensure(increment > 0, 'Invalid unfinished journey puzzle target', ErrorCode.JourneyTargetDateError)
+        for (const row of open) set(row, (targets()[row.id]?.value ?? 0) + increment)
+        left -= increment
+    }
+}
 export function observeJourney(tables, state, kinds, now, facts = new Map()) {
     const model = journeyModel(tables),
         ledger = journeyLedger(state),
@@ -656,6 +699,7 @@ export function observeJourney(tables, state, kinds, now, facts = new Map()) {
             : kinds
               ? [...new Set(kinds)].flatMap((kind) => model.byKind.get(kind) ?? [])
               : model.targets
+    let puzzles = false
     for (const row of rows) {
         const saved = readDraftField(ledger, 'targets')[row.id]
         if (saved)
@@ -675,6 +719,10 @@ export function observeJourney(tables, state, kinds, now, facts = new Map()) {
                 ErrorCode.JourneyTargetDateError,
             )
         if (saved?.complete || !row.supported) continue
+        if (puzzlePolicy.countOnlyAfterUnlock && row.tokens[0] === puzzlePolicy.condition) {
+            puzzles = true
+            continue
+        }
         const raw = journeyValue(tables, state, row, facts, now)
         if (raw === null) continue
         ensure(uint(raw), 'Invalid journey condition value', ErrorCode.JourneyTargetDateError)
@@ -690,6 +738,7 @@ export function observeJourney(tables, state, kinds, now, facts = new Map()) {
             changed.push(row.id)
         }
     }
+    if (puzzles) observePuzzleStages(tables, state, model, ledger, now, facts, changed)
     if (changed.length) bump(ledger, 'targetRevision')
     if (kinds === undefined) ledger.observedSources = sourceRevisions(state, model, now)
     sealProgressRows(previous, readDraftField(ledger, 'targets'), changed)
