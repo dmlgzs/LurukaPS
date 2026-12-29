@@ -36,7 +36,11 @@ test('10411 draws three book offers once, 10437 preserves them and hidden choice
         ])
         f.game.rng = (n) => draws.get(n) ?? 0
         const expected = [3452004, 3452001, 3452003]
-        assert.deepEqual(options(f.game.dispatch(f.session, frame)), expected)
+        const entered = f.game.dispatch(f.session, frame)
+        const travelIds = (packets) =>
+            packets.map((p) => p.id).filter((id) => [10422, 10429, 10434, 10400, 10411, 10427].includes(id))
+        assert.deepEqual(options(entered), expected)
+        assert(!entered.some((p) => p.id === 10422))
         f.game.rng = (n) => {
             if (n === 400 || n === 300 || n === 200) throw Error('rerolled offer')
             return 0
@@ -46,14 +50,28 @@ test('10411 draws three book offers once, 10437 preserves them and hidden choice
         const before = structuredClone(f.entry())
         assert.throws(() => select(3452002), { code: ErrorCode.ActivityGrowUpInvalidOption })
         assert.deepEqual(f.entry(), before)
-        select(3452003)
+        const buy = select(3452003)
+        assert.deepEqual(travelIds(buy), [10422, 10429, 10400, 10411])
         assert.equal(f.entry().growup.cur_event_data.cur_step, 3452004)
         const next = select(0)
+        assert.deepEqual(travelIds(next), [10400, 10411])
+        const data = f.protocol
+            .decode(f.protocol.byId.get(10400).rsp, next.find((p) => p.id === 10400).payload)
+            .activitys.find((r) => r.id === 60002).data.grow_up
+        assert.equal(data.cur_event_data.activity_id, 0)
+        const info = f.call('ActivityGrowUpEventInfoReq', { activity_id: 60002 })
+        const current = f.protocol.decode(f.protocol.byId.get(10433).rsp, info.find((p) => p.id === 10433).payload)
+        assert.equal(current.activity_id, 60002)
+        assert.deepEqual(current.event_option_infos, data.cur_event_data.event_option_infos)
         const reply = f.protocol.decode(row.rsp, next.find((p) => p.id === row.id).payload)
         assert.equal(reply.is_identify_success, false)
         assert.equal(reply.check_result, undefined)
         assert.equal(f.entry().growup.cur_event_data.cur_step, 3452006)
         assert.equal(f.entry().growup.cur_cost_expedition_count, 2)
+        assert.deepEqual(travelIds(select(0)), [10400, 10411])
+        const finish = f.call('ActivityGrowUpEventFinishReq', { activity_id: 60002 })
+        assert.deepEqual(travelIds(finish), [10400, 10427])
+        assert.equal(f.entry().growup.cur_cost_expedition_count, 0)
     } finally {
         f.store.close()
     }

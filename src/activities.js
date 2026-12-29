@@ -526,17 +526,18 @@ export class ActivityCatalog {
     }
     notifyGrowupTurn(c, row, g, result = {}) {
         c.pushBefore('CSProtoSyncGrowupTrainAssistCharData', this.growupAssistants(row.id, g))
-        const day = result.dayChanged ? (result.daySnapshot ?? g.day_start_snapshot) : undefined
-        this.notifyOne(c, row, result.refreshRun, day)
+        const daySnapshot = result.dayChanged ? (result.daySnapshot ?? g.day_start_snapshot) : undefined
+        this.notifyOne(c, row, result.refreshRun, { daySnapshot })
     }
     // Use only for actions local to one event. The client already knows
     // its config from login. Keep calendar rollover on the full path.
-    notifyOne(c, row, forceExtras = false, daySnapshot) {
+    notifyOne(c, row, forceExtras = false, { daySnapshot, travelOnly = false } = {}) {
         const full = this.due(c.state, c.now)
         if (!full && this.rewardCardClosed(c.state, row.id)) return
         const activity = full ? null : this.activityRow(c.state, row, c.now, this.rankFacts(c))
         if (row.type === 60) {
-            if (!full) {
+            // A dialogue Next or travel exit cannot execute shop or wallet effects.
+            if (!full && !travelOnly) {
                 publishGrowupCredit(c, this, forceExtras, [row])
                 publishGrowupShop(c, this, forceExtras, [row])
             }

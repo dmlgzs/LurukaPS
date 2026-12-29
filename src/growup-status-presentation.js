@@ -42,6 +42,9 @@ export function growupPresentation(tables, g, systemId) {
     // RuntimeData.RefreshData consumes only train_options[].assist_char_ids.
     // Keep the actual roster for 10422 and archives, not in every activity snapshot.
     delete data.assist_chars
+    // In 10400 the parent activity supplies the identity. 10433 still
+    // returns its own activity_id along with the restored option history.
+    if (g.cur_event_data) data.cur_event_data = { ...g.cur_event_data, activity_id: 0 }
     delete data.max_stamina_add
     if (systemId !== undefined) {
         data.growup_stamina = { ...g.growup_stamina, max_stamina: growupStaminaLimit(tables, g, systemId) }

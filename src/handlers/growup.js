@@ -131,7 +131,7 @@ export function registerGrowup(on, catalog) {
         return {}
     })
     on('ActivityGrowUpEventSelectReq', (c, r) => {
-        const { entry, row } = context(c, r)
+        const { entry, row, g } = context(c, r)
         const saved = c.requestKey && entry.growupRuntime?.eventReplies?.[c.requestKey]
         if (saved) {
             ensure(
@@ -139,21 +139,30 @@ export function registerGrowup(on, catalog) {
                 'Cultivation event request identity changed',
                 ErrorCode.InvalidArgument,
             )
-            catalog.notifyGrowupTurn(c, row, entry.growup)
+            if (r.optional_id) catalog.notifyGrowupTurn(c, row, g)
+            else catalog.notifyOne(c, row, false, { travelOnly: true })
             return structuredClone(saved.reply)
         }
-        const before = new Map(entry.growup.growup_train_attr.map((x) => [x.attr_id, x.attr_value]))
+        // Only a selected option can grant effects. Travel appends assistants
+        // or changes their bond, without reassigning the day's training slots.
+        const attrs = r.optional_id && new Map(g.growup_train_attr.map((x) => [x.attr_id, x.attr_value]))
+        const bonds = r.optional_id && g.assist_chars.map((x) => x.bond)
         const reply = system.selectEvent(entry, row.systemId, r, c.randomInt)
-        const changes = entry.growup.growup_train_attr
-            .map((x) => ({ attr_id: x.attr_id, attr_value: x.attr_value - before.get(x.attr_id) }))
-            .filter((x) => x.attr_value !== 0)
-        if (changes.length)
-            c.push('CSProtoActivityGrowUpAttrChangeSync', {
-                activity_id: row.id,
-                change_type: 2,
-                growup_attr_change: changes,
-            })
-        catalog.notifyGrowupTurn(c, row, entry.growup)
+        if (!r.optional_id) catalog.notifyOne(c, row, false, { travelOnly: true })
+        else {
+            const changes = g.growup_train_attr
+                .map((x) => ({ attr_id: x.attr_id, attr_value: x.attr_value - attrs.get(x.attr_id) }))
+                .filter((x) => x.attr_value !== 0)
+            if (changes.length)
+                c.push('CSProtoActivityGrowUpAttrChangeSync', {
+                    activity_id: row.id,
+                    change_type: 2,
+                    growup_attr_change: changes,
+                })
+            if (g.assist_chars.length !== bonds.length || g.assist_chars.some((x, i) => x.bond !== bonds[i]))
+                catalog.notifyGrowupTurn(c, row, g)
+            else catalog.notifyOne(c, row)
+        }
         if (c.requestKey) {
             entry.growupRuntime ??= {}
             entry.growupRuntime.eventReplies = { ...entry.growupRuntime.eventReplies }
@@ -183,7 +192,7 @@ export function registerGrowup(on, catalog) {
             delete g.cur_event_data
         }
         g.cur_cost_expedition_count = 0
-        catalog.notifyGrowupTurn(c, row, g)
+        catalog.notifyOne(c, row, false, { travelOnly: true })
         return {}
     })
     on('ActivityGrowUpEndQueryReq', (c, r) => {
