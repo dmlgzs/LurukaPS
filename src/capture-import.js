@@ -316,7 +316,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     part(
         '旅程',
-        () => ({ journey: capturedJourney(tables, list('SCProtoJourneySync')) }),
+        () => ({ journey: capturedJourney(tables, list('SCProtoJourneySync'), soulIds, skipped) }),
         (draft) => [observeJourney(tables, draft, undefined, at), journeySnapshot(tables, draft, at)],
     )
     part(

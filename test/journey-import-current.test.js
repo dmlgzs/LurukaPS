@@ -7,6 +7,8 @@ import { officialCapture } from './helpers/official-capture.js'
 import { journeySnapshot, observeJourney, journeyModel, journeyPoints } from '../src/journey.js'
 import { recordHomeSaleIncome } from '../src/home-sale-income-progress.js'
 import { homeExchangeCurrency } from '../src/home-exchange-currency.js'
+import { selectionDefinition, trustedClaimedPoints } from './journey-special-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 function imported(f, frames) {
     const { protocol, tables, game } = f
@@ -15,6 +17,52 @@ function imported(f, frames) {
     return captureState({ tables, game, capture, openId: 'imported-journey', now: game.clock() }).state
 }
 
+test('11883 imported choice follows the point receipt, retains the exact owned instance and cannot pay twice', (t) => {
+    const f = petModelFixture('journey-soul-import')
+    t.after(() => f.store.close())
+    const { tables, game, protocol } = f
+    const { choices, bit } = selectionDefinition(tables)
+    const [first, other] = choices
+    trustedClaimedPoints({ tables, state: f.state, edit: (fn) => f.store.transact(f.session.id, 0, fn) }, 300)
+    const choose = (item) => f.call('JourneyReceiveSpecialReward', { u32s: [item.itemid, item.itemtype] })
+    const chosen = choose(first)
+    const [reward] = protocol.decode(protocol.byId.get(11883).rsp, chosen.find((p) => p.id === 11883).payload).rewards
+    const current = structuredClone(f.state())
+    const login = f.call('EnterGame', { open_id: f.name }, {})
+    const frames = login.filter((p) => p.id !== 11880)
+    const snapshot = journeySnapshot(tables, current, game.clock())
+    const entry = game.packet(11880, { ...snapshot, special_item: undefined, reward_index: 0 })
+    const partial = game.packet(11880, { reward_index: bit, special_item: reward })
+    const restored = imported(f, [
+        ...frames,
+        entry,
+        partial,
+        game.packet(11880, { trace_id: 0, special_item: { itemid: 0 } }),
+    ])
+    assert.equal(restored.journey.pointMask, bit)
+    assert.equal(restored.journey.specialItem.itemid, first.itemid)
+    assert.equal(restored.journey.specialItem.guid, reward.guid)
+    assert.equal(restored.player.soulessence_infos.soulessences.filter((s) => String(s.guid) === reward.guid).length, 1)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.journey = restored.journey
+    })
+    const relog = f.call('EnterGame', { open_id: f.name }, {})
+    const wire = protocol.decode(protocol.byId.get(11880).rsp, relog.find((p) => p.id === 11880).payload)
+    assert.equal(wire.reward_index, bit)
+    assert.equal(wire.special_item.itemid, first.itemid)
+    assert.equal(wire.special_item.guid, reward.guid)
+    const before = structuredClone(f.state().player.soulessence_infos)
+    const repeated = choose(first)
+    assert.deepEqual(
+        protocol.decode(protocol.byId.get(11883).rsp, repeated.find((p) => p.id === 11883).payload).rewards,
+        [],
+    )
+    assert.throws(() => choose(other), { code: ErrorCode.JourneyNoReward })
+    assert.deepEqual(f.state().player.soulessence_infos, before)
+    const unproven = imported(f, [...frames, entry, game.packet(11880, { special_item: reward })])
+    assert.equal(unproven.journey.pointMask, 0)
+    assert.equal(unproven.journey.specialItem, undefined)
+})
 test('11880 retains verified sale progress once across milestones and keeps earned display counts separate from points', (t) => {
     const f = petModelFixture('journey-import-sales')
     t.after(() => f.store.close())
