@@ -25,6 +25,7 @@ import { refreshTaskProgress, taskSnapshot } from './tasks.js'
 import { unlockTriggeredTasks } from './task-triggers.js'
 import { duelAreaLevel, duelProgressSnapshot, duelRecordSnapshot, recordDuelWin } from './kibo-duel-progress.js'
 import { rewardSource } from './reward-source.js'
+import { duelAreaClaims } from './kibo-duel-area-levels.js'
 import { selectedArenaGroup } from './npc-kibo-duel.js'
 import { notifyJourney } from './journey.js'
 import { withoutArenaOrigins } from './npc-kibo-origins.js'
@@ -246,8 +247,9 @@ export function registerNpcArenaResults(on, tables) {
         const src = rewardSource(tables, 'kiboDuelArea')
         const area = c.state.kiboDuelAreas?.[r.area]
         if (!area && r.lvl === 1 && !row.reward) return { rewards: [], src }
-        ensure(Array.isArray(area?.got_lvl_reward), 'Invalid saved duel area claims', ErrorCode.GameConfig)
-        if (area.got_lvl_reward.includes(r.lvl)) return { rewards: [], src }
+        ensure(area, 'Missing duel area record', ErrorCode.GameConfig)
+        const claims = duelAreaClaims(area)
+        if (claims.includes(r.lvl)) return { rewards: [], src }
         const group = selectedArenaGroup(c.state)
         const result = grant(
             c,
@@ -255,7 +257,7 @@ export function registerNpcArenaResults(on, tables) {
             (group?.pet_guids ?? []).filter((pet) => !pet.is_trial).map((pet) => pet.id),
             { publishAssets: false },
         )
-        area.got_lvl_reward.push(r.lvl)
+        area.got_lvl_reward = [...claims, r.lvl]
         notifyProgress(c)
         return { rewards: result.rewards, src }
     })

@@ -39,6 +39,14 @@ function records(state) {
     )
     return state.kiboDuelAreas ?? {}
 }
+// PetDuelAreaInfoData.UpdateServerData always marks level one received.
+// An omitted repeated field is an empty list in the client's 10740 decoder.
+export function duelAreaClaims(area) {
+    const levels = area.got_lvl_reward
+    if (levels === undefined) return [1]
+    ensure(Array.isArray(levels) && levels.every(positive), 'Invalid saved duel area claims', ErrorCode.GameConfig)
+    return [...new Set([1, ...levels])]
+}
 function areaInfo(record, area) {
     ensure(
         object(record) && record.id === area.Id && positive(record.lvl) && uint(record.exp),

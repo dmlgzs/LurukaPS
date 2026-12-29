@@ -38,6 +38,7 @@ import { vehicleSnapshot } from './vehicles.js'
 import { mountPayload } from './mounts.js'
 import { taskSnapshot } from './tasks.js'
 import { duelProgressSnapshot, duelRecordSnapshot } from './kibo-duel-progress.js'
+import { duelAreaClaims } from './kibo-duel-area-levels.js'
 import { worldLevelLogin } from './world-level.js'
 import { CaptureError } from './capture-file.js'
 
@@ -539,13 +540,18 @@ export function captureState({ tables, game, capture, openId, now }) {
     part(
         '奇波对决记录',
         () => {
-            const data = first('CSProtoKiboDuelGroupInfoSync')
-            return (
-                data && {
-                    kiboDuelRecords: byKey(data.records ?? [], 'id'),
-                    kiboDuelAreas: byKey(data.area_infos ?? [], 'id'),
-                }
-            )
+            const syncs = messages('CSProtoKiboDuelGroupInfoSync')
+            if (!syncs.length) return
+            // Formation pushes replace individual records and areas by ID.
+            // Only the newest row for an area carries its claim list.
+            const { records, area_infos } = merged(syncs, { records: 'id', area_infos: 'id' })
+            return {
+                kiboDuelRecords: byKey(records, 'id'),
+                kiboDuelAreas: byKey(
+                    area_infos.map((row) => ({ ...row, exp: row.exp ?? 0, got_lvl_reward: duelAreaClaims(row) })),
+                    'id',
+                ),
+            }
         },
         (draft) => [duelRecordSnapshot(draft), duelProgressSnapshot(tables, draft)],
     )
