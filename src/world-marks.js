@@ -1,4 +1,5 @@
 import { ensure } from './handlers/common.js'
+import { ErrorCode } from './error-codes.js'
 
 const uint32 = (value, name) => {
     ensure(Number.isInteger(value) && value >= 0 && value <= 0xffffffff, `Invalid ${name}`)
@@ -24,7 +25,15 @@ function markFields(state, input, existing, guid) {
         area_id: uint32(input.area_id ?? existing?.area_id ?? 0, 'mark area'),
         is_set_pos_y: Boolean(input.is_set_pos_y ?? existing?.is_set_pos_y ?? false),
     }
-    ensure(mark.pos.length <= 1024 && mark.notes.length <= 1024, 'Map mark text is too long')
+    ensure(mark.pos.length <= 1024, 'Map mark position is too long')
+    // Both map panels count a UTF-8 leading byte in [198,234) as two
+    // units. All other code points, including four-byte emoji, count as one.
+    let width = 0
+    for (const char of mark.notes) {
+        const cp = char.codePointAt(0)
+        width += cp >= 0x180 && cp < 0xa000 ? 2 : 1
+        ensure(width <= 20, 'Map mark description is too long', ErrorCode.MapMarkDecLenLimit)
+    }
     return mark
 }
 function nextGuid(state) {
@@ -44,24 +53,59 @@ function nextGuid(state) {
     state.worldMarkNextGuid = guid + 1
     return guid
 }
-export function addWorldMark(state, input) {
-    state.worldMarks ??= []
-    ensure(state.worldMarks.length < 1024 || input.guid, 'Too many map marks')
-    const existing = input.guid ? state.worldMarks.find((mark) => mark.guid === input.guid) : undefined,
-        guid = input.guid || nextGuid(state),
-        mark = markFields(state, input, existing, guid)
-    if (existing) Object.assign(existing, mark)
-    else state.worldMarks.push(mark)
-    if (guid >= Number(state.worldMarkNextGuid ?? 1)) state.worldMarkNextGuid = guid + 1
+export function addWorldMark(state, input, tables) {
+    const saved = state.worldMarks ?? []
+    const existing = input.guid ? saved.find((mark) => mark.guid === input.guid) : undefined
+    const mark = markFields(state, input, existing, input.guid ?? 0)
+    ensure(
+        tables.find('map_node', mark.mark_id)?.icon?.length,
+        'Unknown map mark icon',
+        ErrorCode.WorldMapMarkUpdateParamError,
+    )
+    if (existing) {
+        ensure(
+            existing.map_id === mark.map_id,
+            'Map mark belongs to another map',
+            ErrorCode.WorldMapMarkUpdateParamError,
+        )
+        Object.assign(existing, mark)
+        return mark
+    }
+    // ModuleMapPointPanel.RefreshPoint limits each displayed map independently.
+    const configured = Number(tables.get('game').find((row) => row.title === 'MAP_MARK_LIMIT')?.value)
+    const limit = Number.isSafeInteger(configured) && configured > 0 ? configured : 100
+    let count = 0
+    for (const row of saved) if (row.map_id === mark.map_id) count++
+    ensure(count < limit, 'Too many map marks', ErrorCode.MapMarkCountLimit)
+    mark.guid ||= nextGuid(state)
+    if (mark.guid >= (state.worldMarkNextGuid ?? 1)) state.worldMarkNextGuid = mark.guid + 1
+    state.worldMarks ??= saved
+    saved.push(mark)
     return mark
 }
 export function updateWorldMarks(state, infos) {
-    ensure(Array.isArray(infos) && infos.length <= 256, 'Too many map mark updates')
-    return infos.map((input) => {
-        ensure(input.guid > 0, 'Map mark update is missing guid')
-        const existing = (state.worldMarks ?? []).find((mark) => mark.guid === input.guid)
-        ensure(existing, 'Map mark not found')
-        return addWorldMark(state, input)
+    const code = ErrorCode.WorldMapMarkUpdateParamError
+    const marks = state.worldMarks ?? []
+    ensure(Array.isArray(infos) && infos.length <= marks.length, 'Too many map mark updates', code)
+    if (!infos.length) return []
+    const byGuid = new Map(marks.map((mark) => [mark.guid, mark]))
+    // AreaManager.UpdateSelfMark samples Y asynchronously. Its echoed notes
+    // and icon may already be stale when the player edits a mark via 9127.
+    const updates = infos.map((input) => {
+        const mark = byGuid.get(input.guid)
+        ensure(
+            mark && input.guid > 0 && (input.map_id === undefined || input.map_id === mark.map_id),
+            'Invalid map mark update',
+            code,
+        )
+        byGuid.delete(input.guid)
+        const y = int32(input.pos_y ?? mark.pos_y ?? 0, 'mark y')
+        return { mark, y, set: input.is_set_pos_y ?? mark.is_set_pos_y }
+    })
+    return updates.map(({ mark, y, set }) => {
+        mark.pos_y = y
+        mark.is_set_pos_y = !!set
+        return mark
     })
 }
 export function deleteWorldMarks(state, guids) {

@@ -5,6 +5,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { ErrorCode } from '../src/error-codes.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -42,6 +43,59 @@ test('WorldMapPlayerRevive restores owned and trial hero battle state and syncs 
         f.close()
     }
 })
+test('9127 counts pins per map, permits edits at capacity and checks icon and client text width', () => {
+    const f = fixture()
+    try {
+        const limit = Number(tables.get('game').find((r) => r.title === 'MAP_MARK_LIMIT').value)
+        const input = { map_id: 100000, mark_id: 1, notes: 'A' }
+        f.store.transact(f.session.id, 0, (s) => {
+            s.worldMarks = Array.from({ length: limit }, (_, i) => ({ ...input, guid: i + 1 }))
+            s.worldMarkNextGuid = limit + 1
+        })
+        const add = (data) => f.call('WorldMapMarkAdd', { ...input, ...data }).find((p) => p.id === 9127).data
+        const before = structuredClone(f.state())
+        assert.throws(() => add({}), { code: ErrorCode.MapMarkCountLimit })
+        assert.throws(() => add({ guid: limit + 5 }), { code: ErrorCode.MapMarkCountLimit })
+        assert.throws(() => add({ guid: 1, mark_id: 99999 }), { code: ErrorCode.WorldMapMarkUpdateParamError })
+        const name = '星'.repeat(9) + 'A🌠'
+        assert.throws(() => add({ guid: 1, notes: name + 'x' }), { code: ErrorCode.MapMarkDecLenLimit })
+        assert.deepEqual(f.state(), before)
+        assert.equal(add({ guid: 1, notes: name }).notes, name)
+        assert.equal(add({ map_id: 101000 }).guid, limit + 1)
+        assert.equal(f.state().worldMarks.length, limit + 1)
+    } finally {
+        f.close()
+    }
+})
+
+test('9130 applies sampled height without undoing newer 9127 edits, rejects mismatched batches atomically', () => {
+    const f = fixture()
+    try {
+        const add = (data) =>
+            f
+                .call('WorldMapMarkAdd', { map_id: 100000, mark_id: 1, notes: 'first', ...data })
+                .find((p) => p.id === 9127).data
+        const { guid } = add({})
+        const other = add({})
+        add({ guid, notes: 'edited', mark_id: 2 })
+        const sample = { guid, map_id: 100000, mark_id: 1, notes: 'first', pos_y: 37, is_set_pos_y: true }
+        const apply = (infos) => f.call('WorldMapMarkUpdate', { infos }).find((p) => p.id === 9130).data.infos
+        const before = structuredClone(f.state())
+        assert.throws(() => apply([sample, { ...sample, guid: other.guid, map_id: 101000 }]), {
+            code: ErrorCode.WorldMapMarkUpdateParamError,
+        })
+        assert.deepEqual(f.state(), before)
+        const [changed] = apply([sample])
+        assert.equal(changed.pos_y, 37)
+        assert.equal(changed.is_set_pos_y, true)
+        assert.equal(changed.notes, 'edited')
+        assert.equal(changed.mark_id, 2)
+        assert.equal(f.state().worldMarks.find((r) => r.guid === guid).notes, 'edited')
+    } finally {
+        f.close()
+    }
+})
+
 test('world map marks add, update, trace, delete and persist through map entry', () => {
     const f = fixture()
     try {

@@ -707,7 +707,7 @@ export function registerWorld(on) {
     on('WorldMapMarkAdd', (c, r) => {
         const testTeleport = teleportFromTestMark(c, r)
         if (testTeleport) return testTeleport
-        const mark = addWorldMark(c.state, r)
+        const mark = addWorldMark(c.state, r, c.tables)
         c.push('CSProtoWorldMapMarkListSync', worldMarkPayload(c.state))
         return mark
     })
