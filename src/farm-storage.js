@@ -106,6 +106,7 @@ export function storeFarmHarvest(tables, state, house, rewards, allocate) {
         })
     }
     merge((house.auto_info.crops ??= []), stored)
+    return stored.length < rewards.length
 }
 function sowable(tables, item, fieldType) {
     if (!(item.itemnum > 0) || !isSeed(tables, item)) return null

@@ -41,6 +41,7 @@ function workers(tables, state) {
                 house,
                 pet,
                 capacity,
+                block: house.auto_info.block_id,
                 key: `${house.guid}:${capacity}`,
                 cooldown: Math.max(1, homeConstant(tables, cooldowns.get(capacity))),
             })
@@ -202,11 +203,13 @@ function nextAction(tables, state, farm, from, next) {
     for (const worker of farm.workers) {
         const free = Math.max(from, next[worker.key] ?? 0),
             stage = stageOf[worker.capacity]
+        // Ties belong to the first worker in dispatch order. No field can
+        // make a later worker available before its cooldown ends.
+        if (best && free >= best.at) continue
         for (const field of farm.fields) {
             const wateringTree = stage === 1 && field.waterAt !== undefined
             if (!wateringTree && field.stage !== stage) continue
-            const block = worker.house.auto_info.block_id
-            if (block && block !== field.build.locate.block_id) continue
+            if (worker.block && worker.block !== field.build.locate.block_id) continue
             let ready = wateringTree ? field.waterAt : field.ready
             if (stage === 0) {
                 const seed = seedFor(tables, state, worker, field.type)
@@ -218,6 +221,7 @@ function nextAction(tables, state, farm, from, next) {
             }
             const at = Math.max(free, ready)
             if (wateringTree && at >= field.ready) continue
+            if (at === from) return { at, worker, field }
             if (!best || at < best.at) best = { at, worker, field }
             if (at === free) break
         }
@@ -274,10 +278,16 @@ function act(tables, state, farm, { at, worker, field }, rng) {
         const chance = (worker.finding ??= seedHarvestChance(tables, worker.pet)),
             extra = field.plan.branch === 'normal' ? planExtraSeed(tables, field.seed, chance, rng) : []
         farm.allocateSeed ??= farmSeedAllocator(state)
-        storeFarmHarvest(tables, state, worker.store, [...field.plan.rewards, ...extra], farm.allocateSeed)
+        const addedSeeds = storeFarmHarvest(
+            tables,
+            state,
+            worker.store,
+            [...field.plan.rewards, ...extra],
+            farm.allocateSeed,
+        )
         worker.store.changed = true
-        // The box may now hold a seed it had run out of, or a better one.
-        for (const other of farm.workers) if (other.store === worker.store) other.seeds.clear()
+        // Only seeds routed to this box can change the next choice.
+        if (addedSeeds) for (const other of farm.workers) if (other.store === worker.store) other.seeds.clear()
         Object.assign(field, { kind: 0, stage: 0, ready: at, seed: 0, sown: 0, plan: undefined })
     }
     field.changed = true

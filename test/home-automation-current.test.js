@@ -1806,6 +1806,24 @@ test('a stale farm labor type cannot spend seeds or meals offline and a qualifie
     assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
     assert.equal(f.pet('plant').satiety_val, 11)
 })
+test('offline harvest refreshes the seed choice when a higher star enters the same box', (t) => {
+    const f = fixture({ pets: farmers, seeds: 2, fields: 1 })
+    t.after(() => f.close())
+    f.farmers()
+    f.stock()
+    f.call('HomeFieldOptionSet', { option_setting: 6 })
+    // Hit the 2000/10000 wheat upgrade without also saving the sown seed.
+    f.luck(1500)
+    f.disconnect()
+    f.wait(900)
+    f.relogin()
+    assert.equal(f.build(100).crop_info.seed_id, 2)
+    const box = f.build(20).auto_info
+    assert.equal(total(box.seeds, WHEAT), 1)
+    assert.equal(total(box.seeds, 310002), 0)
+    assert.equal(total(box.crops, 310002), 0)
+})
+
 test('assigned farmers keep working while the player is offline', () => {
     const f = fixture({ pets: farmers, seeds: 5 })
     try {
