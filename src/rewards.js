@@ -198,6 +198,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                 context.randomInt,
                 context.eggConstraints,
                 checkedBags,
+                context.eggAffixBatches,
             )
             granted.push(...eggs.map((e) => ({ itemtype: 14, itemid, itemnum: 1, guid: String(e.guid) })))
             continue

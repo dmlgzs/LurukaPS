@@ -126,7 +126,52 @@ function nextEggGuid(state, checkedBags) {
     return next
 }
 
-export function createEggs(tables, state, id, count, rng = randomInt, constraints = undefined, checkedBags) {
+function stockPools(pool, batches, count) {
+    ensure(Array.isArray(batches), 'Invalid egg affix batches', ErrorCode.GameConfig)
+    const pools = new Array(count)
+    let cursor = 0
+    for (const { from, end, delta } of batches) {
+        ensure(
+            Number.isSafeInteger(from) &&
+                Number.isSafeInteger(end) &&
+                cursor <= from &&
+                from < end &&
+                end <= count &&
+                delta &&
+                typeof delta === 'object',
+            'Invalid egg affix range',
+            ErrorCode.GameConfig,
+        )
+        const adjusted = pool.map(({ id, weight }) => {
+            const value = weight + (delta[id] ?? 0)
+            ensure(Number.isSafeInteger(value) && value >= 0, 'Invalid adjusted egg weight', ErrorCode.GameConfig)
+            return { id, weight: value }
+        })
+        ensure(
+            Object.keys(delta).every((id) => pool.some((row) => String(row.id) === id)),
+            'Unknown feeding egg affix',
+            ErrorCode.GameConfig,
+        )
+        pools.fill(
+            adjusted.filter((row) => row.weight > 0),
+            from,
+            end,
+        )
+        cursor = end
+    }
+    return pools
+}
+
+export function createEggs(
+    tables,
+    state,
+    id,
+    count,
+    rng = randomInt,
+    constraints = undefined,
+    checkedBags,
+    eggAffixBatches,
+) {
     const { quantities, pool } = eggRewardDefinition(tables, id, constraints)
     ensure(Number.isSafeInteger(count) && count > 0, 'Invalid egg quantity')
     ensure(count <= eggBagSpace(tables, state), 'Pet egg bag is full', ErrorCode.PetEggBagFull)
@@ -137,12 +182,13 @@ export function createEggs(tables, state, id, count, rng = randomInt, constraint
         'Egg GUID space exhausted',
         ErrorCode.GameConfig,
     )
+    const stored = eggAffixBatches ? stockPools(pool, eggAffixBatches, count) : undefined
     const eggs = []
     for (let i = 0; i < count; i++) {
         const wanted = choose(quantities, rng),
             selected = [],
             groups = new Set()
-        let available = pool.slice()
+        let available = (stored?.[i] ?? pool).slice()
         for (let j = 0; j < wanted; j++) {
             available = available.filter((x) => {
                 const cfg = tables.find('egg_affix', x.id)

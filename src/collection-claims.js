@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { altarSpace } from './element-storage.js'
+import { takeFeedingEggs } from './collection-egg-affixes.js'
 import policy from '../configs/home-collection-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
@@ -181,7 +182,15 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
             c.state,
             [{ itemtype: item.item_type, itemid: item.item_id, itemnum: take }],
             0,
-            { randomInt: c.randomInt, eggConstraints, checkedBags },
+            {
+                randomInt: c.randomInt,
+                eggConstraints,
+                checkedBags,
+                eggAffixBatches:
+                    item.item_type === 14 && target.type === 24 && !entry
+                        ? takeFeedingEggs(c.state, target.guid, item)
+                        : undefined,
+            },
         )
         if (!byType.has(target.type)) byType.set(target.type, [])
         byType.get(target.type).push(...rewards)

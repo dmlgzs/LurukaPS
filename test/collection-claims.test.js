@@ -7,7 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { constrainedEggPools, selectBaseHatchSpecies } from '../src/egg-pools.js'
-import { collectionPlan } from '../src/home-collection.js'
+import { collectionPlan, settleCollections } from '../src/home-collection.js'
 import { assertSyncBefore } from './exchange-sync-assertions.js'
 import { fixture, tables, protocol } from './home-collection-fixture.js'
 
@@ -140,6 +140,43 @@ test('6529 grants actual elapsed stock and home XP, then clears warehouse before
     }
 })
 
+test('feeding station locks per-batch affix weights on stock entry, not when collecting the combined stack', () => {
+    const f = fixture()
+    try {
+        f.call('PetStationed', { build_guid: 104, build_type: 1, pet_guid: f.worker })
+        const product = 138000401
+        const produce = (s) => {
+            const job = s.home.collectionProduction[104]
+            const clock = job.clocks.find((row) => row.product === product)
+            clock.next = f.now()
+            settleCollections(tables, s, f.now(), () => 0)
+        }
+        f.edit((s) => {
+            produce(s)
+            const site = tables.find('home_collection_world', 18)
+            const building = tables.get('home_building_collection').find((row) => row.groupId === site.groupId)
+            ;(s.home.worldCollections ??= {})[18] = { collect_id: 18, build_id: building.id, guid: 1018 }
+            produce(s)
+            delete s.home.worldCollections[18]
+        })
+        const key = product + ':20101001'
+        const batches = () => f.state().home.collectionProduction[104].eggAffixBatches?.[key]
+        assert.deepEqual(batches(), [{ from: 1, end: 2, delta: { 1: -360, 2: 360 } }])
+        const draws = [9000, 6100, 9000, 6100]
+        f.game.rng = () => draws.shift() ?? 0
+        const frames = claim(f, [104])
+        const eggs = frames.find((p) => p.id === 6518).data.egg_infos.eggs.filter((e) => e.configid === 20101001)
+        assert.deepEqual(
+            eggs.map((e) => e.egg_affix),
+            [[1], [2]],
+        )
+        assert.equal(batches(), undefined)
+        assert.deepEqual(build(f.state(), 104).collect_build_data.items, [])
+    } finally {
+        f.close()
+    }
+})
+
 test('multi-building claims merge fungible sources, retain eggs by GUID, and work after withdrawing workers', () => {
     const f = fixture()
     try {
@@ -151,7 +188,7 @@ test('multi-building claims merge fungible sources, retain eggs by GUID, and wor
             f,
             [
                 [131000101, 4],
-                [138000501, 2],
+                [138000401, 2],
             ],
             104,
         )
@@ -310,7 +347,7 @@ test('response encoding failure rolls back all credits, egg identities and stock
             [131000101, 3],
             [1300511450, 6],
         ])
-        seed(f, [[138000501, 1]], 104)
+        seed(f, [[138000401, 1]], 104)
         const entry = protocol.byName.get('CSProtoCollectGetReward')
         const frame = { id: entry.id, seq: 50, payload: protocol.encode(entry.req, { guid: [100, 104] }) }
         const before = f.store.load(f.session.id)

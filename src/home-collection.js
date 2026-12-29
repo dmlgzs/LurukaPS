@@ -15,6 +15,7 @@ import {
 import { compileCollectionPlans, resolveCollectionPlan } from './home-collection-plan.js'
 import { stopHomeEmptyWork } from './home-empty-work-progress.js'
 import { collectionWorkerGrade } from './home-station-fit.js'
+import { feedingStockBefore, sealFeedingEggs } from './collection-egg-affixes.js'
 
 const catalogs = new WeakMap()
 // Table rows never change once loaded. Every request reads the same few again.
@@ -663,6 +664,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
             const stream = streams.get(clock.product)
             if (stream) collectionPending(stream, clock.pending)
         }
+        const priorEggs = feedingStockBefore(plan, items)
         if (settleFixedCycles(plan, streams, job.clocks, items, now)) updated = true
         while (!job.blocked) {
             const clock = job.clocks.reduce((best, c) => (!best || c.next < best.next ? c : best), null)
@@ -736,6 +738,7 @@ export function settleCollections(tables, state, now, rng = randomInt) {
                 if (rolled) settleFixedCycles(plan, streams, job.clocks, items, now)
             }
         }
+        sealFeedingEggs(tables, state, job, plan, items, priorEggs)
         publish(build, job)
     }
     if (updated) changed(state)

@@ -3,6 +3,13 @@
     "origin": "LOCAL",
     "humanApproved": true,
     "doubleHomeExperience": false,
+    "feedingEggs": {
+        "group": 13005,
+        "buff": 4005,
+        "condition": 2035,
+        "lockAt": "stock-entry",
+        "todo": "LOCAL 入库时按蛋种封存词条权重变化。待官服样本核对生效时点，旧库存不补加成。"
+    },
     "elementAltar": {
         "buildingGroup": 13004,
         "overflow": "retain-at-source",
