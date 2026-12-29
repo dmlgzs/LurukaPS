@@ -58,13 +58,20 @@ export function accessoryProductionChoices(tables, dropId) {
     walk(dropId)
     return { drops, leaves }
 }
+// Only the parsed table rates are shared. A player can learn or reset
+// technology 10093 between two otherwise identical 10202 requests.
+const discountRates = new WeakMap()
 function discounts(tables, state) {
     const level = state.home?.technology?.levels?.[10093]?.level
-    if (!level) return new Map()
-    const rows = tables.get('home_technology').filter((row) => row.type === 10093 && row.level === level)
+    if (!level) return
+    const source = tables.get('home_technology')
+    const cached = discountRates.get(source)
+    if (cached?.level === level && cached.row.buffParams === cached.params) return cached.rates
+    const rows = source.filter((row) => row.type === 10093 && row.level === level)
     ensure(rows.length === 1, 'Accessory cost technology configuration unavailable', ErrorCode.GameConfig)
     // Current native GetTechnologyBuffValuedOfItemId scans the first list.
-    const values = String(rows[0].buffParams).split('|')[0].split('#').map(Number)
+    const params = rows[0].buffParams
+    const values = String(params).split('|')[0].split('#').map(Number)
     ensure(
         values.length % 2 === 0 && values.every(Number.isSafeInteger),
         'Invalid accessory cost discount',
@@ -79,6 +86,7 @@ function discounts(tables, state) {
         )
         if (!result.has(values[i])) result.set(values[i], values[i + 1])
     }
+    discountRates.set(source, { level, row: rows[0], params, rates: result })
     return result
 }
 function costsFor(rows, rates) {
@@ -90,7 +98,7 @@ function costsFor(rows, rates) {
                 ErrorCode.FunctionClosed,
             )
             // Match Conv.r4/div in GetCostItemNum, then its <=1 ceil / >1 floor.
-            const fraction = Math.fround(Math.fround(row.itemnum * (rates.get(row.itemid) ?? 0)) / 10000)
+            const fraction = Math.fround(Math.fround(row.itemnum * (rates?.get(row.itemid) ?? 0)) / 10000)
             const reduction = fraction <= 1 ? Math.ceil(fraction) : Math.floor(fraction)
             return { ...row, itemnum: Math.max(0, row.itemnum - reduction) }
         })

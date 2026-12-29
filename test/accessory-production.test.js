@@ -318,6 +318,17 @@ test('technology10093 applies per-unit native rounding and cancellation returns 
             s.home.technology.levels[10093] = { level: 1, lastTime: 0, isOpened: true }
         })
         const before = structuredClone(f.state())
+        const quote = (state) =>
+            accessoryProductionPlan(
+                f.tables,
+                state,
+                state.home.builds.find((b) => b.guid === 20),
+                request,
+            ).costs.find((item) => item.itemid === 705).itemnum
+        assert.equal(quote(before), 45)
+        const reset = structuredClone(before)
+        delete reset.home.technology.levels[10093]
+        assert.equal(quote(reset), 50, 'a cached discount cannot be used by an unqualified player')
         f.call('ProductOrnamentStart', { ...request, count: 2, designated_item_id: 50017 })
         assert.equal(stock(f.state(), 353016), stock(before, 353016) - 18)
         assert.equal(stock(f.state(), 313001), stock(before, 313001) - 8)
@@ -549,11 +560,16 @@ test('current selected-material batch rejects bad choices, refunds its exact deb
             expectedCosts = [...materialCosts(f.tables, recipe, selected), ...parseRewards(recipe.locateCost)],
             snapshot = () => f.store.load(f.session.id),
             initial = snapshot()
-        for (const choices of [[], [0], [...selected, selected[0]]]) {
-            assert.throws(
-                () => f.call('ProductOrnamentStart', { ...input, select_material: choices }),
-                (error) => error.code === ErrorCode.ProductSelectMaterialFail,
-            )
+        const other = f.tables
+            .get('products_material_group')
+            .find((row) => row.materialGroupId !== Number(recipe.materialSelect))
+        for (const [choices, code] of [
+            [[], ErrorCode.ProductConfReqSizeNotMatch],
+            [[0], ErrorCode.ProductSelectMaterialFail],
+            [[other.Id], ErrorCode.ProductConfReqGroupNotMatch],
+            [[...selected, selected[0]], ErrorCode.ProductConfReqSizeNotMatch],
+        ]) {
+            assert.throws(() => f.call('ProductOrnamentStart', { ...input, select_material: choices }), { code })
             assert.deepEqual(snapshot(), initial)
         }
         const codecFailure = (name, request, rsp, message) => {
