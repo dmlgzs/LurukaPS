@@ -234,6 +234,7 @@ function claimEntrustChest(c, times = 1, loadedChest) {
 }
 
 function stageContext(c) {
+    if (!readDraftField(c.state, 'entrust')?.run) return null
     const run = c.state.entrust?.run
     if (!run || c.state.world.map_id !== run.map_id) return null
     const catalog = getEntrustCatalog(c.tables)

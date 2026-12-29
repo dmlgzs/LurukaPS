@@ -981,7 +981,8 @@ function publishTraceOnly(c, model, ledger) {
     }
     return true
 }
-export function notifyJourney(c, protocolName, favorChanged = false) {
+// `seen` keeps what a first, read-only attempt at the same check has computed.
+export function notifyJourney(c, protocolName, favorChanged = false, seen = {}) {
     const model = journeyModel(c.tables)
     let changed
     const saved = readDraftField(c.state, 'journey'),
@@ -990,7 +991,7 @@ export function notifyJourney(c, protocolName, favorChanged = false) {
             saved?.targetRevision !== undefined && saved?.claimRevision !== undefined
                 ? checkedJourneyLedger(saved)
                 : journeyLedger(c.state),
-        revisions = sourceRevisions(c.state, model, c.now)
+        revisions = (seen.revisions ??= sourceRevisions(c.state, model, c.now))
     if (fresh) observeJourney(c.tables, c.state, undefined, c.now)
     else {
         const kinds = dirtyKinds.filter(([pattern]) => pattern.test(protocolName)).flatMap(([, kinds]) => kinds)

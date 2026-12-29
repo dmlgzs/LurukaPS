@@ -7,7 +7,7 @@ import { worldCondition } from './handlers/world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { wildBirthBatch } from './wild-births.js'
 import { WorldObjectCatalog } from './world-objects.js'
-import { worldView, putWorld } from './world-object-draft.js'
+import { worldView, putWorld, worldSource } from './world-object-draft.js'
 import { combatState } from './combat-state.js'
 import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import {
@@ -453,7 +453,9 @@ export function refreshRandomHabitats(
                 continue
             const current = old ? managedRandomHabitat(c.tables, row.expandId, record) : null
             if (samePool && current && sameSelection(current.group, old.period, period)) {
-                if (trackedRows(objects) && Object.isFrozen(record)) verified.set(record, model)
+                // Rows this request did not touch are still those of the save.
+                const saved = worldSource(objects)
+                if (trackedRows(saved) && Object.isFrozen(record) && saved[key] === record) verified.set(record, model)
                 continue
             }
             const root = ((3n << 56n) | BigInt(row.id)).toString()

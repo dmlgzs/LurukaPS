@@ -699,7 +699,7 @@ export function flushTaskSyncAfterStories(tables, state, push) {
 }
 
 export function hasVerifiedTaskDungeonClear(tables, state, dungeonId) {
-    const clear = state.storyCampaignClears?.[dungeonId]
+    const clear = readDraftField(state, 'storyCampaignClears')?.[dungeonId]
     if (!clear?.count) return false
     const dungeon = tables.find('dungeon', dungeonId)
     const mapping = tables.get('dungeon_task').find((row) => row.dungeonId === dungeonId)
@@ -737,6 +737,7 @@ export function hasVerifiedTaskDungeonClear(tables, state, dungeonId) {
 }
 
 function clearedDungeonNode(tables, graph, node, state) {
+    const run = readDraftField(state, 'storyCampaign')
     const config = graph.nodes.get(node.node_id)
     if (config?.nodeType !== 30) return null
     const before = asList(config.__type_TaskConditionNodeData?.beforActionList || [])
@@ -760,9 +761,7 @@ function clearedDungeonNode(tables, graph, node, state) {
         required.some((condition) => {
             const data = condition.__type_TaskConditionBaseData?.__type_TaskCondDungeonData
             return (
-                (data?.dungeonId &&
-                    state.storyCampaign?.dungeon_id === data.dungeonId &&
-                    state.storyCampaign.status !== 3) ||
+                (data?.dungeonId && run?.dungeon_id === data.dungeonId && run.status !== 3) ||
                 condition.conditionId !== 12017 ||
                 ![true, 1].includes(data?.isOver) ||
                 conditionValue(condition, state) < 1 ||
@@ -825,6 +824,10 @@ function recordTaskEvent(state, key) {
     mutableTaskEvents(state)[key] = 1
     requestStateWrite(state, 'taskEvents')
 }
+function sameValues(values, saved) {
+    if (values.length === saved?.length && values.every((value, i) => value === saved[i])) return true
+    return JSON.stringify(values) === JSON.stringify(saved)
+}
 export function refreshTaskProgress(tables, state) {
     let graphs = automaticGraphs.get(tables)
     if (!graphs) {
@@ -862,7 +865,7 @@ export function refreshTaskProgress(tables, state) {
                     if (!d || d.checkNameType !== 5 || d.count !== 1 || state.combat?.map_id !== state.world.map_id)
                         return
                     if (base.mapData?.sceneId !== state.world.map_id) {
-                        const run = state.storyCampaign
+                        const run = readDraftField(state, 'storyCampaign')
                         // Current dungeon-only graphs can leave their scene unset.
                         // Bind that zero only to the active, declared dungeon-task
                         // context; it is not a wildcard for ordinary task worlds.
@@ -986,7 +989,7 @@ export function refreshTaskProgress(tables, state) {
                     nodeConfig: node.client_before ? undefined : graph.nodes.get(node.node_id),
                 }),
             )
-            if (JSON.stringify(values) !== JSON.stringify(node.node_values)) {
+            if (!sameValues(values, node.node_values)) {
                 edit().nodes[n].node_values = values
                 dirty = true
             }

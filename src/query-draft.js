@@ -2,7 +2,7 @@ import { copyData, equalData } from './plain-data.js'
 import { copyFields } from './shared-draft.js'
 import { forkCombatJournal, carryDamageJournal, carryHistory, sameHistory } from './damage-journal.js'
 import { trackedRows, registerBagView, registerDraftView, readDraftField, readDraftBranch } from './dirty-rows.js'
-import { manageWorld, worldView, aliasWorldDraft } from './world-object-draft.js'
+import { manageWorld, worldView, worldDelta, aliasWorldDraft } from './world-object-draft.js'
 import { managePets, manageHeroes, petView, petProjection, aliasPetDraft } from './roster-draft.js'
 import { isEnergySnapshot } from './roster-index.js'
 
@@ -237,6 +237,17 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
         }
         return result
     }
+    // The object map notes which rows were opened. The others are still those
+    // of the base, so the thousands of them need not be compared again.
+    function sameField(key, value) {
+        const source = base[key],
+            keys = managedRows && key === 'worldObjects' && value ? worldDelta(source, value) : undefined
+        if (!keys) return equalData(value, source)
+        for (const row of keys)
+            if (Object.hasOwn(value, row) !== Object.hasOwn(source, row) || !equalData(value[row], source[row]))
+                return false
+        return true
+    }
     // The fields this request changed, added or removed, as [name] or
     // [branch, name] in key order. Undefined when that is more than `accept`
     // allows or when a field moved to another position.
@@ -272,7 +283,7 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
             if (known && value === base[key]) continue
             if (value === undefined) return
             const simple = accept(key, within)
-            if (known && equalData(value, base[key])) continue
+            if (known && sameField(key, value)) continue
             if (!simple) return
             result.push(within ? [within, key] : [key])
         }
@@ -292,7 +303,7 @@ export function queryDraft(base, managedRows = false, local = false, scope = '')
             if (path.length > 1) {
                 const branch = branches.get(path[0])
                 // Changed before this request, so the copy has it already.
-                if (!branch) continue
+                if (!branch || branch.borrowed(key)) continue
                 source = branch.state
                 target = result[path[0]]
             }

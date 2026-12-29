@@ -911,6 +911,14 @@ function assetChanged(player, key, original) {
     }
     return JSON.stringify(before) !== JSON.stringify(player[key])
 }
+// A whole player packet leaves the bags to messages of their own. Only read
+// the rest: opening every list would copy it and compare it again when saving.
+function playerHeader(player) {
+    const header = {}
+    for (const key of Object.keys(player))
+        if (key !== 'sbag_infos' && key !== 'soulessence_infos') header[key] = readDraftField(player, key)
+    return header
+}
 function shareNested(value) {
     const copy = { ...value }
     for (const key of Object.keys(copy)) freezeData(copy[key])
@@ -2706,6 +2714,10 @@ export class Game {
                             profilesOnly: !!value?.pet_infos?.pets && !value.record_pets,
                         })
                     if (name === 'CSProtoSyncPlayerData' && value) {
+                        if (value === state.player) {
+                            syncCurrencyMirrors(value)
+                            value = playerHeader(value)
+                        }
                         if (!meta.audience && (!meta.recipient || meta.recipient === session.id))
                             value = systemUnlockPlayerPacket(state, value)
                         value = projectCurrentHeroes(this.tables, state, value)
@@ -3169,7 +3181,10 @@ export class Game {
                 if (notifySystems) {
                     const favorChanged = takeHeroFavorLevelChange(state, context)
                     if (favorChanged || journeyNamed(e.name)) notifyJourney(context, e.name, favorChanged)
-                    else check('journey', (c) => notifyJourney(c, e.name), journeyTime)
+                    else {
+                        const seen = {}
+                        check('journey', (c) => notifyJourney(c, e.name, false, seen), journeyTime)
+                    }
                 }
                 if (readDraftField(state.player, 'basic_info').lv !== playerLevelBefore && state.home?.technology) {
                     technologyPoints(this.tables, state)

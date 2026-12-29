@@ -158,6 +158,9 @@ function publishStoryStage(c) {
 }
 
 export function settleStoryCampaignScene(c, { interaction = false } = {}) {
+    // Most calls have nothing to settle. Do not copy the whole run for them.
+    const saved = readDraftField(c.state, 'storyCampaign')
+    if (!saved || (saved.task_ids?.length && !saved.local_playable_condition)) return false
     const run = c.state.storyCampaign
     if (run?.local_playable_condition) return settlePlayableCampaign(c)
     if (run?.task_ids?.length) return false // This variant is completed by its dungeon_task chain, not wave deaths.

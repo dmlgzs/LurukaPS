@@ -33,6 +33,16 @@ export function copyData(value) {
 function primitive(value) {
     return typeof value === 'function' || typeof value === 'symbol' ? structuredClone(value) : value
 }
+// Copy a dictionary of thousands of rows, keeping its order. Node adds the
+// keys of Object.assign() at more than twice the price of this loop; Bun does
+// the opposite.
+export const copyRows = process.versions.bun
+    ? (rows) => Object.assign(Object.create(null), rows)
+    : (rows) => {
+          const copy = Object.create(null)
+          for (const key in rows) if (Object.hasOwn(rows, key)) copy[key] = rows[key]
+          return copy
+      }
 // Seal a private tree before it is shared between generations.
 export function freezeData(value) {
     if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {

@@ -1,7 +1,7 @@
 // Tables and columns come exclusively from this registry, never from save keys.
 // Nullable columns represent an absent property. Explicit nulls and legacy
 // values of a different wire type retain their exact shape in extra.
-import { equalData } from './plain-data.js'
+import { copyRows, equalData } from './plain-data.js'
 import { isDeepStrictEqual } from 'node:util'
 import { worldDelta, reinsertedWorldKeys } from './world-object-draft.js'
 import { splitPity, joinPity } from './gacha-storage.js'
@@ -1388,7 +1388,7 @@ function sparseGroup(name, spec, old, input, keys, changes, freeze) {
     }
     if (world) {
         if (!patch.size) return old
-        const value = Object.assign(Object.create(null), old.value)
+        const value = copyRows(old.value)
         for (const [key, row] of patch) {
             if (!row || moved?.has(key)) delete value[key]
             if (row) value[key] = row.value

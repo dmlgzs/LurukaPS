@@ -1,4 +1,4 @@
-import { copyData, equalData } from './plain-data.js'
+import { copyData, copyRows, equalData } from './plain-data.js'
 import { requestRowWrite } from './request-writes.js'
 import { observedReads } from './dirty-rows.js'
 export function aliasWorldDraft(source, target) {
@@ -22,7 +22,7 @@ function draftOf(state) {
 }
 function writable(draft) {
     if (draft.rows === draft.base) {
-        draft.rows = Object.setPrototypeOf(Object.assign(Object.create(null), draft.base), Object.prototype)
+        draft.rows = Object.setPrototypeOf(copyRows(draft.base), Object.prototype)
         changes.set(draft.rows, { base: draft.base, keys: draft.keys })
     }
     return draft.rows
@@ -42,6 +42,8 @@ export function worldDelta(base, rows) {
     const change = changes.get(rows)
     if (change?.base === base) return change.keys
 }
+// The published map an edited one started from.
+export const worldSource = (rows) => changes.get(rows)?.base ?? rows
 export function reinsertedWorldKeys(rows) {
     return changes.get(rows)?.moved
 }

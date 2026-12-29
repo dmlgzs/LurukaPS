@@ -24,6 +24,9 @@ const branches = {
 }
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
+// Thrown and caught here for every attempt that turns out to need an edit.
+const needsEdit = Error('This check needs the editable state')
+
 function record(target, shape, run) {
     const values = new Map(),
         children = new Map(),
@@ -31,7 +34,7 @@ function record(target, shape, run) {
         present = new Map()
     const refuse = () => {
         run.refused = true
-        throw Error('This check needs the editable state')
+        throw needsEdit
     }
     function field(key, editable) {
         if (typeof key === 'symbol') return refuse()
