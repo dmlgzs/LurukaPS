@@ -1,7 +1,8 @@
 import { markAchievementSource } from './dirty-rows.js'
 import policy from '../configs/hero-skill-kill-policy.json' with { type: 'json' }
-import { heroSkillSlotBindings } from './battle.js'
-import { activeFormationManager, temporaryHeroes } from './trial-actors.js'
+import { heroSkillSlots } from './battle.js'
+import { readFormationManager, temporaryHeroes } from './trial-actors.js'
+import { heroView } from './roster-draft.js'
 import { readSkillUseProgress } from './accepted-skill-use.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff,
@@ -78,14 +79,14 @@ export function recordAcceptedHeroSkillKill(c, { definition, hurt, previousHp, h
     try {
         const pack = c.tables.find('enemy_pack', definition?.pack_id)
         if (!pack || pack.ECampType === 2 || (pack.enemyId || pack.id) !== definition.config_id) return false
-        const manager = activeFormationManager(c.state),
+        const manager = readFormationManager(c.state),
             formation = manager?.groups.find((g) => g.id === manager.cur_group)
         if (!formation?.heros.some((slot) => slot.hero_id === hurt.from_id)) return false
-        const candidates = [...c.state.player.heros_info.heros, ...temporaryHeroes(c.state)].filter(
+        const candidates = [...heroView(c.state), ...temporaryHeroes(c.state)].filter(
             (hero) => hero.guid === hurt.from_id,
         )
         if (candidates.length !== 1) return false
-        const slots = heroSkillSlotBindings(c.tables, c.state, candidates[0]).get(hurt.skill_id)
+        const slots = heroSkillSlots(c.tables, c.state, candidates[0], hurt.skill_id)
         if (slots?.size !== 1) return false
         const slot = [...slots][0]
         if (!policy.slots.includes(slot)) return false

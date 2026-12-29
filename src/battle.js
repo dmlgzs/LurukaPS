@@ -100,8 +100,16 @@ function wireAttributes(map) {
     // Table rows are mostly written in identifier order already.
     return ordered ? rows : rows.sort((a, b) => a.attr_id - b.attr_id)
 }
+const clothingById = new WeakMap()
 export function heroBattleConfig(tables, hero) {
-    const clothing = tables.get('hero_clothing').find((row) => row.clothingid === (hero.hero_skin || hero.conf_id))
+    const rows = tables.get('hero_clothing')
+    let index = clothingById.get(rows)
+    if (!index) {
+        index = new Map()
+        for (const row of rows) if (!index.has(row.clothingid)) index.set(row.clothingid, row)
+        clothingById.set(rows, index)
+    }
+    const clothing = index.get(hero.hero_skin || hero.conf_id)
     return clothing && requireRow(tables, 'hero_battle_info', clothing.battleInfo)
 }
 function canonicalHeroSkillId(battleInfo, id) {
@@ -205,6 +213,28 @@ export function heroSkillSlotBindings(tables, state, hero) {
     }
     return bindings
 }
+// Only the equipped battle definition and the grade change the permanent
+// cast-to-slot mapping. Never cache an actor, trained level or abyss snapshot.
+const permanentSlots = new WeakMap()
+export function heroSkillSlots(tables, state, hero, skillId) {
+    if (hero.abyss || hero.trail || hero.trial || hero.is_trial || hero.type === 2)
+        return heroSkillSlotBindings(tables, state, hero).get(skillId)
+    const battle = heroBattleConfig(tables, hero)
+    if (!battle) return heroSkillSlotBindings(tables, state, hero).get(skillId)
+    let layouts = permanentSlots.get(battle)
+    if (!layouts) permanentSlots.set(battle, (layouts = new Map()))
+    const grade = hero.hero_grade ?? 0
+    if (!Number.isSafeInteger(grade)) return heroSkillSlotBindings(tables, state, hero).get(skillId)
+    const key = hero.conf_id + ':' + grade
+    let bindings = layouts.get(key)
+    if (!bindings) {
+        bindings = heroSkillSlotBindings(tables, state, hero)
+        layouts.set(key, bindings)
+    }
+    const slots = bindings.get(skillId)
+    return slots && new Set(slots)
+}
+
 // Numeric attribute IDs in the module 5 profile are not cast bindings.
 // Abyss actors retain their frozen modules.
 export function petSkillSlotBindings(tables, state, pet, riding = false) {

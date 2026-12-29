@@ -8,7 +8,7 @@ import { Tables, heroData, seedPlayer } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { fixtureStore } from './helpers/committed-player.js'
 import { Game } from '../src/game.js'
-import { heroPublishedSkills, heroSkillSlotBindings, pairs } from '../src/battle.js'
+import { heroPublishedSkills, heroSkillSlotBindings, heroSkillSlots, pairs } from '../src/battle.js'
 import { playerDataWire } from '../src/player-data-wire.js'
 import { AdminAssets } from '../src/admin-assets.js'
 import { syncCurrencyMirrors } from '../src/currency.js'
@@ -48,6 +48,39 @@ test('current owned hero player-data projection matches battle levels without ch
         assert.deepEqual(playerDataWire('cs.PlayerData', snapshot, context), snapshot)
     }
     assert.equal(playerDataWire('cs.UnrelatedActor', player, context), player)
+})
+
+test('slot lookups reuse definitions but switch immediately on outfit and grade changes', () => {
+    const source = new Tables(cfg.tables)
+    const find = source.find.bind(source)
+    let reads = 0
+    source.find = (name, id) => {
+        if (name === 'skill') reads++
+        return find(name, id)
+    }
+    const hero = actor(),
+        slots = (id) => heroSkillSlots(source, {}, hero, id)
+    const first = slots(1010100113)
+    assert.deepEqual([...first], [4])
+    assert(reads > 0)
+    first.clear()
+    reads = 0
+    assert(slots(1010100113).has(4))
+    assert(slots(10101013).has(4))
+    assert.equal(reads, 0)
+    hero.hero_skin = 101010
+    assert.equal(slots(1010100113), undefined)
+    hero.hero_skin = 1010101
+    hero.system_skill_levels = [1, 1, 7, 1, 1, 1]
+    assert(slots(1010100113).has(4))
+    assert.equal(heroPublishedSkills(source, {}, hero).find((row) => row.skill_id === 1010100113).skill_lv, 7)
+    const other = heroData(101003, 1)
+    other.hero_grade = 1
+    assert.equal(heroSkillSlots(source, {}, other, 10100343), undefined)
+    other.hero_grade = 2
+    assert(heroSkillSlots(source, {}, other, 10100343).has(3))
+    other.hero_grade = 1
+    assert.equal(heroSkillSlots(source, {}, other, 10100343), undefined)
 })
 
 test('10006 permanent hero lists exclude level-only and non-cast entries and preserve the alternate outfit skill', () => {

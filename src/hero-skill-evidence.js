@@ -1,5 +1,5 @@
-import { heroSkillSlotBindings } from './battle.js'
-import { activeFormationManager } from './trial-actors.js'
+import { heroSkillSlots } from './battle.js'
+import { readFormationManager } from './trial-actors.js'
 import { arenaSkillLogic } from './kibo-arena-attributes.js'
 
 const proofs = new WeakSet(),
@@ -17,10 +17,10 @@ function diagnose(reason) {
 export function acceptedHeroSkillEvidence(c, hero, request, report = diagnose) {
     if (!hero || c.state.sharedTeamRun || c.state.combat?.npcDuel) return null
     try {
-        const manager = activeFormationManager(c.state),
+        const manager = readFormationManager(c.state),
             formation = manager?.groups.find((g) => g.id === manager.cur_group)
         if (!formation?.heros.some((slot) => slot.hero_id === hero.guid)) return null
-        const bindings = heroSkillSlotBindings(c.tables, c.state, hero).get(request.skill?.skill_id)
+        const bindings = heroSkillSlots(c.tables, c.state, hero, request.skill?.skill_id)
         if (!bindings?.size || (request.skill.slot && !bindings.has(request.skill.slot))) return null
         const raw = arenaSkillLogic(c.tables, request.skill.skill_id)?.skillTag
         if (typeof raw !== 'string' || !/^(0|[1-9]\d*)(\|(0|[1-9]\d*))*$/.test(raw)) {
