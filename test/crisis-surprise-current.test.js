@@ -175,16 +175,27 @@ test('NPC settlement publishes 9555 and 9512 once, admitting the timed solo cris
                 hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -hp },
             })),
         )
-        f.call('BattleInfoReduce', {
+        const victory = f.call('BattleInfoReduce', {
             base_time: String(f.nowMs),
             uint64_dic: [hero.guid, ...targets.map((x) => x.uuid)],
             battle_info,
         })
         assert(f.state().entrust.run.battle_complete)
+        const completed = read(victory, 6602)
+            .flatMap((r) => r.task_infos)
+            .filter((r) => r.task_id === 8)
+        assert.equal(completed.length, 1)
+        assert.equal(completed[0].task_status, 1)
+        const tasks = read(victory, 6601)
+            .flatMap((r) => r.group_infos)
+            .flatMap((g) => g.task_infos)
+        assert.equal(tasks.find((r) => r.task_id === 1008).task_value, 1)
+        assert(victory.findIndex((p) => p.id === 6602) < victory.findIndex((p) => p.id === 9513))
         const fee = () => BigInt(f.state().player.attr_infos.attrs.find((row) => row.attr_id === 412)?.attr_val ?? 0)
         const before = fee()
         const claim = () => f.call('StaminaBoxGet', { box_id: route.chest.id, times: 1 })
         const paid = claim()
+        assert(!read(paid, 6602).some((r) => r.task_infos.some((row) => row.task_id === 8)))
         assert.deepEqual(
             paid.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
             [9609, 9606, 9974],

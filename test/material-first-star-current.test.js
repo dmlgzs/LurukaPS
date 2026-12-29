@@ -52,6 +52,11 @@ test('new material stars grant once before settlement, notify auto battle once, 
         const won = f.advance(),
             rewards = read(won, 'CSProtoEntrustOverStarRewardSync')
         assert.equal(f.run().battle_complete, true)
+        const progress = read(won, 'CSProtoDailyActiveInfoSync')
+        assert.equal(progress.length, 1, 'one activity snapshot for the entire last wave')
+        const kills = progress[0].group_infos.flatMap((group) => group.task_infos).find((row) => row.task_id === 7)
+        assert.equal(kills.task_value, f.state().dailyActive.day.counts[12002])
+        assert(kills.task_value > 1)
         assert.equal(rewards.length, 1)
         for (const row of rewards[0].data) {
             const item = row.rewards.rewards[0]

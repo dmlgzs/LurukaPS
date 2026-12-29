@@ -451,6 +451,7 @@ export function registerCombat(on) {
         const stats = soloStatsRecorder(c, entrustRun)
         const effectCursor = {}
         let entrustDamageChanged = false,
+            activeChanged = false,
             fallenHeroes,
             shieldDraft,
             energyTrace,
@@ -760,8 +761,10 @@ export function registerCombat(on) {
                         })
                         if (notice) (arenaKillNotices ??= []).push(notice)
                     }
-                    if (enemyDied && recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map())))
-                        notifyActive(c)
+                    if (enemyDied && recordGuidedKill(c.tables, c.state, value, c.now, (worldFinishes ??= new Map()))) {
+                        if (c.sharedBattle) notifyActive(c)
+                        else activeChanged = true
+                    }
                     changed.set(id, {
                         uuid: id,
                         hp,
@@ -1263,7 +1266,10 @@ export function registerCombat(on) {
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
         if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths)
         advanceAbyssCombat(c)
-        advanceEntrustCombat(c, deadGroups, ownedDeaths)
+        const advanced = advanceEntrustCombat(c, deadGroups, ownedDeaths)
+        // The Lua store assigns absolute counts. Publish once after the last
+        // kill and the 15004/15007 victory credit, even when kills are capped.
+        if (activeChanged || (advanced && entrustRun?.battle_complete)) notifyActive(c)
         // A destroyed objective takes priority over a simultaneous final wave.
         if (deadGroups.size && c.state.storyCampaign && settleStoryCampaignDefeat(c, { deaths: deadGroups })) return
         settleStoryCampaignScene(c)
