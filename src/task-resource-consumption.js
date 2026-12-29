@@ -2,7 +2,8 @@ import { ensurePetNotInKiboTour } from './kibo-tour-ledger.js'
 import { petInActiveNpcDuel } from './npc-kibo-duel.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { temporaryPets, temporaryHeroes } from './trial-actors.js'
+import { temporaryHeroes } from './trial-actors.js'
+import { petRemovalBindings } from './pet-removal-bindings.js'
 import { isTemporaryPet } from './pet-guid.js'
 import { refreshAutoBuildShortcut } from './home.js'
 import { removeOwnedPets } from './pet-removal.js'
@@ -19,26 +20,18 @@ export function taskInstanceGuid(value) {
     return String(BigInt(text))
 }
 const assigned = (value, guid) => String(value ?? '0') === guid
-function protectedPet(tables, state, pet) {
+function protectedPet(tables, state, pet, bindings) {
     const guid = String(pet.guid)
     ensurePetNotInKiboTour(state, guid)
     ensure(!petInActiveNpcDuel(state, guid), 'Submitted pet is in the active duel roster', ErrorCode.PetInBattle)
     ensure(!pet.is_lock, 'Submitted pet is locked', ErrorCode.PetIsLock)
     ensure(
-        !pet.can_not_release && !isTemporaryPet(pet) && !temporaryPets(state).some((p) => assigned(p.guid, guid)),
+        !pet.can_not_release && !isTemporaryPet(pet) && !bindings.trial.has(guid),
         'Temporary or protected pets cannot be submitted',
         ErrorCode.TaskSubmitItemChoseError,
     )
-    const heroes = [...state.player.heros_info.heros, ...temporaryHeroes(state)]
     ensure(!pet.hero_id || String(pet.hero_id) === '0', 'Submitted pet is equipped', ErrorCode.PetInBattle)
-    ensure(
-        !heroes.some((hero) => assigned(hero.pet_id, guid) || assigned(hero.trial_pet, guid)) &&
-            !state.player.group_mgrs.some((manager) =>
-                manager.groups.some((group) => group.heros.some((slot) => assigned(slot.pet_id, guid))),
-            ),
-        'Submitted pet is in a formation',
-        ErrorCode.PetInBattle,
-    )
+    ensure(!bindings.equipped.has(guid), 'Submitted pet is in a formation', ErrorCode.PetInBattle)
     ensure(
         !pet.roulette_pos &&
             !pet.capacity_id &&
@@ -49,23 +42,8 @@ function protectedPet(tables, state, pet) {
         'Submitted pet is assigned',
         ErrorCode.TaskSubmitItemChoseError,
     )
-    const home = state.home
     ensure(
-        !pet.work_status &&
-            !pet.work_build &&
-            !pet.station_lock &&
-            !(home?.stationPets ?? []).some((id) => assigned(id, guid)) &&
-            !(home?.builds ?? []).some(
-                (build) =>
-                    assigned(build.station_pet_guid, guid) ||
-                    ['plant_pet', 'water_pet', 'harvest_pet'].some((key) => assigned(build.auto_info?.[key], guid)) ||
-                    build.pet_canteen?.pets?.some((id) => assigned(id, guid)),
-            ) &&
-            !Object.values(home?.ranches ?? {}).some(
-                (ranch) =>
-                    assigned(ranch.harvest_pet, guid) ||
-                    ranch.product_pets.some((slot) => assigned(slot.pet_guid, guid)),
-            ),
+        !pet.work_status && !pet.work_build && !pet.station_lock && !bindings.stationed.has(guid),
         'Submitted pet is stationed or working',
         ErrorCode.PetInWork,
     )
@@ -80,6 +58,7 @@ export function taskResourcePlan(c, items) {
         eggs = new Set(),
         ornaments = new Set(),
         buildings = new Map()
+    let bindings
     for (const item of items) {
         const type = item.item_type
         if (instanceTaskTypes.has(type)) {
@@ -96,7 +75,7 @@ export function taskResourcePlan(c, items) {
                     'Submitted pet config mismatch',
                     ErrorCode.TaskSubmitItemChoseError,
                 )
-                protectedPet(tables, state, pet)
+                protectedPet(tables, state, pet, (bindings ??= petRemovalBindings(state, c.now)))
             } else if (type === 14) {
                 const egg = (state.petEggs ?? []).find((e) => assigned(e.guid, guid))
                 ensure(egg, 'Submitted egg is not owned', ErrorCode.EggNotExist)

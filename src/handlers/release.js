@@ -9,7 +9,9 @@ import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
 import { removeOwnedPets } from '../pet-removal.js'
 import { removePetEggs } from '../eggs.js'
-import { petView, heroView } from '../roster-draft.js'
+import { petView } from '../roster-draft.js'
+import { petRemovalBindings } from '../pet-removal-bindings.js'
+import { isTemporaryPet } from '../pet-guid.js'
 import { readDraftBranch, readDraftField } from '../dirty-rows.js'
 
 function selection(ids, limit, code) {
@@ -37,10 +39,7 @@ export function registerRelease(on, tables) {
     on('DelPet', (c, r) => {
         const ids = selection(r.pet_list, petLimit, ErrorCode.DelPetNumMax)
         const selected = selectedRows(petView(c.state), ids)
-        const equipped = new Set(heroView(c.state).map((hero) => hero.pet_id))
-        const stationed = new Set(
-            (readDraftField(readDraftBranch(c.state, 'home'), 'builds') ?? []).map((build) => build.station_pet_guid),
-        )
+        const { trial, equipped, stationed } = petRemovalBindings(c.state, c.now)
         const pets = r.pet_list.map((id) => {
             const pet = selected.get(id)
             ensure(pet, 'Pet not owned', ErrorCode.PetNotExist)
@@ -48,7 +47,11 @@ export function registerRelease(on, tables) {
             ensure(!petInActiveNpcDuel(c.state, pet.guid), 'Pet is in the active duel roster', ErrorCode.PetInBattle)
             const config = tables.find('pet', pet.config_id)
             ensure(config, 'Pet configuration missing', ErrorCode.PetConfNotExist)
-            ensure(config.isRelease === 1 && !pet.can_not_release, 'Pet cannot be released', ErrorCode.PetCanNotRelease)
+            ensure(
+                config.isRelease === 1 && !pet.can_not_release && !isTemporaryPet(pet) && !trial.has(id),
+                'Pet cannot be released',
+                ErrorCode.PetCanNotRelease,
+            )
             ensure(!pet.is_lock, 'Pet is locked', ErrorCode.PetIsLock)
             ensure((!pet.hero_id || pet.hero_id === '0') && !equipped.has(id), 'Pet is equipped', ErrorCode.PetInHero)
             ensure(
@@ -57,7 +60,7 @@ export function registerRelease(on, tables) {
                 ErrorCode.PetInRoultte,
             )
             ensure(
-                !pet.work_status && !pet.work_build && !pet.station_lock && !stationed.has(id),
+                !pet.work_status && !pet.work_build && !pet.capacity_id && !pet.station_lock && !stationed.has(id),
                 'Pet is stationed',
                 ErrorCode.PetIsWorking,
             )

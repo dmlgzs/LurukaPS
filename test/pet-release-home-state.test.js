@@ -3,7 +3,53 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { createPetFromSpecimen, petData } from '../src/pets.js'
 import { combatState } from '../src/combat-state.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { taskResourcePlan } from '../src/task-resource-consumption.js'
+import { petRemovalBindings } from '../src/pet-removal-bindings.js'
+
+test('live home slots include the actual active PetEatInfo and omit finished meals and display pedestals', () => {
+    const state = {
+        player: { heros_info: { heros: [] } },
+        home: {
+            builds: [
+                {
+                    pet_canteen: {
+                        pets: [
+                            { pet_guid: '91', finish_time: 101 },
+                            { pet_guid: '92', finish_time: 100 },
+                        ],
+                    },
+                },
+                { collect_build_data: { pet_guid: '93' } },
+                { pet_show_info: { pet_guid: '94' } },
+            ],
+        },
+    }
+    assert.deepEqual([...petRemovalBindings(state, 100).stationed], ['91', '93'])
+})
 import { heroBattleLimits, petModules } from '../src/battle.js'
+
+test('6512 checks hub ownership before refunding a batch and permits release after 6552 withdrawal', (t) => {
+    const f = petModelFixture('release-hub-backref')
+    t.after(() => f.store.close())
+    const ids = [f.owned(500001).guid, f.owned(500002).guid]
+    f.store.transact(f.session.id, 0, (s) => {
+        for (const p of s.pets) p.is_lock = false
+        // A stale local profile still has a live hub slot.
+        s.home.stationPets = [ids[1]]
+    })
+    const before = structuredClone(f.state())
+    const release = () => f.call('DelPet', { pet_list: ids })
+    assert.throws(release, { code: ErrorCode.PetIsWorking })
+    assert.deepEqual(f.state(), before)
+    const item = { item_type: 5, item_id: 500002, item_guid: ids[1], item_count: 1 }
+    assert.throws(() => taskResourcePlan({ tables: f.tables, state: f.state() }, [item]), { code: ErrorCode.PetInWork })
+    f.call('PetStationInHomeHub', { pet_guid: ids[1], type: 1 })
+    assert.ok(!f.state().home.stationPets.includes(ids[1]))
+    release()
+    assert.equal(f.state().pets.length, 0)
+    assert.equal(f.state().releaseLedgers.pet.count, 2)
+})
 
 test('6512 retires only the released pet from recovery and battle energy', (t) => {
     const f = petModelFixture('release-pet-vitals')
