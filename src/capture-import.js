@@ -17,7 +17,7 @@ import { importStoryInstances } from './story-instance-history.js'
 import { journeySnapshot, observeJourney } from './journey.js'
 import { capturedJourney } from './journey-capture.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
-import { initialActiveSnapshot } from './daily-active.js'
+import { activeCatalogue, initialActiveSnapshot, observeActiveSession } from './daily-active.js'
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
 import { bossFirstChestCatalogue, bossFirstChestInfo } from './boss-first-chests.js'
 import { repeatSnapshot } from './repeat-event.js'
@@ -76,7 +76,7 @@ export const NOT_IMPORTED = [
     '家园里正在进行的生产、种植、孵化，以及驻守和进食中的奇波（建筑和科技会导入，奇波回到盒子）',
     '大世界宝箱和采集物（仅恢复首次进场能与区域探索记录核对的已完成解谜、乌咪和星律）',
     '商店限购次数、商城购买记录、贸易订单和抽卡历史（抽卡保底会导入）',
-    '养成玩法的进行中存档、无尽存档、局外培养与货币（仅导入可核对的结局图鉴、通关摘要和普通试炼成绩），每日、每周任务做到一半的进度',
+    '养成玩法的进行中存档、无尽存档、局外培养与货币（仅导入可核对的结局图鉴、通关摘要和普通试炼成绩），无法核对原周期和条件的活动进度',
     '奇波对决的预设队伍',
     '未完成成就中无法核对的条件明细（可确认的累计数会延续，缺少物种明细的保留数量下限）',
 ]
@@ -373,7 +373,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     part(
         '每日和每周活跃度',
-        () => dailyActive(tables, state, messages('CSProtoDailyActiveInfoSync')[0], at),
+        () => dailyActive(tables, capture.login, at),
         (draft) => initialActiveSnapshot(tables, draft, at),
     )
     part('月卡', () => {
@@ -1138,18 +1138,44 @@ function battlePass(tables, data, at) {
     tasks.forever.claimed = claimed(info.forever_task)
     return { battlePass: draft.battlePass }
 }
-function dailyActive(tables, state, data, at) {
-    if (!data) return
-    const draft = structuredClone(state)
-    delete draft.dailyActive
-    initialActiveSnapshot(tables, draft, at)
-    for (const group of data.group_infos ?? [])
-        Object.assign(draft.dailyActive[group.task_type === 1 ? 'day' : 'week'], {
-            active: group.active_value ?? 0,
-            rewardIds: group.reward_ids ?? [],
-            claimed: (group.task_infos ?? []).filter((row) => row.task_status === 2).map((row) => row.task_id),
-        })
-    return { dailyActive: draft.dailyActive }
+function dailyActive(tables, login, at) {
+    if (!login.some((row) => row.name === 'CSProtoDailyActiveInfoSync')) return
+    // Keep the capture's own calendar keys and mark this login day only.
+    // Importing period totals must not replay catches, kills or pass events.
+    const draft = {}
+    observeActiveSession(tables, draft, at)
+    const { dailyActive: ledger } = draft
+    const { byId } = activeCatalogue(tables)
+    const apply = (info, type) => {
+        const row = byId.get(info.task_id)
+        if (!row || (type !== undefined && row.taskType !== type)) return
+        const group = row.taskType === 1 ? ledger.day : ledger.week
+        const status = info.task_status ?? 0
+        const count = info.task_value ?? 0
+        if (![0, 1, 2].includes(status) || !Number.isSafeInteger(count) || count < 0) return
+        const program = row.conditionProgram
+        if (program.ast?.type === 'leaf' && program.leaves[0].sourceKey === 'period-counter') {
+            const amount = status ? row.para : Math.min(count, row.para)
+            group.counts[row.kind] = Math.max(group.counts[row.kind] ?? 0, amount)
+        }
+        if (status === 2 && !group.claimed.includes(row.id)) group.claimed.push(row.id)
+        if (status && !group.notices.includes(row.id)) group.notices.push(row.id)
+    }
+    for (const { name, data } of login) {
+        if (name === 'CSProtoActiveTaskComplete') {
+            for (const info of data.task_infos ?? []) apply(info)
+        } else if (name === 'CSProtoDailyActiveInfoSync') {
+            for (const update of data.group_infos ?? []) {
+                if (![1, 2].includes(update.task_type)) continue
+                const group = update.task_type === 1 ? ledger.day : ledger.week
+                if (update.active_value !== undefined) group.active = update.active_value
+                if (update.active_value === 0) group.rewardIds = []
+                for (const id of update.reward_ids ?? []) if (!group.rewardIds.includes(id)) group.rewardIds.push(id)
+                for (const info of update.task_infos ?? []) apply(info, update.task_type)
+            }
+        }
+    }
+    return { dailyActive: ledger }
 }
 function abyss(data) {
     if (!data) return
