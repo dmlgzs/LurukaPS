@@ -51,7 +51,7 @@ test('formation membership, actual scene departure, retirement and repair close 
                 f.call('ChangeGroupName', {
                     type: 1,
                     group_id: 1,
-                    name: Buffer.from('same-members').toString('base64'),
+                    name: Buffer.from('sameMembers').toString('base64'),
                 })
             else
                 f.store.transact(f.session.id, 0, (state) => {

@@ -48,6 +48,22 @@ function fixture(name) {
     }
 }
 const decoded = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
+
+test('5984 accepts fourteen width units without the pet nickname digit rule and rejects invalid labels atomically', (t) => {
+    const f = fixture('team-name')
+    t.after(() => f.store.close())
+    const rename = (name) => f.call('ChangeGroupName', { type: 1, group_id: 2, name })
+    const name = b64('编队测试123456')
+    const out = rename(name)
+    const sync = decoded(out.find((p) => p.id === 5008)).group_mgrs.find((row) => row.type === 1)
+    assert.equal(sync.groups.find((row) => row.id === 2).group_name, name)
+    assert(out.some((row) => row.id === 5984))
+    const before = f.raw()
+    assert.throws(() => rename(b64('编队测试1234567')), { code: ErrorCode.WorldSizeLimit })
+    assert.throws(() => rename(b64('编队 测试')), { code: ErrorCode.InvalidNick })
+    assert.throws(() => rename(b64('编队🐾')), { code: ErrorCode.InvalidNick })
+    assert.deepEqual(f.raw(), before)
+})
 const beforeAck = (ps, id) => {
     assert(
         ps.findIndex((p) => p.id === 5008) >= 0 &&

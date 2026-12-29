@@ -125,14 +125,14 @@ function nameMetrics(text, rules) {
     return { width, digits, asciiDigits }
 }
 
-// pageCommonTextBox doubles the displayed limit of seven. Only pet
-// nicknames use the additional Lua %d check, not the house label.
-export function validatePetNameBytes(tables, value, { box = false } = {}) {
+// The formation, pet box and pet rename pages use Rename with limit=7.
+// pageCommonTextBox doubles this limit and filters with unicode_white level 1.
+export function validateLabelBytes(tables, value, { petNickname = false } = {}) {
     const { text, value: encoded } = decode(value)
-    ensure(text.trim() && !text.includes(' '), 'Invalid pet name', ErrorCode.InvalidNick)
+    ensure(text.trim() && !text.includes(' '), 'Invalid label', ErrorCode.InvalidNick)
     const { width, asciiDigits } = nameMetrics(text, directory(tables))
-    ensure(width <= 14, 'Pet name exceeds current input limit', ErrorCode.WorldSizeLimit)
-    if (!box) ensure(asciiDigits < 6, 'Pet name contains too many digits', ErrorCode.InvalidNick)
+    ensure(width <= 14, 'Label exceeds current input limit', ErrorCode.WorldSizeLimit)
+    if (petNickname) ensure(asciiDigits < 6, 'Pet name contains too many digits', ErrorCode.InvalidNick)
     return encoded
 }
 export function validatePlayerNameBytes(tables, value, { initial = false } = {}) {

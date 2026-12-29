@@ -9,7 +9,7 @@ import { findActor } from '../roster-index.js'
 import { syncBattle } from '../battle.js'
 import { reconcileFormationPets } from '../formation-pets.js'
 import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlotEditable } from '../mounts.js'
-import { ensure, textValue, hero, manager, group, syncPlayer, syncGroupControl } from './common.js'
+import { ensure, hero, manager, group, syncPlayer, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { moveHeroSoul } from '../hero-wear.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
@@ -18,7 +18,7 @@ import { isHomeMap } from '../home-formation.js'
 import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPet } from '../formation-pet-transfer.js'
 import { petBoxCount } from '../pet-box-locks.js'
-import { validatePetNameBytes } from '../player-text.js'
+import { validateLabelBytes } from '../player-text.js'
 
 function ownedPet(state, guid) {
     const row = editPet(state, String(guid))
@@ -215,7 +215,7 @@ export function registerCollection(on) {
     })
     on('ChangeGroupName', (c, r) => {
         const changed = group(c.state, r.type, r.group_id)
-        changed.group_name = textValue(r.name, 30)
+        changed.group_name = validateLabelBytes(c.tables, r.name)
         // This changes metadata, not the active formation or its attributes.
         syncPlayer(c, { group_mgrs: [{ type: r.type, src: 1, groups: [changed] }] })
         return {}
@@ -246,7 +246,7 @@ export function registerCollection(on) {
         ensure(config, 'Pet configuration unavailable', ErrorCode.PetConfNotExist)
         ensure([0, 1].includes(config.isRename), 'Invalid pet rename configuration', ErrorCode.GameConfig)
         ensure(config.isRename === 1, 'This pet cannot be renamed', ErrorCode.InvalidLogic)
-        target.pet_name = validatePetNameBytes(c.tables, r.pet_name)
+        target.pet_name = validateLabelBytes(c.tables, r.pet_name, { petNickname: true })
         c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: [target] } })
         return {}
     })
@@ -319,7 +319,7 @@ export function registerCollection(on) {
             'Saved pet box names are malformed',
             ErrorCode.GameConfig,
         )
-        const name = validatePetNameBytes(c.tables, r.box_name, { box: true })
+        const name = validateLabelBytes(c.tables, r.box_name)
         // Current getInitPetBox creates every configured index, including
         // empty boxes with no saved custom name. Naming does not grant a pet.
         const index = boxes.findIndex((box) => box.id === r.box_id)
