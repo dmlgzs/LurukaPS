@@ -25,6 +25,8 @@ import {
     replayMaterialStory,
 } from '../multiple-material-story.js'
 import { ErrorCode } from '../error-codes.js'
+import { giftBagSpace } from '../gift-capacity.js'
+import { materialClearCatalogue } from '../material-clear-progress.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
 import { soloDungeonMember } from '../current-map-attributes.js'
@@ -794,6 +796,9 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     // Award only the previous level's earned first pass. Opening its stamina
     // chest is a separate choice and must not be implied by transferring.
     if (nextRepeat) claimRepeatFirstPass(c)
+    // ModuleDungeonMaterialDetail checks the equipment tab on solo entry.
+    if (config.material && !restart && !deferPublish && materialClearCatalogue(tables).rows.get(id)?.tag === 3)
+        requireEquipmentSpace(c)
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
     const entrust = normalizeEntrustInstanceState(c.state)
     {
@@ -859,6 +864,15 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     if (deferPublish) return { publishDungeon, publishScene, publishBattle }
     publishBattle()
     return {}
+}
+
+function requireEquipmentSpace(c) {
+    // HasEnoughInventorySpace checks for one free slot, not room for every preview reward.
+    ensure(
+        giftBagSpace(c.tables, c.state, 'BAG_LIMIT_ACCESSORY').free > 0,
+        'Equipment inventory is full',
+        ErrorCode.OrnamentBagFull,
+    )
 }
 
 export function startMaterialDungeon(c, r) {
@@ -933,6 +947,9 @@ export function restartMaterialDungeon(c) {
         'Dungeon restart identity exhausted',
         ErrorCode.GameConfig,
     )
+    // The settlement page classifies by RewardShow, including crisis rewards.
+    // Keep an in-battle restart or replay of the admitted attempt independent.
+    if (run.status !== 2 && /(?:^|\|)(?:15|33)#/.test(definition.rewardShow)) requireEquipmentSpace(c)
     const previous = run.instance_id ?? null
     restoreDungeonRestartHeroes(c)
     startEntrust(c, run.entrust_id, true, run.kind)

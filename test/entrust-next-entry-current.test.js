@@ -2,6 +2,45 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { createCustomOrnaments } from '../src/ornaments.js'
+
+function equipmentFixture(t, name) {
+    const f = materialServerFixture(name)
+    t.after(() => f.close())
+    const { account_id } = f.store.db.prepare('SELECT account_id FROM players').get()
+    // Small isolated limit exercises the real inventory count without a large save.
+    const limit = f.tables.get('game').find((row) => row.title === 'BAG_LIMIT_ACCESSORY')
+    const previous = limit.value
+    t.after(() => {
+        limit.value = previous
+    })
+    limit.value = '1'
+    const fill = (settled = false) =>
+        f.store.transact(account_id, 0, (s) => {
+            createCustomOrnaments(f.tables, s, 50017, 1, () => 0)
+            if (settled) Object.assign(s.entrust.run, { status: 3, battle_complete: true, chest_claimed: true })
+        })
+    return { f, fill }
+}
+
+test('9510 checks equipment capacity only for the equipment tab before changing the map', (t) => {
+    const { f, fill } = equipmentFixture(t, 'solo-entry-full')
+    fill()
+    const before = structuredClone(f.state())
+    assert.throws(() => f.begin(30101), { code: ErrorCode.OrnamentBagFull })
+    assert.deepEqual(f.state(), before)
+    f.begin(10101)
+    assert.equal(f.run().entrust_id, 10101)
+})
+
+test('11850 protects a settled equipment run when its last free slot has been filled', (t) => {
+    const { f, fill } = equipmentFixture(t, 'solo-restart-full')
+    f.begin(30101)
+    fill(true)
+    const before = structuredClone(f.state())
+    assert.throws(() => f.call('MultiCampaignRestart'), { code: ErrorCode.OrnamentBagFull })
+    assert.deepEqual(f.state(), before)
+})
 
 test('9514 moves a paid solo commission victory to the next table entry without9503 and preserves the original return world', () => {
     const f = materialServerFixture('entrust-next-entry-current'),
