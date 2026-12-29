@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
-import { petView } from './roster-draft.js'
+import { petView, petByGuid } from './roster-draft.js'
 import { actorReader } from './roster-index.js'
 import { homeConstant } from './home-buffs.js'
 import { advanceFarm, farmHasWorkers, nextFarmAction } from './farm-automation.js'
@@ -91,6 +91,24 @@ export function homeAutomationBoundary(name, state, now, clientDriven) {
     if (farmEdit && saved?.farm?.behind) return true
     if (!clientDriven && (farmEdit || remoteMeal) && (!saved?.farm || saved.farm.from < now)) return true
     return laborEdit && Object.values(saved?.labor ?? {}).some((worker) => !worker.paused && worker.from < now)
+}
+
+// Check after one bounded pass. A request may finish the last slice,
+// but cannot change the inputs of earlier work still due on the timer.
+export function requireFarmEditReady(name, request, state, policy) {
+    if (!policy?.farm.busyOnPendingEdits) return
+    const movesWorker =
+        name === 'CSProtoPetStationed' ||
+        name === 'CSProtoRanchSetPetOption' ||
+        (name === 'CSProtoPetStationInHomeHub' && request.type === 1)
+    if (!farmBoundaries.has(name) && !movesWorker) return
+    if (!readDraftField(readDraftBranch(state, 'home'), 'automation')?.farm?.behind) return
+    if (
+        movesWorker &&
+        (!request.pet_guid || request.pet_guid === '0' || petByGuid(state, request.pet_guid)?.work_status !== 5)
+    )
+        return
+    ensure(false, 'Farm is still settling offline work', ErrorCode.SysBusy)
 }
 
 export function farmDepartureDue(tables, state, now, policy) {

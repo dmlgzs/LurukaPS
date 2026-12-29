@@ -1463,6 +1463,39 @@ function lateCanteen() {
     return f
 }
 
+test('pending farm slices reject conflicting seed and worker edits until the timer catches up', (t) => {
+    const f = fixture({ pets: { plant: farmers.plant, water: farmers.water }, fields: 5, seeds: 6 })
+    t.after(() => f.close())
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid: f.guids.plant })
+    const put = (count) => f.call('QuickOperateSeedStore', { build_guid: 20, items: [seed(count)] })
+    put(4)
+    const policy = f.game.homeAutomationPolicy
+    f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: 1 } }
+    f.disconnect()
+    f.wait(60)
+    f.relogin()
+    assert(f.state().home.automation.farm.behind)
+    const before = structuredClone(f.state().home)
+    const assign = () => f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1002, pet_guid: f.guids.water })
+    const busy = { code: ErrorCode.SysBusy }
+    assert.throws(() => put(2), busy)
+    assert.throws(() => f.call('OperateSeedStorehouse', { build_guid: 20, operate_type: 2, seed: seed(1) }), busy)
+    assert.throws(assign, busy)
+    assert.throws(() => f.call('PetStationInHomeHub', { pet_guid: f.guids.plant, type: 1 }), busy)
+    assert.throws(() => f.call('FieldPlant', { plant_info: [{ build_guid: 104, seed_id: WHEAT }] }), busy)
+    assert.deepEqual(f.state().home, before)
+    for (let i = 0; i < 3; i++) {
+        f.wait(1)
+        f.tick()
+    }
+    assert(!f.state().home.automation.farm.behind)
+    put(2)
+    assign()
+    assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 2)
+    for (const guid of [100, 101, 102, 103]) assert.equal(f.build(guid).crop_info.state, 1)
+    assert(!f.build(104).crop_info.seed_id)
+})
+
 test('seed transfers on the login second first settle the last outstanding sowing action', (t) => {
     const f = fixture({ pets: { plant: farmers.plant }, fields: 3, seeds: 3 })
     t.after(() => f.close())

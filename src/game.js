@@ -417,6 +417,7 @@ import {
     homeAutomationDue,
     cropStagePresentation,
     homeAutomationBoundary,
+    requireFarmEditReady,
     farmDepartureDue,
     checkpointFarmDeparture,
     homeClientDriven,
@@ -2979,6 +2980,7 @@ export class Game {
                 if (!battleReport) observeMountNoFood(context)
                 if (!battleReport && homeEmptyWorkDue(state, now))
                     refreshHomeWorkState(this.tables, state, now, session.token)
+                if (automation) requireFarmEditReady(e.name, r, state, automation)
                 const handlerPetRevision = household && state.petRevision
                 const response = invokeResourceHandler(handler, context, r)
                 const handlerKeptRoster = household && handlerPetRevision === state.petRevision

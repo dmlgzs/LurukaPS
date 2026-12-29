@@ -22,6 +22,7 @@
         "cooldowns": ["HOME_PET_AUTOSOW_COOLDOWN", "HOME_PET_AUTOWATER_COOLDOWN", "HOME_PET_AUTOHARVEST_COOLDOWN"],
         "eradicateFallbackSeconds": 60,
         "maxActionsPerPass": 8000,
+        "busyOnPendingEdits": true,
         "settleSeconds": 60
     },
     "satiety": {
@@ -40,6 +41,7 @@
         "emptyPolicyApproved": true
     },
     "todo": [
+        "LOCAL：离线农务分批处理，当前批次后仍有积压才对农田修改、种子操作和农田工转岗返回系统繁忙。定时器继续结算，补餐独立计时。待核对官方长时间离线行为。",
         "LOCAL：奇波播种遵守 HOME_CROP_ERADICATE_PLANT_COOLDOWN，缺项按客户端默认 60 秒。主田和关联田分别按铲除时刻计时，离线沿用同一截止时间，手动播种不受限。官服后台拦截方式待核实。",
         "LOCAL: remote ranch harvesters move full batches into storage within a verified work interval. Verify official offline pickup cadence. Never reconstruct old production windows.",
         "LOCAL: timed workers try whole dishes at the fatigue line, without overflowing a nonempty balance. Verify the official first eating threshold, travel and eating animations. Empty work still starts only at zero. Craft queues use their separate budget.",
