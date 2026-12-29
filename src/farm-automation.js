@@ -7,7 +7,7 @@ import { petView } from './roster-draft.js'
 import { actorReader } from './roster-index.js'
 import { refreshPerennialWater } from './perennial-crops.js'
 import { refreshDnaTrees } from './dna-fruit-trees.js'
-import { cropGrowth, planCropHarvest, planExtraSeed, wateringUpgrade } from './crop-rewards.js'
+import { cropGrowth, prepareCropHarvest, planExtraSeed, wateringUpgrade } from './crop-rewards.js'
 import {
     cropBuffs,
     seedHarvestChance,
@@ -231,7 +231,7 @@ function nextAction(tables, state, farm, from, next) {
 // Per-pass values that depend only on the crop and on workers whose condition
 // does not change until the next satiety event.
 function traits(tables, state, farm, field, worker) {
-    const key = `${field.seed}:${field.sown}:${worker.pet.guid}`
+    const key = `${field.seed}:${field.type}:${field.sown}:${worker.pet.guid}`
     let row = farm.traits.get(key)
     if (!row) {
         const config = tables.find('home_seeds', field.seed),
@@ -267,11 +267,10 @@ function act(tables, state, farm, { at, worker, field }, rng) {
         if (field.kind !== 1) return false
         const { upgrade } = traits(tables, state, farm, field, worker)
         field.seed = wateringUpgrade(tables, state, field.seed, upgrade, rng) ?? field.seed
-        const { grow, pre, buffs } = traits(tables, state, farm, field, worker)
-        field.plan = {
-            ...planCropHarvest(tables, state, field.seed, field.type, rng, { build: field.build, buffs }),
-            started: at,
-        }
+        const current = traits(tables, state, farm, field, worker)
+        const { grow, pre, buffs } = current
+        current.roll ??= prepareCropHarvest(tables, state, field.seed, field.type, buffs)
+        field.plan = { ...current.roll(rng), started: at }
         Object.assign(field, { stage: 2, started: at, grow, pre, ready: at + grow + pre })
     } else {
         if (field.kind !== 1 || !field.plan || field.plan.seed_id !== field.seed) return false

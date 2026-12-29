@@ -1806,6 +1806,26 @@ test('a stale farm labor type cannot spend seeds or meals offline and a qualifie
     assert.equal(total(f.build(20).auto_info.seeds, WHEAT), 0)
     assert.equal(f.pet('plant').satiety_val, 11)
 })
+test('offline watering by one pet seals independent ordinary and fertile wheat rewards', (t) => {
+    const f = fixture({ pets: farmers, seeds: 2, fields: 2 })
+    t.after(() => f.close())
+    f.edit((state) => {
+        const fertile = state.home.builds.find((b) => b.guid === 101)
+        fertile.build_id = tables.find('home_fieldtype', 3).homeBuildingId
+        fertile.crop_info.field_type = 3
+    })
+    f.farmers()
+    f.stock()
+    f.luck(5000)
+    f.disconnect()
+    f.wait(30)
+    f.relogin()
+    const plans = f.state().home.cropOutcomes
+    assert.equal(total(plans[100].rewards, 400101), 4)
+    assert.equal(total(plans[101].rewards, 400101), 5)
+    assert.equal(plans[101].started - plans[100].started, 20)
+})
+
 test('offline harvest refreshes the seed choice when a higher star enters the same box', (t) => {
     const f = fixture({ pets: farmers, seeds: 2, fields: 1 })
     t.after(() => f.close())

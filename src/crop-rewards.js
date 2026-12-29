@@ -112,6 +112,12 @@ export function planCropHarvest(
     rng,
     { build, buffs = cropBuffs(tables, state, build, tables.find('home_seeds', seedId)) } = {},
 ) {
+    return prepareCropHarvest(tables, state, seedId, fieldType, buffs)(rng)
+}
+
+// Only reuse within one uninterrupted farm pass. Level, bonuses and field
+// type are fixed for these rolls. Each watering still seals a fresh outcome.
+export function prepareCropHarvest(tables, state, seedId, fieldType, buffs) {
     const config = tables.find('home_seeds', seedId)
     ensure(config, 'Missing planted crop configuration', ErrorCode.HomeSeedIdNotInSeedConf)
     ensure(
@@ -146,43 +152,60 @@ export function planCropHarvest(
         weights[2] += weights[0]
         weights[0] = 0
     }
-    const pick = draw(rng, 10000)
-    const branch = pick < weights[0] ? 'upgrade' : pick < weights[0] + weights[1] ? 'seed' : 'normal'
-    const seedDrops =
-        branch === 'upgrade' ? ids(config.homeDropNextSeedId) : branch === 'seed' ? ids(config.homeDropSeedId) : []
-    let productDrops = branch === 'upgrade' ? ids(config.harvestUpgrade) : ids(config.homeDropId)
-    const golden = []
-    for (const id of ids(config.harvestSurprise)) {
-        const drop = row(tables, id)
-        const chance = Math.min(
-            10000,
-            drop.rate + buffs.goldenChance + (fertile ? parameters.get('HOME_FIELD_BUFF_FERTILE_SURPRISE') || 0 : 0),
-        )
-        if (chance > 0 && draw(rng, 10000) < chance) golden.push(id)
-    }
-    if (golden.length) productDrops = golden
-    ensure(productDrops.length, 'Crop has no harvest reward', ErrorCode.GameConfig)
-    const visual = [],
-        rewards = []
-    const add = (id, isProduct = false, guaranteed = false) => {
-        const drop = row(tables, id)
-        if (!guaranteed && drop.rate < 10000 && draw(rng, 10000) >= drop.rate) return
-        let count = drop.minValue + (drop.maxValue > drop.minValue ? draw(rng, drop.maxValue - drop.minValue + 1) : 0)
-        if (isProduct && fertile && count > 0) {
-            const chance = parameters.get('HOME_FIELD_BUFF_FERTILE_HARVESTRATE') || 0
-            const bonus = parameters.get('HOME_FIELD_BUFF_FERTILE_HARVESTNUM') || 0
-            if (chance > 0 && bonus > 0 && draw(rng, 10000) < chance) count += Math.floor((count * bonus) / 10000)
+    const nextSeeds = ids(config.homeDropNextSeedId),
+        seeds = ids(config.homeDropSeedId),
+        upgraded = ids(config.harvestUpgrade),
+        ordinary = ids(config.homeDropId),
+        surprise = ids(config.harvestSurprise)
+    return (rng) => {
+        const pick = draw(rng, 10000)
+        const branch = pick < weights[0] ? 'upgrade' : pick < weights[0] + weights[1] ? 'seed' : 'normal'
+        const seedDrops = branch === 'upgrade' ? nextSeeds : branch === 'seed' ? seeds : []
+        let productDrops = branch === 'upgrade' ? upgraded : ordinary
+        const golden = []
+        for (const id of surprise) {
+            const drop = row(tables, id)
+            const chance = Math.min(
+                10000,
+                drop.rate +
+                    buffs.goldenChance +
+                    (fertile ? parameters.get('HOME_FIELD_BUFF_FERTILE_SURPRISE') || 0 : 0),
+            )
+            if (chance > 0 && draw(rng, 10000) < chance) golden.push(id)
         }
-        if (isProduct) count += extraCropYield(rng, buffs)
-        if (!count) return
-        rewards.push({ itemtype: drop.itemType, itemid: Number(drop.itemId), itemnum: count })
-        if (drop.dropPath) visual.push(id)
+        if (golden.length) productDrops = golden
+        ensure(productDrops.length, 'Crop has no harvest reward', ErrorCode.GameConfig)
+        const visual = [],
+            rewards = []
+        const add = (id, isProduct = false, guaranteed = false) => {
+            const drop = row(tables, id)
+            if (!guaranteed && drop.rate < 10000 && draw(rng, 10000) >= drop.rate) return
+            let count =
+                drop.minValue + (drop.maxValue > drop.minValue ? draw(rng, drop.maxValue - drop.minValue + 1) : 0)
+            if (isProduct && fertile && count > 0) {
+                const chance = parameters.get('HOME_FIELD_BUFF_FERTILE_HARVESTRATE') || 0
+                const bonus = parameters.get('HOME_FIELD_BUFF_FERTILE_HARVESTNUM') || 0
+                if (chance > 0 && bonus > 0 && draw(rng, 10000) < chance) count += Math.floor((count * bonus) / 10000)
+            }
+            if (isProduct) count += extraCropYield(rng, buffs)
+            if (!count) return
+            rewards.push({ itemtype: drop.itemType, itemid: Number(drop.itemId), itemnum: count })
+            if (drop.dropPath) visual.push(id)
+        }
+        for (const id of productDrops) add(id, true, golden.includes(id))
+        for (const id of seedDrops) add(id)
+        const exp = golden.length ? config.harvestSurprise_exp : config.homeDropId_exp
+        if (exp > 0 && !productDrops.includes(exp) && !seedDrops.includes(exp)) add(exp)
+        return {
+            version: 1,
+            seed_id: seedId,
+            branch,
+            golden: !!golden.length,
+            modifiers: buffs,
+            rewards,
+            drop_ids: visual,
+        }
     }
-    for (const id of productDrops) add(id, true, golden.includes(id))
-    for (const id of seedDrops) add(id)
-    const exp = golden.length ? config.harvestSurprise_exp : config.homeDropId_exp
-    if (exp > 0 && !productDrops.includes(exp) && !seedDrops.includes(exp)) add(exp)
-    return { version: 1, seed_id: seedId, branch, golden: !!golden.length, modifiers: buffs, rewards, drop_ids: visual }
 }
 
 export function ensureCropOutcome(tables, state, build, rng) {
