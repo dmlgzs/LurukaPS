@@ -35,7 +35,9 @@ test('current active transform movement updates the player ledger and echoes its
             'native06029c4c accepts only the exact current form GUID while transformed',
         )
         assert.deepEqual(f.state().world.pos, { x: 1234, y: 250, z: -300 })
-        assert.equal(f.state().world.angle, 57)
+        assert.equal(wire.move[0].info.angle, 57)
+        assert.equal(f.state().world.angle, 5700)
+        assert.equal(f.state().world.fall_recovery.ground.angle, 5700)
         assert.equal(f.state().world.fall_recovery.ground.actor_guid, guid)
         const pos = structuredClone(f.state().world.pos)
         assert(!move([item(owner, 9999)]).some((p) => p.id === 11074))

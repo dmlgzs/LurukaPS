@@ -1648,6 +1648,9 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
                 },
             })
         const full = t.mock.method(CombatLayout.prototype, 'pack')
+        const fields = t.mock.method(CombatLayout.prototype, 'packFields')
+        // A mixed draft can now use packFields for the non-movement part.
+        const nonMovementPacks = () => full.mock.callCount() + fields.mock.callCount()
         move(10)
         await store.flushDeferred()
         assert.equal(full.mock.callCount(), 1)
@@ -1673,13 +1676,15 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
         assert.equal(store.db.prepare('SELECT pos_x FROM players').pluck().get(), 11)
         await store.flushDeferred()
         assert.equal(full.mock.callCount(), 0)
+        assert.equal(fields.mock.callCount(), 0)
         assert.deepEqual(posted, [null, null])
         assert.deepEqual(store.playerById.get(id), { state: last.state, revision: last.revision + 2 })
         store.db.exec('DROP TRIGGER no_header')
         const moved = state()
         assert.deepEqual(moved.world.pos, { x: 12, y: 0, z: 0 })
         assert.equal(moved.world.fall_recovery.ground.pos.x, 12)
-        assert.equal(moved.world.angle, 12)
+        assert.equal(moved.world.angle, 1200)
+        assert.equal(moved.world.fall_recovery.ground.angle, 1200)
         assert.equal(moved.world.area_id, 9)
         assert.deepEqual(moved.combat, before.combat)
         store.transact(
@@ -1694,7 +1699,8 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
         move(13)
         await store.flushDeferred()
         assert.equal(typeof posted.at(-1), 'string')
-        assert.equal(full.mock.callCount(), 1)
+        assert.equal(nonMovementPacks(), 1)
+        assert.equal(fields.mock.callCount(), 1)
         assert.equal(state().world.scene_transition, undefined)
         assert.equal(state().mixedProgress.count, 42)
         store.transact(id, 0, (s) => {
@@ -1703,7 +1709,7 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
         move(14)
         await store.flushDeferred()
         assert.equal(state().taskRangeSignals, undefined)
-        assert.equal(full.mock.callCount(), 3)
+        assert.equal(nonMovementPacks(), 3)
         move(15)
         store.db.exec(
             "CREATE TRIGGER block_position BEFORE UPDATE OF pos_x ON players BEGIN SELECT RAISE(ABORT,'blocked position'); END",
@@ -1713,11 +1719,12 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
         assert.equal(state().world.pos.x, 15)
         store.db.exec('DROP TRIGGER block_position')
         store.flushPending()
-        assert.equal(full.mock.callCount(), 3)
+        assert.equal(nonMovementPacks(), 3)
         move(16)
         store.setOnline(id, false)
         await store.flushDeferred()
-        assert.equal(full.mock.callCount(), 4)
+        assert.equal(nonMovementPacks(), 4)
+        assert.equal(full.mock.callCount(), 3)
     } finally {
         store.close()
     }
@@ -1725,6 +1732,8 @@ test('v5 11073 writes only position and ground recovery unless another domain ch
     try {
         const s = again.load(id).state
         assert.equal(s.world.pos.x, 16)
+        assert.equal(s.world.angle, 1600)
+        assert.equal(s.world.fall_recovery.ground.angle, 1600)
         assert.equal(s.world.fall_recovery.ground.pos.x, 16)
         assert.equal(s.mixedProgress.count, 42)
         assert.equal(s.combat.energyTrace, undefined)

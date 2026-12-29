@@ -807,10 +807,15 @@ export function registerWorld(on) {
             }
             const confirmed = mountMove ?? controlMove
             if (!confirmed) return
-            if (!acceptFallRecoveryMovement(c, confirmed)) return
+            // MoveNetwork sends and consumes degrees in 11073/11074. Scene
+            // transfers and re-entry divide the saved heading by 100. Leave
+            // noncanonical legacy values outside the degree range untouched.
+            const angle = confirmed.info.angle
+            const sceneAngle = angle <= 360 ? angle * 100 : angle
+            if (!acceptFallRecoveryMovement(c, confirmed, sceneAngle)) return
             endSceneTransition(c.state)
             w.pos = confirmed.info.pos
-            w.angle = confirmed.info.angle
+            w.angle = sceneAngle
             if (confirmed.info.area_id !== undefined) w.area_id = confirmed.info.area_id
             requestStateWrite(c.state, 'world.pos')
             requestStateWrite(c.state, 'world.angle')

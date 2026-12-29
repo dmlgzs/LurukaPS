@@ -97,7 +97,7 @@ export function resetFallRecoveryScope(state) {
         minimum_timestamp: '0',
     }
 }
-export function acceptFallRecoveryMovement(c, move) {
+export function acceptFallRecoveryMovement(c, move, sceneAngle) {
     const info = move.info,
         stamp = time(info.timestamp)
     if (!c.state.world.fall_recovery && !(info.is_ground === 1 && stamp !== '0')) return true
@@ -111,7 +111,7 @@ export function acceptFallRecoveryMovement(c, move) {
     if (info.is_ground === 1 && BigInt(stamp) > latest) {
         next.ground = {
             pos: { ...info.pos },
-            angle: info.angle ?? 0,
+            angle: sceneAngle,
             area_id: info.area_id ?? c.state.world.area_id ?? 0,
             timestamp: stamp,
             actor_guid: move.uuid,

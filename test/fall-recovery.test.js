@@ -64,6 +64,23 @@ const worldPacket = (packets) => {
 }
 const fall = (f) => f.call('WorldMapActiveBehavior', { type: 1 })
 
+test('11073 keeps movement broadcasts in degrees and restores scene rotation in hundredths of a degree', () => {
+    const f = fixture('scene-heading')
+    try {
+        const packets = f.move(ground, 1, { angle: 129 })
+        const broadcast = protocol.decode(protocol.byId.get(11074).rsp, packets.find((row) => row.id === 11074).payload)
+        assert.equal(broadcast.move_msg.move[0].info.angle, 129)
+        assert.equal(f.state().world.angle, 12900)
+        assert.equal(f.state().world.fall_recovery.ground.angle, 12900)
+        const sync = worldPacket(f.call('EnterWorldMap', { map_id: f.state().world.map_id }))
+        assert.equal(sync.map_info.players[0].move.at(-1).angle, 12900)
+        f.move(ground, 1, { angle: 0 })
+        assert.equal(f.state().world.angle, 0)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('actual9102 fall returns to the last accepted grounded pose without healing, changing party, clearing deaths or leaving the scene', () => {
     const f = fixture('fall-grounded')
     try {
@@ -84,7 +101,8 @@ test('actual9102 fall returns to the last accepted grounded pose without healing
         assert.equal(packet.map_id, before.world.map_id)
         assert.deepEqual(packet.map_info.players[0].move[0].pos, ground)
         assert.deepEqual(after.world.pos, ground)
-        assert.equal(after.world.angle, 45)
+        assert.equal(after.world.angle, 4500)
+        assert.equal(packet.map_info.players[0].move.at(-1).angle, 4500)
         assert.equal(after.world.fall_recovery.pending.source, 'current-ground')
         assert.deepEqual(after.player.heros_info.battle_infos, before.player.heros_info.battle_infos)
         assert.deepEqual(after.player.group_mgrs, before.player.group_mgrs)
