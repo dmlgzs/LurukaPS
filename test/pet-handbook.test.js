@@ -6,6 +6,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { createPets } from '../src/pets.js'
+import { setCurrency } from './helpers/valid-player-data.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { handbookPlan, preparePetHandbook, petHandbookSnapshot, petHandbookAttributes } from '../src/pet-handbook.js'
 import { petModules } from '../src/battle.js'
@@ -41,8 +42,8 @@ function fixture(file = ':memory:', count = 1) {
     }
     call('EnterGame', { open_id: 'pet-handbook' })
     store.transact(session.id, 0, (state) => {
-        state.player.basic_info.lv = 100
-        state.player.basic_info.gold = 1000000000
+        state.player.basic_info.lv = Math.max(...tables.get('player_level').map((row) => row.id))
+        setCurrency(state, 'gold', 1000000000)
         state.tasks = []
         state.taskRecords = tables
             .get('task')
@@ -334,6 +335,51 @@ test('ordinary attacks and invalid actors do not count; a failed handbook packet
         assert.equal(handbook(f).lv, 2)
     } finally {
         f.game.packet = packet
+        f.close()
+    }
+})
+
+test('11021 merges two discovery task rewards without creating ownership or paying a report', () => {
+    const f = fixture()
+    try {
+        const species = [500370, 500573]
+        f.edit((s) => {
+            for (const pet_id of species) {
+                s.petHandbook[pet_id] = { pet_id, had: false, source: 5, rewarded_lv: 1 }
+                ;(s.petHandbookCasts ??= {})[pet_id] = handbookPlan(tables, pet_id).chains.find(
+                    (chain) => chain[0].kind === 13081,
+                )[0].target
+            }
+        })
+        f.reload()
+        const before = f.state()
+        const expected = new Map()
+        for (const id of species) {
+            assert.equal(before.petHandbook[id].lv, 2)
+            for (const r of parseRewards(handbookPlan(tables, id).levels[1].reward))
+                expected.set(r.itemid, (expected.get(r.itemid) ?? 0) + r.itemnum)
+        }
+        const packets = claim(f)
+        assert.ok(!packets.some((p) => p.id === 11023))
+        const updated = packets.find((p) => p.id === 11020).data.infos
+        assert.deepEqual(
+            updated.map((r) => [r.pet_id, r.had, r.rewarded_lv, r.obtain_count]),
+            species.map((id) => [id, false, 2, 0]),
+        )
+        const result = packets.find((p) => p.id === 11021).data.reward
+        assert.equal(result.src, 105)
+        assert.equal(result.rewards.length, expected.size)
+        const after = f.state()
+        for (const r of result.rewards) {
+            assert.equal(r.itemnum, expected.get(r.itemid))
+            assert.equal(r.display_items.length, 1)
+            assert.equal(r.display_items[0].itemnum, r.itemnum)
+            if (r.itemtype === 10) assert.equal(after.player.basic_info.gold - before.player.basic_info.gold, r.itemnum)
+            else assert.equal(stock(after, r.itemid) - stock(before, r.itemid), r.itemnum)
+        }
+        assert.deepEqual(after.recordPets, before.recordPets)
+        assert.throws(() => claim(f), { code: ErrorCode.PetHandbookRewardClaimed })
+    } finally {
         f.close()
     }
 })

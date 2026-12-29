@@ -175,8 +175,10 @@ export function petHandbookSnapshot(state, selection = undefined) {
     const rows = selection ? [...new Set(selection)].map((id) => book[id]).filter(Boolean) : Object.values(book)
     return { infos: rows.sort((a, b) => a.pet_id - b.pet_id).map(wire) }
 }
-export function markHandbookDirty(state, id) {
-    state.petHandbookDirtyIds = [...new Set([...(state.petHandbookDirtyIds ?? []), id])]
+export function markHandbookDirty(state, ...ids) {
+    const pending = new Set(readDraftField(state, 'petHandbookDirtyIds') ?? [])
+    for (const id of ids) pending.add(id)
+    state.petHandbookDirtyIds = [...pending]
 }
 export function takePetHandbookSync(state) {
     const pending = readDraftField(state, 'petHandbookDirtyIds')

@@ -1,6 +1,7 @@
 import { preparePetHandbook, handbookRewardPlan, markHandbookDirty } from '../pet-handbook.js'
 import { parseRewards, grantRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
+import { displayRewards } from '../reward-display.js'
 import { mergeCollectionRewards } from '../collection-claims.js'
 import { handbookPalettes } from '../pet-handbook-appearance.js'
 import { ensure } from './common.js'
@@ -41,19 +42,21 @@ export function registerPetHandbook(on) {
     })
     on('PetHandbookRewardGet', (c) => {
         preparePetHandbook(c.tables, c.state)
-        const plan = handbookRewardPlan(c.tables, c.state),
-            rewards = []
-        for (const entry of plan)
-            for (const text of entry.rewards) rewards.push(...grantRewards(c.tables, c.state, parseRewards(text)))
-        for (const entry of plan) {
-            c.state.petHandbook = {
-                ...c.state.petHandbook,
-                [entry.row.pet_id]: { ...entry.row, rewarded_lv: entry.row.lv },
-            }
-            markHandbookDirty(c.state, entry.row.pet_id)
-        }
+        const plan = handbookRewardPlan(c.tables, c.state)
+        // All current tiers pay ordinary stack items and gold. Preserve
+        // individual grant semantics for any future instance rewards.
+        const items = plan.flatMap((entry) => entry.rewards.flatMap((text) => parseRewards(text)))
+        const stackable = items.every(({ itemtype, itemid }) => itemtype === 3 || (itemtype === 10 && itemid === 2))
+        const granted = grantRewards(c.tables, c.state, stackable ? mergeCollectionRewards(items) : items)
+        const rows = { ...c.state.petHandbook }
+        for (const { row } of plan) rows[row.pet_id] = { ...row, rewarded_lv: row.lv }
+        c.state.petHandbook = rows
+        markHandbookDirty(c.state, ...plan.map((entry) => entry.row.pet_id))
         return {
-            reward: { rewards: mergeCollectionRewards(rewards), src: rewardSource(c.tables, 'petHandbookLevelReward') },
+            reward: {
+                rewards: displayRewards(c.tables, mergeCollectionRewards(granted)),
+                src: rewardSource(c.tables, 'petHandbookLevelReward'),
+            },
         }
     })
 }
