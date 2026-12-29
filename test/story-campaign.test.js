@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Protocol } from '../src/protocol.js'
 import { Tables } from '../src/player.js'
-import { storyCampaignConfig, storyCampaignSnapshot } from '../src/story-campaign.js'
+import { storyCampaignConfig, storyCampaignMapUpdate, storyCampaignSnapshot } from '../src/story-campaign.js'
 
 const cfg = configuration(),
     protocol = new Protocol(cfg.base),
@@ -11,7 +11,7 @@ const cfg = configuration(),
 
 // The actual battle, partial-exit and task lifecycle now run from the normal
 // account prefix in next106014-current.test.js. This pure wire case mirrors
-// current DungeonPlayingManager0602c049/4a consumption, not a seeded checkpoint.
+// the current ServerDungeonInfo and map object projections.
 test('declared story route is present before future scenes load and survives the current wire codec', () => {
     const config = storyCampaignConfig(tables, 200, 1)
     const scenes = config.scenes.map(({ scene }) => scene.id)
@@ -37,7 +37,12 @@ test('declared story route is present before future scenes load and survives the
         assert.deepEqual(ids, scenes)
         assert.equal(ids.indexOf(snapshot.cur_scene_id) + 1, index + 1)
         assert.equal(ids.indexOf(snapshot.cur_scene_id) === ids.length - 1, index === 1)
-        assert.equal(snapshot.scene_datas[index].objs.length, 1)
+        assert.deepEqual(snapshot.scene_datas[index].objs, [])
+        const mapType = protocol.byId.get(9103).rsp
+        const map = protocol.decode(mapType, protocol.encode(mapType, storyCampaignMapUpdate(state.storyCampaign, 1)))
+        assert.equal(map.map_id, map_id)
+        assert.equal(map.map_info.objs.length, 1)
+        assert.equal(map.map_info.objs[0].obj_id, 1500002)
         assert(snapshot.scene_datas.filter((row) => row.scene_id !== map_id).every((row) => row.objs.length === 0))
         if (index === 0) assert.equal(ids[index + 1], 6201, 'continuous story transfer9506 has its destination')
     }
@@ -62,8 +67,11 @@ test('campaign object snapshots omit internal claims while retaining server rewa
         },
     }
     const snapshot = storyCampaignSnapshot(state)
-    assert.equal('claims' in snapshot.scene_datas[0].objs[0], false)
+    assert.deepEqual(snapshot.scene_datas[0].objs, [])
+    const map = storyCampaignMapUpdate(state.storyCampaign, 1)
+    assert.equal('claims' in map.map_info.objs[0], false)
     assert.deepEqual(object.claims, { complete: true })
-    assert.deepEqual(snapshot.scene_datas[0].objs[0].state_data, { step: 1 })
+    assert.deepEqual(map.map_info.objs[0].state_data, { step: 1 })
+    assert.doesNotThrow(() => protocol.encode(protocol.byId.get(9103).rsp, map))
     assert.doesNotThrow(() => protocol.encode(protocol.byName.get('CSProtoCampaignInfoSync').rsp, snapshot))
 })

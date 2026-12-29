@@ -133,13 +133,18 @@ test('campaign201 uses validated chapter route and table stage conditions includ
         const current = sync.scene_datas.find((x) => x.scene_id === 6204)
         assert.equal(current.cur_step, 0)
         assert.equal(current.scene_status, 0)
-        assert.equal(current.objs.find((x) => x.obj_id === 1500124).complete, true)
-        assert.deepEqual(current.objs.find((x) => x.obj_id === 1500124).expand_data.battle_group.world_indexes, [])
+        assert.deepEqual(current.objs, [])
+        const objects = firstGroupDeath
+            .filter((p) => p.id === 9103)
+            .map((p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload))
+            .find((m) => m.cmd === 47).map_info.objs
+        assert.equal(objects.find((x) => x.obj_id === 1500124).complete, true)
+        assert.deepEqual(objects.find((x) => x.obj_id === 1500124).expand_data.battle_group.world_indexes, [])
         assert.deepEqual(
-            current.objs.find((x) => x.obj_id === 1500126).expand_data.battle_group.world_indexes,
+            objects.find((x) => x.obj_id === 1500126).expand_data.battle_group.world_indexes,
             [0, 1, 2, 3, 4, 5],
         )
-        assert.equal(current.objs.find((x) => x.obj_id === 1500126).complete, false)
+        assert.equal(objects.find((x) => x.obj_id === 1500126).complete, false)
         assert.equal(state().storyCampaign.stage_index, 0)
         assert.equal(state().worldObjects['6204:1500124'].complete, true)
         assert.equal(state().worldObjects['6204:1500124'].state_data.complete, true)

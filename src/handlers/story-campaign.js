@@ -35,6 +35,7 @@ import {
     storyCampaignConfig,
     switchStoryScene,
     storyCampaignSnapshot,
+    storyCampaignMapUpdate,
     ensureStoryCampaignScene,
     storySceneDefeated,
     campaignEntryTasks,
@@ -145,6 +146,11 @@ export function syncStoryCampaignDeaths(c, deaths) {
     if (scene) run.scene_objects = scene
 }
 
+function publishStoryStage(c) {
+    c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state, c.arena_now_ms))
+    c.push('CSProtoWorldMapSync', storyCampaignMapUpdate(c.state.storyCampaign, c.id))
+}
+
 export function settleStoryCampaignScene(c, { interaction = false } = {}) {
     const run = c.state.storyCampaign
     if (run?.local_playable_condition) return settlePlayableCampaign(c)
@@ -180,20 +186,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
             finishStoryClock(c, run)
             creditStoryCampaign(c, run.dungeon_id)
         }
-        const snapshot = storyCampaignSnapshot(c.state, c.arena_now_ms)
-        c.push('CSProtoCampaignInfoSync', snapshot)
-        c.push('CSProtoWorldMapSync', {
-            cmd: 47,
-            creator_id: c.id,
-            map_id: run.map_id,
-            map_info: {
-                creator_id: c.id,
-                map_id: run.map_id,
-                objs:
-                    snapshot.scene_datas.find((scene) => scene.scene_id === run.map_id)?.objs ??
-                    run.scene_objects.map(({ claims, ...obj }) => obj),
-            },
-        })
+        publishStoryStage(c)
         return true
     }
     const scene = c.tables.find('dungeon_scene', run.map_id)
@@ -301,13 +294,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
         const { claims, ...object } = worldView(c.state)[`${run.map_id}:${row.id}`]
         return object
     })
-    c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
-    c.push('CSProtoWorldMapSync', {
-        cmd: 47,
-        creator_id: c.id,
-        map_id: run.map_id,
-        map_info: { creator_id: c.id, map_id: run.map_id, objs: run.scene_objects },
-    })
+    publishStoryStage(c)
     if (!run.completed_scenes.includes(run.map_id)) {
         const next = waves[run.stage_index]
         const infos = Object.values(c.state.combat.entities)
@@ -343,13 +330,7 @@ function settlePlayableCampaign(c) {
     }
     if (!won && before === (run.stage_index ?? 0)) return false
     ensureStoryCampaignScene(c.tables, c.state, c.now)
-    c.push('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
-    c.push('CSProtoWorldMapSync', {
-        cmd: 47,
-        creator_id: c.id,
-        map_id: run.map_id,
-        map_info: { creator_id: c.id, map_id: run.map_id, objs: storyCampaignSnapshot(c.state).scene_datas[0].objs },
-    })
+    publishStoryStage(c)
     return true
 }
 

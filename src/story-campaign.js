@@ -328,15 +328,25 @@ export function storyCampaignSnapshot(state, nowMs) {
         // Current dungeon_task routes have no challenge list. Their story
         // clear is a status transition, not a one-star challenge reward.
         star: run.status === 3 && !run.task_ids?.length ? 1 : 0,
-        // Current DungeonPlayingManager0602c049/4a and the continuous-story
-        // transfer0603034f consume the full ordered route, including future scenes.
+        // ServerDungeonSceneData.Refresh reads the ordered route, status and
+        // step from 9505. Object state is synchronized separately by 9103.
         scene_datas: [...new Set(run.scenes ?? [...run.completed_scenes, run.map_id])].map((id) => ({
             scene_id: id,
             scene_status: run.completed_scenes.includes(id) ? 1 : 0,
             cur_step: id === run.map_id ? (run.stage_index ?? 0) : 0,
-            objs: id === run.map_id ? (run.scene_objects ?? []).map(({ claims, ...object }) => object) : [],
+            objs: [],
         })),
     }
+}
+
+export function storyCampaignMapUpdate(run, creator_id) {
+    const { map_id } = run
+    const objs = run.scene_objects.map((row) => {
+        if (!Object.hasOwn(row, 'claims')) return row
+        const { claims, ...object } = row
+        return object
+    })
+    return { cmd: 47, creator_id, map_id, map_info: { creator_id, map_id, objs } }
 }
 
 export function ensureStoryCampaignScene(tables, state, now) {

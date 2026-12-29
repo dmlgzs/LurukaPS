@@ -131,6 +131,12 @@ test('380 partial kills keep the current wave until the last enemy dies', (t) =>
     assert.equal(state.worldObjects['6501:6'].active, false)
     assert.deepEqual(changes(f.call('BattleInfoReduce', pair)), [])
     const next = f.call('BattleInfoReduce', hit(remaining))
+    const info = f.protocol.decode(f.protocol.byId.get(9505).rsp, next.find((p) => p.id === 9505).payload)
+    assert.deepEqual(info.scene_datas[0].objs, [])
+    assert.equal(info.scene_datas[0].cur_step, 1)
+    const objects = changes(next)[0].map_info.objs
+    assert.equal(objects.find((o) => o.obj_id === 5).complete, true)
+    assert.equal(objects.find((o) => o.obj_id === 6).active, true)
     assert.deepEqual(
         changes(next).map((x) => x.cmd),
         [47],

@@ -72,7 +72,14 @@ test('campaign218 table route runs five tower-defense waves and credits only the
             const packets = kill(rs[0].id)
             const entry = protocol.byName.get('CSProtoCampaignInfoSync')
             const wire = protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload)
-            for (const obj of wire.scene_datas[0].objs.filter((o) => o.expand_data?.battle_group)) {
+            assert.deepEqual(wire.scene_datas[0].objs, [])
+            const objects = packets
+                .filter((p) => p.id === 9103)
+                .map((p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload))
+                .find((m) => m.cmd === 47).map_info.objs
+            const groups = objects.filter((o) => o.expand_data?.battle_group)
+            assert(groups.length > 0)
+            for (const obj of groups) {
                 assert.equal(obj.time, state().storyCampaign.start_time)
                 assert.ok((obj.next_time ?? 0) + 10 <= obj.time, 'must not enter CBT3 local refresh queue')
             }

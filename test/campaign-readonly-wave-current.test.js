@@ -61,8 +61,13 @@ test('9133 advances a 6215 interaction without opening the roster or unrelated w
         const sync = frames.find((p) => p.id === 9505)
         const data = f.protocol.decode(f.protocol.byId.get(sync.id).rsp, sync.payload)
         assert.equal(data.scene_datas[0].cur_step, 3)
-        assert(data.scene_datas[0].objs.find((o) => o.obj_id === target).complete)
-        assert(data.scene_datas[0].objs.find((o) => o.obj_id === plan[3][0].id).active)
+        assert.deepEqual(data.scene_datas[0].objs, [])
+        const objects = frames
+            .filter((p) => p.id === 9103)
+            .map((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload))
+            .find((m) => m.cmd === 47).map_info.objs
+        assert(objects.find((o) => o.obj_id === target).complete)
+        assert(objects.find((o) => o.obj_id === plan[3][0].id).active)
         assert.equal(f.state().storyCampaign.stage_index, 3)
         assert.equal(f.state().worldObjects[key].complete, true)
         assert(!act().some((p) => p.id === 9505))
