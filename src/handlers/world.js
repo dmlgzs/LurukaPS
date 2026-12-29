@@ -32,6 +32,7 @@ import { ErrorCode } from '../error-codes.js'
 import { currentPlayerTransform } from '../player-transform-vitals.js'
 import { currentWorldPlayer } from '../current-world-player.js'
 import {
+    sceneEntryPoint,
     currentDefaultTransferPoint,
     currentBigMapTransfer,
     currentCampaignTaskTransferPoint,
@@ -565,9 +566,7 @@ export function registerWorld(on) {
         if ((r.map_id && r.map_id !== w.map_id) || r.point_id > 0) {
             const p =
                 taskPoint ??
-                (r.point_id > 0
-                    ? c.tables.find('world_borthpos', r.point_id)
-                    : c.tables.get('world_borthpos').find((p) => p.cityId === r.map_id))
+                (r.point_id > 0 ? c.tables.find('world_borthpos', r.point_id) : sceneEntryPoint(c.tables, r.map_id))
             ensure(p && (!r.map_id || p.cityId === r.map_id), 'Invalid map/point')
             const mapChanged = w.map_id !== p.cityId
             rememberMap(c, p.cityId)

@@ -9,6 +9,21 @@ const transferKinds = new Map([
     [21, 2],
     [22, 44],
 ])
+// QueryCityBirthPos indexes mainPoint=1 by scene. Keep the existing
+// first-row fallback only for scenes without a declared main point.
+const sceneBirths = new WeakMap()
+export function sceneEntryPoint(tables, mapId) {
+    const source = rows(tables, 'world_borthpos')
+    let index = sceneBirths.get(source)
+    if (!index) {
+        index = new Map()
+        for (const point of source) {
+            if (!index.has(point.cityId) || point.mainPoint === 1) index.set(point.cityId, point)
+        }
+        sceneBirths.set(source, index)
+    }
+    return index.get(mapId)
+}
 const recoveryScenes = new WeakMap()
 function recoverySceneIds(tables, dungeon) {
     let cache = recoveryScenes.get(tables)

@@ -52,6 +52,34 @@ function fixture(t, name) {
     return { ...f, edit, check, read }
 }
 
+test('9100 without a point uses the main birth across scenes but keeps the same-scene reconnect position', (t) => {
+    const f = fixture(t, 'world-main-entry')
+    const enter = (request) => f.call('EnterWorldMap', request)
+    const points = structuredClone(f.state().world.points)
+    const village = enter({ map_id: 200, point_id: 0 })
+    f.check(village, 200)
+    assert.equal(f.state().world.point_id, 20005)
+    assert.deepEqual(f.state().world.pos, f.tables.position(f.tables.find('world_borthpos', 20005)).pos)
+    const saved = { ...f.state().world.pos, x: f.state().world.pos.x + 798 }
+    f.edit((s) => {
+        s.world.pos = saved
+    })
+    const again = enter({ map_id: 200, reconnect: true })
+    assert.deepEqual(
+        f
+            .read(again, 9103)
+            .find((msg) => msg.cmd === 256)
+            .map_info.players[0].move.at(-1).pos,
+        saved,
+    )
+    assert.deepEqual(f.state().world.pos, saved)
+    f.check(enter({ map_id: 100 }), 100)
+    assert.equal(f.state().world.point_id, 10045)
+    assert.deepEqual(f.state().world.points, points)
+    enter({ map_id: 200, point_id: 20001 })
+    assert.equal(f.state().world.point_id, 20001)
+})
+
 test('9100 and cross-map 9132 preserve downed pet and entity SP while a local point keeps the encounter', (t) => {
     const f = fixture(t, 'world-transfer-vitals')
     f.edit((s) => {
