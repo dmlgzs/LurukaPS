@@ -72,7 +72,10 @@ test('current normal101/201/301 earn battle results and9617 ending once through 
         f.store.transact(f.session.id, 0, (state) => {
             state.taskRecords = f.tables.get('task').map((row) => ({ task_id: row.id, count: 1 }))
             state.tasks = []
+            state.player.basic_info.lv = 20
+            f.game.systemUnlocks.prepare(state)
         })
+        f.call('ActivityConditionOpen', { u32: 60001 })
         f.call('ActivityGrowUpStartSelectReq', { activity_id: 60001, starting_id: 101, select_assist_char_ids: [] })
         const config = f.tables.get('game_events_cul').find((row) => row.Id === 60001)
         const trialIds = [Number(config.trial1), Number(config.trial2), 301]
@@ -165,6 +168,22 @@ test('current normal101/201/301 earn battle results and9617 ending once through 
                     base_time: f.nextBattleTime(),
                 })
                 assert(damage.length)
+                assert(!damage.some((p) => p.id === 9616))
+                if (wave === waves.at(-1)) {
+                    assert.deepEqual(
+                        damage.map((p) => p.id).filter((id) => [10400, 9001, 9505, 10429, 10430].includes(id)),
+                        [10400, 9001, 9505],
+                    )
+                    const sync = f.protocol.decode(
+                        f.protocol.byId.get(10400).rsp,
+                        damage.find((p) => p.id === 10400).payload,
+                    )
+                    assert.deepEqual(
+                        sync.activitys.map((x) => x.id),
+                        [60001],
+                    )
+                    assert.equal(sync.activitys[0].data.grow_up.trails.at(-1).trail_id, trialId)
+                }
                 assert.equal(f.state().cultTrial.completed_waves, wave.waveId)
                 for (const object of objects) {
                     const record = f.state().worldObjects[`${battle.map_id}:${object}`]
@@ -208,6 +227,21 @@ test('current normal101/201/301 earn battle results and9617 ending once through 
             }
             const accepted = f.dispatch(confirmation)
             assert(accepted.some((packet) => packet.id === 9617 && packet.seq === confirmation.seq))
+            if (phase === 3) {
+                assert.deepEqual(
+                    accepted.map((p) => p.id).filter((id) => [10424, 9616, 10400, 9617].includes(id)),
+                    [10424, 9616, 10400, 9617],
+                )
+                const [save] = f.protocol.decode(
+                    f.protocol.byId.get(9616).rsp,
+                    accepted.find((p) => p.id === 9616).payload,
+                ).data
+                assert.equal(save.history_trail_stage, 4)
+                assert.deepEqual(
+                    save.trails.map((x) => x.trail_id),
+                    trialIds,
+                )
+            } else assert(!accepted.some((p) => p.id === 9616))
             assert.equal(f.state().acceptedCultTrials[receipt], true)
             receipts.push(receipt)
             assert(receipts.every((key) => f.state().acceptedCultTrials[key] === true))

@@ -42,6 +42,13 @@ export function growupArchiveSnapshot(catalog, state, selection) {
     }
     return { data, del_activitys: [] }
 }
+// LOCAL: if the run ends without a final live 9617, a fresh start must
+// still see any actual bests from this run. Sweeps never write such a best.
+export function syncCultHistoryOnReset(c, catalog, row, entry, g) {
+    if (!g.cur_starting_id || (g.cur_stage === 4 && g.trails.at(-1)?.rate > 0)) return
+    if (entry.growupArchive?.trails?.some((result) => result.guid === g.guid))
+        c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(catalog, c.state, [row.id]))
+}
 function skillSnapshot(tables, systemId, g) {
     const tree = g.skill_tree_data ?? { chains: [], unlocked_nodes: [] },
         nodes = new Map(

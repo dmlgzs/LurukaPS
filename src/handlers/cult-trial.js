@@ -22,7 +22,7 @@ import { ensureCultFormation, publishCultFormation, clearCultFormation } from '.
 import { trialPayload } from './trial-groups.js'
 import { takePresentationReturn } from '../presentation-return.js'
 import { selectCultArchive } from '../cult-archive-trial.js'
-import { growupArchiveSnapshot } from '../growup-archive.js'
+import { growupArchiveSnapshot, syncCultHistoryOnReset } from '../growup-archive.js'
 import { sweepCultTrial } from '../cult-trial-sweep.js'
 import { cultTrialAttributeChanges } from '../growup-reward-modifiers.js'
 export function enterCultTrialScene(c, r = {}) {
@@ -290,6 +290,7 @@ export function registerCultTrial(on, tables, catalog) {
         c.state.acceptedCultTrials = { ...c.state.acceptedCultTrials, [receipt]: true }
         run.switch_step_accepted = true
         if (financial.bankrupt) {
+            syncCultHistoryOnReset(c, catalog, row, entry, g)
             catalog.notify(c, true)
             return {}
         }
@@ -304,7 +305,8 @@ export function registerCultTrial(on, tables, catalog) {
         if (trial.phase === 3) {
             const completed = catalog.growup.finish(g, row.systemId, trial)
             commitPermanentEnding(c, catalog, row, entry, completed, 'trial-completion')
-            catalog.notify(c, true)
+            if (entry.growupArchive) entry.growupArchive.history_trail_stage = g.cur_growup_trail_stage
+            catalog.notify(c, true, { trialHistoryId: entry.growupArchive ? row.id : undefined })
         } else {
             catalog.growup.completeTrialDay(entry, row.systemId, c.randomInt)
             catalog.notifyGrowupTurn(c, row, g, { dayChanged: true, daySnapshot, refreshRun: true })

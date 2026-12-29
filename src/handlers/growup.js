@@ -1,4 +1,4 @@
-import { archiveGrowupData } from '../growup-archive.js'
+import { archiveGrowupData, syncCultHistoryOnReset } from '../growup-archive.js'
 import { ensure } from './common.js'
 import { preparePermanent } from '../growup-permanent.js'
 import { upgradePermanent } from '../growup-permanent-upgrade.js'
@@ -123,6 +123,7 @@ export function registerGrowup(on, catalog) {
             fresh = system.fresh(row.systemId)
         for (const key of ['final_wins', 'end_data', 'outside_datas', 'outside_score', 'cond_accum_data'])
             fresh[key] = g[key]
+        syncCultHistoryOnReset(c, catalog, row, entry, g)
         entry.growup = fresh
         entry.growupRuntime = {}
         delete entry.growupFinance

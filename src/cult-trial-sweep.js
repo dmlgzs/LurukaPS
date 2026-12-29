@@ -9,6 +9,7 @@ import { commitPermanentEnding } from './growup-permanent.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { cultAttributeRank } from './cult-scoring.js'
+import { syncCultHistoryOnReset } from './growup-archive.js'
 
 export function sweepCultTrial(c, r, catalog) {
     ensure(!r.archive_id, 'Archived endless cultivation cannot be swept', ErrorCode.CultTrailCannotSweep)
@@ -93,6 +94,7 @@ export function sweepCultTrial(c, r, catalog) {
     applyGrowupTrialOtherRewards(system, g, trial, 3, c.randomInt)
     const financial = settleGrowupExamFinance(system, entry, row.systemId, trial.phase, c.now, trial.trialId)
     if (financial.bankrupt) {
+        syncCultHistoryOnReset(c, catalog, row, entry, g)
         c.state.acceptedCultTrials = { ...c.state.acceptedCultTrials, [receipt]: true }
         catalog.notify(c, true)
         return {}

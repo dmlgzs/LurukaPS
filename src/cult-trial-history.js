@@ -124,9 +124,8 @@ export function importCultTrialHistory(catalog, entries, syncs, skipped) {
 // Only an actual battle can advance the ledger after import.
 export function recordCultTrialHistory(entry, trial, result) {
     if (![1, 2, 3].includes(trial.phase) || result.star < 1) return false
-    const ledger = (entry.growupArchive = entry.growupArchive
-        ? structuredClone(entry.growupArchive)
-        : freshCultArchive())
+    // Replacement below never mutates an existing result or archive slot.
+    const ledger = (entry.growupArchive = entry.growupArchive ? { ...entry.growupArchive } : freshCultArchive())
     ensure(
         ledger.version === 1 && Array.isArray(ledger.trails),
         'Invalid cultivation history ledger',

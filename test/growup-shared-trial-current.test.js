@@ -79,7 +79,12 @@ test('shared legal sweep with insufficient repayment ends in LOCAL bankruptcy wi
             wallet.total_loan_money += 50000
         })
         f.call('SelectCultTrial', { activity_id: 60002, trial_id: 111 })
-        f.call('SweepCultTrial', { activity_id: 60002, trial_id: 111 })
+        const previous = f.entry().growupArchive.trails
+        const packets = f.call('SweepCultTrial', { activity_id: 60002, trial_id: 111 })
+        assert.deepEqual(
+            f.protocol.decode(f.protocol.byId.get(9616).rsp, packets.find((p) => p.id === 9616).payload).data[0].trails,
+            previous,
+        )
         assert.equal(f.entry().growup.cur_starting_id, 0)
         assert.equal(f.entry().growup.end_data.complete_end.length, 0)
         assert.equal(Object.keys(f.entry().growupPermanent.endings).length, 0)

@@ -16,6 +16,7 @@ import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
 import { GrowupSystem } from './growup.js'
+import { growupArchiveSnapshot } from './growup-archive.js'
 import { growupRewardDisplay } from './growup-score.js'
 import { publishGrowupCredit } from './growup-finance.js'
 import { publishGrowupShop } from './growup-shop.js'
@@ -575,12 +576,16 @@ export class ActivityCatalog {
         }
         this.nday(c.state, c.now, (snapshot) => c.pushBefore('SCProtoNDayInfoSync', snapshot))
     }
-    notify(c, force = false) {
+    notify(c, force = false, { trialHistoryId } = {}) {
         // Calendar rollover may advance unrelated sign-in and cultivation
         // ledgers. Only detach them when a full combat-time refresh is due.
         if (c.state.activities && Object.isFrozen(c.state.activities))
             c.state.activities = structuredClone(c.state.activities)
         this.syncGrowupHistory(c)
+        // Final live examination: install the history after 10424 and before
+        // 10400 changes the client from examination to settlement.
+        if (trialHistoryId)
+            c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(this, c.state, [trialHistoryId]))
         const activity = this.snapshot(c.state, c.now, c),
             nday = this.nday(c.state, c.now)
         const signature = createHash('sha256')

@@ -436,8 +436,10 @@ export function recordCultTrialResult(tables, state, now) {
         .get('game_events_cul_trial')
         .find((x) => x.trialId === run.trial_id)
     state.activities = { ...state.activities }
-    const entry = (state.activities[run.activity_id] = { ...state.activities[run.activity_id] })
-    const g = (entry.growup = structuredClone(entry.growup))
+    // Battle reports can share frozen activity roots. Only this event needs
+    // a writable runtime for the result and its subsequent 10400 projection.
+    const entry = (state.activities[run.activity_id] = structuredClone(state.activities[run.activity_id]))
+    const g = entry.growup
     g.trails[trial.phase - 1] = {
         trail_id: run.trial_id,
         star: run.star,
@@ -466,17 +468,14 @@ export function publishCultTrialResult(c) {
             )
         } else {
             const run = c.state.cultTrial
+            const catalog = c.activityCatalog
+            const row = catalog.rows.find((x) => x.id === run.activity_id)
             const instance = c.state.activities[run.activity_id].cultInstances?.[run.dungeon_id]
+            // Keep the live result ahead of 9001 and 9505. Only a calendar
+            // rollover needs writable ledgers for unrelated activities.
+            if (catalog.due(c.state, c.now)) c.state.activities = structuredClone(c.state.activities)
+            catalog.notifyOne({ ...c, pushBefore: c.push }, row, false, { skipEconomy: true })
             if (run.status === 3 && instance) c.push('CSProtoInstanceInfoSync', { infos: [instance] })
-            // History/event normalization visits every visible activity, not
-            // only this trial's growup row detached by recordCultTrialResult.
-            // Detach once on result publication; ordinary hits keep sharing.
-            c.state.activities = structuredClone(c.state.activities)
-            c.activityCatalog.notify({ ...c, pushBefore: c.push }, true)
-            c.push(
-                'CSProtoSyncArchiveGrowupData',
-                growupArchiveSnapshot(c.activityCatalog, c.state, [c.state.cultTrial.activity_id]),
-            )
         }
     }
 }

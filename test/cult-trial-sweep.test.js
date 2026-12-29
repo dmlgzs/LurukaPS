@@ -143,7 +143,8 @@ test('9613 uses a real three-star kill history after reset and grants only table
         assert(!instance.auto_afk_unlocked && !instance.first_reward)
         assert.equal(history.star, 3)
         assert(BigInt(history.score) >= 6000n)
-        f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
+        const reset = f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
+        assert.deepEqual(f.decode(reset, 'CSProtoSyncArchiveGrowupData').data[0].trails, [history])
         f.start()
         atTrial(f, 1, 101, 100)
         const before = f.state(),
@@ -380,6 +381,11 @@ test('9613 final sweep produces the configured ending and keeps the 9811 present
         assert.equal(f.state().world.map_id, 200)
         assert.equal(f.state().cultTrial, undefined)
         assert.deepEqual(f.state().player, before.player)
+        const reset = f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
+        assert.deepEqual(
+            f.decode(reset, 'CSProtoSyncArchiveGrowupData').data[0].trails,
+            before.activities[60001].growupArchive.trails,
+        )
     } finally {
         f.store.close()
     }
