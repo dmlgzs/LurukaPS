@@ -308,9 +308,8 @@ export function syncEntrustStage(
         c.sharedTeamRuns.publishPersonalScene(c)
         return
     }
-    // WMCT_DYNAMIC_REFRESH updates objects inside the loaded dungeon without
-    // running a second scene-entry flow.
-    pushSceneMode(c)
+    // The 9103 publisher adds the current mode before vitals and appearances.
+    // Loading without a map update still sends its own mode below.
     const creator = mapCreator(c)
     syncEntrustEnemyBattle(c, previousEnemyObjectId, () =>
         c.push('CSProtoWorldMapSync', {
@@ -330,32 +329,37 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
     const run = c.state.entrust?.run
     if (!run || run.status === 4 || run.map_id !== c.state.world.map_id || c.state.combat?.map_id !== run.map_id) return
     ensure(!c.state.sharedTeamRun, 'Shared NPC control requires its canonical adapter', ErrorCode.FunctionClosed)
-    const enemies = Object.values(c.state.combat.entities ?? {}).filter(
-        (enemy) => worldView(c.state)?.[`${run.map_id}:${enemy.object_id}`]?.active,
-    )
-    const infos = enemies.map((enemy) => ({
-        uuid: enemy.uuid,
-        hp: enemy.hp,
-        sp: enemy.sp ?? 0,
-        alive_state: enemy.alive_state ?? (enemy.hp > 0 ? 0 : 1),
-        reason: 1,
-    }))
+    const single = isSingleEntrust(c)
+    const records = worldView(c.state)
+    const infos = [],
+        livingGroups = new Map(),
+        retired = []
+    const releasePrevious = !single && previousEnemyObjectId && !run.corpse_cleanup?.[previousEnemyObjectId]
+    for (const enemy of Object.values(c.state.combat.entities ?? {})) {
+        const id = enemy.object_id
+        if (releasePrevious && id === previousEnemyObjectId) retired.push(enemy.uuid)
+        if (!records?.[`${run.map_id}:${id}`]?.active) continue
+        infos.push({
+            uuid: enemy.uuid,
+            hp: enemy.hp,
+            sp: enemy.sp ?? 0,
+            alive_state: enemy.alive_state ?? (enemy.hp > 0 ? 0 : 1),
+            reason: 1,
+        })
+        if (!single && enemy.hp > 0) {
+            let group = livingGroups.get(id)
+            if (!group) livingGroups.set(id, (group = []))
+            group.push(enemy)
+        }
+    }
     publishCombatSceneSnapshot(c, infos, () => {
         publishObjects()
-        const single = isSingleEntrust(c)
-        if (previousEnemyObjectId && !single && !run.corpse_cleanup?.[previousEnemyObjectId]) {
-            // Control is keyed by the whole group in ServerMap. Release it
-            // only when the wave ends, then retire its per-slot appearances.
-            for (const enemy of Object.values(c.state.combat.entities ?? {}).filter(
-                (enemy) => enemy.object_id === previousEnemyObjectId,
-            )) {
-                c.push('SCProtoControlChangeByDelNtf', { agent_uid: enemy.uuid })
-                c.push('SCProtoObjDisappearNtf', { agent_uid: enemy.uuid })
-            }
+        // A whole group leaves together, after its corpse window if configured.
+        for (const agent_uid of retired) {
+            c.push('SCProtoControlChangeByDelNtf', { agent_uid })
+            c.push('SCProtoObjDisappearNtf', { agent_uid })
         }
-        for (const objectId of single ? [] : new Set(enemies.map((enemy) => enemy.object_id))) {
-            const living = enemies.filter((enemy) => enemy.object_id === objectId && enemy.hp > 0)
-            if (!living.length) continue
+        for (const [objectId, living] of livingGroups) {
             // Current GetObjIndex derives each display slot from unit_id.
             // Packs, levels and vitals already use the existing scene snapshot.
             for (const enemy of living)

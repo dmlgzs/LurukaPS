@@ -12,6 +12,14 @@ test('current entrust maps live display slots but keeps group control until the 
     const grants = (packets) => read(packets, 'SCProtoControlChangeByAddNtf')
     const removes = (packets) => read(packets, 'SCProtoControlChangeByDelNtf')
     const check = (packets, objectId, living) => {
+        const modes = read(packets, 'CSProtoSceneModeChange')
+        assert.deepEqual(
+            modes.map((m) => m.mode),
+            [7],
+        )
+        const modeIndex = packets.findIndex((p) => p.id === 11055),
+            appearIndex = packets.findIndex((p) => p.id === 11063)
+        assert(modeIndex < appearIndex, 'mode must be known before the first enemy appears')
         const slots = appears(packets),
             control = grants(packets)
         assert.deepEqual(slots.map((p) => p.agent_uid).sort(), living.map((e) => e.uuid).sort())
