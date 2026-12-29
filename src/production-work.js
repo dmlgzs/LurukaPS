@@ -199,7 +199,7 @@ function rowsOf(state, ledger) {
     }
     return rows
 }
-function adopt(tables, state, now, policy) {
+function adopt(tables, state, now, policy, notBefore) {
     const first = !state.home.productionWork
     const ledger = (state.home.productionWork ??= newLedger(number(now), policy))
     validateLedger(ledger)
@@ -239,6 +239,9 @@ function adopt(tables, state, now, policy) {
                 job.workEpoch = ledger.nextEpoch++
                 entry = ledger.jobs[job.workEpoch] = {
                     epoch: job.workEpoch,
+                    // A job added during catch-up starts no earlier than its
+                    // real request, even if this queue was previously idle.
+                    ...(notBefore !== undefined ? { notBefore } : {}),
                     buildGuid: String(build.guid),
                     productGuid: job.guid,
                     kind: kind(job),
@@ -272,7 +275,8 @@ function adopt(tables, state, now, policy) {
                         entry.productGuid === job.guid &&
                         entry.kind === kind(job) &&
                         entry.productId === job.productId &&
-                        entry.count === job.count,
+                        entry.count === job.count &&
+                        (entry.notBefore === undefined || positive(entry.notBefore)),
                     'Production work identity changed',
                     ErrorCode.GameConfig,
                 )
@@ -491,6 +495,13 @@ function activeRows(state, ledger, at) {
             const entry = job.workEpoch === undefined ? null : ledger.jobs[job.workEpoch]
             if (entry) {
                 if (cmp(entry.progress, job.count) === 0) continue
+                if (entry.notBefore !== undefined) {
+                    if (cmp(entry.notBefore, at) > 0) {
+                        result.push({ build, job, blockedUntil: F(entry.notBefore) })
+                        break
+                    }
+                    delete entry.notBefore
+                }
                 result.push({ build, job, entry })
                 break
             }
@@ -732,6 +743,7 @@ function project(tables, state, ledger, at, rows) {
                 job.workProjection = { start_time: end, finish_time: end, total_finish_time: end }
                 continue
             }
+            if (entry.notBefore !== undefined && cmp(queuedAt, entry.notBefore) < 0) queuedAt = F(entry.notBefore)
             const isActive = running?.entry === entry
             // A waiting slot displays the current worker's quote. Never admit
             // the slot, consume a meal or anticipate a future fatigue change here.
@@ -840,7 +852,7 @@ function changedWorkers(before, after) {
     }
     return changed
 }
-function run(tables, state, now, policy, reconcile, meals) {
+function run(tables, state, now, policy, reconcile, meals, requestedAt) {
     if (
         !enabled(policy) ||
         !state.home ||
@@ -857,7 +869,7 @@ function run(tables, state, now, policy, reconcile, meals) {
         slotOf = hasPetDraft(state) ? petSlotReader(state) : null,
         petsBefore = slotOf ? workerProfiles(state.home, roster, slotOf) : roster,
         draft = copyScope(state, petsBefore)
-    const { ledger, first } = adopt(tables, draft, F(now), policy)
+    const { ledger, first } = adopt(tables, draft, F(now), policy, requestedAt > now ? requestedAt : undefined)
     let cursor = F(ledger.settledAt)
     if (cmp(now, cursor) < 0) return { changed: false, homeChanged: false, petChanged: false, nextAt: ledger.nextAt }
     if (reconcile) {
@@ -912,11 +924,11 @@ function run(tables, state, now, policy, reconcile, meals) {
     return { changed, homeChanged, petChanged, nextAt: ledger.nextAt }
 }
 
-export function settleProductionWork(tables, state, now, policy, meals) {
-    return run(tables, state, now, policy, false, meals)
+export function settleProductionWork(tables, state, now, policy, meals, requestedAt = now) {
+    return run(tables, state, now, policy, false, meals, requestedAt)
 }
-export function reconcileProductionWork(tables, state, now, policy, meals) {
-    return run(tables, state, now, policy, true, meals)
+export function reconcileProductionWork(tables, state, now, policy, meals, requestedAt = now) {
+    return run(tables, state, now, policy, true, meals, requestedAt)
 }
 export function productionWorkDue(tables, state, now, policy) {
     if (!enabled(policy) || !state.home) return false

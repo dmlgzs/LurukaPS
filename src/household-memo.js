@@ -50,8 +50,10 @@ export function sameHousehold(a, b) {
 // A managed egg can advance its exact private clock without re-projecting
 // the household until a wire change, a meal, fatigue or the next slot.
 export function productionIdle(state, now) {
-    const home = readDraftBranch(state, 'home'),
-        work = readDraftField(home, 'productionWork')
+    // A quiet advance would skip deferred canteen events and job start gates.
+    const home = readDraftBranch(state, 'home')
+    if (readDraftField(home, 'automation')?.farm?.behind) return false
+    const work = readDraftField(home, 'productionWork')
     const epochs = Object.keys(work?.jobs ?? {}).length
     if (work?.nextAt != null && (!epochs || !(now < work.nextAt))) return false
     if (epochs && (!Number.isSafeInteger(now) || !work.nextAt || workCompare(work.settledAt, now) > 0)) return false

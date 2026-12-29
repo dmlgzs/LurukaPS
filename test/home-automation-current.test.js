@@ -1306,6 +1306,81 @@ test('legacy pause policy does not employ hungry orchard workers or backfill a l
     }
 })
 
+function scheduledMeals(cap, start = true) {
+    const f = fixture({
+        pets: {
+            plant: { ...farmers.plant, satiety_val: 11 },
+            maker: { labor_infos: [{ labor_id: 2, labor_grade: 1 }], satiety_val: 10 },
+        },
+        food: 1,
+        fields: 2,
+        seeds: 2,
+        technology: { 11005: 1 },
+    })
+    f.edit((s) => grantRewards(tables, s, [{ itemtype: 3, itemid: 300000, itemnum: 60 }]))
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids.plant, work_type: 1001 })
+    f.call('PetStationed', { build_guid: 1, pet_guid: f.guids.maker, build_type: 1 })
+    f.stock()
+    f.wait(705)
+    if (start) f.call('ProductStart', { build_guid: 1, product_id: 302001, count: 11 })
+    f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+    const policy = f.game.homeAutomationPolicy
+    f.game.homeAutomationPolicy = { ...policy, farm: { ...policy.farm, maxActionsPerPass: cap } }
+    f.wait(25)
+    return f
+}
+
+test('a capped farm pass cannot feed a later queue before the earlier farmer on login or a same-second request', (t) => {
+    const f = scheduledMeals(1)
+    t.after(() => f.close())
+    const state = () => f.state().home
+    const job = () => state().productionJobs[1][0]
+    const end = f.now()
+    f.relogin()
+    assert(state().automation.farm.behind)
+    assert.equal(state().automation.farm.from, end - 25)
+    assert.equal(job().workCompleted, 0)
+    assert.equal(f.build(30).pet_canteen.food_value, 1)
+    f.call('SetHomeName', { name: Buffer.from('same').toString('base64') })
+    assert.equal(job().workCompleted, 0)
+    assert.equal(f.build(30).pet_canteen.food_value, 1)
+    f.wait(1)
+    f.tick()
+    assert(!state().automation.farm.behind)
+    assert.equal(job().workCompleted, 10)
+    assert.equal(job().workPaused, true)
+    assert.equal(job().workProjection.start_time, end - 5)
+    assert.equal(f.pet('plant').satiety_val, 10)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    f.relogin()
+    assert.equal(job().workCompleted, 10)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+})
+
+test('production requested between capped farm passes starts at the request and cannot complete during the offline gap', (t) => {
+    const f = scheduledMeals(1, false)
+    t.after(() => f.close())
+    f.relogin()
+    assert(f.state().home.automation.farm.behind)
+    const at = f.now()
+    f.call('ProductStart', { build_guid: 1, product_id: 302001, count: 2 })
+    const job = () => f.state().home.productionJobs[1][0]
+    assert.equal(job().workProjection.start_time, at)
+    assert.equal(job().workCompleted, 0)
+    assert.equal(f.pet('maker').satiety_val, 10)
+    f.wait(1)
+    f.tick()
+    assert.equal(job().workCompleted, 0)
+    assert.equal(job().workProjection.start_time, at)
+    assert.equal(job().workProjection.total_finish_time, at + 4)
+    assert.equal(f.pet('plant').satiety_val, 10)
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    f.wait(3)
+    f.tick()
+    assert.equal(job().workCompleted, 2)
+    assert.equal(f.pet('maker').satiety_val, 8)
+})
+
 test('orchard catch-up resumes from a capped pass and rolls back a failed home sync', () => {
     const f = orchard(1000),
         encode = protocol.encode

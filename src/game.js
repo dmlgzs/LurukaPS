@@ -1128,7 +1128,7 @@ export class Game {
         const beforeMeal = (at) => {
             const next = state.home.productionWork?.nextAt
             if (next == null || next > at || !state.home.builds.some((b) => b.pet_canteen?.food_value > 0)) return
-            const work = this.reviewProduction(state, at, 'settle', undefined, meals)
+            const work = this.reviewProduction(state, at, 'meal', undefined, meals)
             if (at === now) productionAtNow = work
         }
         const result = settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
@@ -1140,9 +1140,13 @@ export class Game {
         if (state.petRevision !== petRevision) result.petChanged = true
         return result
     }
-    reviewProduction(state, now, phase = 'settle', revisionBase, meals) {
+    reviewProduction(state, requestedAt, phase = 'settle', revisionBase, meals) {
         if (!this.productionWorkPolicy) return { changed: false, homeChanged: false, petChanged: false }
+        // A capped farm pass has not processed later meals yet. The meal
+        // callback itself already has the live cursor, ahead of the saved one.
         const previousHome = readDraftBranch(state, 'home'),
+            farm = this.homeAutomationPolicy && phase !== 'meal' && readDraftField(previousHome, 'automation')?.farm,
+            now = farm?.behind ? Math.min(requestedAt, farm.from) : requestedAt,
             base = revisionBase ?? { home: state.homeRevision ?? 0, pet: state.petRevision ?? 0 },
             // Unmetered jobs can precede metered ones after an upgrade. Resolve
             // their end times before projecting the following queue slots.
@@ -1153,6 +1157,7 @@ export class Game {
                 now,
                 this.productionWorkPolicy,
                 meals,
+                requestedAt,
             ),
             // Before a free worker can be released from a finished queue.
             sealed = sealProductionBonuses(this.tables, state, now, this.rng),
