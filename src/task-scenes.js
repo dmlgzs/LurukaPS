@@ -13,8 +13,10 @@ function catalog(tables) {
     return graphs
 }
 function staticTransferForNodes(graph, nodes) {
+    if (!graph.transports.length) return null
     const executing = new Set(nodes)
     for (const source of graph.transports) {
+        if (source.dataStaticType !== 540020) continue
         const data = source.__type_TaskNodeTransposData
         if (!data) continue
         const nodeId = asList(data.taskKeepList).find((id) => executing.has(id))

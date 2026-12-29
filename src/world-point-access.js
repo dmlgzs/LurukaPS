@@ -87,14 +87,11 @@ export function currentDefaultTransferPoint(tables, state, point) {
     return candidates[0] ?? null
 }
 
-// PageBigMap.GetNearestNode falls back to GetMainBorthNode only when no
-// unlocked normal or secondary transfer marker leads into the target scene.
-// The Lua same-scene request carries the chosen point, not the traced node.
-export function currentMainMapTransfer(tables, state, point, request) {
+// The Lua same-scene request carries the selected point, not the task ID.
+export function currentBigMapTransfer(tables, state, point, request) {
     const map = state.world.map_id
     if (
         point.cityId !== map ||
-        point.mainPoint !== 1 ||
         point.lockPoint !== 0 ||
         state.sharedTeamRun ||
         state.storyCampaign ||
@@ -107,13 +104,19 @@ export function currentMainMapTransfer(tables, state, point, request) {
     )
         return false
     const city = tables.find('world_city', map)
+    if (city?.type !== 1) return false
+    // TryGetTaskStaticTransferPoint uses the first matching keep list of
+    // the selected task, even when its automatic Before action is finished.
+    const taskTarget = state.tasks?.some((task) => taskStaticRecoveryPoint(tables, task)?.point.id === point.id)
+    if (!taskTarget && (point.mainPoint !== 1 || !['MainCity', 'Meeting'].includes(city.playModule))) return false
     if (
-        city?.type !== 1 ||
-        !['MainCity', 'Meeting'].includes(city.playModule) ||
-        !rows(tables, 'world_area').some((area) => area.sceneId === map && area.areaMap && area.mapSize)
+        !rows(tables, 'world_area').some((area) => area.sceneId === map && area.areaMap && area.mapSize) ||
+        !preparedSystemAccess(tables, state, 151)
     )
         return false
-    if (!preparedSystemAccess(tables, state, 151)) return false
+    if (taskTarget) return true
+    // GetNearestNode only uses the main birth when no normal or secondary
+    // unlocked marker leads into this scene.
     const main = rows(tables, 'world_borthpos').filter((row) => row.cityId === map && row.mainPoint === 1)
     ensure(main.length === 1 && main[0].id === point.id, 'Map main birth point is ambiguous', ErrorCode.GameConfig)
     for (const marker of rows(tables, 'world_filter_mark')) {

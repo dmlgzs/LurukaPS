@@ -104,6 +104,60 @@ const modified = (name, id, change) => {
     return tables
 }
 
+test('9132 follows only the current task map checkpoint, without unlocking it or bypassing the next story action', () => {
+    const f = fixture('active-task-map-point')
+    try {
+        const graph = new TaskGraphs(base).get(108016)
+        f.edit((s) => {
+            s.tasks = []
+            const task = acceptTask(graph, s, now)
+            task.nodes = [{ ...makeNode(graph, 41, s), client_before: true }]
+            task.finish_nodes = [38, 39, 40]
+            s.world.points = [10050]
+        })
+        // Let normal auto-accept settle after replacing this fixture's active tasks.
+        f.call('WorldTimeSync', { world_time: 43200 })
+        const before = structuredClone(f.state().tasks)
+        const denied = (request) =>
+            unchanged(
+                f,
+                () => f.call('WorldPoint', request),
+                (e) => e.code === ErrorCode.PointInvalid,
+            )
+        denied({ point_id: 10024 })
+        denied({ point_id: 1001443, client_trans_data: 2 })
+        const frames = f.call('WorldPoint', { point_id: 1001443 })
+        assert(frames.some((p) => p.id === 9132))
+        assert.deepEqual(f.state().world.pos, base.position(base.find('world_borthpos', 1001443)).pos)
+        assert.deepEqual(f.state().world.points, [10050])
+        assert.deepEqual(f.state().tasks, before)
+        f.edit((s) => {
+            const task = s.tasks.find((t) => t.task_id === 108016)
+            task.nodes = [
+                {
+                    ...makeNode(graph, 42, s),
+                    client_before: true,
+                    node_values: [1, 1],
+                    client_cond_after: [true, true],
+                },
+            ]
+            task.finish_nodes.push(41)
+        })
+        denied({ point_id: 1001443 })
+        // Official 20261215214826 lines 1473, 1510, 1517–1518.
+        const after = f.call('WorldPoint', { point_id: 10024, client_trans_data: 2 })
+        const sync = after.findIndex((p) => p.id === 9103)
+        assert(sync >= 0 && sync < after.findIndex((p) => p.id === 9132))
+        const data = f.protocol.decode(f.protocol.byId.get(9103).rsp, after[sync].payload)
+        assert.equal(data.cmd, 19)
+        assert.equal(data.client_trans_data, 2)
+        assert.deepEqual(data.map_info.players[0].move[0].pos, { x: -56154, y: 13263, z: 4948 })
+        assert.deepEqual(f.state().world.points, [10050])
+    } finally {
+        f.close()
+    }
+})
+
 test('9132 uses the main map birth only until a local transfer marker is available', () => {
     const f = fixture('main-world-marker-fallback')
     try {
