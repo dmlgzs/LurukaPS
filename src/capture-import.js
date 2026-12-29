@@ -1,4 +1,5 @@
 import { seedPlayer } from './player.js'
+import { capturedBag } from './capture-inventory.js'
 import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
 import { restoreCapturedPets, restoreCapturedBoxes, capturedEggs, restoreCapturedRelease } from './capture-pets.js'
@@ -167,7 +168,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     importStarterPetChoice(tables, state, petSyncs)
     restoreCapturedBoxes(tables, state, petSyncs, rows('CSProtoPetBoxInfoSync', 'box_infos'), skipped)
 
-    const items = known('道具', 'common_item', player.sbag_infos.items ?? [], 'itemid').filter((row) => row.itemnum > 0)
+    const items = known('道具', 'common_item', capturedBag(capture.login), 'itemid')
     // Bag slots have their own running number in every save.
     items.forEach((row, index) => (row.guid = String(index + 1)))
     state.player.sbag_infos = { items }

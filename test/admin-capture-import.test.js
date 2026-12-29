@@ -124,6 +124,46 @@ const summary = ({ player, pets, storyIds }) => {
     }
 }
 
+test('5008 login stacks replace counts by uint64 identity before import and zero removes only that stack', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const stack = f.state(f.from).player.sbag_infos.items.find((row) => row.itemid === 300000)
+    const a = '1928124339455025196',
+        b = '1928124339455025197'
+    const delta = (...items) =>
+        JSON.stringify({ direction: 'receive', msg: { msgId: 5008, protoData: { sbagInfos: { items } } } })
+    lines.splice(
+        pos,
+        0,
+        delta({ guid: a, itemid: 306000, itemnum: 4 }, { guid: b, itemid: 306000, itemnum: 2 }),
+        delta(
+            { guid: stack.guid, itemnum: 0 },
+            { guid: a, itemid: 0, itemnum: 3, itemtype: 0 },
+            { guid: b, itemnum: 0 },
+        ),
+    )
+    lines.push(delta({ guid: a, itemnum: 0 }))
+    const preview = await f.preview('bag-login-delta', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    await f.play('bag-login-delta')
+    const saved = f.state(made.data.playerId)
+    const items = saved.player.sbag_infos.items
+    assert(!items.some((row) => row.itemid === 300000))
+    const food = items.filter((row) => row.itemid === 306000)
+    assert.equal(food.length, 1)
+    assert.equal(food[0].itemnum, 3)
+    assert.equal(food[0].itemtype, 3)
+    assert.notEqual(food[0].guid, a)
+    assert.equal(new Set(items.map((row) => row.guid)).size, items.length)
+})
+
 test('a captured login becomes a new player that can log in', async (t) => {
     const f = await fixture(t, { trained: true }),
         source = f.state(f.from)
