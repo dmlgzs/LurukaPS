@@ -115,7 +115,7 @@ test('handbook delta reads only requested species and keeps ordered unique 11020
             throw Error('unrelated species opened')
         },
     })
-    const { infos } = petHandbookSnapshot({ petHandbook }, [500573, 500370, 500573, 500001])
+    const { infos } = petHandbookSnapshot({ petHandbook }, [500573, 500370, 500573, 500001], source)
     assert.deepEqual(
         infos.map((r) => [r.pet_id, r.had]),
         [
@@ -343,7 +343,12 @@ test('11021 merges two discovery task rewards without creating ownership or payi
     const f = fixture()
     try {
         const species = [500370, 500573]
+        const legacy = [500189, 500061].map((pet_id) => ({ pet_id, lv: 2, rewarded_lv: 1, tasks: [], obtain_count: 1 }))
+        assert.ok(!tables.find('pet', legacy[0].pet_id))
+        assert.equal(tables.find('pet', legacy[1].pet_id).iconographyshow, 0)
         f.edit((s) => {
+            for (const row of legacy) s.petHandbook[row.pet_id] = { ...row }
+            s.petHandbookBonuses.own[legacy[0].pet_id] = { 1: 100 }
             for (const pet_id of species) {
                 s.petHandbook[pet_id] = { pet_id, had: false, source: 5, rewarded_lv: 1 }
                 ;(s.petHandbookCasts ??= {})[pet_id] = handbookPlan(tables, pet_id).chains.find(
@@ -351,8 +356,13 @@ test('11021 merges two discovery task rewards without creating ownership or payi
                 )[0].target
             }
         })
-        f.reload()
+        const entry = f.reload().find((p) => p.id === 11020).data.infos
+        assert.deepEqual(
+            entry.map((r) => r.pet_id),
+            [500001, ...species],
+        )
         const before = f.state()
+        assert.equal(before.petHandbookBonuses.own[legacy[0].pet_id], undefined)
         const expected = new Map()
         for (const id of species) {
             assert.equal(before.petHandbook[id].lv, 2)
@@ -378,6 +388,10 @@ test('11021 merges two discovery task rewards without creating ownership or payi
             else assert.equal(stock(after, r.itemid) - stock(before, r.itemid), r.itemnum)
         }
         assert.deepEqual(after.recordPets, before.recordPets)
+        assert.deepEqual(
+            legacy.map((row) => after.petHandbook[row.pet_id]),
+            legacy,
+        )
         assert.throws(() => claim(f), { code: ErrorCode.PetHandbookRewardClaimed })
     } finally {
         f.close()

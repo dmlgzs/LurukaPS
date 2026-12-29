@@ -55,7 +55,7 @@ export function syncHandbookAttributes(c, previous) {
 export function recordAndSyncHandbookSkill(c, pet, request) {
     const previous = readDraftField(c.state, 'petHandbookBonuses')
     if (!recordHandbookSkill(c, pet, request)) return
-    const payload = takePetHandbookSync(c.state)
+    const payload = takePetHandbookSync(c.state, c.tables)
     if (payload) c.pushBefore('CSProtoPetHandbookInfoSync', payload)
     syncHandbookAttributes(c, previous)
 }

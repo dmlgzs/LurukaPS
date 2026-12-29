@@ -3246,7 +3246,7 @@ export class Game {
                     : takePetHandbookReports(this.tables, state, session.petHandbookReportReady).map((value) =>
                           this.packet('SCProtoPetHandbookReportReward', value),
                       )
-                const handbookPayload = battleReport ? null : takePetHandbookSync(state)
+                const handbookPayload = battleReport ? null : takePetHandbookSync(state, this.tables)
                 const handbookSync = handbookPayload ? [this.packet('CSProtoPetHandbookInfoSync', handbookPayload)] : []
                 // Mutation earning changes only the credited permanent records. Select
                 // this delta here, after all ordinary task/derived processing; any
@@ -4644,7 +4644,7 @@ export class Game {
                 }
                 if ((state.petRevision || 0) !== petRevision) {
                     preparePetHandbook(this.tables, state)
-                    const handbook = takePetHandbookSync(state)
+                    const handbook = takePetHandbookSync(state, this.tables)
                     if (handbook) packets.push(this.packet('CSProtoPetHandbookInfoSync', handbook))
                     syncHandbookAttributes(
                         {
@@ -4680,7 +4680,7 @@ export class Game {
                 )
                 packets.unshift(...reportPackets)
                 if (reportRewardsChanged) {
-                    const handbook = takePetHandbookSync(state)
+                    const handbook = takePetHandbookSync(state, this.tables)
                     if (handbook) packets.push(this.packet('CSProtoPetHandbookInfoSync', handbook))
                     packets.push(
                         this.packet('CSProtoSyncPlayerData', {
@@ -4936,7 +4936,7 @@ export class Game {
                       }),
                   ]
                 : []),
-            this.packet('CSProtoPetHandbookInfoSync', petHandbookSnapshot(state)),
+            this.packet('CSProtoPetHandbookInfoSync', petHandbookSnapshot(state, undefined, this.tables)),
         )
         yield
         packets.push(

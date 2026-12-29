@@ -169,10 +169,28 @@ function wire(row) {
         selected_colorful: row.selected_colorful ?? 0,
     }
 }
-export function petHandbookSnapshot(state, selection = undefined) {
+// Retain retired and hidden rows in the save. The client resolves its pet
+// template for every 11020 row, and 11021 claims all displayed levels at once.
+function handbookRows(state, tables, selection) {
     const book = readDraftField(state, 'petHandbook') ?? {}
-    // 11020 is keyed by species. Don't open unrelated rows for an update.
-    const rows = selection ? [...new Set(selection)].map((id) => book[id]).filter(Boolean) : Object.values(book)
+    const rows = []
+    for (const id of selection ? new Set(selection) : Object.keys(book)) {
+        const row = book[id]
+        if (selection && row === undefined) continue
+        ensure(
+            Number.isSafeInteger(row?.pet_id) &&
+                row.pet_id > 0 &&
+                row.pet_id <= 0xffffffff &&
+                String(row.pet_id) === String(id),
+            'Invalid saved handbook identity',
+            ErrorCode.GameConfig,
+        )
+        if (!tables || handbookPlan(tables, row.pet_id)) rows.push(row)
+    }
+    return rows
+}
+export function petHandbookSnapshot(state, selection = undefined, tables) {
+    const rows = handbookRows(state, tables, selection)
     return { infos: rows.sort((a, b) => a.pet_id - b.pet_id).map(wire) }
 }
 export function markHandbookDirty(state, ...ids) {
@@ -180,11 +198,13 @@ export function markHandbookDirty(state, ...ids) {
     for (const id of ids) pending.add(id)
     state.petHandbookDirtyIds = [...pending]
 }
-export function takePetHandbookSync(state) {
+export function takePetHandbookSync(state, tables) {
     const pending = readDraftField(state, 'petHandbookDirtyIds')
     if (pending?.length === 0) return null
     state.petHandbookDirtyIds = []
-    return pending ? petHandbookSnapshot(state, pending) : null
+    if (!pending) return null
+    const delta = petHandbookSnapshot(state, pending, tables)
+    return delta.infos.length ? delta : null
 }
 function minimumTalent(data, pet) {
     const levels = data.dimensions.map((attr) => pet.comprehension?.find((r) => r.attr_id === attr)?.level)
@@ -265,7 +285,8 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
         if (!owned.has(pet.config_id)) owned.set(pet.config_id, [])
         owned.get(pet.config_id).push(pet)
     }
-    let levelChanged = !readDraftField(state, 'petHandbookBonuses')
+    // The current catalog may no longer include previously credited levels.
+    let levelChanged = force || !readDraftField(state, 'petHandbookBonuses')
     const changed = []
     const rows = { ...(state.petHandbook ?? {}) }
     // 11020 also contains discovered species absent from 6517.record_pets.
@@ -407,7 +428,7 @@ export function recordHandbookSkill(c, pet, request) {
     return true
 }
 export function handbookRewardPlan(tables, state) {
-    const entries = Object.values(state.petHandbook ?? {})
+    const entries = handbookRows(state, tables)
     ensure(entries.length, 'No acquired pet handbook entries', ErrorCode.PetHandbookHaveNone)
     for (const row of entries) {
         const plan = handbookPlan(tables, row.pet_id)
