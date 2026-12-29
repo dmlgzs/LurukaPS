@@ -1,12 +1,14 @@
 import { heroView } from './roster-draft.js'
+import { selectedOrnaments } from './ornament-materials.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 export function ornamentInheritPlan(tables, state, request) {
     // The client passes its selected higher-quality candidate first and the
     // currently viewed item second. Both instances survive the quality swap.
-    const candidate = state.ornaments?.find((item) => item.guid === request.target_quality_guid)
-    const current = state.ornaments?.find((item) => item.guid === request.source_quality_guid)
+    const owned = selectedOrnaments(state, new Set([request.target_quality_guid, request.source_quality_guid]))
+    const candidate = owned.get(request.target_quality_guid)
+    const current = owned.get(request.source_quality_guid)
     ensure(candidate && current, 'Ornament not owned', ErrorCode.OrnamentNotExist)
     ensure(candidate !== current, 'Select two distinct ornaments')
     ensure(candidate.id === current.id, 'Inherited ornaments must be the same item')

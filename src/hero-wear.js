@@ -3,6 +3,7 @@ import { HERO_ACCESSORY_SLOT_COUNT as slots } from './hero-accessory-slots.js'
 import { ensure } from './handlers/common.js'
 import { recordSoulWear } from './open-page-progress.js'
 import { editHeroes } from './roster-draft.js'
+import { selectedOrnaments } from './ornament-materials.js'
 
 // A zero GUID explicitly removes the soul in 6046. An omitted soul in
 // QuickWear is not a request to remove it, so that path skips this function.
@@ -43,12 +44,7 @@ export function moveHeroOrnaments(c, hero, guids, owners) {
     if (!selected.size) return []
     const current = hero.oguid ?? []
     const wanted = new Set([...selected, ...current.slice(0, slots).filter(Boolean)])
-    const items = new Map()
-    for (const row of c.state.ornaments ?? []) {
-        if (!wanted.has(row.guid)) continue
-        ensure(!items.has(row.guid), 'Ambiguous ornament identity', ErrorCode.GameConfig)
-        items.set(row.guid, row)
-    }
+    const items = selectedOrnaments(c.state, wanted)
     const bySlot = new Map()
     for (const guid of guids) {
         const item = items.get(guid)
@@ -95,10 +91,17 @@ export function removeHeroOrnaments(c, hero, request) {
     )
     const current = [...(hero.oguid ?? [])]
     while (current.length < slots) current.push(0)
+    const selected = request.remove_all
+        ? current.slice(0, slots).filter(Boolean)
+        : [current[request.type - 1]].filter(Boolean)
+    if (!selected.length) return []
+    const wanted = new Set(selected)
+    ensure(wanted.size === selected.length, 'Duplicate equipped ornament binding', ErrorCode.GameConfig)
+    const items = selectedOrnaments(c.state, wanted)
     const removed = []
     for (let slot = 0; slot < slots; slot++) {
         if (!current[slot] || (!request.remove_all && slot !== request.type - 1)) continue
-        const item = c.state.ornaments?.find((entry) => entry.guid === current[slot])
+        const item = items.get(current[slot])
         ensure(item, 'Equipped ornament missing', ErrorCode.OrnamentNotExist)
         ensure(item.wear_hero === hero.guid, 'Equipped ornament owner mismatch', ErrorCode.GameConfig)
         current[slot] = 0

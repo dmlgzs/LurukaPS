@@ -3,6 +3,42 @@ import assert from 'node:assert/strict'
 import { ornamentFixture } from './helpers/ornament-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { heroModules } from '../src/battle.js'
+import { removeHeroOrnaments } from '../src/hero-wear.js'
+
+test('6027 resolves five equipped instances in one pass and preserves ambiguous inventory without partial removal', () => {
+    const hero = { guid: '11', oguid: [2996, 2997, 2998, 2999, 3000] }
+    const rows = Array.from({ length: 3000 }, (_, i) => ({ guid: i + 1, wear_hero: i >= 2995 ? hero.guid : '0' }))
+    let reads = 0
+    const state = {
+        ornaments: new Proxy(rows, {
+            get(a, k) {
+                if (typeof k === 'string' && /^\d+$/.test(k)) reads++
+                return a[k]
+            },
+        }),
+    }
+    const selected = [...hero.oguid]
+    const result = removeHeroOrnaments({ state }, hero, { remove_all: true })
+    assert.equal(reads, rows.length)
+    assert.deepEqual(
+        result.map((r) => r.guid),
+        selected,
+    )
+    assert(result.every((r) => r.wear_hero === '0'))
+    const bad = {
+        ornaments: [
+            { guid: 9, wear_hero: '11' },
+            { guid: 10, wear_hero: '11' },
+            { guid: 10, wear_hero: '11' },
+        ],
+    }
+    const owner = { guid: '11', oguid: [9, 10, 0, 0, 0] }
+    const original = structuredClone({ bad, owner })
+    assert.throws(() => removeHeroOrnaments({ state: bad }, owner, { remove_all: true }), {
+        code: ErrorCode.GameConfig,
+    })
+    assert.deepEqual({ bad, owner }, original)
+})
 
 test('6027 removes one configured slot or all five including locked pieces, clears stats and persists without deleting inventory', () => {
     const f = ornamentFixture('ornament-remove')

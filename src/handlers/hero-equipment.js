@@ -27,6 +27,7 @@ import { nextOrnamentLevel } from '../ornament-upgrade.js'
 import { ornamentStarPlan } from '../ornament-star.js'
 import { ornamentInheritPlan } from '../ornament-inherit.js'
 import { ornamentSmeltPlan } from '../ornament-smelt.js'
+import { selectedOrnaments } from '../ornament-materials.js'
 
 function ownedHero(state, id) {
     const result = editHero(state, String(id))
@@ -372,7 +373,7 @@ export function registerHeroEquipment(on) {
         return {}
     })
     on('SetLockOrnament', (c, r) => {
-        const item = c.state.ornaments?.find((entry) => entry.guid === r.guid)
+        const item = selectedOrnaments(c.state, new Set([r.guid])).get(r.guid)
         ensure(item, 'Ornament not owned', ErrorCode.OrnamentNotExist)
         item.lock = r.lock ?? false
         publishOrnaments(c, [item])
