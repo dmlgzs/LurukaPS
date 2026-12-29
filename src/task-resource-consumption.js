@@ -7,7 +7,7 @@ import { petRemovalBindings } from './pet-removal-bindings.js'
 import { isTemporaryPet } from './pet-guid.js'
 import { refreshAutoBuildShortcut } from './home.js'
 import { removeOwnedPets } from './pet-removal.js'
-import { removePetEggs } from './eggs.js'
+import { incubatingEggIds, removePetEggs } from './eggs.js'
 
 export const instanceTaskTypes = new Set([5, 14, 15])
 export function taskInstanceGuid(value) {
@@ -58,7 +58,7 @@ export function taskResourcePlan(c, items) {
         eggs = new Set(),
         ornaments = new Set(),
         buildings = new Map()
-    let bindings
+    let bindings, incubating
     for (const item of items) {
         const type = item.item_type
         if (instanceTaskTypes.has(type)) {
@@ -91,16 +91,7 @@ export function taskResourcePlan(c, items) {
                 )
                 ensure(!egg.lock_state, 'Submitted egg is locked', ErrorCode.EggIsLock)
                 ensure(
-                    !egg.hatch_state &&
-                        !egg.hatch_build_guid &&
-                        !Object.values(state.home?.productionJobs ?? {}).some((jobs) =>
-                            jobs.some((job) => assigned(job.eggGuid, guid)),
-                        ) &&
-                        !(state.home?.builds ?? []).some((build) =>
-                            [...(build.hatch?.hatch_infos ?? []), ...(build.batch_hatch?.slots ?? [])].some((slot) =>
-                                assigned(slot.egg_guid, guid),
-                            ),
-                        ),
+                    !egg.hatch_state && !egg.hatch_build_guid && !(incubating ??= incubatingEggIds(state)).has(guid),
                     'Submitted egg is incubating',
                     ErrorCode.EggInHatch,
                 )

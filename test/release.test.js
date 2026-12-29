@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { grantRewards } from '../src/rewards.js'
 import { releaseLedger } from '../src/release-ledger.js'
+import { registerRelease } from '../src/handlers/release.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { committedPlayer } from './helpers/committed-player.js'
 const c = configuration(),
@@ -188,6 +189,25 @@ test('6512 and 6513 enforce separate configured batch sizes before issuing refun
     }
 })
 
+test('6513 protects a whole batch when only a building still references the egg', () => {
+    let release
+    registerRelease((name, handler) => {
+        if (name === 'DelEgg') release = handler
+    }, t)
+    const state = {
+        petEggs: [{ guid: 21 }, { guid: 22 }, { guid: 23 }],
+        home: {
+            builds: [{ hatch: { hatch_infos: [{ egg_guid: 22 }] } }, { batch_hatch: { slots: [{ egg_guid: 23 }] } }],
+        },
+    }
+    const before = structuredClone(state)
+    for (const guid of [22, 23]) {
+        assert.throws(() => release({ state, now: 1800000000 }, { egg_list: [21, guid] }), {
+            code: ErrorCode.EggInHatch,
+        })
+        assert.deepEqual(state, before)
+    }
+})
 test('egg release gives no configured bonus and refuses active or locked eggs', () => {
     const { store, session, call } = setup(5),
         encode = p.encode

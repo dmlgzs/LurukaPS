@@ -4,6 +4,21 @@ import { ensure } from './handlers/common.js'
 import { constrainedEggPools } from './egg-pools.js'
 import { readDraftField, readDraftBranch } from './dirty-rows.js'
 
+// Imported bags can lack hatch flags while a queue or a building still owns the egg.
+// Build this index only once for the current removal plan, never across transactions.
+export function incubatingEggIds(state) {
+    const home = readDraftBranch(state, 'home')
+    const ids = new Set()
+    for (const queue of Object.values(readDraftField(home, 'productionJobs') ?? {})) {
+        for (const job of queue) if (job.eggGuid) ids.add(String(job.eggGuid))
+    }
+    for (const build of readDraftField(home, 'builds') ?? []) {
+        for (const slot of build.hatch?.hatch_infos ?? []) if (slot.egg_guid) ids.add(String(slot.egg_guid))
+        for (const slot of build.batch_hatch?.slots ?? []) if (slot.egg_guid) ids.add(String(slot.egg_guid))
+    }
+    return ids
+}
+
 const incubationFields = [
     'eggOutcomes',
     'eggGenerationSeeds',

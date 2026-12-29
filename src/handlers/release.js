@@ -8,11 +8,11 @@ import { batchReleaseColorRewards } from '../pet-release-colors.js'
 import { releaseLedger } from '../release-ledger.js'
 import { initializePetStarSoulProgress } from '../pet-star-soul-progress.js'
 import { removeOwnedPets } from '../pet-removal.js'
-import { removePetEggs } from '../eggs.js'
+import { incubatingEggIds, removePetEggs } from '../eggs.js'
 import { petView } from '../roster-draft.js'
 import { petRemovalBindings } from '../pet-removal-bindings.js'
 import { isTemporaryPet } from '../pet-guid.js'
-import { readDraftBranch, readDraftField } from '../dirty-rows.js'
+import { readDraftField } from '../dirty-rows.js'
 
 function selection(ids, limit, code) {
     ensure(Array.isArray(ids) && ids.length > 0, 'Empty release selection', ErrorCode.InvalidArgument)
@@ -99,15 +99,13 @@ export function registerRelease(on, tables) {
     on('DelEgg', (c, r) => {
         const ids = selection(r.egg_list, eggLimit, ErrorCode.DelEggNumMax)
         const eggs = selectedRows(readDraftField(c.state, 'petEggs') ?? [], ids)
-        const incubating = new Set()
-        for (const queue of Object.values(readDraftField(readDraftBranch(c.state, 'home'), 'productionJobs') ?? {}))
-            for (const job of queue) if (job.eggGuid) incubating.add(job.eggGuid)
+        const incubating = incubatingEggIds(c.state)
         for (const id of ids) {
             const egg = eggs.get(id)
             ensure(egg, 'Egg not owned', ErrorCode.EggNotExist)
             ensure(!egg.lock_state, 'Egg is locked', ErrorCode.EggIsLock)
             ensure(
-                !egg.hatch_state && !egg.hatch_build_guid && !incubating.has(id),
+                !egg.hatch_state && !egg.hatch_build_guid && !incubating.has(String(id)),
                 'Egg is incubating',
                 ErrorCode.EggInHatch,
             )
