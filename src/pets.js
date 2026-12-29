@@ -335,7 +335,7 @@ function allocatePets(tables, state, configId, count, factory) {
         created = plan.guids.map((guid, index) => factory(guid, slots[index])),
         boxes = [...new Set(slots.slice(0, count).map((slot) => Math.floor(slot / 100)))]
             .filter((box) => !state.petBoxes.some((saved) => saved.id === box))
-            .map((box) => ({ id: box, box_name: Buffer.from(`奇波小屋${box}`).toString('base64') }))
+            .map((box) => ({ id: box, box_name: '' }))
     commitPetGuidAllocation(
         state,
         plan,

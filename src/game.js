@@ -3385,11 +3385,12 @@ export class Game {
                                     ),
                                 }),
                             ),
-                            this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
                         ]
                       : []
-                if (isolated && boxMove?.addedBox)
-                    petSync.push(this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }))
+                // Lua initializes the default box list. A roster change does not
+                // rename every box. Only introduce the new destination on a move.
+                if (boxMove?.addedBox)
+                    petSync.push(this.packet('CSProtoPetBoxInfoSync', { box_infos: [boxMove.addedBox] }))
                 includeNewHeroActors(context, heroCountBefore)
                 if (updatedPet && petSync.length) {
                     const scope = isolated ? petGrowthBattleScope(context, updatedPet, handbookBonusesBefore) : null
@@ -4959,7 +4960,7 @@ export class Game {
                 ...hatchCardSyncFields(this.tables, state),
                 egg_infos: { eggs: state.petEggs || [] },
             }),
-            this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes }),
+            this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes.filter((box) => box.box_name) }),
         )
         yield
         packets.push(

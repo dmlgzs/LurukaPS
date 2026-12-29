@@ -73,12 +73,19 @@ test('current empty boxes can be named and swaps publish positions before ACK wi
         assert.throws(() => call('PetBoxRename', { box_id: max + 1, box_name: name }), {
             code: ErrorCode.PetBoxNotExist,
         })
-        assert.throws(() => call('PetBoxRename', { box_id: 0, box_name: name }), { code: ErrorCode.PetBoxIdZero })
+        // Current 10568 is a hub prompt, 10563 is the missing house.
+        assert.throws(() => call('PetBoxRename', { box_id: 0, box_name: name }), { code: ErrorCode.PetBoxNotExist })
         assert.deepEqual(state(), afterName)
-        call('GMCommand', {
+        const granted = call('GMCommand', {
             command: Buffer.from('give').toString('base64'),
             args: [5, 500126, 3].map((v) => Buffer.from(String(v)).toString('base64')),
         })
+        assert(!granted.some((p) => p.id === boxSync.id))
+        assert.equal(state().petBoxes.find((row) => row.id === 1).box_name, '')
+        const otherName = Buffer.from('奇波小屋1').toString('base64')
+        const renamed = call('PetBoxRename', { box_id: 1, box_name: otherName })
+        assert.deepEqual(decode(renamed.find((p) => p.id === boxSync.id)).box_infos, [{ id: 1, box_name: otherName }])
+        assert(!call('PetBoxRename', { box_id: 1, box_name: otherName }).some((p) => p.id === boxSync.id))
         const [a, b] = state().pets,
             positions = new Map([
                 [a.guid, a.box_id],
@@ -128,7 +135,13 @@ test('current empty boxes can be named and swaps publish positions before ACK wi
         store = null
         session = {}
         build()
-        call('EnterGame', { open_id: account })
+        const fresh = call('EnterGame', { open_id: account })
+        const names = decode(fresh.find((p) => p.id === boxSync.id)).box_infos
+        assert.deepEqual(
+            names.map((row) => row.id).sort((a, b) => a - b),
+            [1, max],
+        )
+        assert.equal(names.find((row) => row.id === 1).box_name, otherName)
         assert.equal(state().petBoxes.find((row) => row.id === max).box_name, name)
         assert.deepEqual(state().pets, finalPets)
         assert.equal(JSON.parse(disk().state).petBoxes.find((row) => row.id === max).box_name, name)

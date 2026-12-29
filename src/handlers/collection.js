@@ -127,12 +127,10 @@ export function registerCollection(on) {
             ErrorCode.PetBoxIdIsExist,
         )
         // The page can move to an empty box with no saved custom name yet.
-        const addedBox = !c.state.petBoxes.some((entry) => entry.id === box)
+        const addedBox = c.state.petBoxes.some((entry) => entry.id === box) ? null : { id: box, box_name: '' }
         if (item.box_id === r.box_id && !addedBox) return {}
         item.box_id = r.box_id
-        if (addedBox) {
-            c.state.petBoxes.push({ id: box, box_name: Buffer.from(`奇波小屋${box}`).toString('base64') })
-        }
+        if (addedBox) c.state.petBoxes.push(addedBox)
         c.petBoxMove = { guids: new Set([item.guid]), addedBox }
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         return {}
@@ -310,7 +308,6 @@ export function registerCollection(on) {
         return {}
     })
     on('PetBoxRename', (c, r) => {
-        ensure(r.box_id !== 0, 'Pet box index is zero', ErrorCode.PetBoxIdZero)
         ensure(
             Number.isInteger(r.box_id) && r.box_id >= 1 && r.box_id <= petBoxCount(c.tables),
             'Pet box index is unavailable',
@@ -325,10 +322,11 @@ export function registerCollection(on) {
         const name = validatePetNameBytes(c.tables, r.box_name, { box: true })
         // Current getInitPetBox creates every configured index, including
         // empty boxes with no saved custom name. Naming does not grant a pet.
-        c.state.petBoxes = boxes.some((box) => box.id === r.box_id)
-            ? boxes.map((box) => (box.id === r.box_id ? { ...box, box_name: name } : box))
-            : [...boxes, { id: r.box_id, box_name: name }]
-        c.pushBefore('CSProtoPetBoxInfoSync', { box_infos: c.state.petBoxes })
+        const index = boxes.findIndex((box) => box.id === r.box_id)
+        if (boxes[index]?.box_name === name) return {}
+        const changed = { ...boxes[index], id: r.box_id, box_name: name }
+        c.state.petBoxes = index < 0 ? [...boxes, changed] : boxes.with(index, changed)
+        c.pushBefore('CSProtoPetBoxInfoSync', { box_infos: [changed] })
         return {}
     })
     on('ExchangePetBoxId', (c, r) => {

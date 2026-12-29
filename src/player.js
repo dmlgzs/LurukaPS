@@ -225,7 +225,7 @@ function seedSandboxAssets(tables, state, id) {
     }))
     state.petBoxes = Array.from({ length: Math.ceil(state.pets.length / 30) }, (_, index) => ({
         id: index + 1,
-        box_name: bytes(`奇波小屋${index + 1}`),
+        box_name: '',
     }))
     state.world.points = tables.get('world_borthpos').map((point) => point.id)
 }

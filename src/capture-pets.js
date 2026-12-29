@@ -59,7 +59,7 @@ export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
     for (const row of boxes) if (Number.isInteger(row.id) && row.id >= 1 && row.id <= count) named.set(row.id, row)
     for (const pet of state.pets) {
         const id = Math.floor((pet.box_id ?? 0) / 100)
-        if (id && !named.has(id)) named.set(id, { id, box_name: Buffer.from('奇波小屋' + id).toString('base64') })
+        if (id && !named.has(id)) named.set(id, { id, box_name: '' })
     }
     state.petBoxes = [...named.values()].sort((a, b) => a.id - b.id)
     const locks = syncs.findLast((data) => data.lock_box_id !== undefined)?.lock_box_id

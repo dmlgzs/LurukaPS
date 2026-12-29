@@ -46,12 +46,20 @@ test('6541 moves only the selected pet to a table-bounded empty slot, updates it
         )
         assert.ok(packets.slice(0, -1).some((packet) => packet.id === protocol.byName.get('CSProtoPetInfoSync').id))
         assert.ok(packets.slice(0, -1).some((packet) => packet.id === protocol.byName.get('CSProtoPetBoxInfoSync').id))
+        const boxPacket = packets.find((p) => p.id === 6547)
+        assert.deepEqual(protocol.decode(protocol.byId.get(6547).rsp, boxPacket.payload).box_infos, [
+            { id: maxBox, box_name: '' },
+        ])
         assert.equal(state().pets.find((row) => row.guid === first.guid).box_id, target)
         assert.equal(state().pets.find((row) => row.guid === second.guid).box_id, second.box_id)
         const revision = state().petRevision
         call('SetPetBoxInfo', { guid: first.guid, box_id: target })
         assert.equal(state().petRevision, revision)
-        call('EnterGame', { open_id: 'pet-box-move' }, {})
+        const relog = call('EnterGame', { open_id: 'pet-box-move' }, {})
+        assert.deepEqual(
+            protocol.decode(protocol.byId.get(6547).rsp, relog.find((p) => p.id === 6547).payload).box_infos,
+            [],
+        )
         assert.equal(state().pets.find((row) => row.guid === first.guid).box_id, target)
         for (const box_id of [0, 100, maxBox * 100 + maxSlot + 1, (maxBox + 1) * 100 + 1]) {
             const before = structuredClone(state())
