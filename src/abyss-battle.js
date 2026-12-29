@@ -15,7 +15,6 @@ import { friendlyPetSp } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { beginAbyssIntro, publishAbyssIntro } from './abyss-intro.js'
-import { publishCombatSceneSnapshot } from './combat-scene-snapshots.js'
 import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
 import { publishAbyssEnemyPresence } from './abyss-presence.js'
 import { recordPetDefeat } from './pet-defeat-progress.js'
@@ -135,17 +134,7 @@ export function syncAbyssBattleScene(c) {
     if (['running', 'intro'].includes(run.phase)) run.task_tags = abyssTaskTags(c.tables, run, c.now)
     publishAbyssClock(c)
     c.push('SCProtoAbyssDungeonInfoSync', { ...abyssDungeonInfo(c.state), task_tags_list: run.task_tags ?? [] })
-    const infos = run.scene_objects
-        .filter((x) => x.active && run.wave_objects?.includes(x.obj_id))
-        .flatMap((x) => x.expand_data.battle_group.monsters.filter((x) => x.hp > 0))
-        .map((x) => ({
-            uuid: x.uid,
-            hp: x.hp,
-            sp: c.state.combat?.entities[x.uid]?.sp ?? 0,
-            alive_state: 0,
-            reason: 1,
-        }))
-    publishCombatSceneSnapshot(c, infos, () =>
+    publishAbyssEnemyPresence(c, () =>
         c.push('CSProtoWorldMapSync', {
             // Current ServerMap.ParseObjectServerData clears entity/world
             // caches on42, including inactive-to-active groups. A47 refresh
@@ -157,7 +146,6 @@ export function syncAbyssBattleScene(c) {
             map_info: { creator_id: c.id, map_id: run.map_id, objs: run.scene_objects },
         }),
     )
-    publishAbyssEnemyPresence(c)
 }
 export function startAbyssBattle(c) {
     const run = requireAbyssRun(c),

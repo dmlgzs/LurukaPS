@@ -129,11 +129,18 @@ test('actual AbyssChallengeRealStart publishes one fresh alive snapshot per acto
         f.call('AbyssChallenge', f.request())
         f.time.now++
         const packets = f.call('AbyssChallengeRealStart'),
-            maps = packets.flatMap((packet, index) =>
-                packet.id === 9103 ? [{ index, data: f.p.decode(f.p.byId.get(9103).rsp, packet.payload) }] : [],
-            ),
-            dynamic = maps.find((row) => row.data.cmd === 47)
-        assert(dynamic, 'the actual handler emits a same-map dynamic refresh')
+            mapRows = (frames) =>
+                frames.flatMap((packet, index) =>
+                    packet.id === 9103 ? [{ index, data: f.p.decode(f.p.byId.get(9103).rsp, packet.payload) }] : [],
+                ),
+            dynamic = mapRows(packets).find((row) => row.data.cmd === 42)
+        assert(dynamic, 'first activation rebuilds the admitted wave')
+        const repeat = mapRows(f.call('AbyssChallengeRealStart'))
+        assert(
+            repeat.some((row) => row.data.cmd === 47),
+            'the actual handler emits a same-map dynamic refresh',
+        )
+        assert(!repeat.some((row) => row.data.cmd === 42))
         const actors = f
             .state()
             .abyssRun.scene_objects.filter((row) => row.active && f.state().abyssRun.wave_objects.includes(row.obj_id))
@@ -153,6 +160,7 @@ test('actual AbyssChallengeRealStart publishes one fresh alive snapshot per acto
                 'central publishing and the scene producer must not repeat the new alive actor',
             )
             assert(alive[0].index > dynamic.index)
+            assert(alive[0].index < packets.findIndex((p) => p.id === 11063), 'batch precedes first appearance')
             assert.equal(alive[0].reason, 1)
             assert.equal(alive[0].sp, 0)
             assert.equal(alive[0].final_blow_guid, '0')

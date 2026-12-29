@@ -418,6 +418,21 @@ test('current abyss wave completion releases old creation agents and admits only
                 battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
             })
         }
+        const hp = packets
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => f.p.decode(f.p.byId.get(10009).rsp, p.payload).infos)
+        const newActors = appearances(f, packets).map((a) => a.agent_uid)
+        assert.deepEqual(
+            hp
+                .filter((x) => x.hp > 0)
+                .map((x) => x.uuid)
+                .sort(),
+            newActors.sort(),
+        )
+        assert(
+            hp.some((x) => x.hp === 0 && x.uuid === enemies.at(-1).uuid),
+            'preserve final hit before wave change',
+        )
         const disappeared = packets
             .filter((packet) => packet.id === f.p.byName.get('SCProtoObjDisappearNtf').id)
             .map((packet) => f.p.decode(f.p.byName.get('SCProtoObjDisappearNtf').rsp, packet.payload))
@@ -493,6 +508,21 @@ test('current abyss campaign clock pauses server timeout and challenge elapsed t
         const ready = f.p.byName.get('CSProtoStartDungeonClientOk'),
             readyPackets = f.game.dispatch(cold, { id: ready.id, seq: 9003, payload: f.p.encode(ready.req, {}) })
         assert.equal(snapshot(readyPackets).now_ms, '121000')
+        const batches = readyPackets.filter((p) => p.id === 10009)
+        assert.equal(batches.length, 1)
+        assert(readyPackets.indexOf(batches[0]) < readyPackets.findIndex((p) => p.id === 11063))
+        const infos = f.p.decode(f.p.byId.get(10009).rsp, batches[0].payload).infos
+        assert.deepEqual(
+            infos.map((x) => x.uuid).sort(),
+            appearances(f, readyPackets)
+                .map((a) => a.agent_uid)
+                .sort(),
+        )
+        assert(
+            infos.every(
+                (x) => x.hp === before.combat.entities[x.uuid].hp && x.reason === 0 && x.final_blow_guid === '0',
+            ),
+        )
         assert.deepEqual(
             [...new Set(appearances(f, readyPackets).map((value) => value.obj.obj_id))],
             f.plan.waves[0].objects,

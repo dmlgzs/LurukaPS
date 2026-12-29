@@ -1,6 +1,7 @@
 import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { createHash } from 'node:crypto'
 import { abyssBattlePlan } from './abyss-battle-config.js'
+import { publishCombatSceneSnapshot } from './combat-scene-snapshots.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { serverBreakSnapshot } from './combat-break.js'
@@ -67,11 +68,12 @@ export function clearAbyssEnemyPresence(c) {
 // never admits creation. SceneService.GetObjIndex derives the slot from the
 // first cli_battle_data.unit_id; an empty obj_data yields -1 and the current
 // EnemyGroupUnit.SetServerPresenceState rejects that unmappable group agent.
-export function publishAbyssEnemyPresence(c) {
+export function publishAbyssEnemyPresence(c, publishObjects) {
     const run = c.state.abyssRun
     if (!run || run.map_id !== c.state.world.map_id) return
     const presenting = ['running', 'intro'].includes(run.phase)
-    if (!presenting && !run.enemy_presence) return
+    if (!presenting && !run.enemy_presence) return publishObjects?.()
+    const infos = []
     const previous = context(c, run),
         desired = new Map(),
         controlled = run.phase === 'running'
@@ -97,26 +99,44 @@ export function publishAbyssEnemyPresence(c) {
                     configured?.length,
                 'Abyss presentation group is not active in its current generation',
             )
-            const monsters = configured
-                .map((monster) => {
-                    const slot = Number((BigInt(monster.uid) >> 32n) & 0xffffffn),
-                        source = plan.slots.get(id)?.[slot],
-                        entity = c.state.combat.entities[monster.uid]
-                    valid(
-                        source?.uuid === monster.uid &&
-                            source.pack === monster.enemy_pack &&
-                            entity?.pack_id === source.pack &&
-                            Number.isSafeInteger(entity.hp) &&
-                            entity.hp >= 0,
-                        'Abyss presentation slot differs from its current combat actor',
-                    )
-                    return { ...monster, hp: entity.hp, sp: entity.sp ?? 0 }
-                })
-                .filter((monster) => monster.hp > 0)
+            const old = previous.groups[id],
+                same = old?.generation === activation.generation && Array.isArray(old.slots),
+                monsters = []
+            for (const monster of configured) {
+                const slot = Number((BigInt(monster.uid) >> 32n) & 0xffffffn),
+                    source = plan.slots.get(id)?.[slot],
+                    entity = c.state.combat.entities[monster.uid]
+                valid(
+                    source?.uuid === monster.uid &&
+                        source.pack === monster.enemy_pack &&
+                        entity?.pack_id === source.pack &&
+                        Number.isSafeInteger(entity.hp) &&
+                        entity.hp >= 0,
+                    'Abyss presentation slot differs from its current combat actor',
+                )
+                if (!entity.hp) continue
+                const existed = same && old.slots.includes(monster.uid)
+                const sp = entity.sp ?? 0
+                monsters.push({ ...monster, hp: entity.hp, sp, existed })
+                if (publishObjects || !existed)
+                    infos.push({
+                        uuid: monster.uid,
+                        hp: entity.hp,
+                        sp,
+                        alive_state: 0,
+                        ...(!existed ? { final_blow_guid: '0' } : {}),
+                        reason: publishObjects ? 1 : 0,
+                    })
+            }
             if (!monsters.length) continue
             desired.set(String(id), { generation: activation.generation, controlled, monsters })
         }
     }
+    // A scene refresh and a new agent share the same accepted vitals. Publish
+    // once after 9103 clears the cache and before any 11063. Graph-ready
+    // without a map update still primes newly admitted agents on its own.
+    if (publishObjects) publishCombatSceneSnapshot(c, infos, publishObjects)
+    else if (infos.length) pushEnemyBattleInfo(c, { infos })
     for (const [id, group] of Object.entries(previous.groups))
         if (desired.get(id)?.generation !== group.generation || !group.slots) release(c, id, group)
         else {
@@ -128,33 +148,17 @@ export function publishAbyssEnemyPresence(c) {
         }
     const groups = {}
     for (const [id, group] of desired) {
-        const old = previous.groups[id],
-            same = old?.generation === group.generation && Array.isArray(old.slots)
+        const old = previous.groups[id]
         for (const monster of group.monsters) {
-            const agent_uid = monster.uid,
-                existed = same && old.slots.includes(agent_uid)
+            const { uid: agent_uid, existed } = monster
             if (!existed) {
-                // These are the accepted current vitals, never template/full HP.
-                // Prime them before Appear opens the client creation gate.
-                pushEnemyBattleInfo(c, {
-                    infos: [
-                        {
-                            uuid: monster.uid,
-                            hp: monster.hp,
-                            sp: monster.sp,
-                            alive_state: 0,
-                            final_blow_guid: '0',
-                            reason: 0,
-                        },
-                    ],
-                })
+                const view = enemyWireHp(c, agent_uid, monster.hp)
                 const data = {
                     unit_id: agent_uid,
-                    fobj_base_data: { hp: enemyWireHp(c, agent_uid, monster.hp).hp, sp: monster.sp },
+                    fobj_base_data: { hp: view.hp, sp: monster.sp },
                     mon_base_data: { enemy_pack: monster.enemy_pack, mob_cfg_id: monster.id },
                 }
-                const phaseInfo = enemyPhaseInfo(c, agent_uid, monster.hp)
-                if (phaseInfo) data.mon_base_data.info = phaseInfo
+                if (view.phase !== undefined) data.mon_base_data.info = enemyPhaseInfo(c, agent_uid, monster.hp)
                 const breakInfo = serverBreakSnapshot(c, agent_uid),
                     combineInfo = breakCombineSnapshot(c, agent_uid)
                 if (breakInfo) data.mon_base_data.break_info = breakInfo
