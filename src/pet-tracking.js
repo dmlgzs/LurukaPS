@@ -148,6 +148,14 @@ export class PetTrackingCatalog {
         )
         const manifest = tableExportManifest(tables)
         this.maps = new Set([...this.source.maps].filter((id) => !manifest || manifest.names.has('worldmap_' + id)))
+        // ResolveTrackKiboMapAreaId and PageBigMap need a renderable world
+        // area for remote targets. Type 1 alone also includes test scenes.
+        this.remoteMaps = new Set(
+            tables
+                .get('world_area')
+                .filter((area) => area.areaMap && area.mapSize)
+                .map((area) => area.sceneId),
+        )
         this.byPet = new Map()
         for (const map of this.maps) {
             // A complete manifest may omit a non-shipped worldmap. A declared
@@ -185,7 +193,12 @@ export class PetTrackingCatalog {
     }
     targets(state, pet, now) {
         const result = []
-        const candidates = new Map((this.byPet.get(pet) ?? []).map((c) => [c.map + ':' + c.row.id, c]))
+        const currentMap = state.world.map_id
+        const candidates = new Map()
+        for (const site of this.byPet.get(pet) ?? []) {
+            if (site.map === currentMap || this.remoteMaps.has(site.map))
+                candidates.set(site.map + ':' + site.row.id, site)
+        }
         // Actual dynamic/special snapshots can select a different pool or pack.
         // The response still requires a real TDWorldmap object for the consumer.
         const records = worldView(state) ?? {}
@@ -193,7 +206,7 @@ export class PetTrackingCatalog {
             const expand = records[key]?.expand_data
             if (!expand?.battle_group?.monsters && !expand?.random_battle_group?.monsters) continue
             const [map, id] = key.split(':').map(Number)
-            if (!this.maps.has(map)) continue
+            if (!this.maps.has(map) || (map !== currentMap && !this.remoteMaps.has(map))) continue
             const row = this.world.find('worldmap_' + map, id)
             if (!row || row.cityId !== map || row.referObject || row.isstory === 1) continue
             const dynamic = expand.dynamic_obj

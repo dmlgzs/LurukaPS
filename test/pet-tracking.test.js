@@ -525,17 +525,34 @@ test('valid catchable species with no currently eligible habitat receives the co
 test('current-map targets are selected by distance; unavailable current-map habitats fall back across maps deterministically', () => {
     const f = trackingFixture()
     try {
-        const c = new PetTrackingCatalog(tables),
-            s = f.state(),
-            all = c.targets(s, f.choice.pet, 1800000000),
+        // The fixture's first species used to fall back to test-only maps.
+        // Keep that negative case and exercise a real second map separately.
+        const c = new PetTrackingCatalog(tables)
+        const unavailable = c.targets(f.state(), 500042, 1800000000)
+        assert(unavailable.length > 0 && unavailable.every((row) => row.map_id === 100))
+        f.edit((s) => {
+            for (const site of unavailable) s.worldObjects['100:' + site.obj_id] = { active: false }
+            // Remove regular targets independently of the fixture's current task stage.
+            const bossSites = c.byPet.get(500231)
+            assert(bossSites.some((site) => site.map === 918))
+            for (const { map, row } of bossSites)
+                if (map === 100 || map === 101) s.worldObjects[map + ':' + row.id] = { active: false }
+        })
+        const track = (pet_id) => f.call('TrackPetReq', { pet_id, ts: 123 }).find((p) => p.id === 18053).data
+        assert.equal(track(500042).map_id ?? 0, 0)
+        assert.equal(track(500231).map_id ?? 0, 0, 'scene 918 has no world_area')
+        const species = 500024,
+            all = c.targets(f.state(), species, 1800000000),
             other = all
                 .filter((t) => t.map_id !== 100)
                 .sort((a, b) => a.map_id - b.map_id || a.obj_id - b.obj_id || a.slot - b.slot)
         assert(other.length)
+        assert.equal(track(species).map_id, 100)
+        assert.equal(other[0].map_id, 101)
         f.edit((s) => {
             for (const t of all.filter((t) => t.map_id === 100)) s.worldObjects['100:' + t.obj_id] = { active: false }
         })
-        const result = f.track().find((p) => p.id === 18053).data
+        const result = track(species)
         assert.equal(result.map_id, other[0].map_id)
         assert.equal(result.obj_id, other[0].obj_id)
         assert.deepEqual(result.pos, other[0].pos)
