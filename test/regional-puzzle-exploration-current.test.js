@@ -178,6 +178,45 @@ test('captured regional roots preserve prior rewards, reject replays and credit 
     }
 })
 
+test('9133 publishes both nearby puzzle receipts once without recovering unrelated scene history mid-request', (t) => {
+    const f = petModelFixture('regional-puzzle-batch')
+    t.after(() => f.store.close())
+    const objects = new WorldObjectCatalog(f.tables)
+    const interaction = (obj_id) => {
+        const pos = objects.object(100, obj_id).pos
+        return { obj: { obj_id, complete: true, state_data: {}, pos }, pos, interact_type: 0, interact_id: 0 }
+    }
+    const first = interaction(400257),
+        second = interaction(300067)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.tasks = []
+        Object.assign(s.world, { map_id: 100, area_id: 0, pos: first.pos })
+        s.worldObjects = {
+            '100:400251': {
+                obj_id: 400251,
+                complete: true,
+                claims: { complete: true },
+                pos: objects.object(100, 400251).pos,
+            },
+        }
+    })
+    const request = { objs: [first, second, first] }
+    const packets = f.call('WorldObjInteract', request)
+    const updates = packets.filter((p) => p.id === 9125)
+    assert.equal(updates.length, 1)
+    const data = f.protocol.decode(f.protocol.byId.get(9125).rsp, updates[0].payload)
+    assert.deepEqual(data.mission_info.map((m) => [m.exploration_id, m.num]).sort(), [
+        [100004701, 1],
+        [100004702, 1],
+    ])
+    assert.equal(data.map_info[0].exp, 20)
+    assert.equal(Object.keys(f.state().regionalPuzzleExploration.entries).length, 2)
+    assert(!f.call('WorldObjInteract', request).some((p) => p.id === 9125))
+    f.call('EnterGame', { open_id: f.name }, {})
+    assert.equal(Object.keys(f.state().regionalPuzzleExploration.entries).length, 3)
+    assert.equal(f.state().exploration.map_info.find((r) => r.map_id === 100).exp, 30)
+})
+
 test('accepted current puzzle roots accumulate regional NUM after full pickup, retain identities and recover only qualified1.0 claims', () => {
     const f = petModelFixture('regional-puzzle-exploration-current'),
         objects = new WorldObjectCatalog(f.tables),

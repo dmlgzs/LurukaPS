@@ -236,25 +236,24 @@ export function restoreCapturedRegionalPuzzles(tables, state, capture, uid, at) 
 
 // Only the accepted final root pickup can create a current-version receipt.
 // Component states/children, reset snapshots and already-claimed replays cannot.
-export function recordRegionalPuzzleCompletion(tables, state, row, before, record) {
-    if (before.complete || before.claimed || !record.complete || !record.claims?.complete) return false
+export function recordRegionalPuzzleCompletion(tables, state, row, before, record, pending) {
+    if (before.complete || before.claimed || !record.complete || !record.claims?.complete) return pending
     const key = state.world.map_id + ':' + row.id,
         source = model(tables).sources.get(key)
-    if (!source) return false
+    if (!source) return pending
     record.claims[marker] = source.hash
-    const book = readLedger(state),
-        changed = remember(book, key, source)
-    if (changed) state.regionalPuzzleExploration = book
-    return changed
+    // One validated copy per 9133 batch, published after the final pickup.
+    const book = pending ?? readLedger(state)
+    return remember(book, key, source) ? book : pending
 }
-export function observeRegionalPuzzleExploration(tables, state, now) {
-    const data = model(tables),
-        book = readLedger(state),
-        counts = new Map()
+
+function recoverPuzzleReceipts(tables, state, data, book) {
+    const objects = worldView(state)
+    if (!objects) return false
     let changed = false
-    for (const [key, record] of Object.entries(worldView(state) ?? {})) {
-        const source = data.sources.get(key)
-        if (!source || book.entries[key] || !record.complete || !record.claims?.complete) continue
+    for (const [key, source] of data.sources) {
+        const record = objects[key]
+        if (book.entries[key] || !record?.complete || !record.claims?.complete) continue
         const stamped = record.claims[marker]
         // Normal starter markers are written only by the1.0.0 new-account
         // factory. Exact server-owned position and a paid final claim qualify
@@ -271,13 +270,23 @@ export function observeRegionalPuzzleExploration(tables, state, now) {
         }
         changed = remember(book, key, source) || changed
     }
+    return changed
+}
+export function observeRegionalPuzzleExploration(tables, state, now, pending) {
+    const data = model(tables),
+        book = pending ?? readLedger(state),
+        counts = new Map()
+    // Login recovers legacy receipts. Live pickups already carry the exact
+    // roots accepted in this transaction, even for multi-object requests.
+    const changed = !!pending || recoverPuzzleReceipts(tables, state, data, book)
     for (const [key, receipt] of Object.entries(book.entries)) {
         const source = data.sources.get(key)
         if (
             !source ||
             source.hash !== receipt.source_hash ||
             source.type !== receipt.type ||
-            JSON.stringify(source.areas) !== JSON.stringify(receipt.areas)
+            source.areas.length !== receipt.areas.length ||
+            source.areas.some((area, i) => area !== receipt.areas[i])
         ) {
             warn(tables, key, 'saved-source-no-longer-matches')
             continue

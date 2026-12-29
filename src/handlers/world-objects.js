@@ -221,7 +221,7 @@ export function registerWorldObjects(on, tables) {
             completedBreakables = new Map()
         const unlocked = new Set()
         let needsPlayerSnapshot = false,
-            regionalPuzzleChanged = false
+            pendingPuzzles
         for (const input of requested) {
             const id = input.obj?.obj_id,
                 key = `${c.state.world.map_id}:${id}`,
@@ -497,14 +497,14 @@ export function registerWorldObjects(on, tables) {
             if (spawner.objectType === 163 && record.complete && !old.complete && !chestClaimedBefore)
                 recordCrisisTrigger(c, 13041)
             const records = worldView(c.state)
-            regionalPuzzleChanged =
-                recordRegionalPuzzleCompletion(
-                    c.tables,
-                    c.state,
-                    row,
-                    { complete: !!old.complete, claimed: chestClaimedBefore },
-                    record,
-                ) || regionalPuzzleChanged
+            pendingPuzzles = recordRegionalPuzzleCompletion(
+                c.tables,
+                c.state,
+                row,
+                { complete: !!old.complete, claimed: chestClaimedBefore },
+                record,
+                pendingPuzzles,
+            )
             recordPetPuzzleWorldCompletion(
                 c,
                 row,
@@ -637,8 +637,8 @@ export function registerWorldObjects(on, tables) {
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
         if (needsPlayerSnapshot) syncPlayer({ ...c, push: c.pushBefore })
-        if (regionalPuzzleChanged) {
-            const exploration = observeRegionalPuzzleExploration(c.tables, c.state, c.now)
+        if (pendingPuzzles) {
+            const exploration = observeRegionalPuzzleExploration(c.tables, c.state, c.now, pendingPuzzles)
             if (exploration) c.pushBefore('CSProtoWorldExplorationSync', exploration)
         }
         settleStoryCampaignScene(c, { interaction: true })
