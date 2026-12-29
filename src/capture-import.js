@@ -52,7 +52,7 @@ import { duelAreaClaims } from './kibo-duel-area-levels.js'
 import { worldLevelLogin } from './world-level.js'
 import { CaptureError } from './capture-file.js'
 import { mailEffectValid } from './mail-lifetime.js'
-import { restoreCapturedCard, restoreCapturedTitles } from './capture-profile.js'
+import { mergeCapturedBasic, restoreCapturedCard, restoreCapturedTitles } from './capture-profile.js'
 
 const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
 
@@ -138,15 +138,19 @@ export function captureState({ tables, game, capture, openId, now }) {
 
     // The currencies of the entry follow in later updates of the same login.
     const attrs = byKey(player.attr_infos.attrs ?? [], 'attr_id')
-    for (const data of messages('CSProtoSyncPlayerData'))
-        for (const row of data.attr_infos?.attrs ?? []) attrs[row.attr_id] = row
-    const amount = (id) => Number(attrs[id]?.attr_val ?? 0)
+    const updates = list('CSProtoSyncPlayerData')
+    for (const data of updates) {
+        if (data.basic_info) mergeCapturedBasic(player.basic_info, owned(data.basic_info, ids))
+        for (const row of data.attr_infos?.attrs ?? []) attrs[row.attr_id] = { ...row }
+    }
+    // An explicit zero balance overrides even a nonzero legacy wallet mirror.
+    const amount = (id, fallback) => (attrs[id] ? Number(attrs[id].attr_val ?? 0) : (fallback ?? 0))
     state.player.attr_infos = { ...player.attr_infos, attrs: Object.values(attrs) }
     const basic = state.player.basic_info
     for (const [key, value] of Object.entries(player.basic_info))
         if (!accountFields.has(key) && (key !== 'sign' || value)) basic[key] = value
-    basic.diamond = amount(1) || player.basic_info.diamond || 0
-    basic.gold = amount(2) || player.basic_info.gold || 0
+    basic.diamond = amount(1, player.basic_info.diamond)
+    basic.gold = amount(2, player.basic_info.gold)
     syncCurrencyMirrors(state.player)
 
     const heroes = known(

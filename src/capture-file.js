@@ -46,7 +46,7 @@ function convert(type, value) {
     return result
 }
 
-function records(text) {
+function records(text, playerSyncId) {
     const rows = []
     for (const line of text.split('\n')) {
         if (!line.trim()) continue
@@ -65,6 +65,7 @@ function records(text) {
             error: msg.errorId ?? 0,
             push: Number(msg.pushSeq ?? 0),
             body: msg.protoData,
+            wire: msg.msgId === playerSyncId ? msg.bytes : undefined,
         })
     }
     return rows
@@ -75,7 +76,7 @@ function records(text) {
 export function readCapture(protocol, text, puzzleCaptures = []) {
     if (!Array.isArray(puzzleCaptures) || !puzzleCaptures.every((part) => typeof part === 'string' && part.trim()))
         throw new CaptureError('补充抓包应为包含场景记录的文件列表')
-    const rows = records(text)
+    const rows = records(text, protocol.byName.get('CSProtoSyncPlayerData')?.id)
     if (!rows.length) throw new CaptureError('这不是能识别的抓包文件，请选择客户端抓包工具生成的 .jsonl 文件')
     const id = (name) => protocol.byName.get(name).id,
         enter = id('CSProtoEnterGame'),
@@ -107,17 +108,28 @@ export function readCapture(protocol, text, puzzleCaptures = []) {
         last = Math.max(last, row.push)
     }
     if (lost) missing.push({ data: `登录过程中的 ${lost} 条消息（抓包时漏录）`, action: RELOGIN })
-    const read = (list) =>
+    const read = (list, loginSegment = false) =>
         list.flatMap((row) => {
             const entry = protocol.byId.get(row.id)
             if (row.send || row.error || !entry?.rsp || !row.body) return []
             try {
-                return [{ name: entry.name, data: convert(protocol.type(entry.rsp), row.body) }]
+                const type = protocol.type(entry.rsp)
+                // The recorder expands absent scalar fields into zeroes. For 5008
+                // use the saved protobuf when available, without array/default filling.
+                if (loginSegment && row.wire) {
+                    const bytes = Buffer.from(row.wire, 'base64')
+                    if (!bytes.length || bytes.toString('base64') !== row.wire)
+                        throw new Error('Invalid player sync bytes')
+                    return [
+                        { name: entry.name, data: type.toObject(type.decode(bytes), { longs: String, bytes: String }) },
+                    ]
+                }
+                return [{ name: entry.name, data: convert(type, row.body) }]
             } catch {
                 throw new CaptureError(`抓包里的消息 ${row.id} 格式不对，无法读取`)
             }
         })
-    const login = read(rows.slice(start, world0 + 1)),
+    const login = read(rows.slice(start, world0 + 1), true),
         later = read(rows.slice(world0 + 1)),
         all = (name, from = login) => from.filter((row) => row.name === name).map((row) => row.data)
     for (const [name, data] of [

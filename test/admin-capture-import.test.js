@@ -284,6 +284,52 @@ test('6029 and 5008 restore final equipment, deletions and changed hero bindings
     assert.equal(saved.nextOrnamentGuid, 13)
 })
 
+test('5008 login preserves field presence and clears zero wallet mirrors without replacing account identity', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const pos = lines.findIndex(
+        (line) => JSON.parse(line).msg.msgId === f.protocol.byName.get('CSProtoEnterWorldMap').id,
+    )
+    assert(pos > 0)
+    const src = f.state(f.from).player.basic_info
+    assert.equal(src.gold, 4321)
+    const type = f.protocol.byId.get(5008).rsp
+    const sync = (data, protoData) =>
+        JSON.stringify({
+            direction: 'receive',
+            msg: { msgId: 5008, bytes: f.protocol.encode(type, data).toString('base64'), protoData },
+        })
+    lines.splice(
+        pos,
+        0,
+        sync({ basic_info: { lv: 39, exp: 18, language: 1 } }, { basicInfo: { lv: 39, exp: 18, language: 1 } }),
+        sync(
+            {
+                basic_info: { exp: 0, id: 9999, team_id: '120' },
+                attr_infos: { attrs: [{ attr_id: 2, attr_val: '0' }] },
+            },
+            {
+                basicInfo: { lv: 0, language: 0, exp: 0, id: 9999, teamId: 120 },
+                attrInfos: { attrs: [{ attrId: 2, attrVal: 0 }] },
+            },
+        ),
+    )
+    const preview = await f.preview('captured-profile', lines)
+    assert.equal(preview.status, 200, JSON.stringify(preview.data))
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200, JSON.stringify(made.data))
+    await f.play('captured-profile')
+    const { basic_info: basic, attr_infos: balances } = f.state(made.data.playerId).player
+    assert.equal(basic.id, made.data.playerId)
+    assert.notEqual(basic.team_id, '120')
+    assert.equal(basic.name, src.name)
+    assert.equal(basic.lv, 39)
+    assert.equal(basic.language, 1)
+    assert.equal(basic.exp, 0)
+    assert.equal(basic.gold, 0)
+    assert.equal(balances.attrs.find((a) => a.attr_id === 2).attr_val, '0')
+})
+
 test('a captured login becomes a new player that can log in', async (t) => {
     const f = await fixture(t, { trained: true }),
         source = f.state(f.from)

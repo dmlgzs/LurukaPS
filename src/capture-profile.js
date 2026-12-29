@@ -1,6 +1,41 @@
 import { PLAYER_CARD_SLOT_TYPES, ensurePlayerCardStandPlates } from './player-card-items.js'
 import { grantPlayerTitle } from './player-titles.js'
 
+// PlayerInfoData.Populate keeps non-empty text and non-zero identity fields.
+// Experience may reset to zero. Account identity, map and server flags stay local.
+export function mergeCapturedBasic(basic, update) {
+    for (const field of [
+        'name',
+        'sex',
+        'lv',
+        'sign',
+        'regtm',
+        'little_avatar',
+        'last_change_name_time',
+        'world_time',
+    ]) {
+        if (update[field]) basic[field] = update[field]
+    }
+    for (const field of [
+        'exp',
+        'preffix_title',
+        'suffix_title',
+        'is_created',
+        'language',
+        'skip_guide',
+        'show_case',
+        'show_case_id',
+    ]) {
+        if (update[field] !== undefined) basic[field] = update[field]
+    }
+    for (const field of ['birthday', 'wardrobe', 'clothes_info', 'info', 'stand_plates', 'apparel_info']) {
+        if (update[field]) basic[field] = { ...basic[field], ...update[field] }
+    }
+    for (const field of ['lock_system', 'scene_showcase', 'dungeon_unlock_list']) {
+        if (update[field]?.length) basic[field] = update[field]
+    }
+}
+
 // Merge 5104 by decoration ID. A later count replaces the old count, and
 // a deletion must retire even a slot that was selected in the entry packet.
 export function restoreCapturedCard(tables, state, rows, now, skipped) {
