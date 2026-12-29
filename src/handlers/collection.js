@@ -133,7 +133,7 @@ export function registerCollection(on) {
         if (addedBox) {
             c.state.petBoxes.push({ id: box, box_name: Buffer.from(`奇波小屋${box}`).toString('base64') })
         }
-        c.petBoxMove = { guids: [item.guid], addedBox }
+        c.petBoxMove = { guids: new Set([item.guid]), addedBox }
         c.state.petRevision = (c.state.petRevision ?? 0) + 1
         return {}
     })
@@ -338,7 +338,7 @@ export function registerCollection(on) {
             ;[a.box_id, b.box_id] = [b.box_id, a.box_id]
             // onDragExchangeComplete immediately reads the new source box.
             // The common revision sync publishes6517 before the success ACK.
-            c.petBoxMove = { guids: [a.guid, b.guid] }
+            c.petBoxMove = { guids: new Set([a.guid, b.guid]) }
             c.state.petRevision = (c.state.petRevision ?? 0) + 1
         }
         return {}

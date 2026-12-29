@@ -63,7 +63,11 @@ export function editedPetProfiles(state, accept) {
 }
 export function editPet(state, guid, slot) {
     const draft = current(state)
-    if (!draft) return state.pets.find((p) => p.guid === guid)
+    if (!draft) {
+        const rows = state.pets
+        if (Number.isInteger(slot) && rows[slot]?.guid === guid) return rows[slot]
+        return rows.find((p) => p.guid === guid)
+    }
     return editRow(draft, guid, slot)
 }
 function editRow(draft, guid, slot) {

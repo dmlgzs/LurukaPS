@@ -23,6 +23,32 @@ const positions = (s) => Object.fromEntries(s.pets.map((p) => [p.guid, p.box_id]
 function request(f, rule, extra = {}) {
     return f.call('OrderPetBoxInfo', { box: 1, is_all: false, is_seq_order: true, order_id: rule, ...extra })
 }
+test('6542 one move projects one final 6517 row and skips both box names and battle rebuild', (t) => {
+    const f = petModelFixture('sort-box-changed-only')
+    t.after(() => f.store.close())
+    f.call('GMCommand', modelCommand('give', [5, 500001, 6]))
+    const moved = f.state().pets[2].guid
+    f.call('SetPetBoxInfo', { guid: moved, box_id: 209 })
+    const packet = f.game.packet
+    const builds = []
+    f.game.packet = function (name, data, ...args) {
+        if (name === 'CSProtoPetInfoSync') builds.push(data.pet_infos.pets.map((p) => p.guid))
+        if (name === 'CSProtoHeroAttrInfoSync' || name === 'CSProtoPetBoxInfoSync') builds.push(name)
+        return packet.call(this, name, data, ...args)
+    }
+    const out = f.call('OrderPetBoxInfo', { box: 2, order_id: [5], is_seq_order: true })
+    assert.deepEqual(builds, [[moved]])
+    assert.deepEqual(
+        out.filter((p) => [6517, 6547, 10006, 10009, 6542].includes(p.id)).map((p) => p.id),
+        [6517, 6542],
+    )
+    const rows = f.protocol.decode(f.protocol.byId.get(6517).rsp, out.find((p) => p.id === 6517).payload).pet_infos.pets
+    assert.deepEqual(
+        rows.map((row) => [row.guid, row.box_id]),
+        [[moved, 201]],
+    )
+})
+
 test('6542 current talent tier accepts five priorities, follows 6517 and preserves ties until a secondary key is chosen', (t) => {
     const f = petModelFixture('pet-box-talent-current')
     t.after(() => f.store.close())

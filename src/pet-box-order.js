@@ -16,19 +16,20 @@ function limits(tables) {
     )
     return { boxes, size }
 }
-function persistentPets(state, boxes, size) {
+function sortCandidates(tables, state, boxes, size, included, rules) {
     const temporary = new Set(temporaryPets(state).map((p) => p.guid)),
         occupied = new Set()
-    return petView(state).filter((pet) => {
+    const candidates = []
+    for (const [index, pet] of petView(state).entries()) {
         let kind
         try {
             kind = Number(BigInt(pet.guid) >> 56n)
         } catch {
             ensure(false, 'Invalid saved pet GUID', ErrorCode.GameConfig)
         }
-        if (kind === 9 || temporary.has(pet.guid)) return false
+        if (kind === 9 || temporary.has(pet.guid)) continue
         // Carried actors without a physical box slot must not be packed into one.
-        if (!pet.box_id && pet.hero_id && pet.hero_id !== '0') return false
+        if (!pet.box_id && pet.hero_id && pet.hero_id !== '0') continue
         const box = Math.floor(pet.box_id / 100),
             slot = pet.box_id % 100
         ensure(
@@ -42,8 +43,9 @@ function persistentPets(state, boxes, size) {
             ErrorCode.GameConfig,
         )
         occupied.add(pet.box_id)
-        return true
-    })
+        if (included.has(box)) candidates.push({ pet, index, values: values(tables, pet, rules) })
+    }
+    return candidates
 }
 // pagePetSortFilter sends these IDs in the user's chosen priority order.
 // Keep each comparison key in one place and compute it once per candidate.
@@ -94,28 +96,30 @@ export function orderPetBoxes(c, r) {
     const included = new Set(
         Array.from({ length: boxes }, (_, i) => i + 1).filter((box) => !locked.has(box) && (all || box === r.box)),
     )
-    const pets = persistentPets(c.state, boxes, size).filter((pet) => included.has(Math.floor(pet.box_id / 100)))
     const sign = (r.is_seq_order ?? false) === (policy.sequentialDirection === 'ascending') ? 1 : -1
-    const sorted = pets
-        .map((pet) => ({ pet, values: values(c.tables, pet, rules) }))
-        .sort((a, b) => {
-            for (let i = 0; i < rules.length; i++) {
-                const cmp = a.values[i] - b.values[i]
-                if (cmp) return cmp * sign
-            }
-            return a.pet.box_id - b.pet.box_id
-        })
-    const slots = []
-    for (const box of included) for (let slot = 1; slot <= size; slot++) slots.push(box * 100 + slot)
-    ensure(sorted.length <= slots.length, 'Pet box capacity exceeded', ErrorCode.GameConfig)
-    let changed = false
-    sorted.forEach(({ pet }, i) => {
-        if (pet.box_id !== slots[i]) {
-            editPet(c.state, pet.guid).box_id = slots[i]
-            changed = true
+    const sorted = sortCandidates(c.tables, c.state, boxes, size, included, rules).sort((a, b) => {
+        for (let i = 0; i < rules.length; i++) {
+            const cmp = a.values[i] - b.values[i]
+            if (cmp) return cmp * sign
         }
+        return a.pet.box_id - b.pet.box_id
     })
-    if (changed) c.state.petRevision = (c.state.petRevision ?? 0) + 1
+    const guids = new Set()
+    let next = 0
+    for (const box of included) {
+        for (let slot = 1; slot <= size && next < sorted.length; slot++) {
+            const { pet, index } = sorted[next++]
+            const position = box * 100 + slot
+            if (pet.box_id === position) continue
+            editPet(c.state, pet.guid, index).box_id = position
+            guids.add(pet.guid)
+        }
+    }
+    ensure(next === sorted.length, 'Pet box capacity exceeded', ErrorCode.GameConfig)
+    if (guids.size) {
+        c.petBoxMove = { guids }
+        c.state.petRevision = (c.state.petRevision ?? 0) + 1
+    }
     return {}
 }
 export function registerPetBoxOrder(on) {

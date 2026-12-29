@@ -3339,11 +3339,11 @@ export class Game {
                             petIdsBefore().every((id, i) => roster[i].guid === id)
                           ? [fed]
                           : undefined)
-                // A move or swap does not change combat stats or create pets.
+                // Moving, swapping or sorting does not change combat stats or create pets.
                 // Use the final roster after observers, preserving its order.
                 const profileDelta = isolated
                     ? boxMove
-                        ? roster.filter((pet) => boxMove.guids.includes(pet.guid))
+                        ? roster.filter((pet) => boxMove.guids.has(pet.guid))
                         : [updatedPet]
                     : progressOnly
                       ? battlePets.pets
