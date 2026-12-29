@@ -1,5 +1,6 @@
 import contract from '../configs/current-crisis-execution.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
+import { chestsFor } from './stamina-chest-rules.js'
 import { ErrorCode } from './error-codes.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 import crisisPolicy from '../configs/crisis-policy.json' with { type: 'json' }
@@ -67,9 +68,36 @@ function parameters(scene) {
     return values
 }
 
+function requireAutomaticTransition() {
+    supported(
+        crisisPolicy.enabled &&
+            crisisPolicy.approved &&
+            crisisPolicy.origin === 'LOCAL' &&
+            crisisPolicy.missingBossTrigger === 'automatic-after-two-waves' &&
+            crisisPolicy.approvedChoices?.missingBossTrigger === crisisPolicy.missingBossTrigger,
+        'Crisis automatic boss transition requires an approved local policy',
+    )
+}
+
+// The Tables provider owns a snapshot. Only successful static plans are
+// shared. Combat state, story phase and reward receipts belong to the run.
+const plans = new WeakMap()
+export function crisisBlueprintPlan(tables, scene, crisisRow) {
+    let byScene = plans.get(tables)
+    const cached = byScene?.get(scene)
+    if (cached && cached.entry === crisisRow) {
+        if (cached.plan.story.transition === 'automatic-after-two-waves') requireAutomaticTransition()
+        return cached.plan
+    }
+    const plan = compileCrisisBlueprint(tables, scene, crisisRow)
+    if (!byScene) plans.set(tables, (byScene = new WeakMap()))
+    byScene.set(scene, { entry: crisisRow, plan })
+    return plan
+}
+
 // Compile the current serial-tag graph against live tables. Build/package and
 // graph hashes document provenance; they do not whitelist a client version.
-export function crisisBlueprintPlan(tables, scene, crisisRow) {
+function compileCrisisBlueprint(tables, scene, crisisRow) {
     valid(
         contract.schemaVersion === 1 &&
             contract.kind === 'current-crisis-serial-tags-v1' &&
@@ -149,7 +177,7 @@ export function crisisBlueprintPlan(tables, scene, crisisRow) {
     }
     indexed.sort((a, b) => a.index - b.index)
     valid(new Set(indexed.map((row) => row.index)).size === indexed.length, 'Duplicate crisis stage order')
-    const boxes = tables.get('stamina_chest_drop').filter((row) => row.worldFilter === `4|${crisisRow.dungeonId}`)
+    const boxes = chestsFor(tables, 4, crisisRow.dungeonId)
     valid(boxes.length === 1 && boxes[0].worldmapcityid === scene.id, 'Crisis chest route is ambiguous or missing')
     const box = boxes[0],
         chestBlueprint = tables.find('world_blueprint', box.blueprint),
@@ -215,15 +243,7 @@ export function crisisBlueprintPlan(tables, scene, crisisRow) {
         bossRow = rowById.get(params[boss.relativeId]),
         point = tables.find('world_borthpos', params[boss.pointId])
     const automatic = !marker && params[boss.triggerId] === 0
-    supported(
-        !automatic ||
-            (crisisPolicy.enabled &&
-                crisisPolicy.approved &&
-                crisisPolicy.origin === 'LOCAL' &&
-                crisisPolicy.missingBossTrigger === 'automatic-after-two-waves' &&
-                crisisPolicy.approvedChoices?.missingBossTrigger === crisisPolicy.missingBossTrigger),
-        'Crisis automatic boss transition requires an approved local policy',
-    )
+    if (automatic) requireAutomaticTransition()
     supported(automatic || (marker && trigger), 'Crisis boss interaction marker is missing or inconsistent')
     supported(
         !automatic ||

@@ -10,12 +10,42 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { getEntrustCatalog } from '../src/entrust.js'
 import { crisisBlueprintPlan } from '../src/crisis-blueprint-stages.js'
+import { materialStoryPlan } from '../src/multiple-material-story.js'
 import { crisisRevision, crisisClearCount, crisisDefinition, crisisChallengeRewards } from '../src/crisis-dungeons.js'
 import { crisisClearRule, crisisClearValue } from '../src/crisis-clear-progress.js'
 import { journeyModel } from '../src/journey.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
+
+test('crisis layout compiles once across combat, victory, story and chest lookups within one table snapshot', () => {
+    const tables = new Tables(configuration().tables)
+    const catalog = getEntrustCatalog(tables)
+    const { scene, crisis, dungeon } = catalog.get(10101, 'crisis')
+    const map = 'worldmap_' + scene.id
+    let reads = 0
+    const get = tables.get.bind(tables)
+    tables.get = (name) => {
+        if (name === map) reads++
+        return get(name)
+    }
+    const plan = crisisBlueprintPlan(tables, scene, crisis)
+    assert.equal(catalog.stages(crisis.id, 'crisis'), plan.stages)
+    assert.equal(catalog.victoryObjects(crisis.id, 'crisis'), plan.victoryObjects)
+    assert.equal(catalog.chest(crisis.id, 'crisis').worldmapid, plan.stages.at(-1).row.id)
+    assert.equal(
+        materialStoryPlan(tables, { kind: 'crisis', map_id: scene.id, entrust_id: crisis.id, dungeon_id: dungeon.id }),
+        plan.story,
+    )
+    assert.equal(reads, 1)
+    const other = Object.create(tables)
+    other.get = (name) => (name === map ? [] : get(name))
+    assert.throws(() => crisisBlueprintPlan(other, scene, crisis), { code: ErrorCode.GameConfig })
+    other.get = get
+    assert.notEqual(crisisBlueprintPlan(other, scene, crisis), plan)
+    assert.throws(() => crisisBlueprintPlan(tables, scene, { ...crisis, dungeonId: 0 }), { code: ErrorCode.GameConfig })
+    assert.throws(() => crisisBlueprintPlan(tables, { ...scene, mapId: 0 }, crisis), { code: ErrorCode.GameConfig })
+})
 
 test('crisis star settlement shares one drop index and checks only newly earned rows on repeat', () => {
     const tables = new Tables(configuration().tables)
