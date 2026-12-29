@@ -341,7 +341,7 @@ function grantAttachments(c, mail, items) {
     if (!direct) Object.assign(c.state, draft)
     return granted
 }
-function claimOne(c, target) {
+function claimOne(c, target, positions) {
     const mail_id = id(target.mail_id),
         claim_id = target.claim_id
     if (!token(claim_id) || Buffer.from(claim_id, 'base64').length !== 16)
@@ -352,7 +352,7 @@ function claimOne(c, target) {
         return old.mail_id === mail_id
             ? copy(old)
             : { mail_id, claim_id, code: MailOperationCode.Conflict, status: ClaimStatus.Failed }
-    const mail = find(c, mail_id)
+    const mail = positions ? c.state.mail[positions.get(mail_id)] : find(c, mail_id)
     let result = { mail_id, claim_id, code: MailOperationCode.NotFound, status: ClaimStatus.Failed }
     if (mail) {
         const items = mail.fetch ? [] : rewards(mail)
@@ -375,6 +375,35 @@ function claimOne(c, target) {
     // slot. Successful and other terminal receipts remain durable across login.
     if (result.code !== MailOperationCode.ClaimCapacityFull) ledger(c.state).claims[key] = copy(result)
     return result
+}
+function claimMails(c, targets, observed) {
+    // A nested reward may replace the draft, including all its mail objects.
+    // Keep positions only for this batch, in the original target order.
+    let positions
+    if (targets.length > 1) {
+        positions = new Map()
+        const views = ledger(c.state).views
+        c.state.mail.forEach((row, i) => {
+            const key = String(row.guid)
+            if (views[key]) positions.set(key, i)
+        })
+    }
+    const results = targets.map((target) =>
+        claimOne(
+            c,
+            {
+                ...target,
+                claim_id: target.claim_id || randomBytes(16).toString('base64'),
+            },
+            positions,
+        ),
+    )
+    // A failed or empty claim can still observe a delivery or an expiry.
+    // Never copy an unrelated historical delta into its durable receipt.
+    if (!results.some((row) => row.code === MailOperationCode.Ok)) return { results, delta: observed ?? undefined }
+    const delta = finish(c)
+    c.pushBefore('CSProtoSyncPlayerData', c.state.player)
+    return { results, delta }
 }
 function claimCode(results) {
     if (results.every((row) => row.code === MailOperationCode.Ok)) return MailOperationCode.Ok
@@ -461,7 +490,7 @@ export function registerMailbox(on) {
         )
     })
     on('MailClaim', (c, r) => {
-        observeMailbox(c.tables, c.state, c.now)
+        const { delta: observed } = observeMailbox(c.tables, c.state, c.now)
         if (r.selector !== Select.MailIds) return { code: MailOperationCode.UnknownEnum }
         if (!token(r.request_id) || !Array.isArray(r.mails) || !r.mails.length)
             return { code: MailOperationCode.InvalidArgument }
@@ -474,20 +503,12 @@ export function registerMailbox(on) {
         return remember(c, 'claim', r.request_id, r.mails, () => {
             // 1.0 MailStore.RequestClaimMails sends only mail_id. Results
             // require a server-issued, exactly 16-byte ID (MergeClaimResults).
-            const results = r.mails.map((target) =>
-                    claimOne(c, {
-                        ...target,
-                        claim_id: target.claim_id || randomBytes(16).toString('base64'),
-                    }),
-                ),
-                delta = finish(c)
-            if (results.some((row) => row.code === MailOperationCode.Ok))
-                c.pushBefore('CSProtoSyncPlayerData', c.state.player)
+            const { results, delta } = claimMails(c, r.mails, observed)
             return { results, delta, code: claimCode(results) }
         })
     })
     on('StartMailClaimAll', (c, r) => {
-        observeMailbox(c.tables, c.state, c.now)
+        const { delta: observed } = observeMailbox(c.tables, c.state, c.now)
         const seq = mailGuid(r.request_seq, false, ErrorCode.InvalidArgument),
             session = c.combatSessionId
         ensure(
@@ -504,12 +525,8 @@ export function registerMailbox(on) {
         const operation_id = randomUUID(),
             targets = Object.values(ledger(c.state).views)
                 .filter((m) => !m.claimed && m.reward.rewards.length)
-                .map((m) => ({
-                    mail_id: m.mail_id,
-                    claim_id: randomBytes(16).toString('base64'),
-                })),
-            results = targets.map((target) => claimOne(c, target)),
-            delta = finish(c)
+                .map((m) => ({ mail_id: m.mail_id })),
+            { results, delta } = claimMails(c, targets, observed)
         const ack = { request_seq: seq, operation_id, state: ClaimAllState.Running, code: MailOperationCode.Ok },
             update = {
                 operation_id,
@@ -522,8 +539,6 @@ export function registerMailbox(on) {
                 has_pending: false,
             }
         ledger(c.state).all[key] = { ack: copy(ack), update: copy(update) }
-        if (results.some((row) => row.code === MailOperationCode.Ok))
-            c.pushBefore('CSProtoSyncPlayerData', c.state.player)
         c.push('SCProtoMailClaimAllUpdate', update)
         return ack
     })

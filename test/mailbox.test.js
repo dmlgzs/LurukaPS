@@ -256,6 +256,32 @@ test('5906 request/claim receipts are durable, replay rewards without granting t
     }
 })
 
+test('5906 and 5909 omit unrelated history on no-op claims but keep freshly observed expirations', (t) => {
+    const f = fixture([mail({ read: true, fetch: true })])
+    t.after(() => f.close())
+    const initial = f.call('GetMailboxSummary').response.summary
+    const empty = (seq) => {
+        const packet = f
+            .call('StartMailClaimAll', { request_seq: String(seq) })
+            .packets.find((p) => p.name === 'SCProtoMailClaimAllUpdate')
+        return protocol.decode('cs.SCMailClaimAllUpdate', packet.payload)
+    }
+    const first = f.call('MailClaim', claim()).response
+    assert.equal(first.code, Code.NoClaimableReward)
+    assert.equal(first.delta == null, true)
+    assert.equal(empty(1).delta == null, true)
+    assert.equal(f.state().mailboxV1.version, initial.mailbox_version)
+    f.setNow(now + 110)
+    const expired = empty(2)
+    assert.equal(expired.delta.base_version, initial.mailbox_version)
+    assert.deepEqual(
+        expired.delta.changes.map((r) => r.mail_id),
+        [guid],
+    )
+    assert.deepEqual(empty(2), expired)
+    assert.equal(empty(3).delta == null, true)
+})
+
 test('5908 acknowledges running before final5909, replays once per connection and handles reset request sequence in a new connection', () => {
     const f = fixture([mail(), mail({ guid: '2' })])
     try {
