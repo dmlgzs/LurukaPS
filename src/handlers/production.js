@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { nextProductionGuid } from '../production-identity.js'
 import { sealForgeProgressSource } from '../forge-progress.js'
 import { productionTables } from '../production-tables.js'
 import { productionMaterials } from '../production-materials.js'
@@ -29,15 +30,8 @@ export function registerProduction(on, tables) {
         // Its second component is not a verified raw XP amount. The current
         // TechnologyStore consumes shared points independently of this tuple.
         h.productionJobs ??= {}
-        const jobs = h.productionJobs[b.guid] ?? [],
-            allJobs = Object.values(h.productionJobs).flat()
-        ensure(
-            h.nextProductGuid === undefined || (Number.isSafeInteger(h.nextProductGuid) && h.nextProductGuid > 0),
-            'Invalid product GUID allocator',
-            ErrorCode.GameConfig,
-        )
-        let next = Math.max(h.nextProductGuid ?? 1, ...allJobs.map((job) => job.guid + 1))
-        ensure(next + r.count - 1 <= 0xffffffff, 'Product GUID space exhausted', ErrorCode.GameConfig)
+        const jobs = h.productionJobs[b.guid] ?? []
+        let next = nextProductionGuid(c.state, r.count)
         let start = Math.max(c.now, ...jobs.map((job) => job.start + job.count * job.seconds))
         ensure(
             Number.isSafeInteger(start) && start + r.count * plan.seconds <= 0xffffffff,
@@ -162,8 +156,7 @@ export function registerProduction(on, tables) {
             else spendCurrency(c.state, cost.itemid, cost.itemnum)
         }
         if (bag.size) spend(c.state, bag, 0, c.now)
-        const guid = h.nextProductGuid || 1
-        ensure(guid <= 0xffffffff, 'Product GUID space exhausted')
+        const guid = nextProductionGuid(c.state)
         h.nextProductGuid = guid + 1
         jobs.push({
             guid,

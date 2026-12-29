@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { nextProductionGuid } from '../production-identity.js'
 import { ownedProduction, refreshProductionQueues } from '../production-claims.js'
 import { spend } from '../inventory.js'
 import { productionSeconds } from '../production-time.js'
@@ -69,15 +70,7 @@ export function registerCooking(on, tables) {
         const seconds = productionSeconds(tables, c.state, build, product)
         const start = Math.max(c.now, ...jobs.map((job) => job.start + job.count * job.seconds))
         ensure(start + r.cook_count * seconds <= 0xffffffff, 'Cooking finish time overflow')
-        const allJobs = Object.values(home.productionJobs).flat()
-        ensure(
-            home.nextProductGuid === undefined ||
-                (Number.isSafeInteger(home.nextProductGuid) && home.nextProductGuid > 0),
-            'Invalid cooking job allocator',
-            ErrorCode.GameConfig,
-        )
-        const guid = Math.max(home.nextProductGuid ?? 1, 1, ...allJobs.map((job) => job.guid + 1))
-        ensure(Number.isSafeInteger(guid) && guid <= 0xffffffff, 'Cooking job identity exhausted', ErrorCode.GameConfig)
+        const guid = nextProductionGuid(c.state)
         spend(c.state, costs, 0, c.now)
         const cookingUnits = cookingOutcomes(recipe, selection, r.cook_count, c.randomInt)
         home.nextProductGuid = guid + 1

@@ -287,6 +287,10 @@ test('cancel keeps the paid receipt and seeded outcome; a distinct retry consume
         assert.equal(f.state().hatchCardReceipts[job.hatch_card.receipt_key].status, 'cancelled')
         assert.equal(egg(f, 1).hatch_state, 0)
         assert.equal(f.jobs().length, 0)
+        // Even a stale counter cannot spend the next card against the old receipt.
+        f.edit((s) => {
+            s.home.nextProductGuid = job.guid
+        })
         f.call('HatchPetEgg', { build_guid: f.build().guid, egg_guid: 1 })
         assert.equal(amount(f.state(), 1000002), n - 2)
         assert.equal(f.state().eggOutcomes[1], result)

@@ -9,6 +9,7 @@ import { grantRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 import { claimHatch, cancelHatch } from './hatching.js'
 import { completed, refreshProduction, rescheduleJobs } from './production.js'
+import { distinctProductionWork } from './production-identity.js'
 import { recordProductionOutput } from './production-progress.js'
 import { recordForgeProgressClaim } from './forge-progress.js'
 import { refundAcquisitionContext } from './home-currency-acquisition.js'
@@ -71,13 +72,33 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
     ensure(
         Array.isArray(ids) &&
             (aggregate || ids.length > 0 || (request.is_all && !cancel)) &&
-            new Set(ids).size === ids.length &&
             ids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
         'Invalid production selection',
         ErrorCode.HomeBuildInvalidReward,
     )
-    const selected = ids.map((id) => {
-        const job = jobs.find((job) => job.guid === id)
+    const requested = new Set(ids)
+    const byId = new Map()
+    for (const job of jobs) {
+        if (!requested.has(job.guid)) continue
+        if (byId.has(job.guid)) {
+            // A whole-station claim still has independent queue entries when
+            // the work ledger proves that each one has a distinct identity.
+            ensure(
+                request.is_all && !cancel && distinctProductionWork(h, b.guid, jobs),
+                'Ambiguous production job ID',
+                ErrorCode.GameConfig,
+            )
+            break
+        }
+        byId.set(job.guid, job)
+    }
+    ensure(
+        request.is_all || requested.size === ids.length,
+        'Invalid production selection',
+        ErrorCode.HomeBuildInvalidReward,
+    )
+    const selected = ids.map((id, index) => {
+        const job = request.is_all ? jobs[index] : byId.get(id)
         if (!job && !cancel) {
             const receipt = hatchProductReceipt(c.state, b.guid, id)
             if (receipt) {
@@ -179,7 +200,12 @@ function takeStock(c, b, request, { cancel = false, aggregate = false }) {
         ErrorCode.HomeBuildFinishNone,
     )
     if (claimed || cancel) {
-        h.productionJobs[b.guid] = jobs.filter((job) => !(cancel && ids.includes(job.guid)) && job.claimed < job.count)
+        // Remember retiring IDs even when the save had lost the counter.
+        h.productionJobs[b.guid] = jobs.filter((job) => {
+            if (!(cancel && requested.has(job.guid)) && job.claimed < job.count) return true
+            if ((h.nextProductGuid ?? 1) <= job.guid) h.nextProductGuid = job.guid + 1
+            return false
+        })
         if (cancel) rescheduleJobs(h.productionJobs[b.guid], c.now)
         c.state.homeRevision = (c.state.homeRevision || 0) + 1
     }

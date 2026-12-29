@@ -1,4 +1,5 @@
 import { reserveHatchCard, completeHatchCard, settleHatchCardAppearance } from './hatch-cards.js'
+import { nextProductionGuid } from './production-identity.js'
 import { sealHatchAffixProbability, resolvedHatchAffixProbability } from './hatch-affix-probability.js'
 import {
     validateHatchEffects,
@@ -77,8 +78,8 @@ export function startHatch(c, buildGuid, eggGuid) {
     sealHatchAffixProbability(c, egg, plan, seed)
     sealHatchAptitude(c, egg, plan.aptitudes, seed)
     const start = Math.max(c.now, ...jobs.map((j) => j.start + j.seconds)),
-        guid = home.nextProductGuid || 1
-    ensure(start + seconds <= 0xffffffff && guid <= 0xffffffff, 'Hatch identity/timestamp exhausted')
+        guid = nextProductionGuid(c.state, 1, b.guid)
+    ensure(start + seconds <= 0xffffffff, 'Hatch timestamp exhausted', ErrorCode.GameConfig)
     const card = reserveHatchCard(c, egg, b.guid, guid, seed)
     home.nextProductGuid = guid + 1
     jobs.push({

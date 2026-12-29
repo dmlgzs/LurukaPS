@@ -356,7 +356,7 @@ test('current acceptance/claim codec and SQLite failures roll back source defini
         assert.equal(Object.keys(f.state().home.forgeProgress.sources).length, 1)
         assert.throws(
             () => f.finish(jobs),
-            (e) => e.code === ErrorCode.InvalidArgument,
+            (e) => e.code === ErrorCode.ProductTakeNotEnough,
         )
         assert.equal(f.value(), 1)
     } finally {
