@@ -377,7 +377,7 @@ export function captureState({ tables, game, capture, openId, now }) {
             activities: activities(
                 game,
                 messages('CSProtoActivitySync'),
-                first('SCProtoNDayInfoSync'),
+                messages('SCProtoNDayInfoSync'),
                 at,
                 uid,
                 skipped,
@@ -1034,7 +1034,7 @@ function handbook(tables, state, infos) {
     return { petHandbook, petHandbookCasts, petHandbookBonuses }
 }
 
-function activities(game, syncs, nday, at, uid, skipped) {
+function activities(game, syncs, daySyncs, at, uid, skipped) {
     const catalog = game.activities,
         result = {}
     for (const sync of syncs) {
@@ -1081,10 +1081,17 @@ function activities(game, syncs, nday, at, uid, skipped) {
         }
     }
     const seven = catalog.rows.find((row) => row.type === 70)
-    if (nday && seven) {
-        const targets = nday.target_infos ?? [],
-            done = (state) => targets.filter((row) => row.state >= state).map((row) => row.id),
-            opened = result[seven.id]?.opened ?? at - Math.max(0, (nday.unlock_day ?? 1) - 1) * 86400
+    if (daySyncs.length && seven) {
+        // NDaysActivityStore merges each 10772 by target and total ID. A
+        // partial push need not contain unlock_day or repeat earlier rows.
+        const data = merged(daySyncs, { target_infos: 'id', total_infos: 'id' })
+        const model = catalog.ndayModel(seven)
+        const targetIds = new Set(model.targets.map((row) => row.id))
+        const totalIds = new Set(catalog.tables.get('seven_day_target_reward').map((row) => row.id))
+        const day = daySyncs.findLast((row) => row.unlock_day !== undefined)?.unlock_day ?? 1
+        const targets = data.target_infos.filter((row) => targetIds.has(row.id)),
+            done = (state) => targets.filter((row) => row.state >= state && row.state <= 2).map((row) => row.id),
+            opened = result[seven.id]?.opened ?? at - Math.max(0, Math.min(day, model.lastDay) - 1) * 86400
         result[seven.id] = {
             claims: [],
             sign: { count: 0, time: 0, reward_count: 0 },
@@ -1092,7 +1099,7 @@ function activities(game, syncs, nday, at, uid, skipped) {
             opened,
             nday_claims: done(2),
             nday_finished: done(1),
-            nday_totals: (nday.total_infos ?? []).filter((row) => row.state === 2).map((row) => row.id),
+            nday_totals: data.total_infos.filter((row) => totalIds.has(row.id) && row.state === 2).map((row) => row.id),
             nday_progress: Object.fromEntries(
                 targets.filter((row) => row.progress).map((row) => [row.id, row.progress]),
             ),
