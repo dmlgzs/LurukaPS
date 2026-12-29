@@ -387,13 +387,23 @@ test('unclaimed mails come along once the mailbox was opened', async (t) => {
         read: false,
         claimed: false,
     }
-    const { data } = await f.preview('imported', f.capture({ unclaimed: 1, mails: [mail] }))
+    const expired = { ...mail, mail_id: '1931000000000000002', expire_time: now - 1, read: true, claimed: true }
+    const favorite = { ...expired, mail_id: '1931000000000000003', favorite: true }
+    const { data } = await f.preview('imported', f.capture({ unclaimed: 1, mails: [mail, expired, favorite] }))
     assert.deepEqual(data.missing, [])
     const { playerId } = (await f.commit(data.token)).data
     const client = await f.play('imported'),
         before = f.state(playerId).player.basic_info.gold
     const list = await client.call('ListMails', { list_type: 1, limit: 20 })
     assert(list.data.mails.some((row) => row.mail_id === mail.mail_id && !row.claimed))
+    assert(!list.data.mails.some((row) => row.mail_id === expired.mail_id))
+    const kept = list.data.mails.find((row) => row.mail_id === favorite.mail_id)
+    assert.ok(kept.favorite && kept.claimed)
+    assert.equal(kept.expire_time, favorite.expire_time)
+    const removed = await client.call('MailFavorite', { mail_id: favorite.mail_id, favorite: false })
+    assert.equal(removed.data.code, 0)
+    assert.ok(removed.data.delta.changes.some((change) => change.type === 2 && change.mail_id === favorite.mail_id))
+    assert.equal(f.state(playerId).player.basic_info.gold, before)
     const claim = await client.call('MailClaim', {
         selector: 1,
         mails: [{ mail_id: mail.mail_id }],

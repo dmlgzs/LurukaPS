@@ -49,6 +49,7 @@ import { duelProgressSnapshot, duelRecordSnapshot } from './kibo-duel-progress.j
 import { duelAreaClaims } from './kibo-duel-area-levels.js'
 import { worldLevelLogin } from './world-level.js'
 import { CaptureError } from './capture-file.js'
+import { mailEffectValid } from './mail-lifetime.js'
 import { restoreCapturedCard, restoreCapturedTitles } from './capture-profile.js'
 
 const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
@@ -797,10 +798,14 @@ export function captureState({ tables, game, capture, openId, now }) {
             }),
         }
     })
-    // The same mailbox entries a mail from this server starts as.
-    const mails = capture.mails.filter((mail) => !mail.expire_time || mail.expire_time > now)
-    state.mail.push(
-        ...mails.map((mail) => ({
+    // Favorites keep their original duration. Clearing the favorite later
+    // must still expire the mail at its original deadline.
+    for (const mail of capture.mails) {
+        if (mail.expire_time && !(mail.expire_time > mail.create_time)) {
+            skipped.push(`邮件 ${mail.mail_id}（到期时间不晚于创建时间）`)
+            continue
+        }
+        const entry = {
             guid: mail.mail_id,
             createtm: mail.create_time,
             effecttm: mail.expire_time ? mail.expire_time - mail.create_time : 0,
@@ -815,8 +820,9 @@ export function captureState({ tables, game, capture, openId, now }) {
             read: !!mail.read,
             fetch: !!mail.claimed,
             collect: !!mail.favorite,
-        })),
-    )
+        }
+        if (mailEffectValid(entry, now)) state.mail.push(entry)
+    }
     if ((capture.summary.total_visible_count ?? 0) > capture.mails.length)
         skipped.push('已领取的旧邮件（抓包里没有打开过邮箱）')
     if (state.achievements && achievementRecords.length)

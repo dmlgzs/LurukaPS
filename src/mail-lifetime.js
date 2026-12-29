@@ -19,7 +19,7 @@ export function mailEffectValid(mail, now) {
         'Saved mail lifetime is malformed',
         ErrorCode.MailConfigError,
     )
-    // CBT3 MailStore.CheckMailEffectValid 06018117: permanent or collected
+    // 1.0 MailStore.CheckMailEffectValid 0601bd14: permanent or collected
     // mail remains valid; finite life is a DURATION added to creation time.
     if (!duration || collect) return true
     ensure(uint(mail.createtm) && uint(now), 'Saved mail creation time is malformed', ErrorCode.MailConfigError)
