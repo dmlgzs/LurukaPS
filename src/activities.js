@@ -288,7 +288,17 @@ export class ActivityCatalog {
             return Math.max(0, ...ends.map((x) => Number(x.top_rating ?? 0)))
         }
         if (kind === 61014) return Number(!!teachingRewardSource(this.external, state, a, b, activityId))
-        if (kind === 13044) return (readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0) >= b ? b : 0
+        // The page displays current stars / target. The shared evaluator
+        // checks completion separately against the configured threshold.
+        if (kind === 13044) {
+            const stars = readDraftField(state, 'entrust')?.records?.[a]?.entrust_star ?? 0
+            ensure(
+                Number.isSafeInteger(stars) && stars >= 0 && stars <= 3,
+                'Invalid commission star history',
+                ErrorCode.GameConfig,
+            )
+            return stars
+        }
         if (kind === 13025) {
             const key = `${a}:${b}`
             if (!this.productionTargets.has(key)) {
