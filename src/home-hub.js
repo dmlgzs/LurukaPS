@@ -64,37 +64,51 @@ export function restoreHomeHubOrder(tables, home, hub) {
 }
 // The wire build_type is HomeHubTabType; each build_guid is the outer owned
 // WorldMapHomeBuild identity, including fixed ranch and world-collection records.
-export function homeHubPayload(tables, state, builds) {
-    const orders = state.home.hubOrders ?? {}
+const hubTabs = [1, 2, 3, 4]
+function hubOrders(tables, home, builds, types) {
+    const orders = home.hubOrders ?? {}
     ensure(
         orders && typeof orders === 'object' && !Array.isArray(orders),
         'Invalid saved home-hub ordering',
         ErrorCode.GameConfig,
     )
-    const groups = new Map([1, 2, 3, 4].map((type) => [type, []]))
-    for (const b of builds) {
-        const type = tabs(tables).get(b.build_type)
-        if (!groups.has(type)) continue
-        ensure(uint(b.guid) && b.guid > 0, 'Invalid home-hub building identity', ErrorCode.GameConfig)
-        groups.get(type).push(b.guid)
+    const groups = new Map(types.map((type) => [type, []]))
+    const byType = tabs(tables)
+    const add = (kind, guid) => {
+        const group = groups.get(byType.get(kind))
+        if (!group) return
+        ensure(uint(guid) && guid > 0, 'Invalid home-hub building identity', ErrorCode.GameConfig)
+        group.push(guid)
     }
-    const pos_infos = []
+    for (const b of builds ?? home.builds) add(b.build_type, b.guid)
+    if (!builds) {
+        // 6553 only needs the outer identities projected by ranchPayloads
+        // and worldCollectionPayloads, not their products or inventories.
+        for (const ranch of Object.values(home.ranches ?? {})) add(53, ranch.guid)
+        for (const entry of Object.values(home.worldCollections ?? {})) add(55, entry.guid)
+    }
     for (const [type, guids] of groups) {
-        ensure(new Set(guids).size === guids.length, 'Duplicate home-hub building identity', ErrorCode.GameConfig)
+        const available = new Set(guids)
+        ensure(available.size === guids.length, 'Duplicate home-hub building identity', ErrorCode.GameConfig)
         const saved = orders[type] ?? []
         ensure(
             Array.isArray(saved) && saved.every((id) => uint(id) && id > 0) && new Set(saved).size === saved.length,
             'Invalid saved home-hub positions',
             ErrorCode.GameConfig,
         )
-        const available = new Set(guids)
-        const ordered = saved.filter((id) => available.has(id))
-        const seen = new Set(ordered)
-        ordered.push(...guids.filter((id) => !seen.has(id)).sort((a, b) => a - b))
-        // 6102 numbers each tab from zero. 6553 echoes those positions,
-        // while saved orders only contain the building identities.
-        pos_infos.push({ build_type: type, builds: ordered.map((build_guid, pos) => ({ pos, build_guid })) })
+        const ordered = saved.filter((id) => available.delete(id))
+        ordered.push(...[...available].sort((a, b) => a - b))
+        groups.set(type, ordered)
     }
+    return groups
+}
+export function homeHubPayload(tables, state, builds) {
+    // 6102 numbers each tab from zero. 6553 echoes those positions,
+    // while saved orders only contain the building identities.
+    const pos_infos = Array.from(hubOrders(tables, state.home, builds, hubTabs), ([build_type, ordered]) => ({
+        build_type,
+        builds: ordered.map((build_guid, pos) => ({ pos, build_guid })),
+    }))
     const station_pets = homeHubStationPets(state)
     const labor = state.home.automation?.labor
     const working = state.home.workStates?.managed
@@ -106,14 +120,22 @@ export function homeHubPayload(tables, state, builds) {
     }
     return { pos_infos, station_pets, satiety_zero_work_pets }
 }
-export function changeHomeHubPosition(state, request, hub) {
-    ensure([1, 2, 3, 4].includes(request.type), 'Unknown home-hub tab', ErrorCode.HomeHubPosErr)
-    const rows = hub.pos_infos.find((r) => r.build_type === request.type)?.builds ?? []
-    const source = rows.findIndex((r) => r.pos === request.source_pos)
-    const target = rows.findIndex((r) => r.pos === request.target_pos)
-    ensure(source >= 0 && target >= 0, 'Home-hub position does not exist in this tab', ErrorCode.HomeHubPosErr)
+export function changeHomeHubPosition(tables, state, request) {
+    const { type, source_pos: source = 0, target_pos: target = 0 } = request
+    ensure(hubTabs.includes(type), 'Unknown home-hub tab', ErrorCode.HomeHubPosErr)
+    const order = hubOrders(tables, state.home, undefined, [type]).get(type)
+    // Optional uint32 fields may omit position zero. A drag must still
+    // supply at least one endpoint, and both must be present in this tab.
+    ensure(
+        (request.source_pos !== undefined || request.target_pos !== undefined) &&
+            uint(source) &&
+            uint(target) &&
+            source < order.length &&
+            target < order.length,
+        'Home-hub position does not exist in this tab',
+        ErrorCode.HomeHubPosErr,
+    )
     if (source === target) return false
-    const order = rows.map((r) => r.build_guid)
     const [moved] = order.splice(source, 1)
     order.splice(target, 0, moved)
     ;(state.home.hubOrders ??= {})[request.type] = order

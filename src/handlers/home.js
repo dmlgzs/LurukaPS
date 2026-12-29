@@ -5,7 +5,7 @@ import { productionTables } from '../production-tables.js'
 import { ensure, textValue, pet } from './common.js'
 import { ensurePetName } from '../pets.js'
 import { caressPet, caressTarget } from '../pet-caress.js'
-import { ensureHome, homePayload } from '../home.js'
+import { ensureHome } from '../home.js'
 import { changeHomeHubPosition, homeHubStationPets } from '../home-hub.js'
 import { homeTreePayload, homeTreeState, upgradeHomeTree } from '../home-tree.js'
 import { reconcileFormationPets } from '../formation-pets.js'
@@ -41,8 +41,7 @@ export function registerHome(on, tables) {
     registerHomePetShow(on, tables)
     registerHomeTotem(on, tables)
     on('ChangeHomeHubPos', (c, request) => {
-        const hub = homePayload(tables, c.state).home_hub
-        changeHomeHubPosition(c.state, request, hub)
+        changeHomeHubPosition(tables, c.state, request)
         return {}
     })
     const change = (c) => {
