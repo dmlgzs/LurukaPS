@@ -339,6 +339,53 @@ test('captured11073 movement before9133 starts the first wave within the LOCAL f
     }
 })
 
+test('current abyss partial defeat updates the live roster without revoking survivor control on refresh', (t) => {
+    const f = fixture('abyss-partial-current')
+    t.after(() => f.store.close())
+    f.call('WorldObjInteract', f.request)
+    const run = f.state().abyssRun,
+        id = run.wave_objects[0],
+        initial = run.scene_objects.find((o) => o.obj_id === id).expand_data.battle_group,
+        target = initial.monsters[1],
+        hit = {
+            base_time: String(++f.time.now * 1000),
+            uint64_dic: [run.challenges[0].control, target.uid],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -target.hp } }],
+        }
+    const died = f.call('BattleInfoReduce', hit),
+        updates = mapUpdates(f, died)
+    assert.deepEqual(
+        updates.map((o) => o.cmd),
+        [4],
+    )
+    assert.deepEqual(
+        updates[0].map_info.objs.map((o) => o.obj_id),
+        [id],
+    )
+    const delta = updates[0].map_info.objs[0].expand_data.battle_group
+    assert.deepEqual(delta.world_indexes, [0, 2, 3])
+    assert.equal(delta.monsters[1].id, target.id)
+    assert(!delta.monsters[0].id)
+    const state = f.state(),
+        stored = state.worldObjects[run.map_id + ':' + id].expand_data.battle_group
+    assert.equal(stored.monsters[1].hp, 0)
+    assert.deepEqual(stored.world_indexes, delta.world_indexes)
+    assert.deepEqual(state.abyssRun.scene_objects.find((o) => o.obj_id === id).expand_data.battle_group, stored)
+    assert.deepEqual(mapUpdates(f, f.call('BattleInfoReduce', hit)), [])
+    const live = f.call('AbyssChallengeRealStart')
+    assert.deepEqual(appearances(f, live), [])
+    const removed = f.p.byName.get('SCProtoObjDisappearNtf')
+    assert.deepEqual(
+        live.filter((p) => p.id === removed.id).map((p) => f.p.decode(removed.rsp, p.payload).agent_uid),
+        [target.uid],
+    )
+    assert(![...died, ...live].some((p) => p.id === f.p.byName.get('SCProtoControlChangeByDelNtf').id))
+    assert.deepEqual(
+        f.state().abyssRun.enemy_presence.groups[id].slots,
+        [0, 2, 3].map((i) => initial.monsters[i].uid),
+    )
+})
+
 test('current abyss wave completion releases old creation agents and admits only the next actual group', () => {
     const f = fixture('abyss-native-wave-registration-current')
     try {

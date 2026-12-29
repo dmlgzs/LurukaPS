@@ -45,10 +45,10 @@ function context(c, run) {
     }
     return { connection, groups: previous?.connection === connection ? previous.groups : {} }
 }
-function release(c, id, group, slots = group.slots ?? [root(id)]) {
+function release(c, id, group) {
     // Older local drafts admitted one group-wide agent without a slot index.
     // Drain that receipt once before publishing the current per-enemy agents.
-    for (const agent_uid of slots) {
+    for (const agent_uid of group.slots ?? [root(id)]) {
         if (group.controlled) c.push('SCProtoControlChangeByDelNtf', { agent_uid })
         c.push('SCProtoObjDisappearNtf', { agent_uid })
     }
@@ -119,13 +119,13 @@ export function publishAbyssEnemyPresence(c) {
     }
     for (const [id, group] of Object.entries(previous.groups))
         if (desired.get(id)?.generation !== group.generation || !group.slots) release(c, id, group)
-        else
-            release(
-                c,
-                id,
-                group,
-                group.slots.filter((uid) => !desired.get(id).monsters.some((m) => m.uid === uid)),
-            )
+        else {
+            // RemoveCreateObject retires one agent. RemoveControlObjID instead
+            // revokes the whole group, including the survivors of a live refresh.
+            const survivors = desired.get(id).monsters
+            for (const agent_uid of group.slots)
+                if (!survivors.some((m) => m.uid === agent_uid)) c.push('SCProtoObjDisappearNtf', { agent_uid })
+        }
     const groups = {}
     for (const [id, group] of desired) {
         const old = previous.groups[id],

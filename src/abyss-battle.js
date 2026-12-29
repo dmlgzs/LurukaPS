@@ -4,6 +4,7 @@ import { hasWorldDraft, worldView } from './world-object-draft.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssBattlePlan } from './abyss-battle-config.js'
 import { ensureAbyssScene } from './abyss-scene.js'
+import { publishPartialDungeonDeaths } from './dungeon-enemy-visibility.js'
 import { abyssModeRecord, abyssDungeonInfo } from './abyss-run.js'
 import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from './abyss-data.js'
 import { rememberRotationWin } from './abyss-rotation-carry.js'
@@ -247,7 +248,7 @@ function forkAbyssScene(c) {
         c.state.worldObjects[key] = { ...c.state.worldObjects[key] }
     }
 }
-export function advanceAbyssCombat(c) {
+export function advanceAbyssCombat(c, deaths) {
     const run = c.state.abyssRun
     if (!run || run.map_id !== c.state.world.map_id || run.phase !== 'running') return false
     if (rotationBoundary(run, c.now)) {
@@ -272,8 +273,11 @@ export function advanceAbyssCombat(c) {
     }
     // The compiled current-wave slots are tiny. Do not resolve all table/task
     // enemy definitions again on every hit; verify the full group only at death.
-    if (!run.wave_objects.every((id) => plan.slots.get(id).every((x) => c.state.combat?.entities[x.uuid]?.hp === 0)))
+    if (!run.wave_objects.every((id) => plan.slots.get(id).every((x) => c.state.combat?.entities[x.uuid]?.hp === 0))) {
+        const scene = publishPartialDungeonDeaths(c, run, run.wave_objects, deaths)
+        if (scene) run.scene_objects = scene
         return false
+    }
     if (
         !run.wave_objects.every((id) =>
             completedEnemyGroup(abyssTables(c.tables), c.state, ((3n << 56n) | BigInt(id)).toString()),

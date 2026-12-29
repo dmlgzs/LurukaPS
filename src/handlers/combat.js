@@ -1265,7 +1265,7 @@ export function registerCombat(on) {
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
         if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths, deadGroups)
-        advanceAbyssCombat(c)
+        advanceAbyssCombat(c, deadGroups)
         const advanced = advanceEntrustCombat(c, deadGroups, ownedDeaths)
         // The Lua store assigns absolute counts. Publish once after the last
         // kill and the 15004/15007 victory credit, even when kills are capped.
