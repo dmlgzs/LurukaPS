@@ -12,27 +12,26 @@ export function collectionClaimTargets(state, guids) {
         Array.isArray(guids) &&
             guids.length > 0 &&
             guids.length <= 1024 &&
-            guids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff) &&
-            new Set(guids).size === guids.length,
+            guids.every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
         'Invalid collection building selection',
         ErrorCode.InvalidArgument,
     )
-    const targets = []
-    for (const guid of guids) {
-        const home = (state.home?.builds ?? []).filter(
-            (b) => b.guid === guid && b.build_type === 24 && b.locate && [1, 4].includes(b.status),
-        )
-        const world = Object.values(state.home?.worldCollections ?? {}).filter((b) => b.guid === guid)
-        ensure(home.length + world.length <= 1, 'Collection building identity is ambiguous', ErrorCode.GameConfig)
-        ensure(
-            home.length + world.length === 1,
-            'Collection building is not owned or ready',
-            ErrorCode.CollectBuildNotExist,
-        )
-        const entry = home[0] ?? world[0]
-        targets.push({ guid, type: home.length ? 24 : 55, entry, data: home.length ? entry.collect_build_data : entry })
+    // Resolve after the other home-centre claims: production settlement may
+    // have replaced the building rows originally selected by the caller.
+    const requested = new Set(guids)
+    ensure(requested.size === guids.length, 'Invalid collection building selection', ErrorCode.InvalidArgument)
+    const targets = new Map()
+    const add = (entry, type) => {
+        const guid = entry.guid
+        if (!requested.has(guid)) return
+        ensure(!targets.has(guid), 'Collection building identity is ambiguous', ErrorCode.GameConfig)
+        targets.set(guid, { guid, type, entry, data: type === 24 ? entry.collect_build_data : entry })
     }
-    return targets
+    for (const build of state.home?.builds ?? [])
+        if (build.build_type === 24 && build.locate && (build.status === 1 || build.status === 4)) add(build, 24)
+    for (const site of Object.values(state.home?.worldCollections ?? {})) add(site, 55)
+    ensure(targets.size === guids.length, 'Collection building is not owned or ready', ErrorCode.CollectBuildNotExist)
+    return guids.map((guid) => targets.get(guid))
 }
 function validateStock(tables, state, targets) {
     return targets.flatMap((target) => {

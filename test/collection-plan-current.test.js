@@ -8,6 +8,7 @@ import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { compileCollectionPlans } from '../src/home-collection-plan.js'
 import { collectionPlan } from '../src/home-collection.js'
+import { collectionClaimTargets } from '../src/collection-claims.js'
 import {
     prepareCollectionClocks,
     currentHomeTalentRows,
@@ -76,6 +77,37 @@ test('6529 gathering talents double actual products but leave the separate home 
     assert.equal(rewards.find((r) => r.itemid === 1003).itemnum, 6)
     assert.equal(rewards.find((r) => r.itemid === 300000).itemnum, quantity)
     assert.deepEqual(build(f).collect_build_data.items, [])
+})
+
+test('collection GUID lookup scans eligible buildings once, preserving mixed order and collision checks', () => {
+    const tables = new Tables(configuration().tables)
+    let reads = 0
+    const builds = tables.get('home_building_homecollection').map((cfg, i) => ({
+        get guid() {
+            reads++
+            return i + 1
+        },
+        build_id: cfg.id,
+        build_type: 24,
+        status: 1,
+        locate: {},
+        collect_build_data: {},
+    }))
+    const world = { guid: 1234 }
+    const state = { home: { builds, worldCollections: { site: world } } }
+    const ids = [world.guid, ...builds.map((_, i) => i + 1).reverse()]
+    const selected = collectionClaimTargets(state, ids)
+    assert.equal(reads, builds.length)
+    assert.deepEqual(
+        selected.map((t) => t.guid),
+        ids,
+    )
+    assert.equal(selected[0].data, world)
+    assert.equal(selected.at(-1).data, builds[0].collect_build_data)
+    assert.throws(() => collectionClaimTargets(state, [1, 1]), { code: ErrorCode.InvalidArgument })
+    assert.throws(() => collectionClaimTargets(state, [1235]), { code: ErrorCode.CollectBuildNotExist })
+    world.guid = 1
+    assert.throws(() => collectionClaimTargets(state, [1]), { code: ErrorCode.GameConfig })
 })
 
 test('11931 owned same-plan selection and actual6532→tick→6529 produce current quantities once', () => {
