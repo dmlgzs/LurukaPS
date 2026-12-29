@@ -3,5 +3,11 @@
     "origin": "LOCAL",
     "humanApproved": true,
     "doubleHomeExperience": false,
+    "elementAltar": {
+        "buildingGroup": 13004,
+        "overflow": "retain-at-source",
+        "homeXp": "when-stock-cleared",
+        "todo": "LOCAL 单领和一键领取按微粒剩余空间入账，未领完的祭坛暂存经验。待官服满仓实录核对经验时点。"
+    },
     "todo": "待官服携带采集翻倍天赋的实产样本核实。2004 只对采集产物判定，家园经验按独立掉落周期和数量结算。已生成的库存和封存余量不追溯。"
 }

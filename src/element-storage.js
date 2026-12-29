@@ -82,12 +82,27 @@ export function syncElementStorage(tables, state, repairedPoint) {
 // The existing level-drop cap already uses holdLimit. Preserve the rules
 // for other currencies and never reduce an existing over-limit balance.
 export function levelDropCapacity(tables, currency, attr) {
-    const base = BigInt(currency.holdLimit)
-    if (attr?.extra_limit == null || !elementIds(tables).has(currency.id)) return base
+    return BigInt(currency.holdLimit) + extraCapacity(tables, currency, attr)
+}
+
+export function altarSpace(tables, state, id) {
+    if (!elementIds(tables).has(id)) return
+    const currency = tables.find('currency', id)
+    const attr = state.player.attr_infos.attrs.find((row) => row.attr_id === id)
+    ensure(
+        Number.isSafeInteger(currency?.maxNum) && currency.maxNum > 0 && /^\d+$/.test(String(attr?.attr_val ?? 0)),
+        'Invalid altar currency capacity',
+        ErrorCode.GameConfig,
+    )
+    const free = BigInt(currency.maxNum) + extraCapacity(tables, currency, attr) - BigInt(attr?.attr_val ?? 0)
+    return Math.max(0, Number(free))
+}
+function extraCapacity(tables, currency, attr) {
+    if (attr?.extra_limit == null || !elementIds(tables).has(currency.id)) return 0n
     ensure(
         /^(0|[1-9]\d*)$/.test(String(attr.extra_limit)) && BigInt(attr.extra_limit) <= 0xffffffffn,
         'Invalid elemental storage capacity',
         ErrorCode.GameConfig,
     )
-    return base + BigInt(attr.extra_limit)
+    return BigInt(attr.extra_limit)
 }

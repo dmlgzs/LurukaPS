@@ -1,4 +1,6 @@
 import { ErrorCode } from './error-codes.js'
+import { altarSpace } from './element-storage.js'
+import policy from '../configs/home-collection-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
 import { eggBagSpace } from './eggs.js'
@@ -99,6 +101,38 @@ export function mergeCollectionRewards(rewards) {
     }
     return result
 }
+function planAltarClaims(c, targets, stock) {
+    const altars = new Set(
+        targets.filter(
+            (t) =>
+                t.type === 24 &&
+                c.tables.find('home_building_homecollection', t.entry.build_id)?.groupId ===
+                    policy.elementAltar.buildingGroup,
+        ),
+    )
+    if (!altars.size) return
+    ensure(
+        policy.elementAltar.overflow === 'retain-at-source' && policy.elementAltar.homeXp === 'when-stock-cleared',
+        'Invalid altar policy',
+        ErrorCode.GameConfig,
+    )
+    const space = new Map(),
+        partial = new Set()
+    for (const row of stock) {
+        const { target, item } = row
+        if (!altars.has(target) || item.item_type !== 10) continue
+        const id = item.item_id
+        if (!space.has(id)) space.set(id, altarSpace(c.tables, c.state, id))
+        const free = space.get(id)
+        if (free === undefined) continue
+        row.take = Math.min(free, item.item_num)
+        space.set(id, free - row.take)
+        if (row.take < item.item_num) partial.add(target)
+    }
+    for (const row of stock)
+        if (partial.has(row.target) && row.item.item_type === 10 && row.item.item_id === 1003) row.take = 0
+}
+
 // Both 6529 and the home-centre aggregate claim use this stock transaction.
 // It does not send presentation notifications: each caller owns its reply.
 export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
@@ -114,59 +148,50 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
             })),
         )
     ensure(rows.length + detached.length > 0 || allowEmpty, 'Collection storage is empty', ErrorCode.CollectRewardNull)
-    const eggs = [...rows, ...detached]
-        .filter(({ item }) => item.item_type === 14)
-        .reduce((n, { item }) => n + item.item_num, 0)
+    const stock = [...rows, ...detached]
+    planAltarClaims(c, targets, stock)
+    const eggs = stock.filter(({ item }) => item.item_type === 14).reduce((n, { item }) => n + item.item_num, 0)
     if (eggs) ensure(eggs <= eggBagSpace(c.tables, c.state), 'Pet egg inventory is full', ErrorCode.EggBagNumIsMax)
     const checkedBags = eggs > 1 ? new Set() : undefined
-    const byType = new Map()
-    for (const { target, item, drop, seal } of rows) {
+    const byType = new Map(),
+        remaining = new Map()
+    for (const { target, item, drop, seal, entry, take = item.item_num } of stock) {
+        const left = item.item_num - take
+        if (left) {
+            const rest = { ...item, item_num: left }
+            if (entry) entry.item = rest
+            else {
+                if (!remaining.has(target)) remaining.set(target, [])
+                remaining.get(target).push(rest)
+                if (seal) seal.item = { ...rest }
+            }
+        }
+        if (!take) continue
         const eggConstraints =
-            item.item_type === 14 && (drop.elementTypeId || drop.raceId)
+            item.item_type === 14 && drop && (drop.elementTypeId || drop.raceId)
                 ? {
                       element_type: drop.elementTypeId ?? 0,
                       race: drop.raceId ?? 0,
-                      product_id: item.source_product_id,
+                      product_id: entry?.original.product ?? item.source_product_id,
                       drop_id: drop.id,
                   }
                 : undefined
         const rewards = grantRewards(
             c.tables,
             c.state,
-            [{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }],
+            [{ itemtype: item.item_type, itemid: item.item_id, itemnum: take }],
             0,
             { randomInt: c.randomInt, eggConstraints, checkedBags },
         )
         if (!byType.has(target.type)) byType.set(target.type, [])
         byType.get(target.type).push(...rewards)
-        if (seal) seal.claimed = true
+        if (seal) seal.claimed = !left
+        if (entry) entry.claimed = !left
     }
-    for (const { target, item, entry, drop } of detached) {
-        const rewards = grantRewards(
-            c.tables,
-            c.state,
-            [{ itemtype: item.item_type, itemid: item.item_id, itemnum: item.item_num }],
-            0,
-            {
-                randomInt: c.randomInt,
-                checkedBags,
-                eggConstraints:
-                    drop && (drop.elementTypeId || drop.raceId)
-                        ? {
-                              element_type: drop.elementTypeId ?? 0,
-                              race: drop.raceId ?? 0,
-                              product_id: entry.original.product,
-                              drop_id: drop.id,
-                          }
-                        : undefined,
-            },
-        )
-        if (!byType.has(target.type)) byType.set(target.type, [])
-        byType.get(target.type).push(...rewards)
-        entry.claimed = true
+    if (byType.size) {
+        for (const target of targets) target.data.items = remaining.get(target) ?? []
+        c.state.homeRevision = (c.state.homeRevision || 0) + 1
     }
-    for (const target of targets) target.data.items = []
-    if (rows.length || detached.length) c.state.homeRevision = (c.state.homeRevision || 0) + 1
     return new Map([...byType].map(([type, rewards]) => [type, mergeCollectionRewards(rewards)]))
 }
 export function claimCollections(c, request) {

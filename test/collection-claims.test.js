@@ -37,6 +37,64 @@ function seed(f, entries, guid = 100) {
     })
 }
 
+test('altar leaves overflow in stock and pays XP only on final 6554 collection after partial 6529', () => {
+    const f = fixture()
+    try {
+        const guid = f.state().home.builds.find((b) => b.build_id === 130041).guid
+        const set = (s, id, value) => {
+            const attrs = s.player.attr_infos.attrs
+            const row = attrs.find((a) => a.attr_id === id)
+            if (row) row.attr_val = String(value)
+            else attrs.push({ attr_id: id, attr_val: String(value) })
+        }
+        const balance = (id) => Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === id).attr_val)
+        f.edit((s) => {
+            s.home.level = 1
+            set(s, 700, 5998)
+            set(s, 701, 6002)
+        })
+        seed(
+            f,
+            [
+                [1300511450, 6],
+                [135000101, 5],
+                [135000201, 2],
+            ],
+            guid,
+        )
+        const xp = BigInt(f.state().home.experienceTotal)
+        const packet = claim(f, [guid]).find((p) => p.id === 6529)
+        assert.deepEqual(
+            packet.data.rewards.map((r) => [r.itemid, r.itemnum]),
+            [[700, 2]],
+        )
+        assert.equal(balance(700), 6000)
+        assert.equal(balance(701), 6002)
+        const items = () => build(f.state(), guid).collect_build_data.items.map((i) => [i.item_id, i.item_num])
+        assert.deepEqual(items(), [
+            [1003, 6],
+            [700, 3],
+            [701, 2],
+        ])
+        assert.equal(BigInt(f.state().home.experienceTotal), xp)
+        assert.deepEqual(claim(f, [guid]).find((p) => p.id === 6529).data.rewards, [])
+        f.edit((s) => {
+            set(s, 700, 5997)
+            set(s, 701, 5998)
+        })
+        const all = () => f.call('GetAllBuildReward', { build_guid: [guid] }).find((p) => p.id === 6554).data
+        assert(all().base.length)
+        assert.deepEqual(items(), [])
+        assert.equal(balance(700), 6000)
+        assert.equal(balance(701), 6000)
+        assert.equal(BigInt(f.state().home.experienceTotal), xp + 6n)
+        assert.deepEqual(all().base, [])
+        assert.equal(BigInt(f.state().home.experienceTotal), xp + 6n)
+    } finally {
+        f.close()
+    }
+})
+
 test('6529 grants actual elapsed stock and home XP, then clears warehouse before the only Rewards presentation', () => {
     const f = fixture()
     try {
