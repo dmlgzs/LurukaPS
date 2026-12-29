@@ -545,6 +545,10 @@ export function entrustInstanceSnapshot(tables, state, onlyId, camp) {
         if (onlyId !== undefined && row.id !== onlyId) continue
         const record = state.entrust?.records?.[row.id]
         const data = record?.entrust_star === 3 ? autoBattleInstance(row.dungeonId) : { ins_id: row.dungeonId }
+        // GetMainEntrustStarCompleteList decodes the three earned bits of
+        // 9001. The best single clear separately controls automatic battle.
+        const earned = record?.entrust_start_bit
+        if (data.ins_star === undefined && Number.isInteger(earned) && earned > 0 && earned <= 7) data.ins_star = earned
         data.first_reward = firstEntrustRewardClaimed(state, row.id)
         infos.push(data)
     }

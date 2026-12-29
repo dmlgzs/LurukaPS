@@ -617,7 +617,7 @@ export function syncEntrust(c, run, entering = false, unlocked = false) {
     const soloResult = run.battle_complete && soloDungeonMember(c.state)
     if (active) publishMaterialCampaignClock(c)
     if (isSingleEntrust(c)) {
-        if (unlocked && run.kind !== 'repeat')
+        if ((unlocked || stars?.length) && run.kind !== 'repeat')
             c.pushBefore('CSProtoInstanceInfoSync', entrustInstanceSnapshot(c.tables, c.state, run.entrust_id))
         c.pushBefore('CSProtoCampaignInfoSync', campaignSnapshot(run))
     } else {
