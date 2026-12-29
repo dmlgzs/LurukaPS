@@ -22,7 +22,7 @@ import { ensureCultFormation, publishCultFormation, clearCultFormation } from '.
 import { trialPayload } from './trial-groups.js'
 import { takePresentationReturn } from '../presentation-return.js'
 import { selectCultArchive } from '../cult-archive-trial.js'
-import { growupArchiveSnapshot, syncCultHistoryOnReset } from '../growup-archive.js'
+import { growupArchiveSnapshot, restoreCultArchiveDisplay, syncCultHistoryOnReset } from '../growup-archive.js'
 import { sweepCultTrial } from '../cult-trial-sweep.js'
 import { cultTrialAttributeChanges } from '../growup-reward-modifiers.js'
 export function enterCultTrialScene(c, r = {}) {
@@ -55,6 +55,7 @@ export function exitCultTrial(c) {
     Object.assign(c.state.world, destination)
     const restored = clearCultFormation(c.state)
     delete c.state.cultTrial
+    restoreCultArchiveDisplay(c.state, run, c.pushBefore)
     delete c.state.combat
     const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
     if (c.tables.find('world_city', destination.map_id)?.type === 29)

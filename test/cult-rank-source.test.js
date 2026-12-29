@@ -61,6 +61,8 @@ test('archive settlement excludes unstarted attempts and sends the new best befo
     const sync = f.decode(packets, 'CSProtoSyncArchiveGrowupData').data.find((r) => r.activity_id === 60001)
     const total = raising + battle
     assert.equal(f.decode(packets, 'CSProtoCampaignInfoSync').score, total)
+    assert.equal(Number(sync.archive[0].final_score), raising)
+    assert.equal(total - Number(sync.archive[0].final_score), battle)
     assert.equal(sync.endless_max_score, String(total))
     assert.equal(sync.trails.find((r) => r.trail_id === 306).score, String(total))
     assert.equal(Object.values(f.state().cultRankProgress.periods)[0].last_score, String(total))
@@ -69,9 +71,15 @@ test('archive settlement excludes unstarted attempts and sends the new best befo
     assert(!duplicate.some((p) => p.id === 9616))
     assert.equal(f.state().cultRankRevision, 1)
     delete f.session.entered
-    f.call('EnterGame', { open_id: 'archive-total', reconnect: true })
+    const reconnect = f.call('EnterGame', { open_id: 'archive-total', reconnect: true })
+    const archive = (packets) =>
+        f.decode(packets, 'CSProtoSyncArchiveGrowupData').data.find((r) => r.activity_id === 60001).archive[0]
+    assert.equal(Number(archive(reconnect).final_score), raising)
     assert.equal(f.state().cultTrial.score, total)
     assert.equal(f.state().cultTrial.battle_score, battle)
+    const quit = f.call('WorldPoint', { point_id: 0 })
+    assert.equal(archive(quit).final_score, '8000')
+    assert.equal(f.state().activities[60001].growupArchive.archive[0].final_score, '8000')
 })
 
 test('rank source records only new true archive settlements; result4, zero, deadline and repeated reports preserve own score and ordinary growth', () => {

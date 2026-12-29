@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { sameData } from './plain-data.js'
 import { ensure } from './handlers/common.js'
 import { cultivationScore } from './growup-score.js'
 import { freshCultArchive } from './cult-trial-history.js'
@@ -18,11 +19,16 @@ function archiveLedger(entry, limit) {
     )
     return ledger
 }
-function wireActivity(row, ledger) {
+function wireActivity(id, ledger, selected) {
+    // ShowSuccessUI subtracts the cached slot score from 9505. The
+    // selected slot must match the same frozen build as the active fight.
+    const slots = selected
+        ? [...ledger.archive.filter((s) => s.archive_id !== selected.archive_id), selected]
+        : ledger.archive
     return {
-        activity_id: row.id,
+        activity_id: id,
         history_trail_stage: ledger.history_trail_stage ?? 0,
-        archive: structuredClone(ledger.archive).sort((a, b) => a.archive_id - b.archive_id),
+        archive: structuredClone(slots).sort((a, b) => a.archive_id - b.archive_id),
         endless_max_score: String(ledger.endless_max_score ?? 0),
         endless_max_wave: ledger.endless_max_wave ?? 0,
         rank_permyriad_max: ledger.rank_permyriad_max ?? 0,
@@ -34,10 +40,31 @@ export function growupArchiveSnapshot(catalog, state, selection) {
     for (const row of catalog.rows) {
         if (row.type !== 60 || (selection && !selection.includes(row.id))) continue
         const entry = state.activities?.[row.id]
-        if (entry?.growupArchive)
-            data.push(wireActivity(row, archiveLedger(entry, archiveSlotLimit(catalog.growup.config(row.systemId)))))
+        if (!entry?.growupArchive) continue
+        const run = state.cultTrial
+        const selected =
+            run?.archive_id && run.activity_id === row.id && run.map_id === state.world?.map_id
+                ? run.archive
+                : undefined
+        data.push(
+            wireActivity(row.id, archiveLedger(entry, archiveSlotLimit(catalog.growup.config(row.systemId))), selected),
+        )
     }
     return { data, del_activitys: [] }
+}
+// Restore the real slot on exit only if the in-fight projection hid an
+// overwrite or removal. Never write the frozen build back to the ledger.
+export function restoreCultArchiveDisplay(state, run, push) {
+    if (!run.archive_id || !run.archive) return
+    const ledger = state.activities?.[run.activity_id]?.growupArchive
+    const current = ledger?.archive.find((s) => s.archive_id === run.archive_id)
+    if (sameData(current, run.archive)) return
+    push(
+        'CSProtoSyncArchiveGrowupData',
+        ledger
+            ? { data: [wireActivity(run.activity_id, ledger)], del_activitys: [] }
+            : { data: [], del_activitys: [run.activity_id] },
+    )
 }
 // LOCAL: if the run ends without a final live 9617, a fresh start must
 // still see any actual bests from this run. Sweeps never write such a best.

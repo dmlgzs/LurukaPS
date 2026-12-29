@@ -73,6 +73,7 @@ import { clearWorldEventRuntime, pruneWorldEventRuntime } from '../world-event-r
 import { playableSnapshot } from './playable-lifecycle.js'
 import { currentPlayableTransferPoint } from '../playable-transfer-points.js'
 import { cultTrialSnapshot } from '../cult-trial.js'
+import { restoreCultArchiveDisplay } from '../growup-archive.js'
 import { clearCultAbilityElements, syncCultAbilityElements } from '../cult-ability-elements.js'
 import { prepareHeroGradeScene } from '../hero-grade-elements.js'
 import { exitCultTrial } from './cult-trial.js'
@@ -284,6 +285,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     if (s.cultTrial && s.cultTrial.map_id !== w.map_id) {
         c.push('CSProtoCampaignInfoSync', { ...cultTrialSnapshot(s), status: 1 })
         const clearedManager = clearCultFormation(s)
+        restoreCultArchiveDisplay(s, s.cultTrial, c.push)
         delete s.cultTrial
         delete s.combat
         c.push('CSProtoTrialDatas', trialPayload(s))

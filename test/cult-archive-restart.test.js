@@ -66,6 +66,8 @@ test('9611 restarts the same independent archive with a new instance and fresh e
         })
         const packets = f.call('ReEnterCultTrial', request),
             run = f.state().cultTrial
+        const projected = f.decode(packets, 'CSProtoSyncArchiveGrowupData').data[0].archive[0]
+        assert.equal(projected.growup_train_attr[0].attr_value, previous.archive.growup_train_attr[0].attr_value)
         assert.equal(run.instance_id, previous.instance_id + 1)
         assert.deepEqual(run.return_world, previous.return_world)
         assert.deepEqual(
@@ -84,7 +86,11 @@ test('9611 restarts the same independent archive with a new instance and fresh e
         assert.equal(f.state().worldObjects['6557:5'].active, true)
         assert.equal(f.state().worldObjects['6557:5'].complete, false)
         assert.deepEqual(f.g(), ordinary)
-        f.call('WorldPoint', { point_id: 0 })
+        const exit = f.call('WorldPoint', { point_id: 0 })
+        assert.equal(
+            f.decode(exit, 'CSProtoSyncArchiveGrowupData').data[0].archive[0].growup_train_attr[0].attr_value,
+            0,
+        )
         assert.equal(f.state().world.map_id, 200)
         assert.deepEqual(
             f.state().player.group_mgrs.filter((x) => x.type !== 8),
@@ -125,7 +131,8 @@ test('9611 validates the active archive and keeps both source and instance intac
         f.store.transact(f.session.id, 0, (s) => {
             s.activities[60001].growupArchive.archive = []
         })
-        f.call('ReEnterCultTrial', {})
+        const restarted = f.call('ReEnterCultTrial', {})
+        assert.equal(f.decode(restarted, 'CSProtoSyncArchiveGrowupData').data[0].archive[0].archive_id, 1)
         assert.equal(f.state().cultTrial.archive_id, 1)
         assert.deepEqual(f.state().cultTrial.archive, before.cultTrial.archive)
         assert.deepEqual(f.state().activities[60001].growupArchive.archive, [])
