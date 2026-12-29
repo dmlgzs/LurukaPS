@@ -5,6 +5,7 @@ import { petGuidAllocationFloor } from './pet-guid.js'
 import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreHomeHubOrder } from './home-hub.js'
+import { buildingGroupLimit } from './home-grid.js'
 import { validateCollectionStock } from './collection-claims.js'
 import { GameError } from './handlers/common.js'
 import { technologyPayload } from './technology.js'
@@ -966,6 +967,50 @@ function restoreCollectionSites(tables, draft, sites, skipped) {
     }
 }
 
+// 6102 carries counts per stored level, without instance GUIDs. A tier
+// above the building's base proves an upgrade. Plain inventory remains
+// uninstantiated, so it cannot grant a never-placed totem's attributes.
+function restoreStoredTotems(tables, draft, rows, skipped) {
+    const tiers = rows.filter((row) => row.level_counts?.some((entry) => entry.level > 1))
+    if (!tiers.length) return
+    const home = draft.home
+    const levels = new Map()
+    for (const row of tables.get('home_totem')) {
+        let set = levels.get(row.build_id)
+        if (!set) levels.set(row.build_id, (set = new Set()))
+        set.add(row.lv)
+    }
+    const imported = new Map()
+    for (const row of tiers) {
+        const id = row.build_id,
+            available = levels.get(id)
+        if (!available) continue
+        const building = tables.find('home_building', id)
+        const counts = row.level_counts,
+            base = building.level
+        const reserved = imported.get(building.groupId) ?? 0
+        const total = counts.reduce((sum, entry) => sum + entry.count, 0)
+        const upgraded = counts.reduce((sum, entry) => sum + (entry.level > base ? entry.count : 0), 0)
+        if (
+            !counts.every(({ count, level }) => available.has(level) && Number.isSafeInteger(count) && count > 0) ||
+            new Set(counts.map((r) => r.level)).size !== counts.length ||
+            total !== row.total_num - (row.used_num ?? 0) ||
+            reserved + total > buildingGroupLimit(tables, draft, building.groupId) ||
+            home.nextBuildGuid + upgraded > 0xffffffff
+        ) {
+            skipped.push(`图腾 ${id}（等级或收纳数量与当前配置不符，仅保留库存数量）`)
+            continue
+        }
+        imported.set(building.groupId, reserved + total)
+        const stored = (home.storedBuilds ??= [])
+        for (const { level, count } of counts) {
+            if (level <= base) continue
+            for (let i = 0; i < count; i++)
+                stored.push({ guid: home.nextBuildGuid++, build_id: id, build_type: 65, build_level: level, status: 1 })
+        }
+    }
+}
+
 function buildHome(tables, state, capture, ids, part, skipped) {
     const homes = capture.homes.map((data) => owned(data, ids)),
         head = homes.find((data) => data.home_level_new_base) ?? {}
@@ -999,8 +1044,10 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         if (sites.size) restoreCollectionSites(tables, draft, sites, skipped)
         if (builds.size || home.worldCollections)
             restoreHomeHubOrder(tables, home, homes.findLast((data) => data.home_hub)?.home_hub)
-        if (head.builds?.length)
+        if (head.builds?.length) {
             home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
+            restoreStoredTotems(tables, draft, head.builds, skipped)
+        }
         home.shortcuts = head.shortcut_bars ?? []
         home.craftCounts = Object.fromEntries((head.formula ?? []).map((row) => [row.product_id, row.craft_count]))
         // Only the unspent points are known. Those from levels that are missing

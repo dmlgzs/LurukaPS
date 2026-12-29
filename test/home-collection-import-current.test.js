@@ -5,6 +5,55 @@ import { officialCapture } from './helpers/official-capture.js'
 import { readCapture } from '../src/capture-file.js'
 import { captureState } from '../src/capture-import.js'
 import { copyPlayerState } from '../src/player-copy.js'
+import { homeTotemAttributes } from '../src/home-totem.js'
+import { gridAnchor } from '../src/home-grid.js'
+
+test('6102 retains upgraded totems on import without activating unplaced stock', (t) => {
+    const f = petModelFixture('import-stored-totem')
+    t.after(() => f.store.close())
+    const { game, protocol, tables } = f,
+        id = 140002
+    const levels = [
+        { level: 1, count: 2 },
+        { level: 2, count: 1 },
+    ]
+    const frames = f.entryPackets.map((p) => {
+        if (p.id !== 6102) return p
+        const data = protocol.decode(protocol.byId.get(6102).rsp, p.payload)
+        data.builds.push(
+            { build_id: id, total_num: 3, used_num: 0, unlock: false, level_counts: levels },
+            { build_id: 140003, total_num: 1, used_num: 0, unlock: false, level_counts: [{ level: 2, count: 2 }] },
+        )
+        return game.packet(6102, data)
+    })
+    const capture = readCapture(protocol, officialCapture(protocol, frames).join('\n')),
+        openId = 'totem-reload'
+    const { uid, state, skipped } = captureState({ tables, game, capture, openId, now: 1800000000 })
+    assert(skipped.some((s) => s.includes('140003')))
+    assert.equal(state.home.storedBuilds.length, 1)
+    const high = state.home.storedBuilds[0]
+    assert.equal(high.build_level, 2)
+    assert(high.guid < state.home.nextBuildGuid)
+    f.store.login(openId, (id) => copyPlayerState(protocol, state, uid, id))
+    const peer = {},
+        call = (name, request = {}) => f.call(name, request, peer)
+    const login = call('EnterGame', { open_id: openId })
+    const read = (frames, id) => protocol.decode(protocol.byId.get(id).rsp, frames.find((p) => p.id === id).payload)
+    const bag = (frames) => read(frames, 6102).builds.find((row) => row.build_id === id)
+    assert.deepEqual(bag(login).level_counts, levels)
+    const bonus = () => homeTotemAttributes(tables, f.store.load(peer.id).state)
+    assert.deepEqual([...bonus()], [[53, 40]])
+    call('EnterHome')
+    const placed = call('BuildLocate', {
+        build_id: id,
+        build_level: 2,
+        locate: { block_id: 101, anchor: gridAnchor(-50, -25), direction: 0 },
+    })
+    assert.equal(read(placed, 6105).guid, high.guid)
+    assert.deepEqual(bag(placed).level_counts, [levels[0]])
+    assert.deepEqual(bag(call('BuildUnlocate', { guid: high.guid })).level_counts, levels)
+    assert.deepEqual([...bonus()], [[53, 40]])
+})
 
 test('6102 retains verified type55 repairs and their outer hub identities on import and login', (t) => {
     const f = petModelFixture('import-repair-sites')
