@@ -90,7 +90,14 @@ export function registerTasks(register, tables) {
     }
     const graphs = new TaskGraphs(tables)
     const drops = new WorldObjectCatalog(tables)
+    // MultiTaskClient carries one list and has a single reply. Intermediate
+    // snapshots can expose a partially processed list to TaskStore.
+    const batchContext = (c) => ({ ...c, taskBatch: { before: false, after: false, ends: [] } })
     const sync = (c, extra = {}, beforeReply = false) => {
+        if (c.taskBatch && !Object.keys(extra).length) {
+            c.taskBatch[beforeReply ? 'before' : 'after'] = true
+            return
+        }
         const barrier = c.state.pendingTaskStorySync
         if (barrier) {
             barrier.extra = { ...(barrier.extra ?? {}), ...extra }
@@ -442,7 +449,10 @@ export function registerTasks(register, tables) {
             const first = !task.final_time
             task.final_time ??= c.now
             sync(c)
-            if (first) c.push('CSProtoNotifyTaskEndNode', { task_id: r.task_id })
+            if (first) {
+                if (c.taskBatch) c.taskBatch.ends.push(r.task_id)
+                else c.push('CSProtoNotifyTaskEndNode', { task_id: r.task_id })
+            }
             return taskRewards(tables, rewards)
         }
         const next = branch?.next ?? asList(config.nextNodeIdList)
@@ -474,13 +484,22 @@ export function registerTasks(register, tables) {
                 'Invalid task callback batch',
             )
             const seen = new Set(),
-                rewards = []
+                rewards = [],
+                // A retired live-edit node can require a pre-reply correction
+                // even in an After batch. Preserve ordering for those callbacks.
+                mixedOrder = suffix === 'After' && r.task_params.some((p) => c.state.taskLiveEditGuards?.[p.task_id]),
+                batch = r.task_params.length > 1 && !mixedOrder ? batchContext(c) : c
             for (const param of r.task_params) {
                 const key = `${param.task_id}:${param.node_id}`
                 ensure(!seen.has(key), 'Duplicate task callback')
                 seen.add(key)
-                const result = handlers.get('TaskClient' + suffix)(c, param)
+                const result = handlers.get('TaskClient' + suffix)(batch, param)
                 rewards.push(...(result?.rewards ?? []))
+            }
+            if (batch.taskBatch) {
+                const { before, after, ends } = batch.taskBatch
+                if (before || after) sync(c, {}, before)
+                for (const task_id of ends) c.push('CSProtoNotifyTaskEndNode', { task_id })
             }
             return suffix === 'After' ? taskRewards(tables, rewards) : {}
         })
@@ -512,7 +531,8 @@ export function registerTasks(register, tables) {
             })
         )
             return []
-        const recovered = []
+        const recovered = [],
+            batch = batchContext(c)
         for (const task of [...c.state.tasks]) {
             if (c.state.pendingTaskStorySync?.task_id === task.task_id) continue
             const graph = graphs.get(task.task_id)
@@ -535,11 +555,14 @@ export function registerTasks(register, tables) {
                 const indexes = conditions.flatMap((condition, index) =>
                     condition.conditionId === 12017 ? [index] : [],
                 )
-                handlers.get('TaskClientCondAfter')(c, { ...request, indexes })
-                handlers.get('TaskClientAfter')(c, request)
+                handlers.get('TaskClientCondAfter')(batch, { ...request, indexes })
+                handlers.get('TaskClientAfter')(batch, request)
                 recovered.push(request)
             }
         }
+        // These action-free parent nodes have no client CondAfter reply.
+        // Publish only their final successors, after the return map.
+        if (recovered.length) sync(c)
         return recovered
     }
     return { finishPendingCharacterTask, recoverCompletedCampaignTasks }
