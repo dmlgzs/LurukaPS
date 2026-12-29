@@ -42,6 +42,26 @@ import { worldLevelLogin } from './world-level.js'
 import { CaptureError } from './capture-file.js'
 
 const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
+
+// 9517 is merged by reward ID. CheckEntrustRewardReceived requires a
+// positive timestamp. Teaching completion alone never implies payment.
+function capturedStarRewards(rows) {
+    const claims = {}
+    for (const { reward_id, reward_time = 0 } of rows) {
+        if (
+            !Number.isSafeInteger(reward_id) ||
+            reward_id <= 0 ||
+            reward_id > 0xffffffff ||
+            !Number.isSafeInteger(reward_time) ||
+            reward_time < 0 ||
+            reward_time > 0xffffffff
+        )
+            throw new CaptureError('抓包中 9517 的奖励编号或领取时间无效')
+        if (reward_time > 0) claims[reward_id] = { reward_id, reward_time }
+        else delete claims[reward_id]
+    }
+    return claims
+}
 const heroGuid = (config, owner) => String((1n << 56n) | (BigInt(config) << 32n) | BigInt(owner))
 const present = (value) => value !== undefined && value !== '0' && value !== 0
 const encoded = (text) => Buffer.from(text).toString('base64')
@@ -431,7 +451,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     part('委托副本', () => ({
         entrust: {
             nextInstanceId: 1,
-            starRewards: byKey(rows('CSProtoEntrustStarRewardSync', 'data'), 'group_id'),
+            starRewards: capturedStarRewards(rows('CSProtoEntrustStarRewardSync', 'data')),
             records: byKey(
                 rows('CSProtoEntrustInfoSync', 'data')
                     .filter((row) => tables.find('dungeon_entrust', row.entrust_id))

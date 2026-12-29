@@ -1276,19 +1276,24 @@ export function registerEntrust(on, tables) {
             rewards = [],
             plans = [],
             counts = new Map(),
-            claims = entrust.starRewards ?? {}
-        ensure(object(entrust) && object(claims), 'Malformed entrust star reward ledger', ErrorCode.GameConfig)
-        for (const [key, receipt] of Object.entries(claims))
+            saved = entrust.starRewards ?? {},
+            claims = {}
+        ensure(object(entrust) && object(saved), 'Malformed entrust star reward ledger', ErrorCode.GameConfig)
+        for (const [key, receipt] of Object.entries(saved)) {
+            // Old capture imports used a nonexistent group_id, leaving at
+            // most one surviving row under the literal key "undefined".
+            const legacy = key === 'undefined'
             ensure(
                 object(receipt) &&
-                    receipt.reward_id === Number(key) &&
-                    String(receipt.reward_id) === key &&
                     uint(receipt.reward_id) &&
                     receipt.reward_id > 0 &&
-                    uint(receipt.reward_time),
+                    (legacy || String(receipt.reward_id) === key) &&
+                    uint(receipt.reward_time ?? (legacy ? 0 : undefined)),
                 'Malformed entrust star claim receipt',
                 ErrorCode.GameConfig,
             )
+            if (receipt.reward_time > 0 && (!legacy || !claims[receipt.reward_id])) claims[receipt.reward_id] = receipt
+        }
         for (const id of ids) {
             const row = tables.find('dungeon_entrust_reward', id)
             ensure(row, 'Entrust star reward unavailable', ErrorCode.EntrustStarConfigNone)
@@ -1342,13 +1347,16 @@ export function registerEntrust(on, tables) {
             plans.push({ id, rewards: parseRewards(row.reward) })
         }
         if (plans.length)
-            ensure(uint(c.now), 'Entrust star reward time is outside its wire range', ErrorCode.InvalidTime)
-        const nextClaims = { ...claims }
+            ensure(
+                uint(c.now) && c.now > 0,
+                'Entrust star reward time is outside its wire range',
+                ErrorCode.InvalidTime,
+            )
         for (const plan of plans) {
             rewards.push(...grantRewards(tables, c.state, plan.rewards))
-            nextClaims[plan.id] = { reward_id: plan.id, reward_time: c.now }
+            claims[plan.id] = { reward_id: plan.id, reward_time: c.now }
         }
-        c.state.entrust = { ...entrust, starRewards: nextClaims }
+        c.state.entrust = { ...entrust, starRewards: claims }
         syncPlayer({ ...c, push: c.pushBefore })
         c.pushBefore('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(c.state))
         return { rewards, src: rewards.length ? rewardSource(tables, 'entrustStarReward') : undefined }
