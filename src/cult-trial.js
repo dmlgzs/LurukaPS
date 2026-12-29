@@ -23,7 +23,8 @@ import { completedEnemyGroup } from './enemy-group-completion.js'
 import { activityTables } from './activity-tables.js'
 import { recordCultArchiveResult } from './cult-archive-trial.js'
 import { growupArchiveSnapshot } from './growup-archive.js'
-import { cultTrialStarCount, recordCultTrialHistory } from './cult-trial-history.js'
+import { cultStarCount, cultTrialStarMask, recordCultInstance, recordCultTrialHistory } from './cult-trial-history.js'
+export { cultTrialStarMask } from './cult-trial-history.js'
 import { cultActivityAttrExtra } from './cult-activity-attributes.js'
 import { cultTrialAttributeChanges } from './growup-reward-modifiers.js'
 import { cultExecutionPlan, validateCultExecutionRun } from './cult-execution.js'
@@ -45,15 +46,6 @@ function executionFor(tables, run) {
     const plan = cultExecutionPlan(tables, routes.get(run.trial_id))
     validateCultExecutionRun(plan, run)
     return plan
-}
-export function cultTrialStarMask(goals, score) {
-    const thresholds = String(goals).split('|').map(Number)
-    ensure(
-        thresholds.length <= 31 && thresholds.every((x) => Number.isSafeInteger(x) && x >= 0),
-        'Invalid cultivation score goals',
-        ErrorCode.GameConfig,
-    )
-    return thresholds.reduce((mask, goal, index) => mask + (score >= goal ? 2 ** index : 0), 0)
 }
 export function refreshCultTrialResult(tables, state, layout) {
     let run = state.cultTrial
@@ -86,7 +78,7 @@ export function refreshCultTrialResult(tables, state, layout) {
             if (run.status === 2) run.status = 3
             return old !== score
         }
-        run.star = cultTrialStarCount(trial.goal, score)
+        run.star = cultStarCount(run.star_mask)
         run.status = run.star > 0 ? 3 : 4
         run.attr_changes = []
         if (run.star) {
@@ -454,6 +446,7 @@ export function recordCultTrialResult(tables, state, now) {
         guid: g.guid,
     }
     recordCultTrialHistory(entry, trial, g.trails[trial.phase - 1])
+    recordCultInstance(entry, run)
     run.result_published = true
     return true
 }
@@ -472,6 +465,9 @@ export function publishCultTrialResult(c) {
                 growupArchiveSnapshot(c.activityCatalog, c.state, [c.state.cultTrial.activity_id]),
             )
         } else {
+            const run = c.state.cultTrial
+            const instance = c.state.activities[run.activity_id].cultInstances?.[run.dungeon_id]
+            if (run.status === 3 && instance) c.push('CSProtoInstanceInfoSync', { infos: [instance] })
             // History/event normalization visits every visible activity, not
             // only this trial's growup row detached by recordCultTrialResult.
             // Detach once on result publication; ordinary hits keep sharing.

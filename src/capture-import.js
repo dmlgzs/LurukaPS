@@ -12,7 +12,7 @@ import { restoreCapturedRegionalPuzzles } from './regional-puzzle-exploration.js
 import { restoreCapturedWorldPoints } from './world-point-exploration.js'
 import { importStarterPetChoice } from './starter-pet-choice.js'
 import { importGrowupBook } from './growup-permanent.js'
-import { importCultTrialHistory } from './cult-trial-history.js'
+import { importCultInstances, importCultTrialHistory } from './cult-trial-history.js'
 import { journeyModel, journeySnapshot, observeJourney } from './journey.js'
 import { battlePassSnapshot, prepareBattlePass } from './battle-pass.js'
 import { initialActiveSnapshot } from './daily-active.js'
@@ -439,6 +439,7 @@ export function captureState({ tables, game, capture, openId, now }) {
             'dungeon_id',
         ),
         camps = Object.values(wins)
+    importCultInstances(game.activities, state.activities, instances)
     const surprise = captureCrisisOpenings(tables, Object.values(byKey(campaignRows, 'dungeon_id')), at, now)
     if (surprise) state.crisisSurprise = surprise
     // Different dungeon families reuse stage IDs. Bind display data to

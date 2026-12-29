@@ -28,6 +28,15 @@ export function capturedHistoryFields(row) {
     }
 }
 
+// Both durations must use the same unit. Compare one victory at a time,
+// never a cumulative star mask or a score from a different run.
+export function improvesSoloTime(stars, elapsed, oldStars, oldElapsed) {
+    return (
+        policy.selection === 'most-stars-then-fastest' &&
+        (oldStars === undefined || stars > oldStars || (stars === oldStars && elapsed < oldElapsed))
+    )
+}
+
 // LOCAL: rank the stars of one victory, never the union of paid star bits.
 // Recovery and multiplayer may update that union but cannot replace a solo time.
 export function soloTimeFields(old, run, mask, freshSolo) {
@@ -35,17 +44,15 @@ export function soloTimeFields(old, run, mask, freshSolo) {
     const retained = best ? { bestSoloTime: best } : {}
     if (old?.capturedTime) retained.capturedTime = old.capturedTime
     if (old?.capturedScore) retained.capturedScore = old.capturedScore
-    if (!freshSolo || policy.selection !== 'most-stars-then-fastest') return retained
+    if (!freshSolo) return retained
     const next = {
         stars: (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1),
         start: campaignEpochMillis(run),
         end: campaignFinishMillis(run),
         elapsed: campaignElapsedMillis(run),
     }
-    if (
-        !validTime(next) ||
-        (validTime(best) && (best.stars > next.stars || (best.stars === next.stars && best.elapsed <= next.elapsed)))
-    )
+    const previous = validTime(best) ? best : undefined
+    if (!validTime(next) || !improvesSoloTime(next.stars, next.elapsed, previous?.stars, previous?.elapsed))
         return retained
     return { ...retained, bestSoloTime: next }
 }

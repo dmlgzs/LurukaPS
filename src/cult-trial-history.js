@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { improvesSoloTime } from './solo-dungeon-history.js'
 
 export function freshCultArchive() {
     return {
@@ -13,11 +14,69 @@ export function freshCultArchive() {
     }
 }
 
-export function cultTrialStarCount(goals, score) {
-    return String(goals)
-        .split('|')
-        .map(Number)
-        .filter((goal) => score >= goal).length
+export function cultTrialStarMask(goals, score) {
+    const thresholds = String(goals).split('|').map(Number)
+    ensure(
+        thresholds.length <= 31 && thresholds.every((x) => Number.isSafeInteger(x) && x >= 0),
+        'Invalid cultivation score goals',
+        ErrorCode.GameConfig,
+    )
+    return thresholds.reduce((mask, goal, index) => mask + (score >= goal ? 2 ** index : 0), 0)
+}
+
+export function cultStarCount(mask) {
+    let count = 0
+    for (; mask; mask &= mask - 1) count++
+    return count
+}
+
+const uint64 = (value) =>
+    typeof value === 'string' && /^(0|[1-9]\d{0,19})$/.test(value) && BigInt(value) <= 0xffffffffffffffffn
+
+// 9001 is keyed by dungeon, not by trial. It is display data only and
+// must never substitute for the 9616 sweep prerequisite.
+export function importCultInstances(catalog, entries, instances) {
+    for (const trial of catalog.tables.get('game_events_cul_trial')) {
+        const record = instances[trial.dungeonId]
+        if (!record || record.ins_id !== trial.dungeonId || ![1, 2, 3].includes(trial.phase)) continue
+        const activity = catalog.rows.find((row) => row.type === 60 && row.systemId === trial.systemId)
+        const entry = activity && entries?.[activity.id]
+        if (
+            !entry ||
+            !uint64(record.score) ||
+            !uint64(record.success_time) ||
+            !record.ins_star ||
+            record.ins_star !== cultTrialStarMask(trial.goal, BigInt(record.score))
+        )
+            continue
+        const { ins_id, ins_star, success_time, score } = record
+        const records = (entry.cultInstances ??= {})
+        records[ins_id] = { ins_id, ins_star, success_time, score }
+    }
+}
+
+export function recordCultInstance(entry, run) {
+    if (run.status !== 3 || !run.star_mask || !Number.isSafeInteger(run.elapsed_seconds) || run.elapsed_seconds < 0)
+        return
+    const old = entry.cultInstances?.[run.dungeon_id]
+    if (!improvesSoloTime(run.star, run.elapsed_seconds, old && cultStarCount(old.ins_star), Number(old?.success_time)))
+        return
+    const instance = {
+        ins_id: run.dungeon_id,
+        ins_star: run.star_mask,
+        score: String(run.score),
+        success_time: String(run.elapsed_seconds),
+    }
+    entry.cultInstances = { ...entry.cultInstances, [run.dungeon_id]: instance }
+}
+
+export function appendCultInstances(catalog, state, snapshot) {
+    for (const row of catalog.rows) {
+        if (row.type !== 60) continue
+        const records = state.activities?.[row.id]?.cultInstances
+        if (records) snapshot.infos.push(...Object.values(records))
+    }
+    return snapshot
 }
 
 // 9616 replaces one activity at a time, then applies deletions. Only import
@@ -44,9 +103,8 @@ export function importCultTrialHistory(catalog, entries, syncs, skipped) {
                 trial.systemId !== row.systemId ||
                 ![1, 2, 3].includes(trial.phase) ||
                 ![1, 2, 3].includes(star) ||
-                !/^[0-9]{1,20}$/.test(score) ||
-                BigInt(score) > 0xffffffffffffffffn ||
-                star !== cultTrialStarCount(trial.goal, BigInt(score)) ||
+                !uint64(score) ||
+                star !== cultStarCount(cultTrialStarMask(trial.goal, BigInt(score))) ||
                 !Number.isInteger(rate) ||
                 rate < 0 ||
                 rate > 0xffffffff ||

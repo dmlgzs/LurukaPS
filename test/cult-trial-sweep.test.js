@@ -8,7 +8,7 @@ import { readCapture } from '../src/capture-file.js'
 import { captureState } from '../src/capture-import.js'
 import { officialCapture } from './helpers/official-capture.js'
 import { ErrorCode } from '../src/error-codes.js'
-import { recordCultTrialHistory } from '../src/cult-trial-history.js'
+import { recordCultInstance, recordCultTrialHistory } from '../src/cult-trial-history.js'
 import { cultAttributeRank } from '../src/cult-scoring.js'
 const request = { activity_id: 60001, trial_id: 101 }
 function atTrial(f, phase = 1, trial = 101, attrs = 1000) {
@@ -30,10 +30,11 @@ function realFirstWin(f) {
     f.call('EnterCultTrial', request)
     f.call('MultiCampaignPlayerLoaded')
     f.call('StartDungeonClientOk')
+    let packets
     for (const obj of [5, 6, 7]) {
         const s = f.state(),
             targets = Object.values(s.combat.entities).filter((x) => x.object_id === obj)
-        f.call('BattleInfoReduce', {
+        packets = f.call('BattleInfoReduce', {
             uint64_dic: [s.cultTrial.pets[0].guid, ...targets.map((x) => x.uuid)],
             battle_info: targets.map((x, i) => ({
                 hurt_info: {
@@ -50,6 +51,7 @@ function realFirstWin(f) {
     assert.equal(f.state().cultTrial.star, 3)
     f.call('CultTrialSwitchStep', request)
     f.call('WorldPoint', { point_id: 0 })
+    return packets
 }
 test('9616 login import restores only matching ordinary history for 9613 and applies snapshot replacement and deletion', (t) => {
     const f = fixture('cult-import-sweep')
@@ -60,6 +62,13 @@ test('9616 login import restores only matching ordinary history for 9613 and app
     const frames = [
         ...f.login,
         game.packet(10400, { activitys: [{ id: 60001 }, { id: 60002 }] }),
+        game.packet(9001, {
+            infos: [
+                { ins_id: 32210, ins_star: 7, success_time: '23', score: '6000' },
+                { ins_id: 32220, ins_star: 7, success_time: '52', score: '7200' },
+                { ins_id: 32230, ins_star: 7, success_time: '99', score: '3000' },
+            ],
+        }),
         game.packet(9616, { data: [save(60001, [{ ...result, trail_id: 201 }])] }),
         game.packet(9616, {
             data: [
@@ -73,6 +82,9 @@ test('9616 login import restores only matching ordinary history for 9613 and app
     const { state, skipped } = captureState({ game, tables, capture, openId: 'cult-import-test', now: game.clock() })
     const ledger = state.activities[60001].growupArchive
     assert.deepEqual(ledger.trails, [result])
+    const instances = state.activities[60001].cultInstances
+    assert.deepEqual(Object.keys(instances), ['32210', '32220'])
+    assert.equal(instances[32210].success_time, '23')
     assert.equal(ledger.history_trail_stage, 4)
     assert.deepEqual(ledger.archive, [])
     assert.equal(state.activities[60002].growupArchive, undefined)
@@ -85,6 +97,17 @@ test('9616 login import restores only matching ordinary history for 9613 and app
     f.call('SweepCultTrial', request)
     assert.equal(f.g().cur_stage, 2)
     assert.deepEqual(f.state().activities[60001].growupArchive.trails, [result])
+})
+test('9001 cultivation stores score, stars and duration from one real win and ignores a faster failure', () => {
+    const entry = {}
+    const win = { dungeon_id: 32450, star_mask: 7, status: 3, score: 6600, star: 3, elapsed_seconds: 60 }
+    recordCultInstance(entry, win)
+    const old = entry.cultInstances
+    recordCultInstance(entry, { ...win, elapsed_seconds: 56 })
+    recordCultInstance(entry, { ...win, status: 4, elapsed_seconds: 40 })
+    recordCultInstance(entry, { ...win, score: 4500, star_mask: 3, star: 2, elapsed_seconds: 39 })
+    assert.equal(old[32450].success_time, '60')
+    assert.deepEqual(entry.cultInstances[32450], { ins_id: 32450, ins_star: 7, score: '6600', success_time: '56' })
 })
 test('ordinary trial history keeps best real star count and never mutates the prior transaction ledger', () => {
     const old = {
@@ -107,8 +130,17 @@ test('ordinary trial history keeps best real star count and never mutates the pr
 test('9613 uses a real three-star kill history after reset and grants only table sweep attributes/score once, without a dungeon or bag rewards', () => {
     const f = fixture('cult-sweep')
     try {
-        realFirstWin(f)
+        const final = realFirstWin(f)
         const history = f.state().activities[60001].growupArchive.trails[0]
+        const instances = final.filter((p) => p.id === 9001)
+        assert.equal(instances.length, 1)
+        assert(final.indexOf(instances[0]) < final.findIndex((p) => p.id === 9505))
+        const [instance] = f.decode(instances, 'CSProtoInstanceInfoSync').infos
+        assert.equal(instance.ins_id, 32210)
+        assert.equal(instance.ins_star, 7)
+        assert.equal(instance.score, history.score)
+        assert.equal(instance.success_time, f.decode(final, 'CSProtoCampaignInfoSync').total_elapse_time)
+        assert(!instance.auto_afk_unlocked && !instance.first_reward)
         assert.equal(history.star, 3)
         assert(BigInt(history.score) >= 6000n)
         f.call('ActivityGrowUpResetReq', { activity_id: 60001 })
@@ -119,6 +151,7 @@ test('9613 uses a real three-star kill history after reset and grants only table
             packets = f.call('SweepCultTrial', request),
             after = f.state()
         assert.equal(after.cultTrial, undefined)
+        assert(!packets.some((p) => p.id === 9001))
         assert.deepEqual(after.world, before.world)
         assert.equal(f.g().cur_stage, 2)
         assert.equal(f.g().trails[0].score, '6000')
@@ -154,6 +187,10 @@ test('9613 uses a real three-star kill history after reset and grants only table
         )
         assert.equal(f.state().activities[60001].growupArchive.trails[0].star, 3)
         assert.equal(f.decode(loginPackets, 'CSProtoSyncArchiveGrowupData').data[0].trails[0].star, 3)
+        assert.deepEqual(
+            f.decode(loginPackets, 'CSProtoInstanceInfoSync').infos.filter((x) => x.ins_id === 32210),
+            [instance],
+        )
     } finally {
         f.store.close()
     }
