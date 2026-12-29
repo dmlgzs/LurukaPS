@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { preparedSystemAccess } from './system-access.js'
-import { taskStaticRecoveryPoint } from './task-scenes.js'
+import { taskStaticRecoveryPoint, tracedStuckPoint } from './task-scenes.js'
 import { storyCampaignConfig } from './story-campaign.js'
 
 const positive = (value) => Number.isInteger(value) && value > 0 && value <= 0xffffffff
@@ -55,13 +55,17 @@ export function currentStuckTransfer(tables, state, point, request) {
         request.client_trans_data ||
         request.is_keep_playable ||
         state.sharedTeamRun ||
-        state.storyCampaign ||
         state.entrust?.run ||
         state.cultTrial ||
-        point.cityId !== state.world.map_id ||
-        tables.find('world_city', point.cityId)?.type !== 1
+        state.abyssRun ||
+        state.multiCampaign ||
+        point.cityId !== state.world.map_id
     )
         return false
+    // PlayerToOutStuck(true) can choose the current traced task. After a
+    // scene cut the false variant skips this check, so retain normal recovery.
+    if (tracedStuckPoint(tables, state)?.id === point.id) return true
+    if (state.storyCampaign || tables.find('world_city', point.cityId)?.type !== 1) return false
     // The latest confirmed controller position is the server's observation
     // of the client's position ledger. No position is accepted from 9132.
     const pos = state.world.pos

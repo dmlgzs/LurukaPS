@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
-import { TaskGraphs, asList } from './tasks.js'
+import { TaskGraphs, asList, taskVisibleAtLevel } from './tasks.js'
+import { taskPackageRestoreRequired } from './task-package-scope.js'
 import { ensure } from './handlers/common.js'
 import { taskActionData, taskOverrideNodeIds } from './task-action-data.js'
 import { readDraftField } from './dirty-rows.js'
@@ -35,6 +36,51 @@ export function taskStaticRecoveryPoint(tables, task) {
         ),
         point = selected && tables.find('world_borthpos', selected.data.transPoint)
     return point ? { point, node_id: selected.nodeId } : null
+}
+const tracePriorities = new WeakMap()
+function priorityOrder(tables) {
+    const source = tables.get('game')
+    let rank = tracePriorities.get(source)
+    if (!rank) {
+        const order = source.find((row) => row.title === 'TASK_PRIORITY_ORDER')?.value
+        ensure(
+            typeof order === 'string' && /^\d+(\|\d+)*$/.test(order),
+            'Task priority order unavailable',
+            ErrorCode.GameConfig,
+        )
+        rank = new Map(order.split('|').map((type, i) => [Number(type), i + 1]))
+        tracePriorities.set(source, rank)
+    }
+    return rank
+}
+
+// TaskStore takes the last sorted traced task: earlier configured type
+// first, then higher task ID. Do not fall through to a lower-priority task.
+export function tracedStuckPoint(tables, state) {
+    let selected,
+        best = Infinity
+    for (const task of readDraftField(state, 'tasks') ?? []) {
+        if (!task.client_trace || !task.nodes?.length || task.task_id === state.pendingTaskStorySync?.task_id) continue
+        const cfg = tables.find('task', task.task_id)
+        if (!cfg || !taskVisibleAtLevel(tables, state, task) || taskPackageRestoreRequired(state, task.task_id))
+            continue
+        const rank = priorityOrder(tables).get(cfg.type) ?? 9999
+        if (rank < best || (rank === best && task.task_id > selected.task_id)) {
+            best = rank
+            selected = task
+        }
+    }
+    if (!selected) return null
+    const run = state.storyCampaign
+    if (run && (run.status !== 2 || run.map_id !== state.world.map_id || !run.task_ids?.includes(selected.task_id)))
+        return null
+    const graph = catalog(tables).get(selected.task_id)
+    // GetTaskTransferData iterates executing nodes before static entries.
+    for (const node of selected.nodes) {
+        const match = staticTransferForNodes(graph, [node.node_id])
+        if (match) return tables.find('world_borthpos', match.data.transPoint) ?? null
+    }
+    return null
 }
 export function taskActions(node, phase = 'before') {
     const data =

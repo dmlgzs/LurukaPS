@@ -191,6 +191,57 @@ test('9132 follows only the current task map checkpoint, without unlocking it or
     }
 })
 
+test('9132 stuck task selection follows the traced type priority and expires on node changes', () => {
+    const f = fixture('out-stuck-trace')
+    try {
+        const graphs = new TaskGraphs(base)
+        f.edit((s) => {
+            s.tasks = []
+            s.player.basic_info.lv = 30
+            s.world.points = [10050]
+            for (const [taskId, nodeId] of [
+                [216007, 22],
+                [108016, 41],
+            ]) {
+                const graph = graphs.get(taskId)
+                const task = acceptTask(graph, s, now)
+                task.nodes = [{ ...makeNode(graph, nodeId, s), client_before: true }]
+                task.client_trace = true
+            }
+        })
+        const stuck = (point_id) => f.call('WorldPoint', { point_id, is_stuck: true })
+        const reject = (point) =>
+            unchanged(
+                f,
+                () => stuck(point),
+                (e) => e.code === ErrorCode.PointInvalid,
+            )
+        reject(10081)
+        stuck(1001443)
+        assert.equal(f.state().world.point_id, 1001443)
+        f.edit((s) => {
+            const task = s.tasks.find((row) => row.task_id === 108016)
+            task.finish_nodes.push(41)
+            task.nodes = [makeNode(graphs.get(108016), 42, s)]
+        })
+        reject(1001443)
+        reject(10081)
+        f.call('TaskClientTrace', { task_id: 108016, is_trace: false })
+        // The fixture also auto-accepts the opening quest. Its checkpoint
+        // belongs to another map, but that does not promote the side quest.
+        assert(f.state().tasks.some((row) => row.task_id === 106001 && row.client_trace))
+        reject(10081)
+        f.call('TaskClientTrace', { task_id: 106001, is_trace: false })
+        stuck(10081)
+        assert.equal(f.state().world.point_id, 10081)
+        assert.deepEqual(f.state().world.points, [10050])
+        f.call('TaskClientTrace', { task_id: 216007, is_trace: false })
+        reject(10081)
+    } finally {
+        f.close()
+    }
+})
+
 test('9132 stuck recovery admits only the nearest extra point and respects unlocked star priority', () => {
     const f = fixture('out-stuck-unlocked-point')
     try {
