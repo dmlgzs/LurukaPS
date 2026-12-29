@@ -2,7 +2,7 @@ import { readDraftBranch, readDraftField } from './dirty-rows.js'
 
 // The hub and meals reserve an instance for removal purposes but are not
 // production roles. A worker remains assigned even while its job is paused.
-export function* homeWorkerIds(state, { includeIdle = false, now } = {}) {
+export function* homeWorkerIds(state, { includeIdle = false, includeWaterAnimation = false, now } = {}) {
     const home = readDraftBranch(state, 'home')
     if (includeIdle) yield* readDraftField(home, 'stationPets') ?? []
     for (const build of readDraftField(home, 'builds') ?? []) {
@@ -12,6 +12,8 @@ export function* homeWorkerIds(state, { includeIdle = false, now } = {}) {
         if (farm?.plant_pet) yield farm.plant_pet
         if (farm?.water_pet) yield farm.water_pet
         if (farm?.harvest_pet) yield farm.harvest_pet
+        // A watering animation is interruptible but does not reserve a job.
+        if (includeWaterAnimation && build.crop_info?.water_pet) yield build.crop_info.water_pet
         if (!includeIdle) continue
         // HomeBuildPetCanteen carries PetEatInfo, older saves may contain IDs.
         for (const meal of build.pet_canteen?.pets ?? []) {

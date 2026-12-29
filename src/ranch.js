@@ -243,9 +243,10 @@ export function ranchPayloads(tables, state) {
 export function clearRanchPetSlots(state, guid) {
     let cleared = false
     for (const ranch of Object.values(state.home?.ranches || {})) {
-        const before = ranch.product_pets.length
-        ranch.product_pets = ranch.product_pets.filter((slot) => slot.pet_guid !== guid)
-        if (before !== ranch.product_pets.length) cleared = true
+        if (ranch.product_pets.some((slot) => slot.pet_guid === guid)) {
+            ranch.product_pets = ranch.product_pets.filter((slot) => slot.pet_guid !== guid)
+            cleared = true
+        }
         if (ranch.harvest_pet === guid) {
             ranch.harvest_pet = '0'
             cleared = true

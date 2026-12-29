@@ -19,7 +19,7 @@ import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
-import { prepareFormationPet } from '../formation-pet-transfer.js'
+import { prepareFormationPets } from '../formation-pet-transfer.js'
 import { petBoxCount } from '../pet-box-locks.js'
 import { validateLabelBytes } from '../player-text.js'
 
@@ -71,7 +71,10 @@ function checkReserve(c, manager, { byHero, byPet }) {
 }
 
 function assignPets(c, { byHero, byPet }) {
-    for (const id of byPet.keys()) prepareFormationPet(c, ownedPet(c.state, id))
+    prepareFormationPets(
+        c,
+        Array.from(byPet.keys(), (id) => ownedPet(c.state, id)),
+    )
     const owners = new Set(),
         reassignedPets = new Set()
     editHeroes(
@@ -319,7 +322,7 @@ export function registerCollection(on) {
         // The confirmed edit is followed by 6552 only after the callback.
         // Independent ranch producers have no hub slot for 6552 to remove.
         const transfer = !!p.work_status
-        if (transfer) prepareFormationPet(c, p, ErrorCode.PetWorkingStatusRoulette)
+        if (transfer) prepareFormationPets(c, [p], ErrorCode.PetWorkingStatusRoulette)
         const rows = []
         if (old && old.guid !== p.guid) {
             const displaced = ownedPet(c.state, old.guid)

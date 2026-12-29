@@ -5,6 +5,36 @@ import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
 import { refreshBattleState } from '../src/battle.js'
+import { prepareFormationPets } from '../src/formation-pet-transfer.js'
+
+test('idle three-pet team scans buildings once and preserves unrelated ranch lists', () => {
+    let reads = 0
+    const builds = new Proxy(
+        Array.from({ length: 128 }, (_, i) => ({ guid: i + 1 })),
+        {
+            get(a, k) {
+                if (typeof k === 'string' && /^\d+$/.test(k)) reads++
+                return a[k]
+            },
+        },
+    )
+    const pets = [{ guid: '101' }, { guid: '102' }, { guid: '103' }]
+    const slots = [{ pet_guid: '104' }]
+    const state = { pets, home: { builds, stationPets: [], ranches: { 7: { product_pets: slots } } } }
+    const transfer = () => prepareFormationPets({ state, now: 1800000000 }, pets)
+    transfer()
+    assert.equal(reads, builds.length)
+    assert.equal(state.home.ranches[7].product_pets, slots)
+    assert.equal(state.homeRevision, undefined)
+    builds[10].auto_info = { water_pet: '102', water_target: 50 }
+    builds[49].crop_info = { water_pet: '102' }
+    transfer()
+    assert.equal(builds[10].auto_info.water_pet, '0')
+    assert.equal(builds[10].auto_info.water_target, 0)
+    assert.equal(builds[49].crop_info.water_pet, '0')
+    assert.equal(state.home.ranches[7].product_pets, slots)
+    assert.equal(state.homeRevision, 1)
+})
 
 test('6552 publishes the live owner and active slot before success without deleting a reserve choice', (t) => {
     const f = petModelFixture('station-active-reserve')
