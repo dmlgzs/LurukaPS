@@ -1463,6 +1463,45 @@ function lateCanteen() {
     return f
 }
 
+test('farm catch-up protects active sowing on reserve activation, direct wear and quick edit until the last slice', (t) => {
+    const f = fixture({ pets: { plant: farmers.plant }, fields: 5, seeds: 4 })
+    t.after(() => f.close())
+    const pet_guid = f.guids.plant,
+        hero_guid = f.state().player.heros_info.heros[0].guid
+    const infos = [{ pet_guid, hero_guid }]
+    const activate = () => f.call('SwitchWorldGroup', { type: 1, group_id: 2 })
+    const edit = (id) => f.call('QuickChangeGroupInfo', { type: 1, id, infos })
+    f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid })
+    f.stock()
+    const p = f.game.homeAutomationPolicy
+    f.game.homeAutomationPolicy = { ...p, farm: { ...p.farm, maxActionsPerPass: 1 } }
+    f.disconnect()
+    f.wait(60)
+    f.relogin()
+    const left = () => total(f.build(20).auto_info.seeds, WHEAT)
+    assert.equal(left(), 3)
+    edit(2)
+    assert.equal(left(), 2)
+    assert(f.state().home.automation.farm.behind)
+    const before = structuredClone(f.state())
+    const busy = { code: ErrorCode.SysBusy }
+    assert.throws(activate, busy)
+    assert.throws(() => f.call('WearPet', infos[0]), busy)
+    assert.throws(() => edit(1), busy)
+    assert.deepEqual(f.state(), before)
+    f.wait(1)
+    f.tick()
+    assert.equal(left(), 1)
+    assert(f.state().home.automation.farm.behind)
+    activate()
+    assert.equal(left(), 0)
+    assert(!f.state().home.automation.farm.behind)
+    assert.equal(f.pet('plant').work_status, 0)
+    assert.equal(f.pet('plant').hero_id, hero_guid)
+    assert.equal(f.state().player.group_mgrs.find((m) => m.type === 1).cur_group, 2)
+    for (const guid of [100, 101, 102, 103]) assert.equal(f.build(guid).crop_info.state, 1)
+})
+
 test('pending farm slices reject conflicting seed and worker edits until the timer catches up', (t) => {
     const f = fixture({ pets: { plant: farmers.plant, water: farmers.water }, fields: 5, seeds: 6 })
     t.after(() => f.close())

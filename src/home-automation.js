@@ -1,7 +1,8 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
-import { petView, petByGuid } from './roster-draft.js'
+import { petView } from './roster-draft.js'
+import { requireFarmCaughtUp } from './home-worker-bindings.js'
 import { actorReader } from './roster-index.js'
 import { homeConstant } from './home-buffs.js'
 import { advanceFarm, farmHasWorkers, nextFarmAction } from './farm-automation.js'
@@ -88,7 +89,7 @@ export function homeAutomationBoundary(name, state, now, clientDriven) {
     const saved = readDraftField(readDraftBranch(state, 'home'), 'automation')
     // A home login may still owe a slice of work, including actions at
     // the cursor itself. Settle it before applying the client's new inputs.
-    if (farmEdit && saved?.farm?.behind) return true
+    if ((farmEdit || laborEdit) && saved?.farm?.behind) return true
     if (!clientDriven && (farmEdit || remoteMeal) && (!saved?.farm || saved.farm.from < now)) return true
     return laborEdit && Object.values(saved?.labor ?? {}).some((worker) => !worker.paused && worker.from < now)
 }
@@ -102,13 +103,7 @@ export function requireFarmEditReady(name, request, state, policy) {
         name === 'CSProtoRanchSetPetOption' ||
         (name === 'CSProtoPetStationInHomeHub' && request.type === 1)
     if (!farmBoundaries.has(name) && !movesWorker) return
-    if (!readDraftField(readDraftBranch(state, 'home'), 'automation')?.farm?.behind) return
-    if (
-        movesWorker &&
-        (!request.pet_guid || request.pet_guid === '0' || petByGuid(state, request.pet_guid)?.work_status !== 5)
-    )
-        return
-    ensure(false, 'Farm is still settling offline work', ErrorCode.SysBusy)
+    requireFarmCaughtUp(state, policy, movesWorker ? (request.pet_guid ?? '0') : undefined)
 }
 
 export function farmDepartureDue(tables, state, now, policy) {

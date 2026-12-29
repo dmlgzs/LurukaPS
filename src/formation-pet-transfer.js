@@ -6,7 +6,7 @@ import { clearFarmPetSlots } from './handlers/farm-workers.js'
 import { clearRanchPetSlots } from './ranch.js'
 
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
-import { homeWorkerIds } from './home-worker-bindings.js'
+import { homeWorkerIds, requireFarmCaughtUp } from './home-worker-bindings.js'
 
 function checkTransfer(state, chosen, workError) {
     ensurePetNotInKiboTour(state, chosen.guid)
@@ -36,6 +36,9 @@ export function prepareFormationPets(c, pets, workError = ErrorCode.PetIsWorking
     const selected = new Set()
     for (const pet of pets) {
         checkTransfer(state, pet, workError)
+        // This is the concrete transfer list after resolving saved team slots.
+        // Editing a reserve without activating it never reaches this step.
+        if (pet.work_status === 5) requireFarmCaughtUp(state, c.homeAutomationPolicy)
         selected.add(pet.guid)
     }
     const jobs = new Set()

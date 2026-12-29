@@ -2748,6 +2748,7 @@ export class Game {
                     requestSequence: frame.seq,
                     receivedAtMs: session.receivedAtMs ?? arenaNowMs,
                     activityCatalog: this.activities,
+                    homeAutomationPolicy: this.homeAutomationPolicy,
                     state,
                     now,
                     arena_now_ms: arenaNowMs,

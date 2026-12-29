@@ -1,4 +1,17 @@
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
+import { ErrorCode } from './error-codes.js'
+import { petByGuid } from './roster-draft.js'
+import { ensure } from './handlers/common.js'
+
+// Called after the request's bounded settlement. The last batch may already
+// have finished, even for a request received in the same second as login.
+export function requireFarmCaughtUp(state, policy, workerGuid) {
+    if (!policy?.farm.busyOnPendingEdits) return
+    const saved = readDraftField(readDraftBranch(state, 'home'), 'automation')
+    if (!saved?.farm?.behind) return
+    if (workerGuid !== undefined && (workerGuid === '0' || petByGuid(state, workerGuid)?.work_status !== 5)) return
+    ensure(false, 'Farm is still settling offline work', ErrorCode.SysBusy)
+}
 
 // The hub and meals reserve an instance for removal purposes but are not
 // production roles. A worker remains assigned even while its job is paused.
