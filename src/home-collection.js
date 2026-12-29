@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import policy from '../configs/home-collection-policy.json' with { type: 'json' }
 import { petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
 import { randomInt } from 'node:crypto'
@@ -200,16 +201,16 @@ export function collectionPlan(tables, state, build) {
         // Preserve the fractional labor bonus through the final integer
         // division. Time reductions add; the XP clock runs at its base rate.
         const scaled = drop.dropTime * ((rateScale - reduction) * rateScale - speed)
-        const seconds =
-            drop.itemType === 10 && itemIds.length === 1 && itemIds[0] === 1003
-                ? drop.dropTime
-                : Math.floor(scaled / (rateScale * rateScale))
+        const homeXp = drop.itemType === 10 && itemIds.length === 1 && itemIds[0] === 1003
+        const seconds = homeXp ? drop.dropTime : Math.floor(scaled / (rateScale * rateScale))
         ensure(
             Number.isSafeInteger(scaled) && seconds > 0,
             'Invalid collection production period',
             ErrorCode.GameConfig,
         )
-        // 2004: every successful gathering may yield twice the amount.
+        // HomeCollectBuildData separates experience from the material list.
+        // Keep its independent drop rate and amount, even with talent 2004.
+        if (homeXp && !policy.doubleHomeExperience) return { product: id, drop, itemIds, seconds, doubleChance: 0 }
         let doubleChance = 0
         for (const row of rows)
             if (values(row, 2004).length && matches(row, station, id, selected.id, drop.elementTypeId))

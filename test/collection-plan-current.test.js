@@ -46,6 +46,38 @@ test('current catalogue resolves all8 stations and32 base products without remov
     assert.equal(products.size, 32)
 })
 
+test('6529 gathering talents double actual products but leave the separate home XP clock unchanged', (t) => {
+    const f = fixture('collection-xp-talent')
+    t.after(() => f.close())
+    let guid
+    f.store.transact(f.session.id, 0, (state) => {
+        grantRewards(f.tables, state, [{ itemtype: 5, itemid: 500134, itemnum: 1 }])
+        const pet = state.pets.find((p) => p.config_id === 500134)
+        pet.talent_id = [20010210]
+        pet.satiety_val = 100
+        guid = pet.guid
+    })
+    f.call('PetStationed', { build_guid: f.build.guid, build_type: 1, sub_work_type: 0, pet_guid: guid })
+    const streams = collectionPlan(f.tables, f.state(), build(f)).streams
+    const wood = streams.find((r) => r.product === 131000101),
+        xp = streams.find((r) => r.drop.itemType === 10 && r.itemIds[0] === 1003)
+    assert.equal(wood.doubleChance, 300)
+    assert.equal(xp.doubleChance, 0)
+    assert.equal(xp.seconds, 360)
+    f.setTime(origin + xp.seconds)
+    f.game.tick(f.session.id, f.session)
+    // This fixture always takes the lower bound of a random roll.
+    const quantity = Math.floor(xp.seconds / wood.seconds) * wood.drop.minValue * 2
+    const items = build(f).collect_build_data.items
+    assert.equal(items.find((r) => r.item_id === 300000).item_num, quantity)
+    assert.equal(items.find((r) => r.item_id === 1003).item_num, 6)
+    const frames = f.call('CollectGetReward', { guid: [f.build.guid] })
+    const rewards = f.protocol.decode(f.protocol.byId.get(6529).rsp, frames.find((p) => p.id === 6529).payload).rewards
+    assert.equal(rewards.find((r) => r.itemid === 1003).itemnum, 6)
+    assert.equal(rewards.find((r) => r.itemid === 300000).itemnum, quantity)
+    assert.deepEqual(build(f).collect_build_data.items, [])
+})
+
 test('11931 owned same-plan selection and actual6532→tick→6529 produce current quantities once', () => {
     const f = fixture('collection-current-production')
     try {
