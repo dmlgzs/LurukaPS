@@ -1,5 +1,7 @@
 {
-  "sequentialDirection": "ascending",
-  "allScope": "unlocked-boxes",
-  "tieBreak": "original-position"
+    "sequentialDirection": "ascending",
+    "allScope": "unlocked-boxes",
+    "tieBreak": "original-position",
+    "talentOrder": "displayed-tier",
+    "TODO": "LOCAL：第 5 项使用客户端显示的六维天赋资质档位，同档按后续优先级和原位置比较。待官服同档且原始分不同的整理样本核对。"
 }

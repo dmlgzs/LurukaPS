@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { setup } from './social-wheel-fixture.js'
+import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { petData, petGrade } from '../src/pets.js'
 import { orderPetBoxes } from '../src/pet-box-order.js'
 import policy from '../configs/pet-box-order-policy.json' with { type: 'json' }
@@ -22,6 +23,43 @@ const positions = (s) => Object.fromEntries(s.pets.map((p) => [p.guid, p.box_id]
 function request(f, rule, extra = {}) {
     return f.call('OrderPetBoxInfo', { box: 1, is_all: false, is_seq_order: true, order_id: rule, ...extra })
 }
+test('6542 current talent tier accepts five priorities, follows 6517 and preserves ties until a secondary key is chosen', (t) => {
+    const f = petModelFixture('pet-box-talent-current')
+    t.after(() => f.store.close())
+    f.call('GMCommand', modelCommand('give', [5, 500001, 4]))
+    const ids = f.state().pets.map((p) => p.guid)
+    f.store.transact(f.session.id, 0, (s) => {
+        for (const [i, p] of s.pets.entries()) {
+            for (const dim of p.comprehension) dim.level = [7, 5, 2, 5][i]
+            p.lv = [1, 9, 2, 3][i]
+        }
+        // Six levels of 5 give total 0. One ordinary dimension at 6
+        // gives 1. Both are displayed as tier 3, unlike the other pets.
+        s.pets[1].comprehension.find((d) => ![7, 1].includes(d.attr_id)).level = 6
+    })
+    const sort = (order_id, is_seq_order = true) => f.call('OrderPetBoxInfo', { box: 1, order_id, is_seq_order })
+    const sorted = () =>
+        f
+            .state()
+            .pets.toSorted((a, b) => a.box_id - b.box_id)
+            .map((p) => ids.indexOf(p.guid))
+    const first = sort([5])
+    assert.deepEqual(sorted(), [2, 1, 3, 0])
+    const sync = first.find((p) => p.id === 6517)
+    assert.ok(sync && first.indexOf(sync) < first.findIndex((p) => p.id === 6542))
+    const rows = f.protocol.decode(f.protocol.byId.get(6517).rsp, sync.payload).pet_infos.pets
+    for (const row of rows) assert.equal(row.talent_grade, [6, 3, 1, 3][ids.indexOf(row.guid)])
+    sort([5, 2, 1, 3, 4])
+    assert.deepEqual(sorted(), [2, 3, 1, 0])
+    sort([5, 2], false)
+    assert.deepEqual(sorted(), [0, 1, 3, 2])
+    const revision = f.state().petRevision
+    assert.ok(!sort([5, 2], false).some((p) => p.id === 6517))
+    assert.equal(f.state().petRevision, revision)
+    f.call('EnterGame', { open_id: f.name }, {})
+    assert.deepEqual(sorted(), [0, 1, 3, 2])
+})
+
 test('6542 current-box sorting physically updates positions by wire grade then level without moving other boxes;6517 precedes ACK', () => {
     const f = setup()
     try {
@@ -117,7 +155,8 @@ test('6542 locked box is protected in single/globalscope; pet lock alone permits
             { box: 999, order_id: [1] },
             { box: 2, order_id: [] },
             { box: 2, order_id: [1, 1] },
-            { box: 2, order_id: [5] },
+            { box: 2, order_id: [6] },
+            { box: 2, order_id: [5, 5] },
         ]) {
             before = f.state()
             assert.throws(

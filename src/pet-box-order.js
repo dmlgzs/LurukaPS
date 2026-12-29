@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { lockedPetBoxes, petBoxCount } from './pet-box-locks.js'
 import { petGrade } from './pets.js'
+import { captureTalentTier } from './capture-talent-progress.js'
 import { temporaryPets } from './trial-actors.js'
 function limits(tables) {
     const boxes = petBoxCount(tables),
@@ -44,20 +45,20 @@ function persistentPets(state, boxes, size) {
         return true
     })
 }
+// pagePetSortFilter sends these IDs in the user's chosen priority order.
+// Keep each comparison key in one place and compute it once per candidate.
+const keys = new Map([
+    [1, (tables, pet) => pet.grade ?? petGrade(tables, pet)],
+    [2, (_, pet) => pet.lv],
+    [3, (_, pet, config) => Number(String(config.element).split('|')[0])],
+    [4, (_, pet, config) => config.petStage],
+    [5, captureTalentTier],
+])
 function values(tables, pet, rules) {
     const config = tables.find('pet', pet.config_id)
     ensure(config, 'Missing pet configuration', ErrorCode.PetConfNotExist)
     return rules.map((rule) => {
-        // Native PetItem.getPetGrade/GetPetGradeNew consume the wire grade.
-        // Reuse the existing server scorer only for old saves lacking that field.
-        const value =
-            rule === 1
-                ? (pet.grade ?? petGrade(tables, pet))
-                : rule === 2
-                  ? pet.lv
-                  : rule === 3
-                    ? Number(String(config.element).split('|')[0])
-                    : config.petStage
+        const value = keys.get(rule)(tables, pet, config)
         ensure(Number.isFinite(value) && value >= 0, 'Invalid pet sorting value', ErrorCode.GameConfig)
         return value
     })
@@ -66,7 +67,8 @@ export function orderPetBoxes(c, r) {
     ensure(
         ['ascending', 'descending'].includes(policy.sequentialDirection) &&
             policy.allScope === 'unlocked-boxes' &&
-            policy.tieBreak === 'original-position',
+            policy.tieBreak === 'original-position' &&
+            policy.talentOrder === 'displayed-tier',
         'Invalid local pet box ordering policy',
         ErrorCode.GameConfig,
     )
@@ -81,8 +83,8 @@ export function orderPetBoxes(c, r) {
     ensure(
         Array.isArray(rules) &&
             rules.length > 0 &&
-            rules.length <= 4 &&
-            rules.every((id) => [1, 2, 3, 4].includes(id)) &&
+            rules.length <= keys.size &&
+            rules.every((id) => keys.has(id)) &&
             new Set(rules).size === rules.length,
         'Invalid pet box sorting priorities',
         ErrorCode.InvalidArgument,
