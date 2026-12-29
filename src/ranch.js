@@ -138,16 +138,25 @@ export function ranchPetDrops(tables, pet) {
 // IsWorkPause checks the canteen and workPause. A zero wire value
 // can still represent a positive fractional balance.
 export const harvestPaused = (pet) => pet.work_pause || pet.canteen_id > 0
-function ranchCareWorker(tables, state, ranch) {
+export function ranchHarvestLabor(tables, pet) {
+    if (!Array.isArray(pet?.labor_infos)) return
+    const labor = ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_LABORTYPE')
+    return pet.labor_infos.findLast((info) => info?.labor_id === labor && info.labor_grade > 0)
+}
+
+export function matchesRanchHarvester(tables, ranch, pet) {
+    return (
+        pet?.work_status === 6 &&
+        pet.work_build === ranch.block_id &&
+        pet.capacity_id === ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_ATTRIBUTE') &&
+        !!ranchHarvestLabor(tables, pet)
+    )
+}
+
+export function ranchCareWorker(tables, state, ranch) {
     if (!ranch?.harvest_pet || ranch.harvest_pet === '0') return
     const worker = petByGuid(state, ranch.harvest_pet)
-    if (
-        worker?.work_status === 6 &&
-        worker.work_build === ranch.block_id &&
-        worker.capacity_id === ranchCatalog(tables).constants.get('HOME_PET_RANCH_HARVEST_ATTRIBUTE') &&
-        !harvestPaused(worker)
-    )
-        return worker
+    if (matchesRanchHarvester(tables, ranch, worker) && !harvestPaused(worker)) return worker
 }
 function ranchPeriod(tables, state, worker) {
     const data = ranchCatalog(tables)
@@ -168,9 +177,7 @@ function ranchPeriod(tables, state, worker) {
                 reduction += value / 10000
             }
     }
-    const labor = worker?.labor_infos?.findLast(
-        (info) => info.labor_id === data.constants.get('HOME_PET_RANCH_HARVEST_LABORTYPE'),
-    )
+    const labor = ranchHarvestLabor(tables, worker)
     let speed = 0
     if (labor) {
         const efficiency = tables.find('home_labor_efficiency', labor.labor_grade)

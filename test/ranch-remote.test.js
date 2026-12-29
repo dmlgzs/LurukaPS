@@ -17,6 +17,53 @@ function unchangedFailure(f, run, verify) {
     assert.deepEqual(f.state(), before)
 }
 
+test('an invalid ranch harvest role cannot block login or consume the floor before a valid reassignment', (t) => {
+    const name = 'ranch-stale-harvester'
+    const f = ranchFixture(name, { automation: true, layoutVersion: 5 })
+    t.after(() => f.close())
+    remote(f)
+    const guid = f.pets[1]
+    const edit = (fn) => f.store.transact(f.session.id, 0, (s) => fn(s.pets.find((p) => p.guid === guid)))
+    const ranch = () => f.state().home.ranches[201]
+    const worker = () => f.state().pets.find((p) => p.guid === guid)
+    const constant = (title) => Number(f.tables.get('game').find((x) => x.title === title).value)
+    const labor_id = constant('HOME_PET_RANCH_HARVEST_LABORTYPE')
+    edit((p) => Object.assign(p, { labor_infos: [{ labor_id, labor_grade: 1 }], satiety_val: 100 }))
+    f.assign()
+    const unassisted = f.productionPeriod()
+    f.assign(guid, 0, 2)
+    assert(f.productionPeriod() < unassisted)
+    edit((p) => {
+        p.capacity_id = constant('HOME_PET_RANCH_PRODUCE_ATTRIBUTE')
+    })
+    f.elapse(unassisted)
+    const login = () => f.call('EnterGame', { open_id: name }, {})
+    assert(login().some((p) => p.id === 6102))
+    const floor = structuredClone(ranch().drops)
+    assert(floor.length > 0)
+    assert.equal(f.productionPeriod(), unassisted)
+    assert.equal(worker().satiety_val, 100)
+    assert.equal(ranch().stores.length, 0)
+    assert.equal(f.state().home.automation.labor[guid], undefined)
+    edit((p) => {
+        p.capacity_id = constant('HOME_PET_RANCH_HARVEST_ATTRIBUTE')
+        p.labor_infos = [{ labor_id, labor_grade: 0 }]
+    })
+    login()
+    assert.deepEqual(ranch().drops, floor)
+    assert.equal(ranch().stores.length, 0)
+    f.assign('0', 0, 2)
+    edit((p) => {
+        p.labor_infos = [{ labor_id, labor_grade: 1 }]
+    })
+    f.assign(guid, 0, 2)
+    login()
+    assert.equal(ranch().drops.length, 0)
+    const stored = structuredClone(ranch().stores)
+    assert(stored.length > 0)
+    login()
+    assert.deepEqual(ranch().stores, stored)
+})
 test('remote 6163 collects every assisted cycle beyond one floorful and does not replay the same production', () => {
     const f = ranchFixture('ranch-remote-capacity', { automation: true, layoutVersion: 5, pets: 11 })
     try {

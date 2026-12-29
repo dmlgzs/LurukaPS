@@ -5,6 +5,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { homeBuildingGroup } from './home-building-availability.js'
+import { matchesRanchHarvester } from './ranch.js'
 import { observeHomeEmptyWork } from './home-empty-work-progress.js'
 import { createHash } from 'node:crypto'
 import { editPet, hasPetDraft, petView } from './roster-draft.js'
@@ -216,7 +217,7 @@ export function refreshHomeWorkState(tables, state, now, connectionKey) {
             offer(pet, states.work, { ranchStart: 0 })
         }
         const pet = owned.get(ranch.harvest_pet)
-        if (pet?.work_status === 6 && pet.work_build === ranch.block_id)
+        if (matchesRanchHarvester(tables, ranch, pet))
             offer(pet, states.normal, { ranchStart: positive(pet.work_start_time) ? pet.work_start_time : now })
     }
     const workers = [],

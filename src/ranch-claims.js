@@ -3,7 +3,14 @@ import { findActor } from './roster-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards } from './rewards.js'
-import { drainRanchPending, harvestPaused, ranchCatalog, writableRanch } from './ranch.js'
+import {
+    drainRanchPending,
+    harvestPaused,
+    ranchCatalog,
+    writableRanch,
+    ranchCareWorker,
+    ranchHarvestLabor,
+} from './ranch.js'
 import { ranchItem, ranchStoreItems, ranchItemSlots } from './ranch-items.js'
 
 export function ranchStoredSlots(stores, tables) {
@@ -19,6 +26,7 @@ function transferToStorage(tables, state, ranch, pet, drops) {
         'Ranch has no active harvesting worker',
         ErrorCode.BuildPetAutoWorkInvalid,
     )
+    ensure(ranchHarvestLabor(tables, pet), 'Pet lacks ranch harvesting ability', ErrorCode.PetLaborNotMatch)
     ensure(
         !harvestPaused(pet),
         'Ranch harvesting worker is paused',
@@ -74,10 +82,10 @@ export function storeRanchDrop(tables, state, ranch, guid) {
     return true
 }
 
-function activeHarvester(state, ranch) {
-    if (!ranch.drops.length || ranch.harvest_pet === '0') return
-    const pet = findActor(petView(state), ranch.harvest_pet)
-    if (pet?.work_status === 6 && pet.work_build === ranch.block_id && !harvestPaused(pet)) return pet
+// A stale role may still point at a producer. Leave the loot on the floor
+// until a qualified harvester or the player picks it up.
+function activeHarvester(tables, state, ranch) {
+    if (ranch.drops.length) return ranchCareWorker(tables, state, ranch)
 }
 
 // The producer already owns this writable ranch. A second copy would strand
@@ -85,7 +93,7 @@ function activeHarvester(state, ranch) {
 export function harvestDueFloor(tables, state, ranch, labor, at) {
     const record = labor[ranch.harvest_pet]
     if (!record || record.paused || record.from >= at) return false
-    const pet = activeHarvester(state, ranch)
+    const pet = activeHarvester(tables, state, ranch)
     if (!pet || record.key !== `6:r${ranch.block_id}:${pet.capacity_id}`) return false
     return transferToStorage(tables, state, ranch, pet, ranch.drops) > 0
 }
@@ -95,7 +103,7 @@ export function harvestDueFloor(tables, state, ranch, labor, at) {
 export function storeRanchDropsInBackground(tables, state, now) {
     let stored = false
     for (const ranch of Object.values(state.home?.ranches ?? {})) {
-        const pet = activeHarvester(state, ranch)
+        const pet = activeHarvester(tables, state, ranch)
         if (!pet) continue
         for (;;) {
             const draft = writableRanch(state, ranch.block_id)

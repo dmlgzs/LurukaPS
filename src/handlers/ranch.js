@@ -13,6 +13,7 @@ import {
     ranchAt,
     ranchCatalog,
     ranchWorkerLimit,
+    ranchHarvestLabor,
     ranchPetDrops,
     clearRanchPetSlots,
     settleRanches,
@@ -177,11 +178,7 @@ export function registerRanch(on, tables) {
                 )
             else
                 ensure(
-                    chosen.labor_infos?.some(
-                        (info) =>
-                            info.labor_id === data.constants.get('HOME_PET_RANCH_HARVEST_LABORTYPE') &&
-                            info.labor_grade > 0,
-                    ),
+                    ranchHarvestLabor(tables, chosen),
                     'Pet lacks ranch harvesting ability',
                     ErrorCode.PetLaborNotMatch,
                 )

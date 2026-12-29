@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { homeBuffRate, homeConstant } from './home-buffs.js'
 import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
 import { collectionStation } from './home-collection.js'
+import { matchesRanchHarvester } from './ranch.js'
 import { editPet, petView, petByGuid } from './roster-draft.js'
 import { actorReader } from './roster-index.js'
 import { currentPetSatietyBalance, debitMountPetSatiety, creditMountPetSatiety } from './production-work.js'
@@ -85,7 +86,7 @@ export function laborWorkers(tables, state) {
     }
     for (const ranch of Object.values(home.ranches ?? {})) {
         const pet = assigned(String(ranch.harvest_pet ?? '0'))
-        if (pet?.work_status === 6 && pet.work_build === ranch.block_id) offer(pet, `r${ranch.block_id}`, { 2033: 53 })
+        if (matchesRanchHarvester(tables, ranch, pet)) offer(pet, `r${ranch.block_id}`, { 2033: 53 })
     }
     return result
 }
