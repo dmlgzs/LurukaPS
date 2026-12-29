@@ -77,6 +77,34 @@ function specialPet(tables, state, record, row, spawner) {
         color: appearance.color,
     }
 }
+// Index candidate keys only. World drafts replace the published header on
+// any edit. Live HP, visibility, ownership and range still change between reads.
+const candidatesByWorld = new WeakMap()
+function searchKeys(records, map) {
+    const cached = candidatesByWorld.get(records)
+    if (cached?.map === map) return cached.keys
+    const keys = [],
+        prefix = map + ':'
+    for (const key in records) {
+        if (!key.startsWith(prefix)) continue
+        const row = records[key],
+            expand = row?.expand_data
+        // Keep mutable children of a shallow-frozen map in the live scan.
+        if (
+            expand?.dynamic_obj ||
+            expand?.battle_group?.special_type ||
+            expand?.random_battle_group?.special_type ||
+            !Object.isFrozen(row) ||
+            !Object.isFrozen(expand) ||
+            !Object.isFrozen(expand?.battle_group) ||
+            !Object.isFrozen(expand?.random_battle_group)
+        )
+            keys.push(key)
+    }
+    if (Object.isFrozen(records)) candidatesByWorld.set(records, { map, keys })
+    return keys
+}
+
 export function registerWorldSearch(on, tables) {
     on('FindUnCompletedWorldObj', findUncompletedWorldObject)
     const catalog = new WorldObjectCatalog(tables),
@@ -141,7 +169,6 @@ export function registerWorldSearch(on, tables) {
                     add({ obj_id: row.id, pos: record?.pos ?? catalog.object(map, row.id).pos, search_type: 1 })
             }
         }
-        const prefix = map + ':'
         const candidates =
             type === 1 || !name
                 ? null
@@ -154,8 +181,7 @@ export function registerWorldSearch(on, tables) {
         // A 9103 dynamic egg has no worldmap row. Search the same live object
         // that 9133 can pick up without rolling an egg or opening a world draft.
         const dynamicEggs = type !== 2 && !state.sharedTeamRun
-        for (const key in records) {
-            if (!key.startsWith(prefix)) continue
+        for (const key of searchKeys(records, map)) {
             const record = records[key],
                 expand = record?.expand_data
             if (!expand) continue

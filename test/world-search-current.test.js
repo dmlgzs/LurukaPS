@@ -47,6 +47,61 @@ test('11077 keeps dynamic targets on maps without static rows and retries declar
     assert.equal(search().results[0].obj_id, 2100014)
 })
 
+test('11077 reuses only immutable candidate keys, rechecking the live search scope and replaced or mutable rows', () => {
+    const tables = new Tables(configuration().tables),
+        handlers = new Map()
+    registerWorldSearch((name, fn) => handlers.set(name, fn), tables)
+    const pos = { x: 100, y: 0, z: 100 }
+    const egg = (obj_id) => ({
+        obj_id,
+        active: true,
+        complete: false,
+        pos,
+        expand_data: { dynamic_obj: { spawner_id: 550008 } },
+    })
+    const first = egg(10000000),
+        second = egg(10000001)
+    const late = { obj_id: 10000002, pos, active: true, complete: false, expand_data: {} }
+    let scans = 0
+    const source = Object.freeze({
+        '904:10000000': first,
+        '904:10000001': second,
+        '904:10000002': late,
+        '905:10000003': egg(10000003),
+    })
+    const records = new Proxy(source, {
+        ownKeys(target) {
+            scans++
+            return Reflect.ownKeys(target)
+        },
+    })
+    const state = { world: { map_id: 904, pos }, worldObjects: records }
+    const search = (search_type = 1) =>
+        handlers
+            .get('WorldObjSearch')({ state }, { search_type, search_range: 1 })
+            .results.map((r) => r.obj_id)
+    assert.deepEqual(search(2), [])
+    const cold = scans
+    assert(cold > 0)
+    assert.deepEqual(search(), [10000000, 10000001])
+    state.world.pos = { ...pos, x: 1000 }
+    assert.deepEqual(search(), [])
+    state.world.pos = pos
+    first.complete = true
+    late.expand_data.dynamic_obj = { spawner_id: 550008 }
+    assert.deepEqual(search(), [10000001, 10000002])
+    assert.equal(scans, cold)
+    state.world.map_id = 905
+    assert.deepEqual(search(), [10000003])
+    state.world.map_id = 904
+    state.worldObjects = Object.freeze({ '904:10000004': egg(10000004) })
+    assert.deepEqual(search(), [10000004])
+    state.worldObjects = {}
+    assert.deepEqual(search(), [])
+    state.worldObjects['904:10000005'] = egg(10000005)
+    assert.deepEqual(search(), [10000005])
+})
+
 test('current11077 returns the official dynamic egg from 9103 in mixed search and ignores unavailable records', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
