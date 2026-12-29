@@ -6,6 +6,32 @@ import path from 'node:path'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('6563 omits spent and expired item slots on login after an interrupted 6564 save', (t) => {
+    const name = 'roulette-interrupted'
+    const f = petModelFixture(name)
+    t.after(() => f.store.close())
+    for (const id of [1000001, 1000002, 1000003]) f.call('GMCommand', modelCommand('give', [3, id, 1]))
+    f.call('SetRouletteItem', { type: 3, guid: ['1000001', '1000002', '1000003'], pos: 2 })
+    const saved = f.state().roulettes[3]
+    const set = (values) => f.call('SetRouletteItem', { type: 3, guid: ['1000001'], ...values })
+    assert.throws(() => set({ type: 4 }), { code: ErrorCode.RouletteTypeNotExist })
+    assert.throws(() => set({ pos: 9 }), { code: ErrorCode.SelectRoulettePosFail })
+    assert.throws(() => set({ guid: ['1000001', '1000001'] }), { code: ErrorCode.ReqHasSameId })
+    f.store.transact(f.session.id, 0, (s) => {
+        const items = s.player.sbag_infos.items
+        items.find((i) => i.itemid === 1000002).itemnum = 0
+        items.find((i) => i.itemid === 1000003).deadtime = 1800000000
+    })
+    assert.throws(() => set({ guid: ['1000002'] }), { code: ErrorCode.ItemNotEnough })
+    const login = f.call('EnterGame', { open_id: name }, {})
+    const packet = login.find((p) => p.id === 6563)
+    const wheel = f.protocol
+        .decode(f.protocol.byId.get(6563).rsp, packet.payload)
+        .roulettes.find((row) => row.type === 3)
+    assert.deepEqual(wheel, { type: 3, guid: ['1000001', ...Array(7).fill('0')], pos: 1 })
+    assert.deepEqual(f.state().roulettes[3], saved)
+})
+
 test('6512 clears only released puzzle slots through 6563 before acknowledgement', (t) => {
     const f = petModelFixture('release-puzzle-roulette')
     t.after(() => f.store.close())

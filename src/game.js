@@ -5154,7 +5154,7 @@ export class Game {
                 send_type: 0,
             }),
             this.packet('CSProtoPlayableSync', playableSnapshot(state)),
-            this.packet('CSProtoAllRouletteInfoSync', roulettePayload(state)),
+            this.packet('CSProtoAllRouletteInfoSync', roulettePayload(state, now)),
             this.packet('CSProtoAllSnackBagInfoSync', snackBagsSnapshot(this.tables, state, now)),
             this.packet('CSProtoShortcutDataSync', shortcutSnapshot(state, now)),
             this.packet('CSProtoPhotoGraphTempletSync', photoTemplateSnapshot(state)),
