@@ -7,7 +7,7 @@ import { registerFarmStorage, requireHomeManagement } from '../farm-storage.js'
 import { farmCapacity, farmWorkSlots, hasFarmLabor } from '../farm-work-context.js'
 import { ensureHome, ensureHomeFarmHouses } from '../home.js'
 import { homeHubStationAdmission, removeHomeHubStationPet } from '../home-hub.js'
-import { reconcileFormationPets } from '../formation-pets.js'
+import { detachFormationWorker } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
 import { detachWorkerMount } from './world.js'
 import { ensure } from './common.js'
@@ -145,16 +145,7 @@ export function registerFarmWorkers(on, tables) {
         if (chosen) {
             const station = (home.stationPets ??= [])
             if (!station.includes(chosen.guid)) station.push(chosen.guid)
-            const bound = c.state.player.heros_info.heros.filter((hero) => hero.pet_id === chosen.guid)
-            for (const hero of bound) hero.pet_id = '0'
-            if (bound.length || (chosen.hero_id && chosen.hero_id !== '0')) {
-                chosen.hero_id = '0'
-                reconcileFormationPets(c.state)
-                c.pushBefore('CSProtoSyncPlayerData', {
-                    heros_info: c.state.player.heros_info,
-                    group_mgrs: c.state.player.group_mgrs,
-                })
-            }
+            detachFormationWorker(c, chosen)
             detachWorkerMount(c, chosen)
             chosen.work_status = 5 // PSWST_FIELD_WORK, distinct from home-center idle (7).
             chosen.work_build = build.guid

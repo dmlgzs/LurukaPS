@@ -6,6 +6,37 @@ import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
 import { refreshBattleState } from '../src/battle.js'
 
+test('6552 publishes the live owner and active slot before success without deleting a reserve choice', (t) => {
+    const f = petModelFixture('station-active-reserve')
+    t.after(() => f.store.close())
+    const pet = f.owned(500126)
+    const hero = f.state().player.heros_info.heros[0].guid
+    const infos = [{ hero_guid: hero, pet_guid: pet.guid }]
+    f.call('QuickChangeGroupInfo', { type: 1, id: 1, infos })
+    f.call('QuickChangeGroupInfo', { type: 1, id: 2, infos })
+    f.call('EnterHome')
+    const packets = f.call('PetStationInHomeHub', { pet_guid: pet.guid, type: 0 })
+    const ack = packets.findIndex((p) => p.id === 6552)
+    const before = packets.slice(0, ack)
+    const delta = before
+        .filter((p) => p.id === 5008)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload))
+        .find((p) => p.heros_info?.heros.some((h) => h.guid === hero && h.pet_id === '0'))
+    assert(ack > 0 && delta)
+    assert.equal(delta.heros_info.heros.length, 1)
+    assert.equal(delta.group_mgrs.length, 1)
+    const [manager] = delta.group_mgrs
+    assert.equal(manager.src, 1)
+    assert.deepEqual(
+        manager.groups.map((g) => g.id),
+        [1],
+    )
+    assert.equal(manager.groups[0].heros[0].pet_id, '0')
+    const state = f.state()
+    assert(state.home.stationPets.includes(pet.guid))
+    assert.equal(state.player.group_mgrs.find((m) => m.type === 1).groups[1].heros[0].pet_id, pet.guid)
+})
+
 test('5981 saves independent reserve slots without withdrawing workers until 5982, including after login', (t) => {
     const f = petModelFixture('independent-reserve')
     t.after(() => f.store.close())

@@ -8,7 +8,7 @@ import { caressPet, caressTarget } from '../pet-caress.js'
 import { ensureHome } from '../home.js'
 import { changeHomeHubPosition, homeHubStationPets } from '../home-hub.js'
 import { homeTreePayload, homeTreeState, upgradeHomeTree } from '../home-tree.js'
-import { reconcileFormationPets } from '../formation-pets.js'
+import { detachFormationWorker } from '../formation-pets.js'
 import { mountPayload, repairMountSelection } from '../mounts.js'
 
 import { clearFarmPetSlots } from './farm-workers.js'
@@ -94,16 +94,7 @@ export function registerHome(on, tables) {
             ensure(!p.work_status || [6, 7].includes(p.work_status), 'Pet is working elsewhere')
             detachDisplayedPet(c, p.guid)
             if (p.work_status === 6) clearRanchPetSlots(c.state, p.guid)
-            const bound = c.state.player.heros_info.heros.filter((hero) => hero.pet_id === p.guid)
-            for (const hero of bound) hero.pet_id = '0'
-            if (bound.length || (p.hero_id && p.hero_id !== '0')) {
-                p.hero_id = '0'
-                reconcileFormationPets(c.state)
-                c.push('CSProtoSyncPlayerData', {
-                    heros_info: c.state.player.heros_info,
-                    group_mgrs: c.state.player.group_mgrs,
-                })
-            }
+            detachFormationWorker(c, p)
             detachWorkerMount(c, p)
             p.work_status = 7
             p.work_build = 0

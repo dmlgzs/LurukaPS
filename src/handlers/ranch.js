@@ -6,7 +6,7 @@ import { ensure } from './common.js'
 import { ensureHome } from '../home.js'
 import { clearFarmPetSlots } from './farm-workers.js'
 import { clearProductionPetSlots } from './production-workers.js'
-import { reconcileFormationPets } from '../formation-pets.js'
+import { detachFormationWorker } from '../formation-pets.js'
 import { repairMountSelection, mountPayload } from '../mounts.js'
 import { detachWorkerMount } from './world.js'
 import {
@@ -226,16 +226,7 @@ export function registerRanch(on, tables) {
                 const stationed = (c.state.home.stationPets ??= [])
                 if (!stationed.includes(chosen.guid)) stationed.push(chosen.guid)
             }
-            const bound = c.state.player.heros_info.heros.filter((hero) => hero.pet_id === chosen.guid)
-            for (const hero of bound) hero.pet_id = '0'
-            if (bound.length || (chosen.hero_id && chosen.hero_id !== '0')) {
-                chosen.hero_id = '0'
-                reconcileFormationPets(c.state)
-                c.pushBefore('CSProtoSyncPlayerData', {
-                    heros_info: c.state.player.heros_info,
-                    group_mgrs: c.state.player.group_mgrs,
-                })
-            }
+            detachFormationWorker(c, chosen)
             detachWorkerMount(c, chosen)
             chosen.work_status = 6
             chosen.work_build = ranch.block_id
