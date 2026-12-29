@@ -1,7 +1,7 @@
 import { petView } from './roster-draft.js'
 import { parsePetGuid, isTemporaryPet } from './pet-guid.js'
 import { recordCrisisTrigger } from './crisis-surprise.js'
-import { markAchievementSource } from './dirty-rows.js'
+import { markAchievementSource, readDraftField } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { temporaryPets, temporaryHeroes, activeFormationManager } from './trial-actors.js'
@@ -127,7 +127,10 @@ export function petPuzzleContextActor(tables, state, context) {
 }
 
 export function petPuzzleProgressFacts(tables, state) {
-    const ledger = state.petPuzzleProgress
+    return validatePuzzleFacts(tables, readDraftField(state, 'petPuzzleProgress'))
+}
+
+function validatePuzzleFacts(tables, ledger, counts) {
     if (ledger === undefined) return { version: 1, revision: 0, facts: {} }
     ensure(
         object(ledger) && ledger.version === 1 && uint(ledger.revision) && object(ledger.facts),
@@ -137,12 +140,12 @@ export function petPuzzleProgressFacts(tables, state) {
     const entries = Object.entries(ledger.facts)
     ensure(ledger.revision === entries.length, 'Pet puzzle progress revision mismatch', ErrorCode.GameConfig)
     for (const [key, fact] of entries) {
+        const origin = fact?.kind === 'world' && `${fact.mapId}:${fact.objectId}`
+        const matches = (row) => row && fact.blueprint === row.blueprint && fact.attribute === row.attribute
         const world =
-            fact?.kind === 'world' &&
-            [
-                worlds.get(`${fact.mapId}:${fact.objectId}`),
-                ...(historicalWorlds.get(`${fact.mapId}:${fact.objectId}`) ?? []),
-            ].find((r) => r && fact.blueprint === r.blueprint && fact.attribute === r.attribute)
+            origin &&
+            key === 'world:' + origin &&
+            (matches(worlds.get(origin)) || historicalWorlds.get(origin)?.some(matches))
         const playable =
             fact?.kind === 'playable' && (playables.has(fact.playId) || historicalPlayables.has(fact.playId))
         ensure(
@@ -152,14 +155,11 @@ export function petPuzzleProgressFacts(tables, state) {
                 elements(tables, fact.configId).includes(fact.attribute) &&
                 ['owned', 'registered-temporary'].includes(fact.scope) &&
                 positive(fact.time) &&
-                ((world &&
-                    key === `world:${fact.mapId}:${fact.objectId}` &&
-                    fact.blueprint === world.blueprint &&
-                    fact.attribute === world.attribute) ||
-                    (playable && key === `playable:${fact.playId}` && positive(fact.mapId))),
+                (world || (playable && key === `playable:${fact.playId}` && positive(fact.mapId))),
             'Malformed pet puzzle completion fact',
             ErrorCode.GameConfig,
         )
+        if (counts) counts.set(fact.attribute, (counts.get(fact.attribute) ?? 0) + 1)
     }
     return ledger
 }
@@ -229,14 +229,22 @@ export function recordPetPuzzlePlayableCompletion(c, row, finish, context) {
 export function petPuzzleProgressRule(tokens) {
     return tokens?.length === 4 && tokens[0] === 12048 && tokens[1] === 0 && tokens[2] === 0 && positive(tokens[3])
 }
-function acceptedPetPuzzleCount(tables, state, facts) {
-    if (!facts.has('pet-puzzle-progress'))
-        facts.set('pet-puzzle-progress', petPuzzleProgressFacts(tables, state).revision)
-    return facts.get('pet-puzzle-progress')
+// Share the validated total and element breakdown inside one observation.
+// A different account or a replaced ledger must not inherit the previous total.
+const puzzleCountsKey = Symbol('pet-puzzle-counts')
+function puzzleCounts(tables, state, facts) {
+    const ledger = readDraftField(state, 'petPuzzleProgress')
+    const cached = facts.get(puzzleCountsKey)
+    if (cached?.tables === tables && cached.ledger === ledger && cached.total === (ledger?.revision ?? 0)) return cached
+    const counts = new Map()
+    const total = validatePuzzleFacts(tables, ledger, counts).revision
+    const result = { tables, ledger, total, counts }
+    facts.set(puzzleCountsKey, result)
+    return result
 }
 export function petPuzzleProgressValue(tables, state, tokens, facts = new Map()) {
     if (!petPuzzleProgressRule(tokens)) return null
-    return acceptedPetPuzzleCount(tables, state, facts)
+    return puzzleCounts(tables, state, facts).total
 }
 
 export function petPuzzleElementRule(tables, tokens) {
@@ -250,23 +258,9 @@ export function petPuzzleElementRule(tables, tokens) {
         !!tables.find('element_type', tokens[1])
     )
 }
-const elementFactsKey = Symbol('pet-puzzle-element-counts')
 export function petPuzzleElementValue(tables, state, tokens, facts = new Map()) {
     if (!petPuzzleElementRule(tables, tokens)) return null
-    let cache = facts.get(elementFactsKey)
-    if (!cache) facts.set(elementFactsKey, (cache = new WeakMap()))
-    const root = state.petPuzzleProgress ?? state
-    if (!cache.has(root)) {
-        const counts = new Map()
-        // The accepted root already binds its actual puzzle element and actor.
-        // Inventory, pet ownership and the overall puzzle count are not proof
-        // of an elemental completion. Validate and scan once per observation,
-        // including when a compound condition reads several element leaves.
-        for (const entry of Object.values(petPuzzleProgressFacts(tables, state).facts))
-            counts.set(entry.attribute, (counts.get(entry.attribute) ?? 0) + 1)
-        cache.set(root, counts)
-    }
-    return cache.get(root).get(tokens[1]) ?? 0
+    return puzzleCounts(tables, state, facts).counts.get(tokens[1]) ?? 0
 }
 // LOCAL interpretation of the four current "complete N pet puzzles" targets:
 // use accepted lifetime roots. Whether official PetRiddingAdd starts counting
@@ -276,5 +270,5 @@ export function petPuzzleJourneyProgressRule(tokens) {
 }
 export function petPuzzleJourneyProgressValue(tables, state, tokens, facts = new Map()) {
     if (!petPuzzleJourneyProgressRule(tokens)) return null
-    return acceptedPetPuzzleCount(tables, state, facts)
+    return puzzleCounts(tables, state, facts).total
 }

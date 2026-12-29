@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
+import { petPuzzleProgressValue, petPuzzleElementValue } from '../src/pet-puzzle-progress.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { petModelEligibility } from '../src/pet-model-eligibility.js'
 import { achievementCatalogue, observeAchievements } from '../src/achievements.js'
@@ -59,6 +60,22 @@ test('element puzzle achievement uses nine explicit root elements and the existi
             s.petPuzzleProgress = { version: 1, revision: 8, facts }
             observeAchievements(f.tables, s, 1800000000)
         })
+        const current = structuredClone(f.state().petPuzzleProgress)
+        let scans = 0
+        current.facts = new Proxy(current.facts, {
+            ownKeys(rows) {
+                scans++
+                return Reflect.ownKeys(rows)
+            },
+        })
+        const observed = { petPuzzleProgress: current },
+            shared = new Map()
+        const count = (s) => petPuzzleProgressValue(f.tables, s, [12048, 0, 0, 20], shared)
+        assert.equal(count(observed), 8)
+        assert.equal(petPuzzleElementValue(f.tables, observed, [12244, 2, 1], shared), 1)
+        assert.equal(scans, 1)
+        assert.equal(count({}), 0)
+        assert.equal(count(observed), 8)
         const initial = f.state().achievements.entries[id]
         assert.equal(initial.value, 8)
         assert.deepEqual(initial.leafCounts, [0, 1, 1, 1, 1, 1, 1, 1, 1])
