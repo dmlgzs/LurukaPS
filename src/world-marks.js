@@ -126,6 +126,38 @@ export function setWorldMarkTrace(state, guid) {
     state.worldMarkTrace = guid
     return guid
 }
+// MapStore.SyncMarkInfos merges 9126 messages in order. Marks are upserts,
+// followed by deletions within each packet. An empty list is not a reset.
+export function capturedWorldMarks(tables, messages) {
+    const marks = new Map(),
+        collected = new Set(),
+        discovered = new Map()
+    let highest = 0,
+        trace = 0
+    for (const message of messages) {
+        for (const row of message.marks ?? []) {
+            if (!row.guid || !row.map_id || !tables.find('map_node', row.mark_id)?.icon?.length) continue
+            marks.set(row.guid, { ...row })
+            highest = Math.max(highest, row.guid)
+        }
+        for (const guid of message.del_mark_list ?? []) {
+            marks.delete(guid)
+            if (guid === trace) trace = 0
+        }
+        if (message.trace) trace = message.trace
+        for (const id of message.collect_ids ?? []) if (id) collected.add(id)
+        for (const row of message.objs ?? [])
+            if (row.map_id && row.obj_id) discovered.set(row.map_id + ':' + row.obj_id, { ...row })
+    }
+    return {
+        worldCollectedIds: [...collected],
+        worldDiscoveredObjects: [...discovered.values()],
+        ...(marks.size && { worldMarks: [...marks.values()] }),
+        ...(highest && { worldMarkNextGuid: highest + 1 }),
+        ...(marks.has(trace) && { worldMarkTrace: trace }),
+    }
+}
+
 export function worldMarkPayload(state, delMarkList = []) {
     return {
         marks: structuredClone(state.worldMarks ?? []),

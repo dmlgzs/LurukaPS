@@ -2,6 +2,7 @@ import { seedPlayer } from './player.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
 import { capturedHeroes, capturedGroups } from './capture-roster.js'
 import { capturedShortcuts } from './shortcuts.js'
+import { capturedWorldMarks } from './world-marks.js'
 import { capturedWheels } from './handlers/roulette.js'
 import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
@@ -751,17 +752,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         openPages: rows('CSProtoOpenPageSync', 'u32s'),
     }))
     importStoryInstances(tables, state, instances)
-    part('地图标记', () => {
-        const worldMarks = rows('CSProtoWorldMapMarkListSync', 'marks')
-        return {
-            worldCollectedIds: rows('CSProtoWorldMapMarkListSync', 'collect_ids'),
-            worldDiscoveredObjects: rows('CSProtoWorldMapMarkListSync', 'objs'),
-            ...(worldMarks.length && {
-                worldMarks,
-                worldMarkNextGuid: Math.max(...worldMarks.map((row) => row.guid)) + 1,
-            }),
-        }
-    })
+    part('地图标记', () => capturedWorldMarks(tables, list('CSProtoWorldMapMarkListSync')))
     // Favorites keep their original duration. Clearing the favorite later
     // must still expire the mail at its original deadline.
     for (const mail of capture.mails) {
