@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
 import { allocateHomeGuid } from './home-identities.js'
+import { syncElementStorage } from './element-storage.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { parseRewards } from './rewards.js'
 import { spend, spendCurrency } from './inventory.js'
@@ -136,6 +137,7 @@ export function unlockWorldCollection(c, request) {
         items: [],
     }
     ;(state.home.worldCollections ??= {})[world.id] = entry
+    syncElementStorage(tables, state, world.id)
     state.homeRevision = (state.homeRevision || 0) + 1
     // The current frontend refreshes the fixed collection from its type55
     // data/event14. Do not mark the root world object dead or grant its yields.

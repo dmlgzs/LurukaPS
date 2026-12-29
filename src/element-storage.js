@@ -1,5 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { homeBuffMatches, repairedCollectionBuffs } from './home-buffs.js'
 
 const elements = new WeakMap()
 function elementIds(tables) {
@@ -21,8 +22,10 @@ function elementIds(tables) {
 // task grants may exceed capacity. Never trim a balance when rebuilding limits.
 // TODO verify ordinary overflow on the official server.
 // MyPlayerData.GetElementCurrencyMaxNum adds extraLimit to the currency
-// table. Rebuild from placed instances only, never from production history.
-export function syncElementStorage(tables, state) {
+// table. Rebuild from placed wedges and repaired world collection points.
+export function syncElementStorage(tables, state, repairedPoint) {
+    const bonuses = repairedCollectionBuffs(tables, state, 5011)
+    if (repairedPoint !== undefined && !bonuses.some((buff) => buff.point === repairedPoint)) return
     const totals = new Map()
     for (const build of state.home.builds) {
         if (!build.locate || ![1, 4].includes(build.status)) continue
@@ -40,6 +43,30 @@ export function syncElementStorage(tables, state) {
                 'Invalid elemental storage increase',
                 ErrorCode.GameConfig,
             )
+            totals.set(id, total)
+        }
+    }
+    for (const buff of bonuses) {
+        const definition = tables.find('home_buff', buff.id)
+        ensure(definition, 'Missing world particle storage bonus', ErrorCode.GameConfig)
+        ensure(
+            definition.type === 1 && definition.algorithmType === 3 && definition.isWorldBuff === 1,
+            'Unsupported world particle storage bonus',
+            ErrorCode.FunctionClosed,
+        )
+        ensure(
+            buff.values.length === 1 &&
+                Number.isSafeInteger(buff.values[0]) &&
+                buff.values[0] > 0 &&
+                buff.terms.length &&
+                buff.terms.every((term) => term.length === 2 && term[0] === 2029 && elementIds(tables).has(term[1])),
+            'Invalid world particle storage parameters',
+            ErrorCode.GameConfig,
+        )
+        for (const id of elementIds(tables)) {
+            if (!homeBuffMatches(buff, { 2029: id })) continue
+            const total = (totals.get(id) ?? 0) + buff.values[0]
+            ensure(total <= 0xffffffff, 'Elemental storage capacity overflow', ErrorCode.GameConfig)
             totals.set(id, total)
         }
     }

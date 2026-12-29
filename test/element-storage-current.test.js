@@ -7,6 +7,67 @@ import { ErrorCode } from '../src/error-codes.js'
 import { grantRebornDoorLevelRewards } from '../src/reborn-door-level-rewards.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 
+import { worldCollectionProgressFixture } from './world-collection-progress-fixture.js'
+
+test('6526 repaired altar bonuses add to placed wedges once and rebuild on login', (t) => {
+    const name = 'altar-storage-bonuses'
+    const f = worldCollectionProgressFixture(name)
+    t.after(() => f.store.close())
+    const { tables, protocol } = f
+    const elements = tables
+        .get('game')
+        .find((r) => r.title === 'ELEMENT_CURRENCY_SINGLE')
+        .value.split('|')
+        .map(Number)
+    const check = (attrs, extra) => {
+        for (const id of elements) assert.equal(attrs.find((a) => a.attr_id === id)?.extra_limit, String(extra))
+    }
+    f.edit((s) => {
+        grantRewards(tables, s, [
+            { itemtype: 10, itemid: 703, itemnum: 20001 },
+            { itemtype: 13, itemid: 80011, itemnum: 1 },
+        ])
+    })
+    const first = f.repair(9)
+    const before = first
+        .slice(
+            0,
+            first.findIndex((p) => p.id === 6526),
+        )
+        .filter((p) => p.id === 5008)
+    check(
+        before.flatMap((p) => protocol.decode(protocol.byId.get(5008).rsp, p.payload).attr_infos?.attrs ?? []),
+        4000,
+    )
+    f.repair(9)
+    check(f.state().player.attr_infos.attrs, 4000)
+    const encode = protocol.encode
+    protocol.encode = function (type, ...args) {
+        if (type === protocol.byId.get(6526).rsp) throw Error('storage-repair-codec')
+        return encode.call(this, type, ...args)
+    }
+    try {
+        assert.throws(() => f.repair(35), /storage-repair-codec/)
+    } finally {
+        protocol.encode = encode
+    }
+    assert(!f.state().home.worldCollections[35])
+    check(f.state().player.attr_infos.attrs, 4000)
+    f.repair(35)
+    check(f.state().player.attr_infos.attrs, 12000)
+    f.call('EnterHome')
+    f.call('BuildLocate', { build_id: 80011, locate: { block_id: 101, anchor: gridAnchor(-50, -25), direction: 0 } })
+    check(f.state().player.attr_infos.attrs, 13000)
+    f.edit((s) => {
+        for (const row of s.player.attr_infos.attrs) delete row.extra_limit
+    })
+    const entry = protocol.byName.get('CSProtoEnterGame')
+    const frames = f.game.dispatch({}, { id: entry.id, seq: 1, payload: protocol.encode(entry.req, { open_id: name }) })
+    const attrs = protocol.decode(entry.rsp, frames.find((p) => p.id === entry.id).payload).data.attr_infos.attrs
+    check(attrs, 13000)
+    assert.equal(attrs.find((r) => r.attr_id === 703).attr_val, '20001')
+})
+
 test('6105 applies elemental storage once per placed wedge and level drops use the expanded capacity', () => {
     const f = petModelFixture('element-storage-current')
     const { protocol, tables, session, store, call } = f

@@ -30,6 +30,52 @@ function compile(row) {
             .map(Number),
     }))
 }
+// Wild collection points are saved by point ID. Only the matching building
+// of a repaired point supplies its table effects, once per point.
+const collectionSources = new WeakMap()
+export function repairedCollectionBuffs(tables, state, id) {
+    const sites = state.home?.worldCollections
+    if (!sites) return []
+    let sources = collectionSources.get(tables)
+    if (!sources) {
+        sources = new Map()
+        const sitesByGroup = new Map()
+        for (const world of tables.get('home_collection_world')) {
+            if (world.type !== 1) continue
+            let ids = sitesByGroup.get(world.groupId)
+            if (!ids) sitesByGroup.set(world.groupId, (ids = []))
+            ids.push(world.id)
+        }
+        for (const building of tables.get('home_building_collection')) {
+            for (const key of numbers(building.buffParamsId)) {
+                const row = tables.find('home_buff_params', key)
+                if (!row) continue
+                for (const buff of compile(row)) {
+                    let list = sources.get(buff.id)
+                    if (!list) sources.set(buff.id, (list = []))
+                    for (const point of sitesByGroup.get(building.groupId) ?? [])
+                        list.push({ ...buff, point, building: building.id })
+                }
+            }
+        }
+        collectionSources.set(tables, sources)
+    }
+    const candidates = sources.get(id)
+    if (!candidates) return []
+    const result = []
+    for (const buff of candidates) {
+        const entry = sites[buff.point]
+        if (
+            entry?.collect_id === buff.point &&
+            entry.build_id === buff.building &&
+            Number.isSafeInteger(entry.guid) &&
+            entry.guid > 0
+        )
+            result.push(buff)
+    }
+    return result
+}
+
 function catalog(tables) {
     let data = catalogs.get(tables)
     if (!data) {
