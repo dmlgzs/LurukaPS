@@ -5,7 +5,8 @@ import { worldView } from '../world-object-draft.js'
 import { readDraftField, isQueryDraft } from '../query-draft.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { currentCaptureResult } from '../pet-capture-scope.js'
-import { recordPetCombatSpecies } from '../pet-combat-species-progress.js'
+import { recordPetCombatSpecies, newPlayerHostiles } from '../pet-combat-species-progress.js'
+import { discoverBattlePets } from '../combat-handbook-discovery.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { ensure } from './common.js'
 import { ErrorCode } from '../error-codes.js'
@@ -486,16 +487,16 @@ export function registerWorldCombat(on) {
             else boundedSet(table, id, value, 512)
             settleCombatEnergy(c)
             if (targetIds.length || playerIds.length) recordRandomHabitatRelation(c, [id, ...targetIds], !!r.inc)
-            if (
-                r.inc &&
-                recordPetCombatSpecies(c, {
+            if (r.inc) {
+                const hostiles = newPlayerHostiles(c, {
                     field,
                     id,
                     targets: targetIds.filter((target) => !previous.target_obj_ids.includes(target)),
                     players: playerIds.filter((player) => !previous.player_obj_ids.includes(player)),
                 })
-            )
-                notifyConditionAchievements(c, 'pet-combat-species')
+                if (recordPetCombatSpecies(c, hostiles)) notifyConditionAchievements(c, 'pet-combat-species')
+                discoverBattlePets(c, hostiles)
+            }
             observeNoDamageBossRelations(c, noDamageBefore)
             return { inc: !!r.inc, info: { id, target_obj_ids: targetIds, player_obj_ids: playerIds } }
         })

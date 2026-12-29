@@ -1,0 +1,8 @@
+{
+    "origin": "LOCAL",
+    "userApproved": true,
+    "world": true,
+    "soloDungeon": true,
+    "source": "first-player-hostile-relation",
+    "todo": "仅在真实新增仇恨关系中首次登记可映射的敌方奇波。官服副本范围、调查次数增长时点仍待核实，不补历史或模拟捕获。"
+}

@@ -73,12 +73,9 @@ function liveHostile(c, id) {
     if (activation && (!activation.active || activation.packIds[Number((BigInt(id) >> 32n) & 0xffffffn)] !== pack.id))
         return false
     if (entity?.hp === 0 || (entity?.pack_id !== undefined && entity.pack_id !== pack.id)) return false
-    return !(
-        terminal &&
-        activation?.generation === terminal.generation &&
-        terminal.pack_id === pack.id &&
-        terminal.hp === 0
-    )
+    if (terminal && activation?.generation === terminal.generation && terminal.pack_id === pack.id && terminal.hp === 0)
+        return false
+    return definition
 }
 function selectedRows(sources, wanted) {
     const map = new Map()
@@ -91,21 +88,24 @@ function selectedRows(sources, wanted) {
 }
 // Called only for newly accepted relation edges. Cached graphs, ordinary hurt,
 // grants/equipment and repeated deltas do not establish a participation event.
-export function recordPetCombatSpecies(c, { field, id, targets, players }) {
-    if (
-        !enabled() ||
-        c.state.sharedTeamRun ||
-        c.state.combat?.npcDuel ||
-        c.state.combat?.map_id !== c.state.world.map_id
-    )
-        return false
+export function newPlayerHostiles(c, { field, id, targets, players }) {
+    if (c.state.sharedTeamRun || c.state.combat?.npcDuel || c.state.combat?.map_id !== c.state.world.map_id) return []
+    const candidates =
+        field === 'players' && id === String(c.id) ? targets : field === 'objects' && players.includes(c.id) ? [id] : []
+    const result = []
+    for (const guid of candidates) {
+        try {
+            const enemy = liveHostile(c, guid)
+            if (enemy) result.push({ guid, enemy })
+        } catch {
+            diagnose('current-party-or-enemy-unavailable')
+        }
+    }
+    return result
+}
+export function recordPetCombatSpecies(c, hostiles) {
+    if (!enabled() || !hostiles.length) return false
     try {
-        const own = String(c.id)
-        const entered =
-            field === 'players'
-                ? id === own && targets.some((target) => liveHostile(c, target))
-                : field === 'objects' && players.includes(c.id) && liveHostile(c, id)
-        if (!entered) return false
         const root = progress(c.state)
         if (!root || root.revision === Number.MAX_SAFE_INTEGER) return false
         const manager = activeFormationManager(c.state),

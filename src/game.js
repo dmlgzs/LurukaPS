@@ -2624,8 +2624,9 @@ export class Game {
                                         (base.parryProgress?.milestoneRevision ?? 0)
                                   : ['CSProtoObjHatredIncSync', 'CSProtoPlayerHatredIncSync'].includes(e.name)
                                     ? (draft, base) =>
+                                          draft.petHandbook !== base.petHandbook ||
                                           (draft.petCombatSpeciesProgress?.revision ?? 0) !==
-                                          (base.petCombatSpeciesProgress?.revision ?? 0)
+                                              (base.petCombatSpeciesProgress?.revision ?? 0)
                                     : undefined,
                     fork: (base) =>
                         forkAchievementSources(
