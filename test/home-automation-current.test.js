@@ -212,6 +212,35 @@ test('6118 confirms removal before the empty 6102 snapshot for a worker-sown fie
     assert.throws(() => f.call('FieldUnplant', { u32: 100 }), { code: ErrorCode.HomeFieldNoCrop })
 })
 
+test('fixed plots stay fixed after uprooting and an offline sowing and harvest cycle', (t) => {
+    const f = fixture({ pets: farmers, seeds: 1, fields: 1 })
+    t.after(() => f.close())
+    f.edit((s) => {
+        s.home.builds.find((b) => b.guid === 100).crop_info.is_fixed = true
+        grantRewards(tables, s, [{ itemtype: 3, itemid: WHEAT, itemnum: 1 }])
+    })
+    f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: WHEAT }] })
+    const empty = lastHome(f.call('FieldUnplant', { u32: 100 })).home_builds.find((b) => b.guid === 100).crop_info
+    assert.equal(empty.is_fixed, true)
+    assert(!empty.seed_id)
+    f.farmers()
+    f.stock()
+    f.disconnect()
+    f.wait(1200)
+    f.relogin()
+    assert.equal(total(f.build(20).auto_info.crops, 400101), 4)
+    const plot = f.build(100)
+    assert.equal(plot.crop_info.is_fixed, true)
+    assert(!plot.crop_info.seed_id)
+    assert.throws(
+        () =>
+            f.call('FieldReplant', {
+                main_build: { guid: 100, locate: { ...plot.locate, anchor: gridAnchor(-40, 10) } },
+            }),
+        { code: ErrorCode.FixedFieldCanNotMove },
+    )
+})
+
 test('6118 protects only the uprooted cell against worker requests until the exact deadline', (t) => {
     const f = fixture({ seeds: 3, fields: 2, pets: { plant: farmers.plant, other: farmers.plant } })
     t.after(() => f.close())

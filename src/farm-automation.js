@@ -1,4 +1,4 @@
-import { cropRipe, harvestField, sowFieldByPet, waterField } from './handlers/farming.js'
+import { clearCrop, cropRipe, harvestField, sowFieldByPet, waterField } from './handlers/farming.js'
 import { chooseFarmSeed, storeFarmHarvest } from './farm-storage.js'
 import { farmSeedAllocator } from './farm-seed-identities.js'
 import { farmWorkSlots, matchesFarmWorker } from './farm-work-context.js'
@@ -156,11 +156,9 @@ function closeFarm(state, farm) {
     for (const field of farm.fields) {
         if (!field.changed) continue
         const { build } = field,
-            { field_type, water_max } = build.crop_info,
             home = state.home
         if (home.cropOutcomes) delete home.cropOutcomes[build.guid]
-        if (home.cropSowers) delete home.cropSowers[build.guid]
-        build.crop_info = { field_type, water_num: water_max, water_max }
+        clearCrop(home, build)
         if (field.plantAfter && field.started >= field.plantAfter) delete home.petPlantAfter[build.guid]
         if (field.stage < 1) continue
         if (field.sown > 0) (home.cropSowers ??= {})[build.guid] = field.sown

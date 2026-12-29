@@ -94,9 +94,11 @@ function growthSeconds(config, tables, state, build) {
     return cropGrowth(config, tables, state, build)
 }
 
-function clearCrop(home, build) {
-    const { field_type, water_max } = build.crop_info
+// Fixed placement belongs to the field, not to the current crop.
+export function clearCrop(home, build) {
+    const { field_type, water_max, is_fixed } = build.crop_info
     build.crop_info = { field_type, water_num: water_max, water_max }
+    if (is_fixed !== undefined) build.crop_info.is_fixed = is_fixed
     if (home.cropSowers) delete home.cropSowers[build.guid]
 }
 export function cropRipe(tables, state, build, now) {
