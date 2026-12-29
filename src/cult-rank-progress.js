@@ -97,7 +97,23 @@ export function acceptCultRankRun(catalog, row, trial, run, now) {
     fail(positive(run.instance_id) && uint(now), 'Invalid cultivation rank acceptance')
     return { version: 1, ...period, trial_id: trial.trialId, instance_id: run.instance_id, accepted_at: now }
 }
+// 9505 carries live battle points until settlement. ShowSuccessUI
+// (060059cb) then displays battle points as the total minus FinalScore.
+export function cultArchiveTotal(run) {
+    const raising = Number(run.archive.final_score),
+        battle = run.score ?? 0
+    fail(
+        policy.archiveScore === 'raising-plus-battle-at-settlement' &&
+            uint(raising) &&
+            uint(battle) &&
+            raising + battle <= 0x7fffffff,
+        'Invalid endless trial score components',
+    )
+    return raising + battle
+}
+
 export function recordCultRankResult(tables, state, run, now) {
+    if (!run.real_start_time || !run.current_wave) return false
     if (run.rank_acceptance === undefined) return false // No retrospective participation from an old run or best score.
     const a = run.rank_acceptance,
         p = periods.find((p) => p.period_key === a?.period_key)

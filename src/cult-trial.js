@@ -49,7 +49,14 @@ function executionFor(tables, run) {
 }
 export function refreshCultTrialResult(tables, state, layout) {
     let run = state.cultTrial
-    if (!run || run.map_id !== state.world.map_id || !run.current_wave || run.timeout_at_ms) return false
+    if (
+        !run ||
+        run.map_id !== state.world.map_id ||
+        !run.current_wave ||
+        run.timeout_at_ms ||
+        (run.archive_id && run.result_published)
+    )
+        return false
     const { execution, scoreRows } = layout ?? cultTrialLayout(tables, run)
     run = state.cultTrial = { ...run }
     if (execution) run.execution_fingerprint = execution.fingerprint

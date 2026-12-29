@@ -20,12 +20,16 @@ function saved(f, values) {
 function killWave(f) {
     const s = f.state(),
         run = s.cultTrial,
-        targets = Object.values(s.combat.entities).filter((x) => x.object_id === run.current_wave + 4 && x.hp > 0)
+        wave = f.tables
+            .get('game_events_cul_trial_wave')
+            .find((r) => r.trialId === run.trial_id && r.waveId === run.current_wave),
+        ids = String(wave.worldMapId).split('|').map(Number),
+        targets = Object.values(s.combat.entities).filter((x) => ids.includes(x.object_id) && x.hp > 0)
     assert(targets.length)
     return f.call('BattleInfoReduce', {
         uint64_dic: [run.pets[0].guid, ...targets.map((x) => x.uuid)],
         battle_info: targets.map((x, i) => ({ hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp } })),
-        base_time: '0',
+        base_time: String(f.game.clock() * 1000 + run.current_wave),
     })
 }
 
@@ -166,7 +170,7 @@ test('9610 all forty actual kill batches settle endless score and wave history w
     }
 })
 
-test('9610 configured 300 second deadline settles only actual killed waves and score', () => {
+test('9610 configured archive deadline preserves actual battle score and adds the frozen raising score once', () => {
     const f = fixture('archive-time-limit')
     try {
         saved(f)
@@ -183,9 +187,10 @@ test('9610 configured 300 second deadline settles only actual killed waves and s
             run = s.cultTrial
         assert.equal(run.status, 4)
         assert.equal(run.completed_waves, 1)
-        assert.equal(run.score, actual)
+        assert.equal(run.battle_score, actual)
+        assert.equal(run.score, actual + Number(run.archive.final_score))
         assert.equal(s.activities[60001].growupArchive.endless_max_wave, 1)
-        assert.equal(s.activities[60001].growupArchive.endless_max_score, String(actual))
+        assert.equal(s.activities[60001].growupArchive.endless_max_score, String(run.score))
         assert.equal(s.worldObjects['6557:6'].active, false)
         assert.deepEqual(f.g(), ordinary)
     } finally {

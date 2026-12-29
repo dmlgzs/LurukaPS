@@ -23,7 +23,7 @@ function verifySlot(system, id, slot, at) {
             Number(slot.archive_time) <= at,
         '存档编号或时间无效',
     )
-    valid(validInstanceUint64(slot.final_score), '存档评分无效')
+    valid(validInstanceUint64(slot.final_score) && Number(slot.final_score) <= 0x7fffffff, '存档评分无效')
     requireArchiveRating(system, id, slot.final_score)
     const ending = system.tables
         .get('game_events_cul_end')

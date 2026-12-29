@@ -36,6 +36,44 @@ test('ranking projection distinguishes missing facts from SQL null/scalars and r
     }
 })
 
+test('archive settlement excludes unstarted attempts and sends the new best before opening the results page', (t) => {
+    const f = rankFixture('archive-total')
+    t.after(() => f.store.close())
+    f.prepare()
+    const req = { activity_id: 60001, trial_id: 306, archive_id: 1 }
+    f.call('EnterCultTrial', req)
+    f.call('EndDungeonScene', { result: 4 })
+    assert.equal(f.state().cultRankProgress, undefined)
+    assert.equal(f.state().activities[60001].growupArchive.endless_max_score, '0')
+    f.call('ReEnterCultTrial', req)
+    f.call('MultiCampaignPlayerLoaded')
+    f.call('StartDungeonClientOk')
+    const wave = f.kill()
+    const battle = f.state().cultTrial.score
+    assert(battle > 0)
+    assert.equal(f.decode(wave, 'CSProtoCampaignInfoSync').score, battle)
+    const raising = Number(f.state().cultTrial.archive.final_score)
+    f.store.transact(f.session.id, 0, (s) => {
+        s.activities[60001].growupArchive.archive[0].final_score = '8000'
+    })
+    const packets = f.call('EndDungeonScene', { result: 4 })
+    assert(packets.findIndex((p) => p.id === 9616) < packets.findIndex((p) => p.id === 9505))
+    const sync = f.decode(packets, 'CSProtoSyncArchiveGrowupData').data.find((r) => r.activity_id === 60001)
+    const total = raising + battle
+    assert.equal(f.decode(packets, 'CSProtoCampaignInfoSync').score, total)
+    assert.equal(sync.endless_max_score, String(total))
+    assert.equal(sync.trails.find((r) => r.trail_id === 306).score, String(total))
+    assert.equal(Object.values(f.state().cultRankProgress.periods)[0].last_score, String(total))
+    const duplicate = f.call('EndDungeonScene', { result: 4 })
+    assert.equal(f.decode(duplicate, 'CSProtoCampaignInfoSync').score, total)
+    assert(!duplicate.some((p) => p.id === 9616))
+    assert.equal(f.state().cultRankRevision, 1)
+    delete f.session.entered
+    f.call('EnterGame', { open_id: 'archive-total', reconnect: true })
+    assert.equal(f.state().cultTrial.score, total)
+    assert.equal(f.state().cultTrial.battle_score, battle)
+})
+
 test('rank source records only new true archive settlements; result4, zero, deadline and repeated reports preserve own score and ordinary growth', () => {
     const f = rankFixture('rank-source')
     try {
@@ -45,8 +83,10 @@ test('rank source records only new true archive settlements; result4, zero, dead
         f.call('EndDungeonScene', { result: 4 })
         const zero = f.state(),
             key = Object.keys(zero.cultRankProgress.periods)[0]
-        assert.equal(zero.cultRankProgress.periods[key].best_score, '0')
-        assert.equal(cultRankSnapshot(f.store, f.tables, zero, f.session.id, 60001, 1800000000), null)
+        const raising = Number(zero.cultTrial.archive.final_score)
+        assert.equal(zero.cultTrial.battle_score, 0)
+        assert.equal(zero.cultRankProgress.periods[key].best_score, String(raising))
+        assert.equal(cultRankSnapshot(f.store, f.tables, zero, f.session.id, 60001, 1800000000).score, String(raising))
         f.call('EndDungeonScene', { result: 4 })
         assert.equal(f.state().cultRankRevision, 1)
         f.call('ReEnterCultTrial', { activity_id: 60001, trial_id: 306, archive_id: 1 })
@@ -58,9 +98,10 @@ test('rank source records only new true archive settlements; result4, zero, dead
         f.call('MultiCampaignPlayerLoaded')
         f.call('StartDungeonClientOk')
         const s = f.state()
-        assert.equal(s.cultRankProgress.periods[key].best_score, String(actual))
+        assert.equal(s.cultTrial.battle_score, actual)
+        assert.equal(s.cultRankProgress.periods[key].best_score, String(raising + actual))
         assert.equal(s.cultRankRevision, 2)
-        assert.equal(s.activities[60001].growupArchive.endless_max_score, String(actual))
+        assert.equal(s.activities[60001].growupArchive.endless_max_score, String(raising + actual))
         f.call('MultiCampaignPlayerLoadFinish')
         assert.equal(f.state().cultRankRevision, 2)
         f.store.transact(f.session.id, 0, (s) => {

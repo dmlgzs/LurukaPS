@@ -1,4 +1,4 @@
-import { recordCultRankResult } from './cult-rank-progress.js'
+import { cultArchiveTotal, recordCultRankResult } from './cult-rank-progress.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { archiveSlotLimit } from './cult-archive-data.js'
@@ -98,14 +98,22 @@ export function cultArchiveLoadout(catalog, run, config, liveGrowup) {
 }
 
 export function recordCultArchiveResult(tables, state, now) {
-    const run = state.cultTrial
-    if (!run?.archive_id || !run.battle_complete || run.result_published) return false
+    const live = state.cultTrial
+    if (
+        !live?.archive_id ||
+        !live.battle_complete ||
+        live.result_published ||
+        !live.real_start_time ||
+        !live.current_wave
+    )
+        return false
+    const run = (state.cultTrial = { ...live, battle_score: live.score ?? 0, score: cultArchiveTotal(live) })
     state.activities = { ...state.activities }
     const entry = (state.activities[run.activity_id] = { ...state.activities[run.activity_id] }),
         ledger = (entry.growupArchive = structuredClone(entry.growupArchive))
     ensure(ledger?.version === 1, 'Cultivation archive ledger unavailable', ErrorCode.GameConfig)
-    // History contains real battle score only. The archive's raising score is
-    // displayed separately by the client; no fake rating/rank is manufactured.
+    // The frozen entry snapshot owns the raising score, even if its
+    // numbered slot has since been replaced.
     const result = {
         trail_id: run.trial_id,
         star: 0,

@@ -68,7 +68,11 @@ export function exitCultTrial(c) {
 export function endCultTrialScene(c, r) {
     ensure(c.state.cultTrial && [1, 3, 4].includes(r.result), 'Invalid cultivation trial result')
     if (expireCultTrialRequest({ ...c, push: c.pushBefore })) return {}
-    if (c.state.cultTrial.timeout_at_ms || c.state.cultTrial.status === 3) {
+    if (
+        c.state.cultTrial.timeout_at_ms ||
+        c.state.cultTrial.status === 3 ||
+        (c.state.cultTrial.archive_id && c.state.cultTrial.result_published)
+    ) {
         publishCultClock(c)
         c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
         return {}
@@ -78,7 +82,8 @@ export function endCultTrialScene(c, r) {
     if (r.result !== 3) c.state.cultTrial.status = r.result
     if (r.result === 4) c.state.cultTrial.end_time ??= c.now
     if (c.state.cultTrial.archive_id && r.result === 4) c.state.cultTrial.battle_complete = true
-    publishCultTrialResult(c)
+    // Rebuild the client's archive and best before 9505 opens settlement.
+    publishCultTrialResult(c.state.cultTrial.archive_id ? { ...c, push: c.pushBefore } : c)
     publishCultClock(c)
     c.pushBefore('CSProtoCampaignInfoSync', cultTrialSnapshot(c.state))
     return {}

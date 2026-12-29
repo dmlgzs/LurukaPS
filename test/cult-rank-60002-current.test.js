@@ -27,7 +27,7 @@ test('60002 accepts only new archived320 results and reuses current local compet
                         starting_id: g.cur_starting_id,
                         growup_train_attr: g.growup_train_attr.map((r) => ({ ...r, attr_value: 1200 })),
                         skill_tree_data: structuredClone(g.skill_tree_data),
-                        final_score: '100000',
+                        final_score: '10302',
                     },
                 ],
                 trails: [],
@@ -57,11 +57,17 @@ test('60002 accepts only new archived320 results and reuses current local compet
             base_time: String(f.game.clock() * 1000 + 1),
         })
         const actual = f.state().cultTrial.score
-        f.call('EndDungeonScene', { result: 4 })
-        assert.equal(f.state().cultRankProgress.periods[period.period_key].best_score, String(actual))
+        const settlement = f.call('EndDungeonScene', { result: 4 })
+        const total = actual + 10302
+        assert.equal(decode(settlement, 9505).score, total)
+        assert.equal(f.state().cultTrial.battle_score, actual)
+        assert.equal(f.state().cultRankProgress.periods[period.period_key].best_score, String(total))
+        assert.equal(f.state().activities[60002].growupArchive.endless_max_score, '9999999')
         // A trusted accepted-result boundary supplies a ranked score without
         // replaying forty waves. No client/runtime score claim is made here.
         f.call('ReEnterCultTrial', { activity_id: 60002, trial_id: 320, archive_id: 1 })
+        f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         f.store.transact(f.session.id, 0, (s) => {
             const accepted = { ...s.cultTrial, battle_complete: true, score: 25000 }
             assert(recordCultRankResult(f.tables, s, accepted, f.game.clock()))
