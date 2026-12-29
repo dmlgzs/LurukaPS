@@ -24,12 +24,13 @@ function fixture(name) {
         dispatch = (f) => game.dispatch(session, f),
         call = (n, r) => dispatch(frame(n, r)),
         state = () => store.load(session.id).state
-    call('EnterGame', { open_id: 'player-text-' + name })
+    const login = call('EnterGame', { open_id: 'player-text-' + name })
     assert.equal(state().mall?.popupQueue?.length ?? 0, 0)
     assert.equal(state().mall?.pendingPopup, undefined)
     const warm = call('GetRechargePopupData').find((p) => p.id === 18048)
     assert.equal(protocol.decode(protocol.byId.get(warm.id).rsp, warm.payload).popup_id ?? 0, 0)
     return {
+        login,
         store,
         time,
         game,
@@ -52,6 +53,9 @@ const decoded = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
 test('5984 accepts fourteen width units without the pet nickname digit rule and rejects invalid labels atomically', (t) => {
     const f = fixture('team-name')
     t.after(() => f.store.close())
+    const groups = decoded(f.login.find((p) => p.id === 5001)).data.group_mgrs.find((m) => m.type === 1).groups
+    assert.equal(groups.length, Number(tables.get('game').find((row) => row.title === 'FORMATION_PARTY_NUMBER').value))
+    assert(groups.every((row) => !row.group_name))
     const rename = (name) => f.call('ChangeGroupName', { type: 1, group_id: 2, name })
     const name = b64('编队测试123456')
     const out = rename(name)
@@ -63,6 +67,13 @@ test('5984 accepts fourteen width units without the pet nickname digit rule and 
     assert.throws(() => rename(b64('编队 测试')), { code: ErrorCode.InvalidNick })
     assert.throws(() => rename(b64('编队🐾')), { code: ErrorCode.InvalidNick })
     assert.deepEqual(f.raw(), before)
+    assert.equal(
+        f
+            .state()
+            .player.group_mgrs.find((m) => m.type === 1)
+            .groups.find((g) => g.id === 2).group_name,
+        name,
+    )
 })
 const beforeAck = (ps, id) => {
     assert(

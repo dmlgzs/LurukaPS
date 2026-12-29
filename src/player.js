@@ -102,7 +102,7 @@ function emptyStarterPlayer(tables, id, openId, mode) {
     const sandbox = mode === 'sandbox'
     const groups = Array.from({ length: 10 }, (_, index) => ({
         id: index + 1,
-        group_name: bytes(`队伍${index + 1}`),
+        // Omit unedited names so GetFormationName selects the localized team label.
         heros: Array.from({ length: 3 }, () => ({ hero_id: '0', pet_id: '0' })),
         control: '0',
     }))
