@@ -2,7 +2,8 @@ import { chosenTrainerSkills } from './npc-kibo-trainer-skills.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
-import { ensure, pet } from './handlers/common.js'
+import { ensure } from './handlers/common.js'
+import { caressTarget } from './pet-caress.js'
 import { pushSceneMode } from './scene-mode.js'
 import { publishWorldCampaignClock } from './world-campaign-clock.js'
 import { readySkillSnapshot } from './dungeon-entry-cooldowns.js'
@@ -14,10 +15,7 @@ import { recordSceneFirstVisit } from './scene-first-visits.js'
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 
 export function recordPetCaress(tables, state, guid) {
-    const homeId = Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
-    ensure(Number.isSafeInteger(homeId) && homeId > 0, 'Missing home map configuration', ErrorCode.GameConfig)
-    ensure(state.world.map_id === homeId, 'Pet caress requires the home scene', ErrorCode.PlayerNotInHome)
-    const target = pet(state, guid)
+    const target = caressTarget(tables, state, guid)
     const old = state.petCaressProgress ?? { guid: '0', consecutive: 0, maximum: 0 }
     ensure(
         typeof old.guid === 'string' && uint(old.consecutive) && uint(old.maximum),

@@ -4,7 +4,7 @@ import { requirePetModel } from '../pet-model-eligibility.js'
 import { productionTables } from '../production-tables.js'
 import { ensure, textValue, pet } from './common.js'
 import { ensurePetName } from '../pets.js'
-import { caressPet } from '../pet-caress.js'
+import { caressPet, caressTarget } from '../pet-caress.js'
 import { ensureHome, homePayload } from '../home.js'
 import { changeHomeHubPosition, homeHubStationPets } from '../home-hub.js'
 import { homeTreePayload, homeTreeState, upgradeHomeTree } from '../home-tree.js'
@@ -69,9 +69,7 @@ export function registerHome(on, tables) {
         return {}
     })
     on('PetCaress', (c, r) => {
-        const homeMapId = Number(tables.get('game').find((row) => row.title === 'HOME_ID')?.value)
-        ensure(c.state.world.map_id === homeMapId, 'Pet caress requires the home scene')
-        const target = pet(c.state, r.u64),
+        const target = caressTarget(tables, c.state, r.u64, { edit: true }),
             named = ensurePetName(tables, target),
             result = caressPet(tables, c.state, target, c.now)
         if (named || result.changed) {
