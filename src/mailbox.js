@@ -4,6 +4,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mailGuid, mailEffectValid } from './mail-lifetime.js'
 import { planMailClaim } from './mail-equipment.js'
+import { eggBagSpace, eggRewardDefinition } from './eggs.js'
 import { grantRewards } from './rewards.js'
 import { observeBirthdayMail } from './mail-received-progress.js'
 
@@ -295,34 +296,50 @@ function page(c, request) {
     }
 }
 function grantAttachments(c, mail, items) {
-    // Stack additions and the two basic wallet fields cannot produce a
-    // recoverable capacity failure. Any error here must abort the outer
-    // transaction, including any earlier grants in this request.
-    if (items.every(({ itemtype, itemid }) => itemtype === 3 || (itemtype === 10 && (itemid === 1 || itemid === 2)))) {
-        const granted = grantRewards(c.tables, c.state, items, 0, { randomInt: c.randomInt })
-        mail.fetch = mail.read = true
-        return granted
-    }
-    // Other rewards can fail after changing multiple ledgers. Only publish a
-    // successful per-mail draft, so the rest of a claim-all can still settle.
     const plan = planMailClaim(c.tables, c.state, mail, items)
     if (!plan) return null
-    const draft = copy(c.state)
-    try {
-        const granted = grantRewards(c.tables, draft, plan.take, 0, { randomInt: c.randomInt })
-        const selected = draft.mail.find((row) => row.guid === mail.guid)
-        selected.read = true
-        selected.fetch = !plan.remaining
-        if (plan.remaining) {
-            selected.reward.rewards = plan.remaining
-            selected.partialEquipmentClaim = true
-        } else delete selected.partialEquipmentClaim
-        Object.assign(c.state, draft)
-        return granted
-    } catch (error) {
-        if (!capacityErrors.has(error.code)) throw error
+    // Only direct grants have fully predictable space requirements. Sum all
+    // egg rows before rolling anything, even on an oversized equipment mail.
+    let eggs = 0,
+        direct = true
+    for (const { itemtype, itemid, itemnum } of plan.take) {
+        if (itemtype === 14) {
+            config(uint(itemnum) && itemnum > 0, 'Invalid mail egg quantity')
+            eggs += itemnum
+        } else if (
+            itemtype !== 3 &&
+            itemtype !== 9 &&
+            itemtype !== 33 &&
+            !(itemtype === 10 && (itemid === 1 || itemid === 2))
+        ) {
+            direct = false
+            break
+        }
+    }
+    if (direct && eggs && eggs > eggBagSpace(c.tables, c.state)) {
+        // Invalid recipes are configuration errors, not a retryable full bag.
+        for (const item of plan.take) if (item.itemtype === 14) eggRewardDefinition(c.tables, item.itemid)
         return null
     }
+    // Nested grants may hit a capacity error after mutating other ledgers.
+    // Isolate those only. Any other failure rolls back the outer transaction.
+    const draft = direct ? c.state : copy(c.state)
+    let granted
+    try {
+        granted = grantRewards(c.tables, draft, plan.take, 0, { randomInt: c.randomInt })
+    } catch (error) {
+        if (direct || !capacityErrors.has(error.code)) throw error
+        return null
+    }
+    const selected = direct ? mail : draft.mail.find((row) => row.guid === mail.guid)
+    selected.read = true
+    selected.fetch = !plan.remaining
+    if (plan.remaining) {
+        selected.reward.rewards = plan.remaining
+        selected.partialEquipmentClaim = true
+    } else delete selected.partialEquipmentClaim
+    if (!direct) Object.assign(c.state, draft)
+    return granted
 }
 function claimOne(c, target) {
     const mail_id = id(target.mail_id),

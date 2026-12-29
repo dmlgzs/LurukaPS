@@ -3,7 +3,44 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { storedPlayer } from './stored-player-fixture.js'
 import { createEggs } from '../src/eggs.js'
-import { MailOperationCode } from '../src/mailbox.js'
+import { MailOperationCode, registerMailbox, observeMailbox } from '../src/mailbox.js'
+import { Tables } from '../src/player.js'
+import { configuration } from '../src/config.js'
+
+test('5908 preflights multiple egg rows before rolling equipment or copying unrelated player history', () => {
+    const tables = new Tables(configuration().tables),
+        now = 1796144608
+    const limit = Number(tables.get('game').find((r) => r.title === 'PET_EGG_LIMITS').value)
+    const egg = { itemtype: 14, itemid: 50001001, itemnum: 1 }
+    const item = { itemtype: 33, itemid: 91110111, itemnum: 1 }
+    const mail = (guid, rewards) => ({ guid, createtm: now, reward: { rewards }, fetch: false })
+    const state = {
+        petEggs: Array.from({ length: limit - 1 }, (_, i) => ({ guid: i + 1, configid: egg.itemid })),
+        mail: [mail('1', [item, egg, egg]), mail('2', [item, egg])],
+    }
+    let copies = 0
+    Object.defineProperty(state, 'unrelatedHistory', {
+        enumerable: true,
+        get() {
+            copies++
+            return []
+        },
+    })
+    const handlers = {}
+    registerMailbox((name, handler) => (handlers[name] = handler))
+    observeMailbox(tables, state, now)
+    const c = { tables, state, now, combatSessionId: 'test', push() {}, pushBefore() {}, randomInt: () => 0 }
+    handlers.StartMailClaimAll(c, { request_seq: '1' })
+    assert.equal(copies, 0)
+    assert.deepEqual(
+        state.mail.map((m) => m.fetch),
+        [false, true],
+    )
+    assert.equal(state.ornaments.length, 1)
+    assert.equal(state.petEggs.length, limit)
+    assert.equal(state.petEggs.at(-1).guid, limit)
+    assert.equal(state.mailboxV1.all['s:test:1'].update.summary_code, MailOperationCode.ClaimPartialCapacityFull)
+})
 
 test('full egg inventory defers only the affected mail and a fresh 5906 receives its complete reward once', () => {
     const f = petModelFixture('mail-egg-limit')
