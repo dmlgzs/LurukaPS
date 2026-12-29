@@ -1093,6 +1093,13 @@ export class GrowupSystem {
             )
             const option = this.eventOption(selected)
             ensure(option, 'Cultivation event option configuration is missing', ErrorCode.ActivityInvalidGrowUpConf)
+            // ModuleTravelPanel handles the entrance's leave button locally.
+            // It is not a zero-cost path to a completed event.
+            ensure(
+                !(step.isFirstStep === 1 && option.buttonType === 2 && option.nextStep < 0),
+                'The travel exit is not a selectable event branch',
+                ErrorCode.ActivityGrowUpInvalidOption,
+            )
             ensure(
                 this.condition(option.unlockCondition, g),
                 'Cultivation event option is locked',
@@ -1166,7 +1173,6 @@ export class GrowupSystem {
             }
             g.last_check_result = { ...checkResult }
             this.effects(g, id, identified ? option.effect : option.effectFail, randomInt)
-            addGrowupCounter(g, 'event_step_count')
             g.cur_cost_expedition_count -= option.costPoints
             next = identified ? option.nextStep : option.nextStepFail
             g.cur_event_data.event_option_infos.push({
@@ -1192,6 +1198,9 @@ export class GrowupSystem {
         }
     }
     finishEvent(g, event) {
+        // Both activities advance 80015 with evt_records at the terminal
+        // callback. Intermediate choices and 10427 do not complete a visit.
+        addGrowupCounter(g, 'event_step_count')
         event.finish = true
         const record = g.evt_records.find((x) => x.id === event.event_id)
         if (record) record.complete_cnt++

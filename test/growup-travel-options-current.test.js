@@ -21,6 +21,8 @@ test('10411 draws three book offers once, 10437 preserves them and hidden choice
             // This day's travel offers have already been populated.
             growupRuntime.eventsPreparedDay = 2
             growupRuntime.eventsDay = 2
+            g.cond_accum_data = { ...g.cond_accum_data, event_step_count: 29 }
+            growupRuntime.eventStepsAtStart = 29
             g.cur_growup_stage = 2
             g.cur_cost_expedition_count = 3
             g.event_datas = [
@@ -36,7 +38,17 @@ test('10411 draws three book offers once, 10437 preserves them and hidden choice
         ])
         f.game.rng = (n) => draws.get(n) ?? 0
         const expected = [3452004, 3452001, 3452003]
+        const progress = (frames) => {
+            const activity = f.protocol
+                .decode(f.protocol.byId.get(10400).rsp, frames.find((p) => p.id === 10400).payload)
+                .activitys.find((r) => r.id === 60002)
+            const reward = activity.rewards.find((r) => r.id === 600020104)
+            return [activity.data.grow_up.cond_accum_data.event_step_count, reward.val, reward.state]
+        }
+        assert.throws(() => select(999), { code: ErrorCode.ActivityGrowUpInvalidOption })
+        assert(!f.entry().growup.cur_event_data)
         const entered = f.game.dispatch(f.session, frame)
+        assert.deepEqual(progress(entered), [29, 29, 0])
         const travelIds = (packets) =>
             packets.map((p) => p.id).filter((id) => [10422, 10429, 10434, 10400, 10411, 10427].includes(id))
         assert.deepEqual(options(entered), expected)
@@ -51,6 +63,7 @@ test('10411 draws three book offers once, 10437 preserves them and hidden choice
         assert.throws(() => select(3452002), { code: ErrorCode.ActivityGrowUpInvalidOption })
         assert.deepEqual(f.entry(), before)
         const buy = select(3452003)
+        assert.deepEqual(progress(buy), [29, 29, 0])
         assert.deepEqual(travelIds(buy), [10422, 10429, 10400, 10411])
         assert.equal(f.entry().growup.cur_event_data.cur_step, 3452004)
         const next = select(0)
@@ -68,10 +81,21 @@ test('10411 draws three book offers once, 10437 preserves them and hidden choice
         assert.equal(reply.check_result, undefined)
         assert.equal(f.entry().growup.cur_event_data.cur_step, 3452006)
         assert.equal(f.entry().growup.cur_cost_expedition_count, 2)
-        assert.deepEqual(travelIds(select(0)), [10400, 10411])
+        assert.deepEqual(progress(next), [29, 29, 0])
+        const completed = select(0)
+        assert.deepEqual(travelIds(completed), [10400, 10411])
+        assert.deepEqual(progress(completed), [30, 30, 1])
+        assert.deepEqual(progress(select(0)), [30, 30, 1])
+        assert.equal(f.entry().growup.evt_records.find((e) => e.id === 3452).complete_cnt, 1)
+        const system = f.game.activities.growup
+        // Rebind the persisted copy to its private per-run baseline, as on entry.
+        const currentRun = system.ensure(structuredClone(f.entry()), 60002)
+        assert.equal(system.condition('80021#60002#1', currentRun, 60002), true)
+        assert.equal(system.condition('80021#60002#2', currentRun, 60002), false)
         const finish = f.call('ActivityGrowUpEventFinishReq', { activity_id: 60002 })
         assert.deepEqual(travelIds(finish), [10400, 10427])
         assert.equal(f.entry().growup.cur_cost_expedition_count, 0)
+        assert.deepEqual(progress(finish), [30, 30, 1])
     } finally {
         f.store.close()
     }
@@ -96,6 +120,9 @@ test('60001 zero-option Next samples a twelve-book step without rolling an ident
         assert.equal(f.decode(packets, 'CSProtoActivityGrowUpEventSelectReq').is_identify_success, false)
         assert.deepEqual(f.g().event_datas[0].event_option_ids, [100112, 100111, 100110])
         assert.equal(f.g().cur_event_data.cur_step, 103)
+        f.call('ActivityGrowUpEventFinishReq', { activity_id: 60001 })
+        assert.equal(f.g().cond_accum_data?.event_step_count ?? 0, 0)
+        assert.equal(f.g().evt_records.length, 0)
     } finally {
         f.store.close()
     }
@@ -222,6 +249,7 @@ test('10411/10400 keep native travel choices and client next-step resolution ali
         }
         assert(completed, 'the client reaches the authored terminal step instead of repeatedly submitting zero')
         assert.equal(completed.evt_records.find((row) => row.id === 1006).complete_cnt, 1)
+        assert.equal(completed.cond_accum_data.event_step_count, 1)
         assert.equal(completed.cur_cost_expedition_count, 1)
         f.call('ActivityGrowUpEventSelectReq', { activity_id: 60001, event_id: 1006, optional_id: 0 })
         assert.deepEqual(f.g(), completed, 'terminal retries preserve earned effects and do not charge again')
