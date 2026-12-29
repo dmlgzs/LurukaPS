@@ -11,6 +11,7 @@ import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { teachingGroupSize, teachingGroupCompleted } from '../src/teaching-completion.js'
 import { parseRewards } from '../src/rewards.js'
+import { savedRow } from './helpers/committed-player.js'
 
 test('current9515 claims all training groups from typed completion, deduplicates gender courses and preserves atomic retry receipts', () => {
     const cfg = configuration(),
@@ -48,7 +49,7 @@ test('current9515 claims all training groups from typed completion, deduplicates
             })
         },
         state = () => store.load(session.id).state,
-        disk = () => store.db.prepare('SELECT state,revision FROM players WHERE account_id=?').get(session.id),
+        disk = () => savedRow(store, session.id),
         wallet = () => BigInt(state().player.basic_info.diamond),
         reward = (id) => tables.find('dungeon_entrust_reward', id),
         value = (id) =>
@@ -63,9 +64,9 @@ test('current9515 claims all training groups from typed completion, deduplicates
         login()
         assert.deepEqual(
             [1, 2, 3].map((group) => teachingGroupSize(tables, group)),
-            [5, 22, 4],
+            [5, 23, 4],
         )
-        assert.equal(tables.get('dungeon_entrust_reward').filter((row) => row.dungeonEntrustType === 3).length, 31)
+        assert.equal(tables.get('dungeon_entrust_reward').filter((row) => row.dungeonEntrustType === 3).length, 32)
         store.transact(session.id, 0, (s) => {
             // Trusted retained course-completion checkpoint: not a replay of
             // the lessons or a claim that hand-filled values prove gameplay.
@@ -115,6 +116,10 @@ test('current9515 claims all training groups from typed completion, deduplicates
         assert(index >= 0 && index < ack)
         assert(decode(packets[index]).data.some((row) => row.reward_id === 3201))
         assert.equal(wallet(), initial + value(3201))
+        const balances = packets.filter((p) => p.id === 5008).map(decode)
+        assert.equal(balances.length, 1)
+        assert.equal(BigInt(balances[0].basic_info.diamond), wallet())
+        assert(!balances[0].heros_info && !balances[0].group_mgrs?.length)
         const sources = JSON.parse(fs.readFileSync(path.join(cfg.base, 'configs/reward-sources.json'), 'utf8')),
             source = sources.entrustStarReward,
             response = decode(packets[ack])
@@ -160,6 +165,28 @@ test('current9515 claims all training groups from typed completion, deduplicates
         assert.equal(wallet(), expected)
         assert.deepEqual(state().entrust.starRewards, receipts)
         assert.deepEqual(JSON.parse(disk().state).entrust.starRewards, receipts)
+        const lessons = tables
+            .get('train_task')
+            .filter((row) => row.groupType === 2)
+            .map((row) => row.taskid)
+        assert(lessons.includes(326))
+        store.transact(session.id, 0, (s) => {
+            s.teachingRecords = lessons.filter((id) => id !== 326)
+        })
+        assert.throws(() => call([3223]), { code: ErrorCode.EntrustStarNotReached })
+        store.transact(session.id, 0, (s) => {
+            s.teachingRecords = lessons
+        })
+        const last = call([3223])
+        assert.deepEqual(
+            decode(last.find((p) => p.id === 9517)).data.map((r) => r.reward_id),
+            [3223],
+        )
+        assert.equal(wallet(), expected + value(3223))
+        const duplicate = call([3223])
+        assert.deepEqual(decode(duplicate.find((p) => p.id === 9515)).rewards, [])
+        assert(!duplicate.some((p) => p.id === 5008))
+        assert.equal(wallet(), expected + value(3223))
     } finally {
         store?.close()
         if (priorLog === undefined) delete process.env.LURUKAPS_REWARD_SOURCE_LOG

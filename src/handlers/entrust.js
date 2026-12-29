@@ -58,7 +58,6 @@ import {
 import {
     getEntrustCatalog,
     entrustInfoSnapshot,
-    entrustStarRewardSnapshot,
     entrustVictoryComplete,
     ensureEntrustSceneObjects,
     loadedSoloChestStage,
@@ -1357,8 +1356,12 @@ export function registerEntrust(on, tables) {
             claims[plan.id] = { reward_id: plan.id, reward_time: c.now }
         }
         c.state.entrust = { ...entrust, starRewards: claims }
-        syncPlayer({ ...c, push: c.pushBefore })
-        c.pushBefore('CSProtoEntrustStarRewardSync', entrustStarRewardSnapshot(c.state))
+        // Current rewards are diamonds. The dispatcher's 5008 already carries
+        // the final balance. Preserve the full path for other reward families.
+        if (rewards.some((item) => item.itemtype !== 10 || item.itemid !== 1)) syncPlayer({ ...c, push: c.pushBefore })
+        // rsp_entrustReward merges by ID. Confirm all requested receipts on
+        // retry, but only a fresh login needs the complete claim history.
+        c.pushBefore('CSProtoEntrustStarRewardSync', { data: ids.map((id) => claims[id]) })
         return { rewards, src: rewards.length ? rewardSource(tables, 'entrustStarReward') : undefined }
     })
 }
