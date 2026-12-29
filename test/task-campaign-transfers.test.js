@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { storyCampaignConfig } from '../src/story-campaign.js'
+import { committedPlayer } from './helpers/committed-player.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -32,11 +33,11 @@ function fixture(name) {
         call,
         state: () => store.load(session.id).state,
         edit: (fn) => store.transact(session.id, 0, fn),
-        relogin: () => {
+        relogin: (reconnect = true) => {
             const entry = protocol.byName.get('CSProtoEnterGame')
             return game.dispatch(
                 {},
-                { id: entry.id, seq: 1, payload: protocol.encode(entry.req, { open_id: name, reconnect: true }) },
+                { id: entry.id, seq: 1, payload: protocol.encode(entry.req, { open_id: name, reconnect }) },
             )
         },
     }
@@ -254,6 +255,79 @@ function seedCompletedEntry(s, config, withClear = true) {
     if (withClear) s.storyCampaignClears = { [config.dungeon.id]: { count: 1, time: 1800000000 } }
     delete s.storyCampaign
 }
+
+test('cold login restores a won auto-exit task dungeon only with receipts from that attempt', (t) => {
+    const f = fixture('campaign-cold-win')
+    t.after(() => f.store.close())
+    const config = storyCampaignConfig(tables, 905, 1)
+    const exterior = tables.position(tables.find('world_borthpos', 10045))
+    f.edit((s) => {
+        seed(s, config, 404001, graphs.get(404001).end, 10100102)
+        s.taskRecords = s.taskRecords.filter((r) => r.task_id !== 404001)
+        s.taskEpochs = { ...s.taskEpochs, 404001: 2 }
+        const parent = {
+            task_id: 404002,
+            nodes: [makeNode(graphs.get(404002), 5, s)],
+            finish_nodes: [2],
+            reward_nodes: [],
+        }
+        s.tasks.push(parent)
+        s.storyCampaign.entry_tasks = [structuredClone(parent)]
+        s.storyCampaign.return_world = { ...exterior, pos: { ...exterior.pos, x: exterior.pos.x + 40 } }
+    })
+    f.call('TaskFinish', { u32: 404001 })
+    const won = f.state(),
+        clear = structuredClone(won.storyCampaignClears[905])
+    const xp = won.player.basic_info.exp
+    const receipt = structuredClone(won.taskFinishReceipts['404001:2'])
+    assert.equal(won.storyCampaign.status, 3)
+    f.relogin(true)
+    assert.equal(f.state().world.map_id, 101002)
+    assert.equal(f.state().storyCampaign.status, 3)
+    f.edit((s) => {
+        s.taskFinishReceipts['404001:1'] = receipt
+        delete s.taskFinishReceipts['404001:2']
+    })
+    f.relogin(false)
+    assert.equal(f.state().storyCampaign.status, 3, 'prior epoch is insufficient')
+    f.edit((s) => {
+        s.taskFinishReceipts['404001:2'] = receipt
+    })
+    const frames = f.relogin(false)
+    const restored = f.state()
+    assert(!frames.some((p) => p.id === 9505 || p.id === 9503))
+    assert.equal(restored.storyCampaign, undefined)
+    assert.equal(restored.world.map_id, exterior.map_id)
+    assert.equal(restored.world.pos.x, exterior.pos.x + 40)
+    assert.equal(restored.world.scene_transition.from_map_id, 101002)
+    assert.deepEqual(restored.storyCampaignClears[905], clear)
+    assert.deepEqual(restored.taskFinishReceipts['404001:2'], receipt)
+    assert.equal(restored.player.basic_info.exp, xp)
+    assert.equal(restored.taskRecords.find((r) => r.task_id === 404001).count, 1)
+    const saved = committedPlayer(f.store, restored.player.basic_info.id).persisted
+    assert.equal(saved.storyCampaign, undefined)
+    assert.equal(saved.world.map_id, exterior.map_id)
+    assert.equal(saved.tasks.find((task) => task.task_id === 404002).nodes[0].node_id, 3)
+    assert.deepEqual(saved.storyCampaignClears[905], clear)
+})
+
+test('cold login leaves a manual exit task dungeon in its won scene', (t) => {
+    const f = fixture('campaign-manual-cold-win')
+    t.after(() => f.store.close())
+    const config = storyCampaignConfig(tables, 230, 1)
+    assert.equal(config.taskMapping.autoExit, 0)
+    f.edit((s) => {
+        seed(s, config, 900002, graphs.get(900002).end, 624201)
+        s.taskRecords = s.taskRecords.filter((r) => r.task_id !== 900002)
+        s.storyCampaign.entry_tasks = []
+        s.storyCampaign.return_world = tables.position(tables.find('world_borthpos', 10045))
+    })
+    f.call('TaskFinish', { u32: 900002 })
+    const frames = f.relogin(false)
+    assert.equal(f.state().storyCampaign.status, 3)
+    assert.equal(f.state().world.map_id, 6242)
+    assert(frames.some((p) => p.id === 9505))
+})
 
 test('905 task completion keeps the won dungeon until client auto-exit 9503', () => {
     const f = fixture('campaign-client-auto-quit')

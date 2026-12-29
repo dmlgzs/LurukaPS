@@ -1,0 +1,7 @@
+{
+    "version": 1,
+    "origin": "LOCAL",
+    "humanApproved": true,
+    "returnWonAutoExitOnColdLogin": true,
+    "todo": "待官服样本核对任务结算到 9503 之间断线后的冷登录行为。仅对已胜、完整任务凭据且表定自动退出的单人副本恢复原入口，断线重连不执行。"
+}

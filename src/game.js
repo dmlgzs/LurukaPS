@@ -332,6 +332,7 @@ import {
     registerStoryCampaign,
     settleStoryCampaignScene,
     recoverStoryCampaignClear,
+    resumeWonTaskDungeon,
 } from './handlers/story-campaign.js'
 import { traceStoryCampaignTask, ensureStoryCampaignScene, storyCampaignSnapshot } from './story-campaign.js'
 import {
@@ -1829,6 +1830,16 @@ export class Game {
                 }
                 prepareHomeTrading({ state, tables: this.tables, now, randomInt: this.rng }, { publish: false })
                 recoverStoryCampaignClear({ state, tables: this.tables, now, pushBefore: () => {} })
+                const recoveredParty =
+                    e.name === 'CSProtoEnterGame' && !r.reconnect && state.storyCampaign?.status === 3
+                        ? resumeWonTaskDungeon({
+                              state,
+                              tables: this.tables,
+                              now,
+                              arena_now_ms: arenaNowMs,
+                              activityCatalog: this.activities,
+                          })
+                        : undefined
                 recoverCachedTaskTimeEvent({ state, tables: this.tables, id: session.id, now })
                 yield
                 recoverMissingTaskItems(this.tables, new TaskGraphs(this.tables), state)
@@ -1882,7 +1893,8 @@ export class Game {
                 expireTaskTrialGroup(this.tables, state)
                 restoreMixedTrialGroup(this.tables, state)
                 // Login publishes the full battle snapshot below. 9151 replays live cooldowns.
-                if (taskMove?.party) restoreDungeonParty(taskContext, taskMove.party, false)
+                const destinationParty = taskMove?.party ?? recoveredParty
+                if (destinationParty) restoreDungeonParty(taskContext, destinationParty, false)
                 repairSoulEssenceStars(state)
                 refundPendingCatchCards(state)
                 syncCurrencyMirrors(state.player)

@@ -23,7 +23,13 @@ import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory, teachingSceneExit } from '../teaching-scene-victory.js'
 import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
-import { detachSceneParty, leaveSoloDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
+import {
+    detachSceneParty,
+    leaveSoloDungeonParty,
+    restoreDungeonParty,
+    snapshotDungeonParty,
+} from '../dungeon-party-return.js'
+import { canResumeTaskDungeonOutside } from '../task-dungeon-resume.js'
 import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
 import { restartSingleEntrust } from './entrust.js'
 import { finishEnemyGroupRelations, pruneInactiveCampaignRelations } from './world-combat.js'
@@ -474,6 +480,29 @@ export function endStoryCampaignScene(c, r) {
     return {}
 }
 
+function restoreStoryExterior(c, run) {
+    Object.assign(c.state.world, storyCampaignReturnWorld(c.tables, c.state, run))
+    // An activity guide can explicitly wait for a configured exterior scene
+    // after its dungeon condition. Respect that return point only after a
+    // verified clear; a manual/failed exit still returns to its entrance.
+    if (run.status === 3) {
+        const point = c.activityCatalog?.guideReturnPoint(c.state, c.now, run.dungeon_id)
+        if (point) Object.assign(c.state.world, c.tables.position(point))
+    }
+    delete c.state.storyCampaign
+    return resetCampaignTasks(c.tables, c.state, run)
+}
+
+export function resumeWonTaskDungeon(c) {
+    if (!canResumeTaskDungeonOutside(c.tables, c.state)) return
+    const run = c.state.storyCampaign
+    const party = run.return_party ?? snapshotDungeonParty(c)
+    restoreStoryExterior(c, run)
+    delete c.state.combat
+    // Login expires trial formations and publishes the destination once.
+    return party
+}
+
 export function exitStoryCampaign(c) {
     const run = c.state.storyCampaign
     ensure(run, 'No active story dungeon', ErrorCode.EntrustNotInEntrust)
@@ -493,16 +522,7 @@ export function exitStoryCampaign(c) {
     // A wave trial can use the permanent party without a dungeon_task chain.
     // The return snapshot itself excludes trial actors and removed members.
     const restoreParty = run.return_party ? null : leaveSoloDungeonParty(returning)
-    Object.assign(c.state.world, storyCampaignReturnWorld(c.tables, c.state, run))
-    // An activity guide can explicitly wait for a configured exterior scene
-    // after its dungeon condition. Respect that return point only after a
-    // verified clear; a manual/failed exit still returns to its entrance.
-    if (run.status === 3) {
-        const point = c.activityCatalog?.guideReturnPoint(c.state, c.now, run.dungeon_id)
-        if (point) Object.assign(c.state.world, c.tables.position(point))
-    }
-    delete c.state.storyCampaign
-    const reset = resetCampaignTasks(c.tables, c.state, run)
+    const reset = restoreStoryExterior(c, run)
     if (reset) {
         c.pushBefore('CSProtoTaskSync', reset)
         c.pushBefore('CSProtoTaskSync', taskSnapshot(c.tables, c.state))
