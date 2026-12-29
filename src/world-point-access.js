@@ -25,10 +25,22 @@ function rows(tables, name) {
     ensure(Array.isArray(value), 'World point source table is malformed: ' + name, ErrorCode.GameConfig)
     return value
 }
+// Keep only verified source rows, never a player's transfer permission.
+// Unlike Tables.find(), a duplicate ID is an error for these bindings.
+const verifiedRows = new WeakMap()
 function one(tables, name, id, code = ErrorCode.GameConfig) {
-    const found = rows(tables, name).filter((row) => row?.id === id)
+    const source = rows(tables, name)
+    let cache = verifiedRows.get(source)
+    if (!cache || cache.length !== source.length) {
+        cache = { length: source.length, found: new Map() }
+        verifiedRows.set(source, cache)
+    }
+    const hit = cache.found.get(id)
+    if (hit && hit.id === id) return hit
+    const found = source.filter((row) => row?.id === id)
     ensure(found.length <= 1, 'World point source identity is duplicated: ' + name, ErrorCode.GameConfig)
     ensure(found.length === 1, 'World point source identity is unavailable: ' + name, code)
+    cache.found.set(id, found[0])
     return found[0]
 }
 // Read-only default-point admission for the current same-scene transport.

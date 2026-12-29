@@ -189,6 +189,34 @@ test('9132 uses the main map birth only until a local transfer marker is availab
     }
 })
 
+test('9132 validates each destination once per source but still rejects duplicate and changed map bindings', () => {
+    const point = base.find('world_borthpos', 101027)
+    const name = 'worldmap_' + point.cityId
+    const original = base.get(name)
+    let scans = 0
+    let source = new Proxy(original, {
+        get(rows, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) scans++
+            return rows[key]
+        },
+    })
+    const tables = Object.create(base)
+    tables.get = (key) => (key === name ? source : base.get(key))
+    const lookup = () => currentDefaultTransferPoint(tables, { world: { map_id: point.cityId } }, point)
+    const first = lookup()
+    assert.equal(first.pointId, point.id)
+    assert.equal(scans, original.length)
+    assert.deepEqual(lookup(), first)
+    assert.equal(scans, original.length)
+    const target = original.find((row) => row.id === first.objectId)
+    source = [...original, { ...target }]
+    assert.throws(lookup, { code: ErrorCode.GameConfig })
+    source = original.map((row) => (row === target ? { ...row, expandId: 0 } : row))
+    assert.throws(lookup, { code: ErrorCode.GameConfig })
+    source = original
+    assert.deepEqual(lookup(), first)
+})
+
 test('neutral default admission uses current city/type2/lock0 and reciprocal transfer source, not all birth defaults or GM flags', () => {
     const eligible = []
     for (const marker of base.get('world_filter_mark').filter((m) => [2, 44].includes(m.markType))) {
