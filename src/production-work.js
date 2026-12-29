@@ -591,11 +591,12 @@ function prepare(tables, state, ledger, rows, at, meals) {
                 const room = cap - number(F(ceil(record.balance)))
                 const plan = planFullMeal(tables, state, room, cmp(record.balance, 0) === 0)
                 if (plan?.satisfied) {
-                    applyProductionFeeding(state, plan, meals, id)
+                    const fedAt = number(F(floor(at)))
+                    applyProductionFeeding(state, plan, meals, id, fedAt)
                     record.balance = serial(add(record.balance, plan.recovery))
                     ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
                     ledger.stats.waste = serial(add(ledger.stats.waste, plan.waste))
-                    stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
+                    stopHomeEmptyWork(tables, state, id, fedAt)
                 }
             }
             entry.seconds = secondsFor(tables, state, build, job, pet, record.balance, entry.seconds)
@@ -617,8 +618,9 @@ function prepare(tables, state, ledger, rows, at, meals) {
                     record.pauseOwned = true
                     continue
                 }
-                stopHomeEmptyWork(tables, state, id, number(F(floor(at))))
-                applyProductionFeeding(state, plan, meals, id)
+                const fedAt = number(F(floor(at)))
+                stopHomeEmptyWork(tables, state, id, fedAt)
+                applyProductionFeeding(state, plan, meals, id, fedAt)
                 record.balance = serial(plan.balance)
                 ledger.stats.recovery = serial(add(ledger.stats.recovery, plan.recovery))
                 ledger.stats.waste = serial(add(ledger.stats.waste, plan.waste))

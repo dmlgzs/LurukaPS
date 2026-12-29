@@ -104,7 +104,7 @@ function feed(tables, state, pet, balance, meals, at) {
     const plan = planFullMeal(tables, state, room, cmp(balance, 0) === 0)
     if (!plan?.satisfied) return false
     const previousHome = state.home
-    applyProductionFeeding(state, plan, meals, pet.guid)
+    applyProductionFeeding(state, plan, meals, pet.guid, at)
     const credited = creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
     recordTimedFoodTargets(state, previousHome, at, () => new TaskGraphs(tables), pet.guid, plan, credited)
     state.homeRevision = (state.homeRevision ?? 0) + 1

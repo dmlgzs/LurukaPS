@@ -17,19 +17,21 @@ function packet(game, state, links) {
     return [game.packet('CSProtoPetInfoSync', data)]
 }
 export function mealPackets(game, state, session, now, meals, options) {
-    const notices = Array.from(meals.values(), ({ pet_guid, food_id }) =>
-        game.packet('CSProtoPetEatingFinishNotify', { pet_guid, food_id }, options),
-    )
+    const notices = []
     const policy = game.mealAnimation ?? defaults
-    if (
-        !policy.enabled ||
-        !session?.entered ||
-        state.world.map_id !== Number(game.tables.get('game').find((r) => r.title === 'HOME_ID')?.value)
-    )
-        return notices
-    const links = new Map()
-    for (const { pet_guid, buildGuid } of meals.values())
-        if (buildGuid && !links.has(pet_guid)) links.set(pet_guid, buildGuid)
+    const animate =
+        policy.enabled &&
+        session?.entered &&
+        state.world.map_id === Number(game.tables.get('game').find((r) => r.title === 'HOME_ID')?.value)
+    const links = animate ? new Map() : null
+    for (const { pet_guid, food_id, buildGuid, at } of meals.values()) {
+        // A login may leave earlier work for the first online ticks. Keep
+        // its billing, but don't replay an offline meal or table movement.
+        if (at < session?.homeMealStart) continue
+        notices.push(game.packet('CSProtoPetEatingFinishNotify', { pet_guid, food_id }, options))
+        if (links && buildGuid && !links.has(pet_guid)) links.set(pet_guid, buildGuid)
+    }
+    if (!links?.size) return notices
     const move = packet(game, state, links)
     if (move.length) {
         const ends = pending.get(session) ?? new Map()

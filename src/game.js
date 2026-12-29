@@ -2032,6 +2032,7 @@ export class Game {
                 { managedRows: true },
             )
             session.entered = true
+            session.homeMealStart = now
             session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
             session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
             recordEntryWork(this, session, now)
@@ -5187,6 +5188,7 @@ export class Game {
             output = this.syncOptimization ? prepareSyncPackets(this.protocol, session, reply, entry.name) : reply
         if (!work.commit(entry.id, () => this.legacyMatchTeams.onLogin(session.id))) return
         session.entered = true
+        session.homeMealStart = now
         session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
         session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
         recordEntryWork(this, session, now)

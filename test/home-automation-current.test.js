@@ -1417,7 +1417,14 @@ test('capped home login keeps pre-login sowing and ranch pickup through a meal, 
     assert.equal(ranch().drops.length, 0)
     assert.equal(ranch().stores.length, 0)
     f.wait(20)
-    f.tick()
+    const late = f.tick()
+    assert(!late.some((p) => p.id === 6551), 'an offline meal must not replay after login')
+    assert(
+        !late
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => p.data.pet_infos?.pets ?? [])
+            .some((p) => p.canteen_id === 30),
+    )
     assert.equal(farm().backgroundUntil, login)
     assert.equal(farm().behind, true)
     assert.deepEqual(

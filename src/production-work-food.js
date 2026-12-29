@@ -213,7 +213,7 @@ function planMeal(tables, state, { balance, budget, cap }, refill) {
 
 // Plans are immediate synchronous-transaction values, not persisted authorization.
 // Validate every physical preimage before assigning any copy-on-write branch.
-export function applyProductionFeeding(state, plan, meals, petGuid) {
+export function applyProductionFeeding(state, plan, meals, petGuid, at) {
     ensure(
         plan?.version === 1 &&
             typeof plan.satisfied === 'boolean' &&
@@ -331,6 +331,6 @@ export function applyProductionFeeding(state, plan, meals, petGuid) {
     // consumed food type once per pet, even if drawn from several tables.
     if (meals)
         for (const { itemId, buildGuid } of plan.transfers)
-            meals.set(petGuid + ':' + itemId, { pet_guid: petGuid, food_id: itemId, buildGuid })
+            meals.set(petGuid + ':' + itemId, { pet_guid: petGuid, food_id: itemId, buildGuid, at })
     return true
 }
