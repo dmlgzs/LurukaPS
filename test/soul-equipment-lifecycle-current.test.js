@@ -94,6 +94,7 @@ function fixture(t, name) {
         send,
         grant,
         view,
+        login,
         reopen,
     }
 }
@@ -185,6 +186,26 @@ test('current77 catalog has real100 level attributes and five refinement skill t
         assert.deepEqual(config, before)
     }
     assert.equal(protocol.byName.has('CSProtoRankUpSoulEssence'), false)
+})
+
+test('old string soul binding restores numeric ownership and combat bonuses across login and SQLite reopen', (t) => {
+    const f = fixture(t, 'string-wguid')
+    const { hero, target } = prepare(f)
+    f.send('MoveSoulEssence', { hero_id: hero.guid, guid: target.guid })
+    f.store.transact(f.session.id, 0, (state) => {
+        state.player.heros_info.heros.find((h) => h.guid === hero.guid).wguid = String(target.guid)
+    })
+    const saved = () => f.state().player.heros_info.heros.find((h) => h.guid === hero.guid)
+    assert.equal(saved().wguid, String(target.guid))
+    f.login()
+    cachedEquipment(f, hero.guid, f.soul(target.guid))
+    assert.equal(saved().wguid, target.guid)
+    f.reopen()
+    assert.equal(saved().wguid, target.guid)
+    cachedEquipment(f, hero.guid, f.soul(target.guid))
+    f.view('MoveSoulEssence', { hero_id: hero.guid, guid: 0 }, () => cachedEquipment(f, hero.guid, null))
+    assert.equal(saved().wguid, 0)
+    assert.equal(f.soul(target.guid).wear_hero, '0')
 })
 
 test('normal owned producer ->6046 ->paid6047 ->protected6048/6050 ->full attributes ->unequip and SQLite reopen', (t) => {

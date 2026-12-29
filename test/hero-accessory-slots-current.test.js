@@ -88,6 +88,16 @@ test('current hero login/reward data provides all five indexed accessory slots a
             (error) => error.code === ErrorCode.GameConfig,
         )
         assert.deepEqual(malformed, prior)
+        const badSoul = structuredClone(after)
+        badSoul.player.heros_info.heros[0].wguid = '12'
+        badSoul.player.heros_info.heros[1].wguid = '4294967296'
+        assert.throws(() => repairHeroAccessorySlots(tables, badSoul), { code: ErrorCode.GameConfig })
+        assert.equal(badSoul.player.heros_info.heros[0].wguid, '12')
+        badSoul.player.heros_info.heros[1].wguid = '0'
+        assert(repairHeroAccessorySlots(tables, badSoul))
+        assert.equal(badSoul.player.heros_info.heros[0].wguid, 12)
+        assert.equal(badSoul.player.heros_info.heros[1].wguid, 0)
+        assert.equal(repairHeroAccessorySlots(tables, badSoul), false)
     } finally {
         store.close()
     }
