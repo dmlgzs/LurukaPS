@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { grantRewards } from '../src/rewards.js'
+import { syncLinkPower } from '../src/currency.js'
 import { sealProductionBonuses } from '../src/production-bonus.js'
 import { ensureHomeCanteens, ensureHomeFarmHouses } from '../src/home.js'
 import { gridAnchor } from '../src/home-grid.js'
@@ -2055,6 +2056,50 @@ test('farm house and pet table pages work from another scene', () => {
     } finally {
         f.close()
     }
+})
+
+test('6509 breaks equal logging grade ties without restarting an active collection clock', (t) => {
+    const worker = () => ({
+        lv: 1,
+        base_lv: 1,
+        labor_infos: [{ labor_id: 3, labor_grade: 20, upper_labor_grade: 20, labor_exp: 0 }],
+    })
+    const f = fixture({ pets: { first: worker(), second: worker() } })
+    t.after(() => f.close())
+    f.edit((s) => {
+        syncLinkPower(tables, s)
+        grantRewards(tables, s, [{ itemtype: 3, itemid: 402001, itemnum: 2 }])
+    })
+    const guid = f.state().home.builds.find((b) => b.build_id === LUMBER.id).guid
+    const upgrade = () => f.call('LvUpPet', { pet_id: f.guids.second, items: [{ item_id: 402001, item_num: 1 }] })
+    const clock = () => f.state().home.collectionProduction[guid].clocks.find((c) => c.product === 131000101)
+    const start = f.now()
+    const packets = upgrade()
+    const beforeAck = packets.slice(
+        0,
+        packets.findIndex((p) => p.id === 6509),
+    )
+    assert(packets.some((p) => p.id === 6509))
+    assert(f.pet('second').lv > f.pet('first').lv)
+    assert.equal(lastHome(beforeAck).home_builds.find((b) => b.guid === guid).station_pet_guid, f.guids.second)
+    const profile = beforeAck
+        .filter((p) => p.id === 6517)
+        .flatMap((p) => p.data.pet_infos.pets)
+        .find((p) => p.guid === f.guids.second)
+    assert.equal(profile.work_build, guid)
+    assert.equal(profile.labor_infos.find((info) => info.labor_id === 3).labor_grade, 20)
+    const drop = tables.find('home_drop', tables.find('products_collection', 131000101).homeDropId)
+    const seconds = Math.floor(drop.dropTime * (1 - tables.find('home_labor_efficiency', 20).GatherTimeReduct / 10000))
+    assert.equal(clock().next, start + seconds)
+    f.wait(5)
+    upgrade()
+    assert(f.pet('second').lv > profile.lv)
+    assert.equal(clock().next, start + seconds)
+    assert.equal(clock().seconds, seconds)
+    f.wait(seconds - 5)
+    f.tick()
+    const stock = f.build(guid).collect_build_data.items.find((x) => x.source_product_id === 131000101)
+    assert.equal(stock.item_num, drop.minValue)
 })
 
 test('idle hub pets staff a running queue, follow the client ranking and leave when it ends', () => {
