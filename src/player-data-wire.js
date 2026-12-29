@@ -12,15 +12,14 @@ function heroSkillPresentation(tables, value) {
     const projected = heroes.map((hero) => {
         // Temporary snapshot actors have their own lifecycle. GUID-only deltas
         // must not fabricate progression or overwrite the client's skill list.
-        if (
-            hero.trail ||
-            hero.type === 2 ||
-            hero.abyss ||
-            !hero.conf_id ||
-            !Number.isInteger(hero.hero_rank) ||
-            !Array.isArray(hero.system_skill_levels)
-        )
-            return hero
+        if (hero.trail || hero.type === 2 || hero.abyss || !hero.conf_id) return hero
+        // HeroData.Populate reads both fields under ShouldSerializeHeroStar.
+        // Old saves can have a grade but omit the zero-valued star field.
+        if (hero.hero_star == null && Number.isInteger(hero.hero_grade)) {
+            hero = { ...hero, hero_star: 0 }
+            changed = true
+        }
+        if (!Number.isInteger(hero.hero_rank) || !Array.isArray(hero.system_skill_levels)) return hero
         const levels = heroSystemSkillLevels(tables, hero)
         if (
             levels.length === hero.system_skill_levels.length &&

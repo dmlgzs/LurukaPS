@@ -3,11 +3,55 @@ import assert from 'node:assert/strict'
 import { petModelFixture, modelCommand } from './pet-model-fixture.js'
 import { nextHeroGrade, heroGradeEffects } from '../src/hero-grade.js'
 import { combatState } from '../src/combat-state.js'
+import { heroSkillSlotBindings, heroPublishedSkills } from '../src/battle.js'
 
 const elements = (f, packets) =>
     packets
         .filter((p) => p.id === 9204)
         .flatMap((p) => f.protocol.decode(f.protocol.byId.get(9204).rsp, p.payload).add_elements)
+
+test('6055 keeps grade changes visible for missing legacy star fields through a team switch and login', (t) => {
+    const f = petModelFixture('legacy-grade-star')
+    t.after(() => f.store.close())
+    const give = (type, id, n = 1) => f.call('GMCommand', modelCommand('give', [type, id, n]))
+    give(1, 101003)
+    const hero = () => f.state().player.heros_info.heros.find((h) => h.conf_id === 101003)
+    const id = hero().guid
+    f.store.transact(f.session.id, 0, (state) => {
+        const target = state.player.heros_info.heros.find((h) => h.guid === id)
+        delete target.hero_star
+        target.hero_grade = 1
+        target.system_skill_levels = [1, 3, 1, 1, 1, 1]
+    })
+    f.call('QuickChangeGroupInfo', { type: 1, id: 2, infos: [{ hero_guid: id }] })
+    for (const [item, cost] of nextHeroGrade(f.tables, hero()).costs) give(3, item, cost)
+    const read = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const check = (h) => {
+        assert.equal(h.hero_star, 0)
+        assert.equal(h.hero_grade, 2)
+    }
+    const frames = f.call('GradeUpHero', { u64: id })
+    const ack = frames.findIndex((p) => p.id === 6055)
+    assert(ack > 0)
+    check(
+        frames
+            .slice(0, ack)
+            .filter((p) => p.id === 5008)
+            .flatMap((p) => read(p).heros_info?.heros ?? [])
+            .find((h) => h.guid === id),
+    )
+    f.call('SwitchWorldGroup', { type: 1, group_id: 2 })
+    const roots = elements(f, f.call('RequestHeroElement', { u64s: [id] })).filter((row) => row.executor_id === id)
+    assert.deepEqual(
+        roots.map((row) => row.element_conf_id),
+        [101003214],
+    )
+    assert(heroSkillSlotBindings(f.tables, f.state(), hero()).get(10100343).has(3))
+    assert.equal(heroPublishedSkills(f.tables, f.state(), hero()).find((row) => row.skill_id === 10100343).skill_lv, 3)
+    const login = f.call('EnterGame', { open_id: f.name }, {})
+    check(read(login.find((p) => p.id === 5001)).data.heros_info.heros.find((h) => h.guid === id))
+    assert.equal(hero().hero_star, undefined)
+})
 
 test('current103002 grade-up sends current profile before6055 and restores its native9204 roots without old replay or partial codec writes', () => {
     const f = petModelFixture('hero-grade-current'),
