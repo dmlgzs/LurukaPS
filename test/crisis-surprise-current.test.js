@@ -197,8 +197,8 @@ test('NPC settlement publishes 9555 and 9512 once, admitting the timed solo cris
         const paid = claim()
         assert(!read(paid, 6602).some((r) => r.task_infos.some((row) => row.task_id === 8)))
         assert.deepEqual(
-            paid.map((p) => p.id).filter((id) => [9609, 9606, 9974].includes(id)),
-            [9609, 9606, 9974],
+            paid.map((p) => p.id).filter((id) => [9609, 9606, 9974, 9002, 9513, 9103].includes(id)),
+            [9609, 9606, 9974, 9002, 9103],
         )
         assert.deepEqual(read(paid, 9609), [{ reward_claimed_num: 1 }])
         assert.deepEqual(read(paid, 9606), [{ player_id: f.session.id }])

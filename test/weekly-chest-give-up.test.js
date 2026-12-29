@@ -70,9 +70,12 @@ function fixture(name, store = new Store(':memory:'), initialize = true) {
                 activeFormationManager(s).groups.find((g) => g.id === activeFormationManager(s).cur_group).control,
                 enemy.uuid,
             ],
-            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
+            battle_info: (enemy.hp_phases ?? [enemy.hp]).map((hp) => ({
+                hurt_info: { from_id: '1', tar_id: '2', hp_change: -hp },
+            })),
             base_time: String(now * 1000 + ++reportMs),
         })
+        assert.equal(state().entrust.run.battle_complete, true, 'the chest is available only after the last HP phase')
         return getEntrustCatalog(tables).chest(101, 'weekly')
     }
     return {
@@ -97,6 +100,10 @@ test('9979 weekly cancellation keeps clear record/map/inventory/quota, expires o
         const box = f.complete(),
             before = f.state()
         const result = f.call('StaminaBoxGiveUp', { box_id: box.id }, 777)
+        assert.deepEqual(
+            result.map((p) => p.id).filter((id) => [9979, 9002, 9513, 9512, 9103].includes(id)),
+            [9979, 9002],
+        )
         assert(
             result.some((p) => p.id === protocol.byName.get('CSProtoStaminaBoxGiveUp').id),
             'real ACK contract retained',

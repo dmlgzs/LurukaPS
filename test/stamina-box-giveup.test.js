@@ -21,16 +21,25 @@ function fixture(file = ':memory:', account = 'chest-giveup') {
         session = {}
     const call = (name, data = {}, who = session) => {
         const e = protocol.byName.get('CSProto' + name)
-        return game.dispatch(who, { id: e.id, seq: seq++, payload: protocol.encode(e.req, data) })
+        return game.dispatch(who, {
+            id: e.id,
+            seq: seq++,
+            payload: e.req ? protocol.encode(e.req, data) : Buffer.alloc(0),
+        })
     }
     call('EnterGame', { open_id: account })
     const state = () => store.load(session.id).state
     const prepare = () =>
         store.transact(session.id, 0, (s) => {
             s.player.basic_info.lv = 45
+            // 30101 requires the 106015/24 unlock. Do not seed any dungeon result.
+            ;(s.taskRecords ??= []).push({ task_id: 106015, count: 1, time: now - 1 })
             s.player.attr_infos.attrs.find((x) => x.attr_id === 3).attr_val = '500'
         })
-    const enter = () => call('MultiCampaignCreate', { dungeon_id: 31960, scene_type: 12 })
+    const enter = () => {
+        call('MultiCampaignCreate', { dungeon_id: 31960, scene_type: 12 })
+        call('MultiCampaignPlayerLoadFinish')
+    }
     const finish = () => {
         const stages = getEntrustCatalog(tables).stages(30101)
         call('WorldObjInteract', {
@@ -44,7 +53,7 @@ function fixture(file = ':memory:', account = 'chest-giveup') {
                 battle_info: enemies.map((x, i) => ({
                     hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp },
                 })),
-                base_time: '0',
+                base_time: String(now * 1000 + seq),
             })
         }
         assert.equal(state().entrust.run.battle_complete, true)
@@ -72,7 +81,13 @@ test('material cancel settles only this box without cost, grant, claim count, cl
             box = f.chest(),
             packets = f.call('StaminaBoxGiveUp', { box_id: box.id }),
             after = f.state()
-        assert.deepEqual(protocol.decode('ProtoNullRsp', packets.find((p) => p.id === 9976).payload), {})
+        const ack = protocol.byName.get('CSProtoStaminaBoxGiveUp')
+        assert.equal(ack.id, 9979)
+        assert.deepEqual(protocol.decode(ack.rsp, packets.find((p) => p.id === ack.id).payload), {})
+        assert.deepEqual(
+            packets.map((p) => p.id).filter((id) => [9979, 9002, 9513, 9512, 9103].includes(id)),
+            [9979, 9002],
+        )
         assert.equal(boxSync(packets).boxes[0].finish_time, 0)
         assert.equal(boxSync(packets).boxes[0].box_count, 0)
         for (const key of ['chest_claimed', 'claim_times', 'rewards']) assert.equal(after.entrust.run[key], undefined)

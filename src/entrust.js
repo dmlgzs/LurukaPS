@@ -29,7 +29,7 @@ import { materialBlueprintStages } from './material-blueprint-stages.js'
 import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
-import { recordCrisisVictory } from './crisis-dungeons.js'
+import { crisisOverStarRewardSnapshot, recordCrisisVictory } from './crisis-dungeons.js'
 import { campaignEpochMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
 
 const catalogs = new WeakMap()
@@ -879,23 +879,28 @@ function runSceneObjects(state, run) {
         })
 }
 
-// A live 9974 only changes the final chest. Leave migrated maps, pending
-// star payouts and blueprint-specific crisis visibility to the full builder.
+// A live 9974/9979 changes only the last stage. Migrated maps and pending
+// star rewards still require the full scene and settlement builder.
 export function loadedSoloChestStage(tables, state) {
     const run = state.entrust?.run
     if (
         state.sharedTeamRun ||
         !run?.battle_complete ||
         run.map_id !== state.world.map_id ||
-        !['material', 'weekly'].includes(run.kind) ||
+        !['material', 'weekly', 'crisis'].includes(run.kind) ||
         run.sceneObjectVersion !== 4 ||
-        run.over_star_rewards?.length
+        run.over_star_rewards?.length ||
+        (run.kind === 'crisis' && crisisOverStarRewardSnapshot(state, run))
     )
         return
     const catalog = getEntrustCatalog(tables)
     if (catalog.get(run.entrust_id, run.kind).scene.id !== run.map_id) return
     const last = catalog.stages(run.entrust_id, run.kind).at(-1)
-    if (worldView(state)?.[`${run.map_id}:${last.row.id}`]) return last
+    if (
+        worldView(state)?.[`${run.map_id}:${last.row.id}`] &&
+        run.scene_objects?.some((obj) => obj.obj_id === last.row.id)
+    )
+        return last
 }
 
 export function refreshSharedEntrustChest(tables, state) {
@@ -917,7 +922,11 @@ export function refreshPersonalChest(tables, state, last) {
     record.complete = finished
     record.state_data = { ...record.state_data, step: finished ? 1 : 0, complete: finished }
     run.stage_index = last.index + (finished ? 1 : 0)
-    run.scene_objects = runSceneObjects(state, run)
+    if (state.sharedTeamRun) run.scene_objects = runSceneObjects(state, run)
+    else {
+        const { claims, ...chest } = record
+        run.scene_objects = run.scene_objects.map((obj) => (obj.obj_id === chest.obj_id ? chest : obj))
+    }
     return changed
 }
 

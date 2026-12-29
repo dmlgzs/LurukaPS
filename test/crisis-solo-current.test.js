@@ -240,6 +240,25 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.deepEqual(store.db.prepare('SELECT name,value FROM sequences ORDER BY name').all(), sequenceBefore)
         const paid = call('StaminaBoxGet', { box_id: chest.id, times: 2 }),
             result = decode(paid.find((p) => p.id === protocol.byName.get('CSProtoStaminaBoxGet').id))
+        const assertClosed = (frames, claimed) => {
+            assert.deepEqual(
+                frames
+                    .map((p) => p.id)
+                    .filter((id) => [9002, 9103, 9512, 9513, 9518, 9606, 9609, 9974, 9979].includes(id)),
+                claimed ? [9609, 9606, 9974, 9002, 9103] : [9979, 9002, 9103],
+            )
+            const box = decode(frames.find((p) => p.id === 9002)).boxes[0]
+            assert.equal(box.finish_time, 0)
+            assert.equal(box.box_count, claimed ? 1 : 0)
+            const update = decode(frames.find((p) => p.id === 9103))
+            assert.equal(update.cmd, 47)
+            assert.deepEqual(
+                update.map_info.objs.map((o) => [o.obj_id, o.active, o.complete]),
+                [[chest.worldmapid, claimed, true]],
+            )
+            assert.equal(run().scene_objects.find((o) => o.obj_id === chest.worldmapid).active, claimed)
+        }
+        assertClosed(paid, true)
         assert(result.reward.rewards.length > 0)
         assert.equal(balance(411), fee - 2n)
         assert.equal(balance(413), stars + 23n + 40n, 'paid base413 doubles while first-star23 does not')
@@ -247,6 +266,10 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
         assert.equal(run().claim_times, 2)
         const afterPaid = state()
         const repeated = call('StaminaBoxGet', { box_id: chest.id, times: 2 })
+        assert(!repeated.some((p) => [9609, 9606, 9513, 9103].includes(p.id)))
+        const reload = call('MultiCampaignPlayerLoadFinish')
+        assert.equal(decode(reload.find((p) => p.id === 9513)).reward_claimed_num, 1)
+        assert.equal(decode(reload.find((p) => p.id === 9002)).boxes[0].finish_time, 0)
         assert.deepEqual(
             decode(repeated.find((p) => p.id === protocol.byName.get('CSProtoStaminaBoxGet').id)).reward.rewards,
             [],
@@ -321,9 +344,13 @@ test('current solo crisis9510 follows serial waves and mid-run story, settles on
             '9513 still reports the actual slower current result',
         )
         assert.equal(balance(413), savedStars, 'previously earned stars are not awarded on another clear')
-        call('StaminaBoxGiveUp', { box_id: chest.id })
-        call('StaminaBoxGiveUp', { box_id: chest.id })
+        assertClosed(call('StaminaBoxGiveUp', { box_id: chest.id }), false)
+        assertClosed(call('StaminaBoxGiveUp', { box_id: chest.id }), false)
         assert(run().chest_given_up)
+        const abandoned = call('MultiCampaignPlayerLoadFinish')
+        assert.equal(decode(abandoned.find((p) => p.id === 9513)).reward_claimed_num, 0)
+        assert.equal(decode(abandoned.find((p) => p.id === 9002)).boxes[0].finish_time, 0)
+        assert.equal(state().worldObjects[`${run().map_id}:${chest.worldmapid}`].active, false)
         assert.equal(balance(411), fee - 2n)
         assert.equal(balance(413), savedStars)
         assert.equal(crisisClearCount(state()), 2)

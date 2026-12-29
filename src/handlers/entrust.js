@@ -107,14 +107,34 @@ function syncClaimedChest(c, loadedChest) {
     const run = c.state.entrust.run
     // The dispatcher already sends the final bag, balance and level changes.
     // Add the verified entry roster to that same 5008 for ordinary drops.
-    if (loadedChest && run.rewards.every((r) => [3, 9, 10, 15].includes(r.itemtype))) {
+    if (!loadedChest || !run.rewards.every((r) => [3, 9, 10, 15].includes(r.itemtype)))
+        syncPlayer({ ...c, push: c.pushBefore })
+    else if (run.kind !== 'crisis')
         c.chestHeroIds = new Set(run.favor_entry.members.filter((m) => m.owned).map((m) => m.hero_guid))
-    } else syncPlayer({ ...c, push: c.pushBefore })
+    syncClosedChest(c, loadedChest)
+}
+
+function syncClosedChest(c, loadedChest) {
     if (!loadedChest) return syncEntrustStage(c)
-    // 9609 updates IsChestOpened before the reward reply. Close the cached
-    // box after 9974 without replaying victory or rebuilding enemy groups.
     refreshPersonalChest(c.tables, c.state, loadedChest)
     c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
+    // ShouldKeepMultiCampaignChest keeps a spawned crisis chest even with
+    // finish_time=0. Publish its open or hidden state without replaying waves.
+    const run = c.state.entrust.run
+    if (run.kind === 'crisis') {
+        const creator_id = mapCreator(c),
+            map_id = run.map_id
+        c.push('CSProtoWorldMapSync', {
+            cmd: 47,
+            creator_id,
+            map_id,
+            map_info: {
+                creator_id,
+                map_id,
+                objs: run.scene_objects.filter((obj) => obj.obj_id === loadedChest.row.id),
+            },
+        })
+    }
 }
 
 function claimEntrustChest(c, times = 1, loadedChest) {
@@ -125,10 +145,11 @@ function claimEntrustChest(c, times = 1, loadedChest) {
             box_id: getEntrustCatalog(c.tables).chest(run.entrust_id, 'crisis').id,
             times,
         })
+        if (wasClaimed && loadedChest) return rewards
         notifySoloChestOpening(c, wasClaimed)
-        run.stage_index = getEntrustCatalog(c.tables).stages(run.entrust_id, 'crisis').at(-1).index + 1
-        syncPlayer({ ...c, push: c.pushBefore })
-        syncEntrustStage(c)
+        if (!loadedChest)
+            run.stage_index = getEntrustCatalog(c.tables).stages(run.entrust_id, 'crisis').at(-1).index + 1
+        syncClaimedChest(c, loadedChest)
         return rewards
     }
     // Weekly rewards are introduced by the independent 9974 continuation.
@@ -1239,9 +1260,8 @@ export function registerEntrust(on, tables) {
                 'Stamina chest give-up identity mismatch',
                 ErrorCode.GameConfig,
             )
-        // No reward path, cost, claim count or scene exit. A zero finish_time
-        // makes StaminaChestData.GetIsAlive false; refresh only this run's box.
-        syncEntrustStage(c)
+        // A give-up never increments the opening count or grants rewards.
+        syncClosedChest(c, loadedSoloChestStage(tables, c.state))
         return {}
     })
     on('EntrustStarReward', (c, r) => {
