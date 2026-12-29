@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { rankFixture } from './cult-rank-fixture.js'
+import { ensureCultTrialScene } from '../src/cult-trial.js'
 
 const world = (f, frames) =>
     frames.filter((p) => p.id === 9103).map((p) => f.protocol.decode(f.protocol.byId.get(9103).rsp, p.payload))
@@ -68,6 +69,17 @@ test('10705 retires partial cultivation slots once and retains survivors across 
     f.call('MultiCampaignPlayerLoaded')
     assert.deepEqual(group().world_indexes, living)
     assert.equal(f.state().combat.entities[dead.uid].hp, 0)
+    const probe = structuredClone(f.state())
+    let scans = 0
+    probe.combat.entities = new Proxy(probe.combat.entities, {
+        ownKeys(rows) {
+            scans++
+            return Reflect.ownKeys(rows)
+        },
+    })
+    ensureCultTrialScene(f.tables, probe, f.game.clock())
+    assert(scans <= 2, `unexpected full entity scans: ${scans}`)
+    assert.deepEqual(probe.cultTrial.scene_objects, f.state().cultTrial.scene_objects)
     const next = world(f, f.kill()).find((row) => row.cmd === 47)
     const groups = next.map_info.objs.filter((row) => row.expand_data?.battle_group)
     assert.deepEqual(

@@ -11,7 +11,7 @@ import {
     expireCultClock,
     restoreCultArchiveClock,
 } from './cult-trial-clock.js'
-import { combatEntityStates, combatEntityView } from './combat-enemy-lifecycle.js'
+import { indexCombatGroupMembers, combatEntityView } from './combat-enemy-lifecycle.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { sameData } from './plain-data.js'
 import { activateSceneCombatGroup } from './scene-combat-group-lifecycle.js'
@@ -182,6 +182,7 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
         run.initialized = true
     }
     const battle = combatState(state, now)
+    const groupMembers = indexCombatGroupMembers(battle)
     // 2500 can select a spawner or a specific instance. Count accepted
     // groups from this run only, not preloads or metadata-only waves.
     const condition = String(tables.find('dungeon_scene', run.map_id)?.victoryCondition ?? '')
@@ -238,13 +239,13 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
             phase: `wave:${wave?.wave_id ?? 'unmapped'}`,
             active: record.active,
             now,
+            groupMembers,
         })
-        const states = combatEntityStates(battle)
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString(),
                 definition = enemyDefinition(tables, state, uid)
             ensure(definition, 'Missing cultivation trial enemy attributes', ErrorCode.NoEnemyConf)
-            const entity = (battle.entities[uid] = states[uid] ?? {
+            const entity = (battle.entities[uid] = combatEntityView(battle, uid) ?? {
                 uuid: uid,
                 ...definition,
                 hp: definition.max_hp,
@@ -264,7 +265,7 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
             }
         })
         record.expand_data = {
-            battle_group: { monsters, world_indexes: visibleEnemySlots(monsters, combatEntityStates(battle)) },
+            battle_group: { monsters, world_indexes: visibleEnemySlots(monsters, battle.entities) },
         }
     }
     run.scene_progress = tracksGroups ? Math.min(completedGroups, required) : undefined

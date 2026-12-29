@@ -23,7 +23,7 @@ export function sceneCombatGroupScope(run, row, { kind, phase }) {
     )
     return JSON.stringify([kind, identity, run.map_id, row.id, phase])
 }
-export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, active, now }) {
+export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, active, now, groupMembers }) {
     const scopeKey = sceneCombatGroupScope(run, row, { kind, phase })
     ensure(
         Number.isSafeInteger(now) && now >= 0,
@@ -37,5 +37,6 @@ export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, 
         active,
         activatedAtMs: BigInt(now) * 1000n,
         adoptExisting: true,
+        groupMembers,
     })
 }

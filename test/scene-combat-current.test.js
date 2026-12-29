@@ -271,12 +271,8 @@ test('actual abyss preload and start use a new same-pack active generation while
 })
 
 test('actual cultivation entry/start admits its configured wave and reprojects dead slots without resetting them', () => {
-    const f = cultFixture('current-cult-scene-lifecycle', ':memory:', true)
+    const f = cultFixture('current-cult-scene-lifecycle')
     try {
-        f.store.transact(f.session.id, 0, (state) => {
-            state.tasks = []
-            state.taskRecords = [106010, 102025, 404002].map((task_id) => ({ task_id, count: 1 }))
-        })
         f.start()
         f.store.transact(f.session.id, 0, (s) => {
             s.tasks = []
@@ -292,6 +288,7 @@ test('actual cultivation entry/start admits its configured wave and reprojects d
         })
         f.call('EnterCultTrial', { activity_id: 60001, trial_id: 101 })
         f.call('MultiCampaignPlayerLoaded')
+        f.call('StartDungeonClientOk')
         let s = f.state()
         assert.equal(s.cultTrial.current_wave, 1)
         const active = s.cultTrial.scene_objects.find((row) => row.active && row.expand_data?.battle_group)

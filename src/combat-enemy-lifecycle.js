@@ -64,12 +64,39 @@ export function clearCombatGroupRelations(state, roots) {
     state.combat.hatred = retiredRelations(state.combat.hatred, new Set(roots))
 }
 
+// A scene constructs many distinct roots in one pass. Keep only the
+// membership keys for that pass; HP, pack and generation must be read
+// from the current battle because an activation can replace its rows.
+export function indexCombatGroupMembers(battle) {
+    const groups = new Map()
+    for (const rows of [battle.entities, battle.enemyTerminals]) {
+        if (!rows) continue
+        for (const id of Object.keys(rows)) {
+            const root = combatEnemyRoot(id)
+            if (!root) continue
+            let ids = groups.get(root)
+            if (!ids) groups.set(root, (ids = new Set()))
+            ids.add(id)
+        }
+    }
+    return groups
+}
+
 // Call only from an authoritative group activation/projection. scopeKey comes
 // from the admitted run/scene identity, not a request-supplied generation.
 // A true->false->true active edge is a new wave even with identical UID/pack.
 export function activateCombatGroup(
     state,
-    { root, scopeKey, packIds, active = true, activatedAtMs = 0, adoptExisting = false, sourceKind = 'explicit' },
+    {
+        root,
+        scopeKey,
+        packIds,
+        active = true,
+        activatedAtMs = 0,
+        adoptExisting = false,
+        sourceKind = 'explicit',
+        groupMembers,
+    },
 ) {
     const battle = state.combat
     ensure(
@@ -88,12 +115,23 @@ export function activateCombatGroup(
         ErrorCode.GameConfig,
     )
     const previous = battle.enemyActivations?.[root]
-    const sourceMismatch = [...Object.entries(battle.entities), ...Object.entries(battle.enemyTerminals ?? {})].some(
-        ([id, entity]) =>
-            combatEnemyRoot(id) === root &&
-            positive(entity.pack_id) &&
-            entity.pack_id !== packIds[Number((BigInt(id) >> 32n) & 0xffffffn)],
-    )
+    const members = groupMembers
+        ? (groupMembers.get(root) ?? [])
+        : new Set(
+              [...Object.keys(battle.entities), ...Object.keys(battle.enemyTerminals ?? {})].filter(
+                  (id) => combatEnemyRoot(id) === root,
+              ),
+          )
+    let sourceMismatch = false
+    for (const id of members) {
+        const pack = packIds[Number((BigInt(id) >> 32n) & 0xffffffn)]
+        const current = battle.entities[id]?.pack_id,
+            terminal = battle.enemyTerminals?.[id]?.pack_id
+        if ((positive(current) && current !== pack) || (positive(terminal) && terminal !== pack)) {
+            sourceMismatch = true
+            break
+        }
+    }
     const replaced =
         !!previous &&
         (previous.scopeKey !== scopeKey ||
@@ -146,15 +184,16 @@ export function activateCombatGroup(
         activation = { ...previous, active, sourceKind }
     if (activation !== previous) battle.enemyActivations = { ...battle.enemyActivations, [root]: activation }
     if (!previous && adoptExisting) {
-        for (const [id, entity] of Object.entries(battle.entities))
+        for (const id of members) {
+            const entity = battle.entities[id]
             if (
-                combatEnemyRoot(id) === root &&
-                entity.hp === 0 &&
+                entity?.hp === 0 &&
                 entity.alive_state === 1 &&
                 !entity.captured &&
                 activation.packIds[Number((BigInt(id) >> 32n) & 0xffffffn)] === entity.pack_id
             )
                 recordCombatEnemyDeath(state, id, entity)
+        }
     }
     // Rehydrate this group's compact terminal facts before a scene projector
     // reads the bounded entity cache. Unrelated cache entries stay bounded.
