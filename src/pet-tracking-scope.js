@@ -13,6 +13,12 @@ const validScope = (scope) =>
     scope.scope_key.length > 0 &&
     scope.scope_key.length <= 512
 
+// EnemyGroupSync takes visibility from world_indexes. A zero FObjInfo
+// can carry per-slot data without naming a monster or reporting its death.
+export function isEnemySlotPlaceholder(row) {
+    return !!row && String(row.uid ?? 0) === '0' && !row.enemy_pack && !row.id && !row.hp && !row.alive_state
+}
+
 // Only the existing authoritative scene/group producer supplies these fields.
 // Neither a world object's ordinary time nor its template HP is a generation.
 export function trackingSpawnIdentity(state, id, packId) {

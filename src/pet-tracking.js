@@ -6,7 +6,13 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { worldCondition } from './handlers/world-objects.js'
 import { trackingConditionResult } from './pet-tracking-conditions.js'
 import { tableExportManifest } from './table-source.js'
-import { trackingSpawnIdentity, supersedesTrackingDeath, trackingDeathBlocks } from './pet-tracking-scope.js'
+import {
+    isEnemySlotPlaceholder,
+    trackingSpawnIdentity,
+    supersedesTrackingDeath,
+    trackingDeathBlocks,
+} from './pet-tracking-scope.js'
+import { combatEntityView } from './combat-enemy-lifecycle.js'
 
 const models = new WeakMap()
 const sources = new WeakMap()
@@ -185,9 +191,11 @@ export class PetTrackingCatalog {
         for (const candidate of candidates.values()) {
             const { map, row, spawner } = candidate,
                 record = state.worldObjects?.[map + ':' + row.id]
-            if (!visible(row, record, state, map, this.tables) || record?.next_time > now) continue
+            if (!visible(row, record, state, map, this.tables)) continue
             const group =
                 spawner.objectType === 50 ? record?.expand_data?.battle_group : record?.expand_data?.random_battle_group
+            // 9103/38 publishes active visible groups with a future refresh time.
+            if (record?.next_time > now && !(record.active === true && group?.world_indexes?.length)) continue
             let groupId = row.expandId
             if (spawner.objectType === 51) {
                 const managed = managedRandomHabitat(this.tables, row.expandId, record)
@@ -221,9 +229,12 @@ export class PetTrackingCatalog {
             if (definition.appear && !group?.monsters?.length) continue
             for (let slot = 0; slot < definition.slots.length; slot++) {
                 if (group?.world_indexes && !group.world_indexes.includes(slot)) continue
-                const monster = group?.monsters?.find((m, i) => (m.obj_key?.obj_index ?? i) === slot)
-                // A supplied snapshot is authoritative; never fill omitted slots from static data.
-                if (group?.monsters && !monster) continue
+                const entry = group?.monsters?.find((m, i) => (m.obj_key?.obj_index ?? i) === slot)
+                // Do not fill missing slots. Only an explicitly visible placeholder
+                // can recover its identity from the configured pack.
+                if (group?.monsters && !entry) continue
+                const monster = isEnemySlotPlaceholder(entry) ? undefined : entry
+                if (entry && !monster && !group.world_indexes?.includes(slot)) continue
                 const pack = this.source.packs.get(monster?.enemy_pack ?? definition.slots[slot])
                 if (!catchable(this.source, pack) || pack.pet !== pet) continue
                 const id = String(monster?.uid || uuid(row.id, slot))
@@ -235,7 +246,7 @@ export class PetTrackingCatalog {
                 const scopedState =
                     map === state.world.map_id ? state : { ...state, world: { ...state.world, map_id: map } }
                 if (currentCaptureResult(scopedState, id)) continue
-                const runtime = state.combat?.map_id === map ? state.combat.entities?.[id] : null
+                const runtime = state.combat?.map_id === map ? combatEntityView(state.combat, id) : null
                 if (
                     runtime?.captured ||
                     (runtime?.hp ?? monster?.hp) === 0 ||

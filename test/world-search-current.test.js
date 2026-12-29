@@ -165,7 +165,7 @@ test('current11077 resolves the official special slot with zeroed member data an
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
         store = new Store(':memory:', { layoutVersion: 5 }),
-        game = new Game(protocol, store, tables),
+        game = new Game(protocol, store, tables, { clock: () => 1797342619 }),
         account = store.login('world-search-sparse', (id, openId) => seedPlayer(tables, id, openId)),
         session = { id: account.id },
         entry = protocol.byName.get('CSProtoWorldObjSearch'),
@@ -182,6 +182,8 @@ test('current11077 resolves the official special slot with zeroed member data an
             s.worldObjects = {
                 '100:6101566': {
                     obj_id: 6101566,
+                    time: 1797342619,
+                    next_time: 1797343219,
                     active: true,
                     complete: false,
                     expand_data: {
@@ -198,10 +200,21 @@ test('current11077 resolves the official special slot with zeroed member data an
             }
         })
         const changes = () => store.db.prepare('SELECT total_changes() AS n').get().n
+        const track = () => {
+            const request = protocol.byName.get('CSProtoTrackPetReq')
+            const packets = game.dispatch(session, {
+                id: request.id,
+                seq: seq++,
+                payload: protocol.encode(request.req, { pet_id: 500127, ts: 7 }),
+            })
+            const update = packets.find((packet) => packet.id === 18053)
+            return protocol.decode(protocol.byId.get(update.id).rsp, update.payload)
+        }
         const before = changes()
         assert.deepEqual(search(), [
             { obj_id: 6101566, pos: target.pos, search_type: 2, special_type: 4, pet_id: 500127, color: 0 },
         ])
+        assert.deepEqual(track(), { map_id: 100, obj_id: 6101566, pos: target.pos, ts: 7 })
         assert.equal(changes(), before)
         store.transact(account.id, 0, (s) => {
             s.worldObjects['100:6101566'].expand_data.battle_group.monsters[0] = {
@@ -213,6 +226,14 @@ test('current11077 resolves the official special slot with zeroed member data an
             }
         })
         assert.deepEqual(search(), [])
+        assert.notEqual(track().obj_id, 6101566)
+        store.transact(account.id, 0, (s) => {
+            s.worldObjects['100:6101566'].expand_data.battle_group.monsters = [{}]
+            const uid = String((3n << 56n) | 6101566n)
+            s.petTrackingDeaths = { 100: { [uid]: { time: 1797342619, object_id: 6101566, slot: 0, pack_id: 310098 } } }
+        })
+        assert.deepEqual(search(), [])
+        assert.notEqual(track().obj_id, 6101566)
     } finally {
         store.close()
     }

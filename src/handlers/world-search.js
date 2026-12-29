@@ -1,4 +1,5 @@
 import { currentCaptureResult } from '../pet-capture-scope.js'
+import { isEnemySlotPlaceholder, trackingDeathBlocks } from '../pet-tracking-scope.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { worldSearchVisible as visible } from '../world-search-visible.js'
@@ -43,9 +44,7 @@ function specialPet(tables, state, record, row, spawner) {
     // Official 9103/38 can publish a visible slot with an empty FObjInfo.
     // Its zero HP has no identity. A real member or a live terminal still wins.
     const entry = group?.monsters?.find((item, index) => (item.obj_key?.obj_index ?? index) === slot)
-    const placeholder =
-        String(entry?.uid ?? 0) === '0' && !entry?.enemy_pack && !entry?.id && !entry?.hp && !entry?.alive_state
-    const monster = placeholder ? undefined : entry
+    const monster = isEnemySlotPlaceholder(entry) ? undefined : entry
     if (!monster && !fixed && !group?.world_indexes?.includes(slot)) return null
     const uid = monster?.uid ?? ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString()
     if (!uid || currentCaptureResult(state, uid)) return null
@@ -64,6 +63,7 @@ function specialPet(tables, state, record, row, spawner) {
         packId = Number(roster?.split('|')[slot])
         if (!packId) return null
     }
+    if (trackingDeathBlocks(state, state.world.map_id, uid, packId)) return null
     const pack = tables.find('enemy_pack', packId),
         enemy = tables.find('enemy', pack?.enemyId ?? monster?.id ?? fixed?.enemyId),
         petId = enemyBasePetId(tables, enemy)
