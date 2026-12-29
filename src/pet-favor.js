@@ -1,6 +1,16 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 const constants = new WeakMap()
+const curves = new WeakMap()
+function favorCurve(tables) {
+    const rows = tables.get('pet_favorability')
+    let curve = curves.get(rows)
+    if (!curve) {
+        curve = new Map(rows.map((row) => [row.level, row]))
+        curves.set(rows, curve)
+    }
+    return curve
+}
 // FST_CARESS is the stored category. DailyFavorInfo.source_type is a
 // separate uint32; HomeModule_Caress.TryToImprovePetFavor queries 164.
 export const CARESS_CATEGORY = 4
@@ -67,6 +77,14 @@ function daily(tables, state, pet, now) {
 export function refreshPetFavorPeriod(tables, state, pet, now) {
     const data = daily(tables, state, pet, now)
     if (!data.known && !data.reset) return false
+    // A zero-balance snapshot may carry a prior day's last favor timestamp.
+    // It has no spent allowance to reset or migrate.
+    if (
+        pet.daily_favor_count === 0 &&
+        data.count === 0 &&
+        (pet.daily_favor_val ?? []).every((row) => row?.favor_val === 0)
+    )
+        return false
     const updates = {
         daily_favor_count: data.count,
         daily_favor_val: [...data.rows.values()],
@@ -97,7 +115,7 @@ export function petFavorPlan(tables, state, pet, requested, sourceId, now, sourc
     const source = data.rows.get(sourceId) ?? { source_type: sourceId, favor_val: 0 }
     let left = Math.min(requested, Math.max(0, maximum - data.count), Math.max(0, sourceMaximum - source.favor_val))
     const budget = left,
-        levels = new Map(tables.get('pet_favorability').map((row) => [row.level, row.exp]))
+        levels = favorCurve(tables)
     let level = pet.favor_lv === undefined || pet.favor_lv === 0 ? 1 : pet.favor_lv,
         value = pet.favor_val ?? 0
     const oldLevel = level
@@ -108,12 +126,12 @@ export function petFavorPlan(tables, state, pet, requested, sourceId, now, sourc
     )
     if (levels.has(level + 1))
         ensure(
-            Number.isSafeInteger(levels.get(level)) && levels.get(level) > 0 && value <= levels.get(level),
+            Number.isSafeInteger(levels.get(level).exp) && levels.get(level).exp > 0 && value <= levels.get(level).exp,
             'Invalid pet favor curve/progress',
             ErrorCode.GameConfig,
         )
     while (left > 0 && levels.has(level + 1)) {
-        const threshold = levels.get(level)
+        const threshold = levels.get(level).exp
         ensure(
             Number.isSafeInteger(threshold) && threshold > 0 && value <= threshold,
             'Invalid pet favor curve',
@@ -128,8 +146,27 @@ export function petFavorPlan(tables, state, pet, requested, sourceId, now, sourc
         }
     }
     const gained = budget - left
-    source.favor_val += gained
-    data.rows.set(sourceId, source)
+    // Training may succeed without earning favor. Do not invent a zero
+    // grant or move the last gain time just because the player fed a fruit.
+    if (
+        !gained &&
+        level === oldLevel &&
+        data.count === (pet.daily_favor_count ?? 0) &&
+        (!data.reset || (pet.daily_favor_val ?? []).every((row) => row?.favor_val === 0))
+    ) {
+        const missing = pet.daily_favor_count === undefined
+        return {
+            updates: missing ? { daily_favor_count: data.count } : {},
+            day: data.day,
+            gained: 0,
+            levels: 0,
+            changed: missing,
+        }
+    }
+    if (gained) {
+        source.favor_val += gained
+        data.rows.set(sourceId, source)
+    }
     const updates = {
         favor_lv: level,
         favor_val: value,
@@ -148,6 +185,7 @@ export function petFavorPlan(tables, state, pet, requested, sourceId, now, sourc
     }
 }
 export function applyPetFavorPlan(state, pet, plan) {
+    if (!plan.changed) return
     Object.assign(pet, plan.updates)
     ;(state.petCaressPeriods ??= {})[pet.guid] = plan.day
 }

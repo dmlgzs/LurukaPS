@@ -97,6 +97,10 @@ test('6523 equipped replacement publishes the same gene module twice before prof
                 favor_lv: 10,
                 favor_val: 0,
                 feature: 13,
+                // The observed max-favor 6517 kept its previous day and no 162 row.
+                daily_favor_time: 1798228270,
+                daily_favor_count: 0,
+                daily_favor_val: [{ source_type: 160, favor_val: 0 }],
                 mutation_times: 31,
                 gene_state: 4,
                 gene_infos: [532049, 533008, 533076, 533029, 533079, 533062, 533014, 533089].map((gene_id, i) => ({
@@ -238,6 +242,12 @@ test('6523 equipped replacement publishes the same gene module twice before prof
         assert.equal(saved.speed, 10000)
         assert.equal(saved.hero_id, prior.pets.find((p) => p.guid === guid).hero_id)
         assert.equal(saved.mutation_times, 31)
+        assert.equal(rows[0].daily_favor_time, 1798228270)
+        assert.deepEqual(rows[0].daily_favor_val, [{ source_type: 160, favor_val: 0 }])
+        assert.deepEqual(saved.daily_favor_val, rows[0].daily_favor_val)
+        assert.equal(state.petCaressPeriods?.[guid], prior.petCaressPeriods?.[guid])
+        f.call('EnterGame', { open_id: f.name }, {})
+        assert.equal(f.state().pets.find((p) => p.guid === guid).daily_favor_time, 1798228270)
         assert.deepEqual(state.combat.friendlyPets[guid], prior.combat.friendlyPets[guid])
         assert.equal(state.combat.petSp[guid], 17)
         assert.deepEqual(state.combat.heroCooldowns.actors[guid], prior.combat.heroCooldowns.actors[guid])

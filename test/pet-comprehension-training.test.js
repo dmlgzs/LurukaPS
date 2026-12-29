@@ -355,6 +355,7 @@ test('a pet at maximum favor can still train without gaining extra favor or rero
         assert.equal(f.pet().favor_lv, 10)
         assert.equal(f.pet().favor_val, 0)
         assert.equal(f.pet().daily_favor_count, 0)
+        assert.deepEqual(f.pet().daily_favor_val ?? [], [])
         assert.deepEqual(
             f.pet().comprehension.map((r) => r.init_level),
             innate,
