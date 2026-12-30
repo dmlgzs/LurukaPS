@@ -11,6 +11,19 @@ const fallen = (state, entry) =>
         const enemy = state.combat?.entities?.[uuid]
         return !!state.combat?.enemyTerminals?.[uuid] || (!!enemy && (enemy.hp === 0 || enemy.alive_state === 1))
     })
+// Escort and similar playables stay at step 0 until the client reports the
+// last step. An interrupted run therefore rebuilds from the start, and any
+// group that already entered combat must receive a new activation scope.
+const engaged = (state, entry) =>
+    fallen(state, entry) ||
+    entry.entities?.some(({ uuid }) => {
+        const root = combatEnemyRoot(uuid)
+        return (
+            !!state.combat?.enemyActivations?.[root] ||
+            !!state.combat?.breakValues?.[uuid] ||
+            !!state.combat?.entities?.[uuid]
+        )
+    })
 // The client batches its create requests, so an enemy may join the fight before
 // one arrives. Until the new attempt is active the group still counts as beaten
 // and that relation would be refused, ending the fight as it starts.
@@ -41,7 +54,7 @@ export function restartPlayableEnemies(state, playIds) {
     let changed = false
     for (const [key, entry] of Object.entries(state.playableEnemies ?? {})) {
         const [mapId, , playId] = key.split(':')
-        if (mapId !== map || !wanted.has(Number(playId)) || !fallen(state, entry)) continue
+        if (mapId !== map || !wanted.has(Number(playId)) || !engaged(state, entry)) continue
         const next = { ...entry, attempt: (entry.attempt ?? 0) + 1 }
         state.playableEnemies[key] = next
         activateAttempt(state, key, next)
