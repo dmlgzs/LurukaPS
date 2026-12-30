@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { petModelFixture } from './pet-model-fixture.js'
 import { TaskGraphs, acceptTask, makeNode } from '../src/tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { adminTeleportRows } from '../src/admin-points.js'
 
 test('current office interaction resolves its declared same-scene point without unlocking waypoints or advancing the task', () => {
     const f = petModelFixture('world-interaction-transfer-current'),
@@ -80,6 +81,36 @@ test('current office interaction resolves its declared same-scene point without 
         assert.deepEqual(state().world.points, [])
     } finally {
         f.protocol.encode = encode
+        f.store.close()
+    }
+})
+
+test('same-scene interaction accepts 3-component borthPoint 26304 and still rejects malformed borthPoint rows', () => {
+    const f = petModelFixture('world-interaction-transfer-26304'),
+        state = () => f.state(),
+        point = f.tables.find('world_borthpos', 26304),
+        request = { point_id: 26304, is_stuck: false, client_trans_data: 0, is_keep_playable: false }
+    try {
+        assert.equal(String(point.borthPoint).split('|').length, 3)
+        f.store.transact(f.session.id, 0, (s) => {
+            Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 26301)))
+            s.world.pos = { x: 12001, y: 1784, z: 8363 }
+            s.world.points = []
+            delete s.combat
+            delete s.storyCampaign
+        })
+        f.call('WorldPointAck')
+        const packets = f.call('WorldPoint', request)
+        assert(packets.some((p) => p.id === 9132))
+        assert.equal(state().world.map_id, 263)
+        assert.equal(state().world.point_id, 26304)
+        assert.deepEqual(state().world.pos, { x: 12001, y: 1787, z: 8569 })
+        assert.equal(state().world.angle, 0)
+        assert.deepEqual(state().world.points, [])
+        assert(adminTeleportRows(f.tables).some((row) => row.id === 26304))
+        for (const bad of ['', '1|2', '1|2|', '1| |3', '1|2|3|4', '1|2|NaN', '1|2|3|4|5|Infinity'])
+            assert.throws(() => f.tables.position({ ...point, borthPoint: bad }), /Invalid borthPoint 26304/)
+    } finally {
         f.store.close()
     }
 })

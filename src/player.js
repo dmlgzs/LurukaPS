@@ -73,8 +73,9 @@ export class Tables {
         return this.indexById(name).get(Number(id))
     }
     position(point) {
-        const values = String(point.borthPoint).split('|').map(Number)
-        if (values.length !== 6 || values.some((x) => !Number.isFinite(x)))
+        const parts = String(point.borthPoint ?? '').split('|'),
+            values = parts.map((part) => (part.trim() ? Number(part) : Number.NaN))
+        if ((values.length !== 3 && values.length !== 6) || values.some((x) => !Number.isFinite(x)))
             throw Error(`Invalid borthPoint ${point.id}`)
         const homeMapId = Number(this.get('game').find((row) => row.title === 'HOME_ID')?.value)
         const homeArea =
@@ -84,7 +85,7 @@ export class Tables {
             map_id: point.cityId,
             point_id: point.id,
             pos: { x: Math.trunc(values[0] * 100), y: Math.trunc(values[1] * 100), z: Math.trunc(values[2] * 100) },
-            angle: Math.trunc(values[4]),
+            angle: values.length === 6 ? Math.trunc(values[4]) : 0,
             area_id: point.cityId === 100 ? 100004 : (homeArea?.id ?? 0),
         }
     }

@@ -7,8 +7,9 @@ const SCENE_WARNING = '该地点在副本或特殊场景内，不经玩法直接
 
 const words = (value) => (typeof value === 'string' ? value.trim() : '')
 function coordinates(point) {
-    const values = String(point.borthPoint).split('|').map(Number)
-    return values.length === 6 && values.every(Number.isFinite) ? values.slice(0, 3) : null
+    const parts = String(point.borthPoint ?? '').split('|'),
+        values = parts.map((part) => (part.trim() ? Number(part) : Number.NaN))
+    return (values.length === 3 || values.length === 6) && values.every(Number.isFinite) ? values.slice(0, 3) : null
 }
 
 // Destinations /tp can reach, most useful first: transfer nodes, then named
