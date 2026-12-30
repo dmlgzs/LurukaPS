@@ -3,6 +3,7 @@ import { stopArenaCastsOnWipe } from '../npc-kibo-interrupt.js'
 import { findActor } from '../roster-index.js'
 import { heroView, petView } from '../roster-draft.js'
 import { syncBulletLinkVisual } from '../bullet-link-visual-sync.js'
+import { syncElementLinkAdd, syncElementLinkDelete, syncElementLinkUpdate } from '../element-link-visual-sync.js'
 import { ownedVehicle } from '../vehicles.js'
 import { currentBulletSourceScope, sameBulletSourceScope } from '../bullet-source-scope.js'
 import { recordSkillPosition } from '../skill-position-records.js'
@@ -240,6 +241,9 @@ export function registerCombat(on) {
     on('TeamCombineAttackBegin', (c, r) => beginJointStrike(c, r, actor(c, r.uuid)))
     on('SkillTimelinePosInfo', syncSkillTimelinePosition)
     on('AddBulletBattleLinkNode', syncBulletLinkVisual)
+    on('AddElementBattleLinkNode', syncElementLinkAdd)
+    on('DelElementBattleLinkNode', syncElementLinkDelete)
+    on('UpdateElementBattleLinkNode', syncElementLinkUpdate)
     on('ReportSKillVector3', recordSkillPosition)
     on('RescueObj', rescueActors)
     on('RescueCancel', cancelRescue)

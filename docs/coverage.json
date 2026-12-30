@@ -5753,7 +5753,7 @@
     "name": "CSProtoAddElementBattleLinkNode",
     "req": "cs.AddElementBattleLinkNode",
     "desc": "增加元素链节点",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 11153,
@@ -5767,7 +5767,7 @@
     "name": "CSProtoDelElementBattleLinkNode",
     "req": "cs.DelElementBattleLinkNode",
     "desc": "删除元素链节点",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 11155,
@@ -5781,7 +5781,7 @@
     "name": "CSProtoUpdateElementBattleLinkNode",
     "req": "cs.UpdateElementBattleLinkNode",
     "desc": "更新元素链节点",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 11157,
