@@ -357,6 +357,25 @@ function idlePetBalance(state, pet) {
     if (!Object.hasOwn(ledger.pets, pet.guid)) return null
     return alignedPetBalance(ledger.pets[pet.guid], pet)
 }
+// Farm and ranch labor read the integer satiety. A leftover production
+// ledger can still own that pet after it has moved off the workbench, so
+// login must publish the ledger floor before labor checks alignment.
+export function projectManagedPetSatiety(state) {
+    const ledger = state.home?.productionWork
+    if (!ledger) return false
+    validateLedger(ledger)
+    let changed = false
+    for (const pet of petView(state) ?? []) {
+        const record = ledger.pets[pet.guid]
+        if (!record) continue
+        const wire = number(F(floor(nonnegative(record.balance, 'Invalid private pet satiety balance'))))
+        if (pet.satiety_val === wire && record.lastWire === wire) continue
+        writePetSatiety(state, pet.guid, wire)
+        record.lastWire = wire
+        changed = true
+    }
+    return changed
+}
 export function currentPetSatietyBalance(state, pet) {
     ensure(pet && uint(pet.satiety_val), 'Invalid pet satiety target', ErrorCode.PetSatietyInvalid)
     const ledger = state.home?.productionWork,
