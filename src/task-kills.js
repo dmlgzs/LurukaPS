@@ -10,6 +10,7 @@ import { recordWorldBossDeathFact } from './world-boss-death-facts.js'
 import { recordLimitedBossDefeat } from './world-boss-daily.js'
 import { recordWorldBossRespawn } from './world-boss-respawn-state.js'
 import { recordWorldEnemyRetirement } from './world-enemy-respawn-state.js'
+import { recordWeeklyRareRetirement } from './world-weekly-rare-kibo.js'
 import { mutableTaskEvents } from './task-event-state.js'
 import { readDraftField } from './query-draft.js'
 const catalogs = new WeakMap()
@@ -104,7 +105,10 @@ export function recordGuidedKill(tables, state, entity, now, worldFinishes) {
             next = Math.min(rule.count, previous + 1)
         if (next !== previous) mutableTaskEvents(state)[key] = next
     })
-    if (now !== undefined) recordWorldEnemyRetirement(tables, state, entity, now, worldFinishes)
+    if (now !== undefined) {
+        recordWorldEnemyRetirement(tables, state, entity, now, worldFinishes)
+        recordWeeklyRareRetirement(tables, state, entity, now)
+    }
     return activityChanged
 }
 // Scene-zero goals can point at the condition row itself. In that case

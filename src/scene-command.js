@@ -8,6 +8,7 @@ import { SyncPlan } from './sync-plan.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldDailyCollections } from './world-daily-collections.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
+import { prepareWeeklyRareKibo } from './world-weekly-rare-kibo.js'
 import { refreshWorldBossRespawns } from './world-boss-respawn.js'
 import { publishWorldBossDaily } from './world-boss-daily.js'
 import { refreshTaskProgress, taskVisibleAtLevel } from './tasks.js'
@@ -264,6 +265,7 @@ function tryWorldCommand(game, session, entry, frame, request, handler, now, ms,
                 refreshWorldBossRespawns(c, { force: true })
                 refreshRandomHabitats(c, { before: true })
                 refreshWorldEnemyRespawns(c, { force: true })
+                prepareWeeklyRareKibo(c)
             }
             const result = invokeResourceHandler(handler, c, request)
             publishWorldBossDaily(c)
@@ -288,6 +290,7 @@ function tryWorldCommand(game, session, entry, frame, request, handler, now, ms,
             game.equipmentCommand.effects.flush(work, { context: { operation: c } })
             refreshRandomHabitats(c)
             refreshWorldEnemyRespawns(c, { checkBlocked: true })
+            prepareWeeklyRareKibo(c)
             return result
         },
         {

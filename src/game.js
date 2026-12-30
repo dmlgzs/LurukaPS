@@ -14,6 +14,7 @@ import { trySceneCommand } from './scene-command.js'
 import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
+import { prepareWeeklyRareKibo } from './world-weekly-rare-kibo.js'
 import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
 import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
@@ -749,6 +750,7 @@ function prepareWorldAppearance(context) {
     refreshWorldBossRespawns(context, { force: true })
     refreshRandomHabitats(context, { before: true })
     refreshWorldEnemyRespawns(context, { force: true })
+    prepareWeeklyRareKibo(context)
 }
 // Published lists keep their pre-handler identities. Mutable legacy lists
 // still need a snapshot before a handler can splice or change a row.
@@ -2846,6 +2848,7 @@ export class Game {
                     this.teamV2.observe(context, battleTeamRead)
                     refreshRandomHabitats(context)
                     refreshWorldEnemyRespawns(context, { checkBlocked: true })
+                    prepareWeeklyRareKibo(context)
                     const packets = [...before, reply(response || {}), ...pushes]
                     return syncPlan ? syncPlan.finish(packets, e.name) : packets
                 }
@@ -3206,6 +3209,7 @@ export class Game {
                 }
                 if (!battleReport) check('habitats', refreshRandomHabitats)
                 refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
+                prepareWeeklyRareKibo(context)
                 const saddlesChanged =
                     !battleReport && ledgerChanged(saddlesBefore, readDraftField(state, 'mountSaddles'))
                 const gainedPets =
@@ -4362,6 +4366,15 @@ export class Game {
                         combatSessionId: session.token,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })
+                prepareWeeklyRareKibo({
+                    id,
+                    state,
+                    tables: this.tables,
+                    now,
+                    randomInt: this.rng,
+                    combatSessionId: session.token,
+                    push: (name, value) => packets.push(this.packet(name, value)),
+                })
                 if (foodReady)
                     settleHeroFood({
                         state,

@@ -9,6 +9,7 @@ import { isActiveDynamicEgg } from '../world-object-aoi.js'
 import { configuredEnemyGroupAppearance, enemyBasePetId } from '../world-enemy-appearance.js'
 import { combatEntityView } from '../combat-enemy-lifecycle.js'
 import { worldView } from '../world-object-draft.js'
+import { weeklyRareNeedsSavedPos } from '../world-weekly-rare-kibo.js'
 import { readDraftField } from '../dirty-rows.js'
 
 const positionValid = (pos) => pos && ['x', 'y', 'z'].every((axis) => Number.isFinite(pos[axis]))
@@ -68,9 +69,15 @@ function specialPet(tables, state, record, row, spawner) {
         enemy = tables.find('enemy', pack?.enemyId ?? monster?.id ?? fixed?.enemyId),
         petId = enemyBasePetId(tables, enemy)
     if (!petId || !tables.find('pet', petId)) return null
+    const pos =
+        runtime?.pos ??
+        monster?.move?.pos ??
+        record?.pos ??
+        (weeklyRareNeedsSavedPos(row, spawner) ? null : configuredPosition(row.position))
+    if (!pos) return null
     return {
         obj_id: row.id,
-        pos: runtime?.pos ?? monster?.move?.pos ?? record?.pos ?? configuredPosition(row.position),
+        pos,
         search_type: 2,
         special_type: appearance.special,
         pet_id: petId,

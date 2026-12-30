@@ -10,6 +10,7 @@ import { settleWorldEnemyCapture, presentWorldEnemyCapture } from '../world-enem
 import { publishWorldEnemyFinish } from '../world-enemy-finish.js'
 import { rewardSource } from '../reward-source.js'
 import { recordNoviceCounter } from '../novice-counters.js'
+import { recordWeeklyRareRetirement } from '../world-weekly-rare-kibo.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { ErrorCode } from '../error-codes.js'
@@ -456,12 +457,10 @@ export function registerPetCatch(on, policy = catchPolicy) {
             capture_scope: captureSpawnScope(c.state, id),
         }
         recordCaptureTalent(c, pet, id)
-        const groupRetired = recordWorldEnemyRetirement(
-            c.tables,
-            c.state,
-            { ...enemy, uuid: id, hp: 0, alive_state: 1, captured: true },
-            c.now,
-        )
+        const retiredEnemy = { ...enemy, uuid: id, hp: 0, alive_state: 1, captured: true }
+        const groupRetired =
+            recordWorldEnemyRetirement(c.tables, c.state, retiredEnemy, c.now) ||
+            recordWeeklyRareRetirement(c.tables, c.state, retiredEnemy, c.now)
         retireCapturedEnemy(c, id, enemy, groupRetired)
         c.rebornDoors?.settle(c)
         settleWorldEnemyCapture(c, id)
