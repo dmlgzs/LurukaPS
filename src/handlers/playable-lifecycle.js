@@ -266,6 +266,9 @@ export function registerPlayableLifecycle(on, tables) {
                 c.state.playableScoreClaims?.[row.id] ?? finished?.reward_info ?? previous?.prior_reward_info ?? 0,
         }
         bindCampaignPlayableStart(c.state, runs[row.id], campaign)
+        // A fresh run rebuilds from step 0. Engaged enemies from the interrupted
+        // attempt must not keep the previous activation scope or break values.
+        restartPlayableEnemies(c.state, [row.id])
         sync(c, finished ? { del_finish_plays: [row.id] } : {})
         return {}
     })
