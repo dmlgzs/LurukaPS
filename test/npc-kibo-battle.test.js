@@ -6,8 +6,10 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { arenaPetAttributes } from '../src/kibo-arena-attributes.js'
-import { arenaPoint, npcArenaAppearances } from '../src/npc-kibo-battle.js'
+import { arenaPoint, initializeNpcDuelBattle, npcArenaAppearances } from '../src/npc-kibo-battle.js'
 import { npcDuelEntry } from '../src/npc-kibo-duel.js'
+import { syncSkillTimelinePosition } from '../src/skill-timeline-sync.js'
+import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -173,4 +175,65 @@ test('NPC arena publishes both rosters, waits for entity readiness, and validate
     } finally {
         store.close()
     }
+})
+
+test('NPC arena skill timeline relay accepts deployed kibo actors', () => {
+    const state = {
+        player: { basic_info: { id: 1 }, heros_info: { heros: [] } },
+        pets: [],
+        world: { map_id: 1052 },
+        multiCampaign: { duel_id: 501, map_id: 1052, start_time: 100, arena_status: 4 },
+    }
+    const attr = arenaPetAttributes(tables, 500097, 1)
+    const run = initializeNpcDuelBattle(
+        tables,
+        state,
+        {
+            hero_info: { hero_guid: '123' },
+            infos: [{ pet_guid: { guid: '456' }, pet_conf_id: 500097, pet_lv: 1, ...attr }],
+        },
+        100,
+    )
+    const actor = Object.values(run.actors).find((row) => row.camp === 1)
+    const skillId = Number(Object.keys(actor.skill_levels)[0])
+    assert.ok(actor && skillId > 0)
+    assert.equal(state.combat.entities[actor.uuid].config_id, actor.config_id)
+    const packets = []
+    syncSkillTimelinePosition(
+        {
+            id: 1,
+            state,
+            tables,
+            combatSessionId: 'arena-timeline',
+            broadcast: (_audience, name, value) => packets.push({ name, value }),
+        },
+        {
+            uuid: actor.uuid,
+            skill_id: skillId,
+            pos: { ...actor.pos },
+            rotation: { y: actor.angle ?? 0 },
+        },
+    )
+    assert.equal(packets[0].name, 'SCProtoSkillTimelinePosInfo')
+    assert.equal(packets[0].value.uuid, actor.uuid)
+    state.combat.entities[actor.uuid].config_id = actor.config_id + 1
+    assert.throws(
+        () =>
+            syncSkillTimelinePosition(
+                {
+                    id: 1,
+                    state,
+                    tables,
+                    combatSessionId: 'arena-timeline',
+                    broadcast: () => {},
+                },
+                {
+                    uuid: actor.uuid,
+                    skill_id: skillId,
+                    pos: { ...actor.pos },
+                    rotation: { y: actor.angle ?? 0 },
+                },
+            ),
+        (error) => error.code === ErrorCode.GameConfig,
+    )
 })
