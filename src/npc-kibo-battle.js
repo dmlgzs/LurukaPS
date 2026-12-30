@@ -153,6 +153,8 @@ export function initializeNpcDuelBattle(tables, state, selfAttributes, now) {
         }
         battle.entities[uuid] = {
             uuid,
+            config_id: info.pet_conf_id,
+            level: info.pet_lv,
             hp: maxHp,
             sp: arenaSpConfig(tables, info.pet_conf_id).initial,
             alive_state: 0,
