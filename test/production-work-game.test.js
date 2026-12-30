@@ -455,3 +455,43 @@ test('SQLite reopen preserves fractional work and offline settlement matches obs
         fs.rmSync(dir, { recursive: true, force: true })
     }
 })
+
+test('login projects a leftover production satiety ledger before farm labor reads it', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'azur-satiety-login-'))
+    const f = productionWorkGameFixture('satiety-login-ledger', {
+        file: path.join(dir, 'save.sqlite'),
+        layoutVersion: 5,
+        satiety: 20,
+        homeAutomationPolicy: configuration().homeAutomationPolicy,
+    })
+    try {
+        f.start(2)
+        f.call('PetStationed', { pet_guid: '0', build_guid: 1, build_type: 1, out_hub: true })
+        assert.equal(String(f.state().home.builds.find((build) => build.guid === 1).station_pet_guid ?? '0'), '0')
+        f.edit((state) => {
+            const pet = state.pets.find((row) => row.guid === f.workerGuid)
+            const record = state.home.productionWork.pets[f.workerGuid]
+            assert(record, 'Production leave still keeps the private satiety ledger')
+            state.home.builds.push({
+                guid: 20,
+                build_id: 20171,
+                build_type: 2,
+                status: 1,
+                locate: { block_id: 101, anchor: 0, direction: 0 },
+                auto_info: { water_pet: f.workerGuid },
+            })
+            Object.assign(pet, {
+                work_status: 5,
+                work_build: 20,
+                capacity_id: 1002,
+                satiety_val: record.lastWire - 1,
+            })
+        })
+        f.restart()
+        const record = f.state().home.productionWork.pets[f.workerGuid]
+        assert.equal(f.pet().satiety_val, record.lastWire)
+    } finally {
+        f.close()
+        fs.rmSync(dir, { recursive: true, force: true })
+    }
+})

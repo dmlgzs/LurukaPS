@@ -414,6 +414,7 @@ import {
     reconcileProductionWork,
     productionWorkDue,
     advanceQuietProduction,
+    projectManagedPetSatiety,
 } from './production-work.js'
 import { refreshHomeWorkState } from './home-work-state.js'
 import {
@@ -1843,6 +1844,11 @@ export class Game {
                 // Everything the home did while nobody was connected.
                 ensureHomeFarmHouses(this.tables, state)
                 rebaseCanteenFoodValues(this.tables, state)
+                // Production owns the private satiety ledger. Farm and ranch
+                // workers still listed there must show that integer before
+                // labor reads it. Full production settlement stays later,
+                // after the home repairs that it depends on.
+                if (this.productionWorkPolicy) projectManagedPetSatiety(state)
                 const automatic = this.settleTimedHome(state, now)
                 yield
                 if (!automatic.changed) {

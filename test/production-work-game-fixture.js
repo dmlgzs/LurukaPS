@@ -31,7 +31,14 @@ export function giveProductionWorker(tables, state, buildId) {
 
 export function productionWorkGameFixture(
     name,
-    { satiety = 2, file = ':memory:', layoutVersion, laborGrade = 1, productionWorkPolicy = reviewPolicy } = {},
+    {
+        satiety = 2,
+        file = ':memory:',
+        layoutVersion,
+        laborGrade = 1,
+        productionWorkPolicy = reviewPolicy,
+        homeAutomationPolicy,
+    } = {},
 ) {
     const config = configuration(),
         tables = new Tables(config.tables),
@@ -43,7 +50,11 @@ export function productionWorkGameFixture(
         seq = 1,
         session = {},
         store = new Store(file, { layoutVersion }),
-        game = new Game(protocol, store, tables, { clock: () => now, productionWorkPolicy: policy })
+        game = new Game(protocol, store, tables, {
+            clock: () => now,
+            productionWorkPolicy: policy,
+            homeAutomationPolicy,
+        })
     const frame = (name, request = {}) => {
         const entry = protocol.byName.get('CSProto' + name)
         return { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) }
@@ -141,7 +152,11 @@ export function productionWorkGameFixture(
             store = new Store(file)
             session = {}
             seq = 1
-            game = new Game(protocol, store, tables, { clock: () => now, productionWorkPolicy: policy })
+            game = new Game(protocol, store, tables, {
+                clock: () => now,
+                productionWorkPolicy: policy,
+                homeAutomationPolicy,
+            })
             return call('EnterGame', { open_id: name })
         },
         close: () => store.close(),
