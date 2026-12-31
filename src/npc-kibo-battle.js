@@ -578,7 +578,10 @@ export function finishNpcArenaPresentation(c) {
     })
     // Current entry: initialize the HUD, then debit/deploy its first card.
     // The first selection costs one point but does not start summon GCD.
-    publishArenaEnergy(c)
+    // 11814 anchors the two immediate bars at REGULAR, then publishes
+    // the initial recovery deadline once the first hand is installed.
+    const openingMs = arenaMillis(c)
+    publishArenaEnergy(c, true, openingMs)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
         status_endtime: npcArenaDeadlineSeconds(c, c.state.combat.npcDuel.end_at),
@@ -587,7 +590,7 @@ export function finishNpcArenaPresentation(c) {
     // Preserve already-deployed first pets from a saved pre-fix introduction.
     if (!run.in_fight[first.uuid]) {
         consumeArenaPoint(c, 1, { first: true })
-        publishArenaEnergy(c)
+        publishArenaEnergy(c, true, openingMs)
         publishArenaNoSummonMovie(c)
         setArenaInFight(c, first, run.positions.selfSummon, true, true)
     }
@@ -597,7 +600,8 @@ export function finishNpcArenaPresentation(c) {
     }
     if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
     c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
-    publishArenaEnergy(c)
+    const interval = arenaTiming(c.tables, run.duel_id).schedule[0].interval
+    publishArenaEnergy(c, true, openingMs + Math.round(interval * 1000))
 }
 
 export function registerNpcArenaSummons(on) {

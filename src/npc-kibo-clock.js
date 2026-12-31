@@ -187,7 +187,7 @@ export function arenaHand(state) {
     }
 }
 
-export function publishArenaEnergy(c, force = true) {
+export function publishArenaEnergy(c, force = true, nextRecoverMs = 0) {
     c = arenaContext(c)
     const run = c.state.combat.npcDuel,
         timing = arenaTiming(c.tables, run.duel_id)
@@ -202,7 +202,7 @@ export function publishArenaEnergy(c, force = true) {
     c.pushBefore('SCProtoKiboDuelArenaActionPointSync', {
         current_points: current,
         max_points: timing.max,
-        next_recover_time: '0',
+        next_recover_time: String(current >= timing.max ? 0 : nextRecoverMs),
     })
     c.state.combat.npcDuel = {
         ...c.state.combat.npcDuel,

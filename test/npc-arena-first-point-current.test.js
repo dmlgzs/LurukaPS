@@ -39,6 +39,16 @@ test('first deployment debits the initial point after REGULAR without GCD and ca
             points.map((p) => p.current_points),
             [100, 0, 0],
         )
+        const seconds = Number(
+            f.duel.cost
+                .split('|')
+                .find((pair) => pair.startsWith('306#'))
+                .split('#')[1],
+        )
+        assert.deepEqual(
+            points.map((p) => Number(p.next_recover_time)),
+            [f.nowMs, f.nowMs, f.nowMs + seconds * 1000],
+        )
         assert.equal(run().energy[1].points, 0)
         assert.equal(run().energy[2].points, 0)
         assert.equal(run().gcd_until[1], 0)
@@ -65,10 +75,18 @@ test('first deployment debits the initial point after REGULAR without GCD and ca
         f.advance(1)
         f.tick()
         assert.equal(run().energy[1].points, 100)
-        f.call('KiboDuelArenaSummonReq', summon)
+        const summoned = f.call('KiboDuelArenaSummonReq', summon)
         assert.equal(run().energy[1].points, 0)
-        assert(run().in_fight[self[1].uuid])
         assert.equal(run().gcd_until[1], f.nowMs + 1000, 'ordinary deployment retains its configured GCD')
+        // A paid summon can play 11876 before 11811 actually puts it on the field.
+        if (f.decode(summoned, 'SCProtoSummonTimelinePlaySync').some((row) => row.play)) {
+            const pending = run().summon_perform
+            assert.equal(pending.actor_uuid, self[1].uuid)
+            assert(!run().in_fight[self[1].uuid])
+            f.advance(pending.end_ms - f.nowMs)
+            f.tick()
+        }
+        assert(run().in_fight[self[1].uuid])
     } finally {
         f.close()
     }
