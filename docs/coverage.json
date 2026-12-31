@@ -2465,7 +2465,7 @@
   {
     "id": 9108,
     "name": "CSProtoWorldMapReturnLast",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "回到上次地图场景",
     "status": "registered-local"
@@ -3140,7 +3140,7 @@
   {
     "id": 9501,
     "name": "CSProtoCampaignRestart",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "单人副本重开",
     "status": "registered-local"
@@ -7810,7 +7810,7 @@
   {
     "id": 11710,
     "name": "CSProtoKiboDuelSurrender",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "奇波类战斗投降协议",
     "status": "registered-local"
@@ -8155,7 +8155,7 @@
   {
     "id": 11850,
     "name": "CSProtoMultiCampaignRestart",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "不切场景重新开始多人副本",
     "status": "registered-local"

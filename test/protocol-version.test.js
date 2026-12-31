@@ -113,6 +113,10 @@ test('one registry accepts 1.0 request bytes and preserves new 1.1 fields', () =
     const read = (id, hex) => protocol.decode(protocol.byId.get(id).req, Buffer.from(hex, 'hex'))
     assert.deepEqual(read(6101, ''), {})
     assert.deepEqual(read(6101, '082a'), { creator_id: 42 })
+    for (const id of [9108, 9501, 11710, 11850]) {
+        assert.deepEqual(read(id, ''), {})
+        assert.deepEqual(read(id, '0800'), { err_code: 0 })
+    }
     for (const id of [10403, 10428]) {
         assert.deepEqual(read(id, '082a'), { activity_id: 42 })
         assert.deepEqual(read(id, '082a1004'), { activity_id: 42, reward_bit: 4 })

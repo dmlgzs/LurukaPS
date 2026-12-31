@@ -1332,6 +1332,12 @@
                 "req": "cs.CSHomeRanchPetAutoGetReward"
             },
             {
+                "id": 9108,
+                "name": "CSProtoWorldMapReturnLast",
+                "req": "cs.ProtoNullRsp",
+                "androidRequest": ""
+            },
+            {
                 "id": 9129,
                 "name": "CSProtoWorldMapTracePointSet",
                 "req": "cs.CSUint32"
@@ -1350,6 +1356,12 @@
                 "id": 9150,
                 "name": "CSProtoWorldPointAck",
                 "req": ""
+            },
+            {
+                "id": 9501,
+                "name": "CSProtoCampaignRestart",
+                "req": "cs.ProtoNullRsp",
+                "androidRequest": ""
             },
             {
                 "id": 9569,
@@ -1399,9 +1411,21 @@
                 "req": "cs.CSAbyssChallengeRealStart"
             },
             {
+                "id": 11710,
+                "name": "CSProtoKiboDuelSurrender",
+                "req": "cs.ProtoNullRsp",
+                "androidRequest": ""
+            },
+            {
                 "id": 11844,
                 "name": "CSProtoTeamV2StartPrepare",
                 "req": "cs.TeamV2StartPrepareReq"
+            },
+            {
+                "id": 11850,
+                "name": "CSProtoMultiCampaignRestart",
+                "req": "cs.ProtoNullRsp",
+                "androidRequest": ""
             },
             {
                 "id": 18011,
@@ -1482,7 +1506,7 @@
             "CT_DUNGEON_WEEKLY"
         ]
     },
-    "compatibilitySha256": "e59fbd1937f7ec8f3e5e699f2d014292405684bc81e5b8dcacfce1a99f33ca4e",
+    "compatibilitySha256": "38bd06877f3195e9e1d4bffd917970fccadc73d2c1a8ce748741ad92767d414a",
     "originalSchemaSha256": "0463aa81264f96a0fc743e8ae438fd8782af08fc3ecaa26f89dc48f6e323b238",
     "schemaDefinitions": 2463
 }
