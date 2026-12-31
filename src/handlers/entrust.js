@@ -377,6 +377,7 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
             // Packs, levels and vitals already use the existing scene snapshot.
             for (const enemy of living)
                 c.push('SCProtoObjAppearNtf', {
+                    map_id: run.map_id,
                     agent_uid: enemy.uuid,
                     agent_type: 4,
                     obj: {
@@ -399,6 +400,7 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
             const chest = getEntrustCatalog(c.tables).chest(run.entrust_id, run.kind)
             if (unclaimedChestExpired(run, chest, c.now)) return
             c.push('SCProtoObjAppearNtf', {
+                map_id: run.map_id,
                 agent_uid: ((8n << 56n) | BigInt(chest.worldmapid)).toString(),
                 agent_type: 9,
                 obj: { obj_id: chest.worldmapid, obj_type: 0 },

@@ -164,6 +164,7 @@ export function publishAbyssEnemyPresence(c, publishObjects) {
                 if (breakInfo) data.mon_base_data.break_info = breakInfo
                 if (combineInfo) data.mon_base_data.break_combine_attack_state = combineInfo
                 c.push('SCProtoObjAppearNtf', {
+                    map_id: run.map_id,
                     agent_uid,
                     agent_type: 4,
                     obj: {

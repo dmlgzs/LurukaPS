@@ -24,6 +24,7 @@ test('11234/11061 single-bar AOI carries phase0 base/max HP while keeping accept
             monster = (packets) =>
                 appear(packets).obj.obj_data.find((d) => d.cli_battle_data.unit_id === id).cli_battle_data,
             check = (packets, hp) => {
+                assert.equal(appear(packets).map_id, f.state().world.map_id)
                 const value = monster(packets)
                 assert.deepEqual(value.mon_base_data.info, {
                     uuid: id,

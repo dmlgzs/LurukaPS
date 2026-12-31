@@ -795,6 +795,7 @@ export function createWorldObjectAoi(c, request) {
             if (points.length) data.skill_points = points
         }
         c.push('SCProtoObjAppearNtf', {
+            map_id: c.state.world.map_id,
             agent_uid: id,
             agent_type: descriptor.agentType,
             obj: {
