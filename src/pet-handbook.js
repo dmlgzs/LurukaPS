@@ -6,6 +6,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeHandbookAppearance } from './pet-handbook-appearance.js'
 import { isPetSignatureSkill } from './skills.js'
+import trialPolicy from '../configs/trial-handbook-policy.json' with { type: 'json' }
 import { handbookObtainCount, handbookObtainSource } from './pet-handbook-obtains.js'
 
 const caches = new WeakMap()
@@ -263,6 +264,38 @@ function rebuildBonuses(data, state) {
     }
     state.petHandbookBonuses = bonuses
 }
+function handbookProgress(plan, old, metrics) {
+    const active = [],
+        completed = []
+    let xp = 0
+    for (const chain of plan.chains) {
+        for (const task of chain)
+            if (metrics[task.kind] >= task.target) {
+                completed.push(task.id)
+                xp += task.xp
+            }
+        const current = chain.find((t) => metrics[t.kind] < t.target) ?? chain.at(-1)
+        active.push({
+            task_id: current.id,
+            count: Math.min(metrics[current.kind], current.target),
+            complete: metrics[current.kind] >= current.target,
+        })
+    }
+    let lv = 1,
+        exp = xp
+    while (lv < plan.levels.length && exp >= plan.levels[lv - 1].exp) {
+        exp -= plan.levels[lv - 1].exp
+        lv++
+    }
+    if (lv === plan.levels.length) exp = 0
+    ensure(
+        !old || (Number.isSafeInteger(old.rewarded_lv) && old.rewarded_lv >= 1 && old.rewarded_lv <= lv),
+        'Invalid saved handbook reward progress',
+        ErrorCode.GameConfig,
+    )
+    return { tasks: active, lv, exp, total_exp: xp, completed_tasks: completed }
+}
+
 // Observed maxima are retained after release/evolution. Old released pets
 // have no recoverable training evidence and are not assigned invented values.
 export function preparePetHandbook(tables, state, { force = false, only = undefined } = {}) {
@@ -332,52 +365,20 @@ export function preparePetHandbook(tables, state, { force = false, only = undefi
         const maxFavor = observedFavorLevel(data, plan, old, specimens)
         const casts = state.petHandbookCasts?.[id] ?? 0,
             metrics = { 13051: maxLevel, 13052: maxTalent, 13081: casts, 13127: maxFavor }
-        const active = [],
-            completed = []
-        let xp = 0
-        for (const chain of plan.chains) {
-            for (const task of chain)
-                if (metrics[task.kind] >= task.target) {
-                    completed.push(task.id)
-                    xp += task.xp
-                }
-            const current = chain.find((t) => metrics[t.kind] < t.target) ?? chain.at(-1)
-            active.push({
-                task_id: current.id,
-                count: Math.min(metrics[current.kind], current.target),
-                complete: metrics[current.kind] >= current.target,
-            })
-        }
-        let lv = 1,
-            exp = xp
-        while (lv < plan.levels.length && exp >= plan.levels[lv - 1].exp) {
-            exp -= plan.levels[lv - 1].exp
-            lv++
-        }
-        if (lv === plan.levels.length) exp = 0
-        ensure(
-            !old || (Number.isSafeInteger(old.rewarded_lv) && old.rewarded_lv >= 1 && old.rewarded_lv <= lv),
-            'Invalid saved handbook reward progress',
-            ErrorCode.GameConfig,
-        )
         const row = {
             ...old,
             ...observeHandbookAppearance(tables, plan.pet, old, specimens),
             ...(old?.had === false && !discovered?.has(id) && { had: true }),
             pet_id: id,
-            tasks: active,
-            lv,
-            exp,
+            ...handbookProgress(plan, old, metrics),
             rewarded_lv: old?.rewarded_lv ?? 1,
             max_level: maxLevel,
             max_talent: maxTalent,
             max_favor: maxFavor,
-            total_exp: xp,
-            completed_tasks: completed,
         }
         rows[id] = row
         if (!old || JSON.stringify(wire(old)) !== JSON.stringify(wire(row))) changed.push(id)
-        if (!old || old.lv !== lv) levelChanged = true
+        if (!old || old.lv !== row.lv) levelChanged = true
     }
     state.petHandbook = rows
     if (changed.length) markHandbookDirty(state, ...changed)
@@ -397,12 +398,47 @@ export function petHandbookAttributes(tables, state, pet, bonuses = readDraftFie
             result.set(Number(key), (result.get(Number(key)) ?? 0) + amount)
     return result
 }
-export function recordHandbookSkill(c, pet, request) {
+// Only called after the active formation, actor, signature slot and native
+// start counter have been accepted. A borrowed template is never a specimen.
+function trialHandbookCast(c, pet) {
+    const { state, tables } = c
+    const run = state.cultTrial
+    if (
+        !run ||
+        run.map_id !== state.world.map_id ||
+        !trialPolicy.cultivationActivities.includes(run.activity_id) ||
+        !run.current_wave ||
+        run.status !== 2 ||
+        run.battle_complete ||
+        !run.pets.some((p) => p.guid === pet.guid && p.config_id === pet.config_id)
+    )
+        return false
+    const id = pet.config_id
+    const book = readDraftField(state, 'petHandbook')
+    const old = book?.[id]
+    if (!old || old.pet_id !== id) return false
+    const data = catalog(tables)
+    const plan = data.plans.get(id)
+    const count = state.petHandbookCasts?.[id] ?? 0
+    if (!plan || count >= plan.maxCasts) return false
+    const progress = handbookProgress(plan, old, {
+        13051: old.max_level ?? 0,
+        13052: old.max_talent ?? 0,
+        13081: count + 1,
+        13127: old.max_favor ?? 0,
+    })
+    state.petHandbookCasts = { ...state.petHandbookCasts, [id]: count + 1 }
+    state.petHandbook = { ...book, [id]: { ...old, ...progress } }
+    markHandbookDirty(state, id)
+    if (old.lv !== progress.lv) rebuildBonuses(data, state)
+    return true
+}
+
+export function recordHandbookSkill(c, pet, request, acceptedSignature = false) {
+    if (pet.type === 2) return acceptedSignature && trialHandbookCast(c, pet)
     const plan = handbookPlan(c.tables, pet.config_id)
-    if (!plan || pet.type === 2 || !(c.state.recordPets ?? []).includes(pet.config_id)) return false
-    // Provisional condition13081 rule: selected signature slot206. Ordinary
-    // attacks, blink responses, hero skills and temporary actors do not count.
-    // Keep this interpretation explicit pending official/event evidence.
+    if (!plan || !(c.state.recordPets ?? []).includes(pet.config_id)) return false
+    // Permanent partners keep the existing one-way start receipt contract.
     if (!isPetSignatureSkill(pet, request.skill?.skill_id)) return false
     const count = c.state.petHandbookCasts?.[pet.config_id] ?? 0
     if (count >= plan.maxCasts) return false

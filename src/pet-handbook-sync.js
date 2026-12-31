@@ -52,9 +52,9 @@ export function syncHandbookAttributes(c, previous) {
     // recorded life just as for a bonus earned through feeding.
     syncBattle({ ...c, push: c.pushBefore }, attributeScope(selected, null))
 }
-export function recordAndSyncHandbookSkill(c, pet, request) {
+export function recordAndSyncHandbookSkill(c, pet, request, acceptedSignature) {
     const previous = readDraftField(c.state, 'petHandbookBonuses')
-    if (!recordHandbookSkill(c, pet, request)) return
+    if (!recordHandbookSkill(c, pet, request, acceptedSignature)) return
     const payload = takePetHandbookSync(c.state, c.tables)
     if (payload) c.pushBefore('CSProtoPetHandbookInfoSync', payload)
     syncHandbookAttributes(c, previous)

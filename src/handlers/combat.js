@@ -296,10 +296,11 @@ export function registerCombat(on) {
                 c.push('CSProtoObjBattleInfoSync', { infos: [{ uuid: id, sp: 0, reason: 0 }] })
             }
             const beforeWindowNotice = c.state.petSkillWindowProgress?.noticeRevision ?? 0
-            if (recordAcceptedPetSignature(c, p, r)) notifyConditionAchievements(c, 'pet-signature-use')
+            const acceptedSignature = recordAcceptedPetSignature(c, p, r)
+            if (acceptedSignature) notifyConditionAchievements(c, 'pet-signature-use')
             if ((c.state.petSkillWindowProgress?.noticeRevision ?? 0) !== beforeWindowNotice)
                 notifyConditionAchievements(c, 'pet-signature-window')
-            recordAndSyncHandbookSkill(c, p, r)
+            recordAndSyncHandbookSkill(c, p, r, acceptedSignature)
         }
         const heroSkillProof = acceptedHeroSkillEvidence(c, hero, r)
         resetHitSpOnSkillStart(c, id, r)
