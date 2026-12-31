@@ -41,6 +41,10 @@ export function friendlyPetLife(state, id) {
         )
     return row
 }
+// Login and the first accepted hit must use the same pre-ledger HP.
+export function initialPetHp(legacy, maxHp) {
+    return Number.isSafeInteger(legacy?.hp) && legacy.hp >= 0 ? Math.min(legacy.hp, maxHp) : maxHp
+}
 export function friendlyPetBattleInfo(state, id, reason = 0) {
     const row = friendlyPetLife(state, id)
     return row ? { uuid: id, hp: row.hp, sp: friendlyPetSp(state, id), alive_state: row.alive_state, reason } : null

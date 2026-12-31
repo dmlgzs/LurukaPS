@@ -229,6 +229,7 @@ test('actual Game full login, ordinary delta, idle tick and reconnect retain all
                 checkLuaPreconditions(f.tables, payload, visible)
                 assert(!(payload.pet_infos?.pets ?? []).some((pet) => retiredIds.includes(pet.config_id)))
                 assert(!(payload.pet_infos?.guid ?? []).some((id) => retainedGuids.has(id)))
+                assert(!(payload.pet_infos?.fight_info ?? []).some((row) => retainedGuids.has(row.uid)))
             }
         }
         assert(packetPayloads(f, initial).length)

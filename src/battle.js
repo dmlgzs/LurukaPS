@@ -26,7 +26,7 @@ import { currentHeroAvailable } from './hero-compatibility.js'
 import { actorTotemAttributes, homeTotemAttributes, isHomeTotemRecipient } from './home-totem.js'
 import { gmBattleBoostModule, gmBattleBoosted, isGmBattleSubmodule } from './gm-session-battle.js'
 import { sharedRow } from './shared-rows.js'
-import { friendlyPetBattleInfo, friendlyPetSp, rebaseFriendlyPetMax } from './friendly-pet-state.js'
+import { friendlyPetBattleInfo, friendlyPetSp, initialPetHp, rebaseFriendlyPetMax } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEntryCooldowns, primeTrialCooldowns } from './dungeon-entry-cooldowns.js'
@@ -592,6 +592,7 @@ export function syncBattle(
         geneReplacement = null,
         growthPets = null,
         unchangedBoxedPets = null,
+        loginPetVitals = null,
     } = {},
 ) {
     // Current10006 updates actors by GUID (BattleParser06014062), not by
@@ -611,7 +612,7 @@ export function syncBattle(
     const owned = growthPets ?? petView(c.state)
     const slots = !growthPets && actorIds && actorIds.size < owned.length ? actorSlotsFor(owned, actorIds) : null
     const roster = growthPets ?? [...(slots ? slots.map((slot) => owned[slot]) : owned), ...temporaryPets(c.state)]
-    const shared = publishDungeonScene || growthPets ? undefined : sharedPetSource(c, heros),
+    const shared = publishDungeonScene || growthPets || loginPetVitals ? undefined : sharedPetSource(c, heros),
         pets = []
     for (const [index, pet] of roster.entries()) {
         const slot = slots ? (slots[index] ?? owned.length + index - slots.length) : index
@@ -631,15 +632,24 @@ export function syncBattle(
     }
     const upgraded = c.petGrowth?.leveled ? c.petGrowth.guid : null
     let petLifeChanged = false
-    for (const pet of pets)
-        if (c.state.combat?.friendlyPets?.[pet.hero_guid]) {
-            const previous = c.state.combat.friendlyPets[pet.hero_guid]
-            rebaseFriendlyPetMax(c.state, pet.hero_guid, heroBattleLimits(pet).hp, pet.hero_guid === upgraded)
-            if (c.state.combat.friendlyPets[pet.hero_guid] !== previous) {
+    for (const pet of pets) {
+        const uid = pet.hero_guid
+        const previous = c.state.combat?.friendlyPets?.[uid]
+        if (!previous && (!loginPetVitals || pet.type !== 2)) continue
+        const maxHp = heroBattleLimits(pet).hp
+        if (previous) {
+            rebaseFriendlyPetMax(c.state, uid, maxHp, uid === upgraded)
+            if (c.state.combat.friendlyPets[uid] !== previous) {
                 petLifeChanged = true
                 requestStateWrite(c.state, 'combat.friendlyPets')
             }
         }
+        if (loginPetVitals && pet.type === 2) {
+            const battle = c.state.combat?.map_id === c.state.world.map_id ? c.state.combat : null
+            const hp = battle?.friendlyPets?.[uid]?.hp ?? initialPetHp(battle?.entities?.[uid], maxHp)
+            loginPetVitals.set(uid, { uid, hp, sp: friendlyPetSp(c.state, uid) })
+        }
+    }
     const attributes = [
         ...heros,
         ...pets,
@@ -690,6 +700,7 @@ export function syncBattle(
                         ? abyssPetVitals(c, pet.guid, petSyncReason)
                         : friendlyPetBattleInfo(c.state, pet.guid, pet.guid === upgraded ? 0 : petSyncReason)) ?? {
                         uuid: pet.guid,
+                        ...(loginPetVitals?.has(pet.guid) && { hp: loginPetVitals.get(pet.guid).hp }),
                         sp: friendlyPetSp(c.state, pet.guid),
                         reason: petSyncReason,
                     },
@@ -725,6 +736,11 @@ export function syncBattle(
     const suspended = run?.map_id === c.state.world.map_id && run?.return_party?.suspended_energy_ids
     if (suspended?.length) {
         for (const [index, row] of infos.entries()) if (suspended.includes(row.uuid)) infos[index] = { ...row, sp: 0 }
+        if (loginPetVitals)
+            for (const id of suspended) {
+                const info = loginPetVitals.get(id)
+                if (info) info.sp = 0
+            }
     }
     c.push('CSProtoObjBattleInfoSync', { infos })
 }

@@ -38,6 +38,34 @@ test('10009 and map snapshots agree on current pet SP before the first hurt and 
     assert.deepEqual(snapshots(), [0, 0])
 })
 
+test('6517 uses the initial 10006 roster for full and injured pets, preserving a spent zero across login', (t) => {
+    const f = petModelFixture('pet-login-vitals')
+    t.after(() => f.store.close())
+    const first = f.owned(500001),
+        other = f.owned(500297)
+    f.store.transact(f.session.id, 0, (s) => {
+        const battle = combatState(s, f.game.clock())
+        battle.entities[first.guid] = { uuid: first.guid, hp: 51, sp: 40 }
+        battle.petSp = { [first.guid]: 0 }
+    })
+    const login = f.call('EnterGame', { open_id: f.name }, {})
+    const read = (id) =>
+        login.filter((p) => p.id === id).map((p) => f.protocol.decode(f.protocol.byId.get(id).rsp, p.payload))
+    const bag = read(6517)[0].pet_infos
+    assert.deepEqual(
+        bag.fight_info.map((row) => row.uid),
+        bag.pets.map((p) => p.guid),
+    )
+    const vitals = new Map(bag.fight_info.map((row) => [row.uid, row]))
+    assert.equal(vitals.get(first.guid).hp, 51)
+    assert.equal(vitals.get(first.guid).sp, 0)
+    const actor = read(10006)
+        .flatMap((row) => row.heros)
+        .find((row) => row.hero_guid === other.guid)
+    assert.equal(vitals.get(other.guid).hp, heroBattleLimits(actor).hp)
+    assert.equal(f.state().combat.friendlyPets?.[first.guid], undefined)
+})
+
 test('ordinary pet life shares accepted hurt, pause-aware recovery and explicit revival state', () => {
     const f = petModelFixture('friendly-pet-life-current'),
         encode = f.protocol.encode
@@ -150,6 +178,8 @@ test('ordinary pet life shares accepted hurt, pause-aware recovery and explicit 
         session = {}
         const login = call('EnterGame', { open_id: f.name })
         assert.equal(life(login, pet.guid).alive_state, 1, 'Offline time does not finish the LOCAL recovery')
+        const stored = decode(login.find((p) => p.id === 6517)).pet_infos.fight_info.find((r) => r.uid === pet.guid)
+        assert.deepEqual([stored.hp, stored.sp], [life(login, pet.guid).hp, life(login, pet.guid).sp])
         call('MapLoadFinish')
         now += 14
         assert(!life(f.game.tick(session.id, session), pet.guid))

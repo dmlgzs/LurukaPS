@@ -10,6 +10,7 @@ import { heroModules, petModules, heroBattleLimits } from './battle.js'
 import { recordPetDefeat } from './pet-defeat-progress.js'
 import {
     friendlyPetLife,
+    initialPetHp,
     friendlyPetBattleInfo,
     friendlyPetSp,
     saveFriendlyPetLife,
@@ -93,9 +94,7 @@ export function changeFriendlyPetHealth(c, target, delta, hurt, onHealthChange) 
     rebaseFriendlyPetMax(c.state, target.id, target.max_hp)
     const previous = friendlyPetLife(c.state, target.id),
         legacy = c.state.combat.entities[target.id],
-        oldHp =
-            previous?.hp ??
-            (Number.isSafeInteger(legacy?.hp) && legacy.hp >= 0 ? Math.min(legacy.hp, target.max_hp) : target.max_hp),
+        oldHp = previous?.hp ?? initialPetHp(legacy, target.max_hp),
         wasDown = previous?.alive_state === 1 || (!previous && legacy?.alive_state === 1 && oldHp === 0),
         hp = wasDown ? Math.min(oldHp, target.max_hp) : Math.max(0, Math.min(target.max_hp, oldHp + delta)),
         down = wasDown || hp === 0,

@@ -2012,9 +2012,13 @@ export class Game {
                     state.combat.entities[id].catch_finished = true
                 }
                 yield
-                const battle = []
+                const battle = [],
+                    loginPetVitals = new Map()
                 recoverBossFirstClears(this.tables, state, now)
-                syncBattle({ state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) })
+                syncBattle(
+                    { state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) },
+                    { loginPetVitals },
+                )
                 //5009 is the gateway-to-GS alias,not an independent player entry.
                 // Main entry packets and the source fact commit in this transaction.
                 const freshLoginDay = e.name === 'CSProtoEnterGame' && recordLoginDay(this.tables, state, now)
@@ -2059,11 +2063,11 @@ export class Game {
                     ...entryPushes,
                 ]
                 if (transaction.staged) {
-                    const login = yield* this.loginStages(state, session, r, frame, e.id)
+                    const login = yield* this.loginStages(state, session, r, frame, e.id, loginPetVitals)
                     return { packets: login.packets, shared: login.shared, rest: own() }
                 }
                 const entryPackets = this.teamV2.runs.withSessionEntry(entryContext, () => [
-                    ...this.loginPackets(state, session, r, frame, e.id),
+                    ...this.loginPackets(state, session, r, frame, e.id, loginPetVitals),
                     ...own(),
                 ])
                 resumeArena = !!state.multiCampaign?.arena_status
@@ -4848,12 +4852,12 @@ export class Game {
         if (refresh.length > 1) result.splice(full, 0, refresh[0])
         return result
     }
-    loginPackets(state, session, r, frame, id) {
-        const { packets, shared } = complete(this.loginStages(state, session, r, frame, id))
+    loginPackets(state, session, r, frame, id, loginPetVitals) {
+        const { packets, shared } = complete(this.loginStages(state, session, r, frame, id, loginPetVitals))
         return [...packets, ...shared()]
     }
     // `shared` reads what other players can change, so it comes last.
-    *loginStages(state, session, r, frame, id) {
+    *loginStages(state, session, r, frame, id, loginPetVitals) {
         resetCombatEnergyClock(state)
         repairEmptyCampaignRuntime(state)
         const now = this.clock()
@@ -5017,16 +5021,24 @@ export class Game {
             this.packet('CSProtoPetHandbookInfoSync', petHandbookSnapshot(state, undefined, this.tables)),
         )
         yield
+        const petLogin = petSyncPresentation(this.tables, state, {
+            ...releaseFields(state, 'pet', now, this.releaseResetHour),
+            record_pets: state.recordPets ?? [],
+            lock_box_id: lockedPetBoxes(this.tables, state),
+            pet_infos: { pets: state.pets },
+        })
+        if (loginPetVitals?.size) {
+            // Project after retired profiles and task visibility are resolved.
+            const bag = petLogin.pet_infos
+            const removed = bag.guid?.length ? new Set(bag.guid) : null
+            bag.fight_info = []
+            for (const pet of bag.pets) {
+                const info = loginPetVitals.get(pet.guid)
+                if (info && !removed?.has(pet.guid)) bag.fight_info.push(info)
+            }
+        }
         packets.push(
-            this.packet(
-                'CSProtoPetInfoSync',
-                petSyncPresentation(this.tables, state, {
-                    ...releaseFields(state, 'pet', now, this.releaseResetHour),
-                    record_pets: state.recordPets ?? [],
-                    lock_box_id: lockedPetBoxes(this.tables, state),
-                    pet_infos: { pets: state.pets },
-                }),
-            ),
+            this.packet('CSProtoPetInfoSync', petLogin),
             this.packet('CSProtoPetEggInfoSync', {
                 ...releaseFields(state, 'egg', now, this.releaseResetHour),
                 ...hatchCardSyncFields(this.tables, state),
