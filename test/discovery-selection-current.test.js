@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { configuration, discoveryConfiguration, tableHotRevision } from '../src/config.js'
+import { configuration, discoveryConfiguration } from '../src/config.js'
 import { startServer } from '../src/server.js'
 
 test('observed CBT3 1938420 requests select the CBT3 history family and serve its latest patch, preload and CDN', async () => {
@@ -16,6 +16,7 @@ test('observed CBT3 1938420 requests select the CBT3 history family and serve it
     }
     const logs = [],
         server = await startServer(config, { info: (line) => logs.push(line), warn() {} })
+    logs.length = 0 // Only measure requests after server initialization.
     const template = discoveryConfiguration('cbt3')
     const body = { version: '0.3.0.6', hotVersion: '1938420.1938420.1938420.1938420.1938420' }
     assert(template.releaseHotHis.some((r) => r.hotVersion === body.hotVersion))
@@ -69,6 +70,7 @@ test('HTTP discovery routes CBT3/OBT/JP-PC by client static package, logs versio
     }
     const logs = []
     const server = await startServer(config, { info: (s) => logs.push(s), warn() {} })
+    logs.length = 0 // Only measure requests after server initialization.
     const origin = `http://127.0.0.1:${server.web.address().port}/version/client/`
     const post = async (path, body = {}) => {
         const response = await fetch(origin + path, {
@@ -100,8 +102,7 @@ test('HTTP discovery routes CBT3/OBT/JP-PC by client static package, logs versio
                     mac: 'must-not-log-mac',
                 }
                 const [patch, cdn] = await Promise.all([post(patchPath, body), post(cdnPath, body)])
-                const exported = tableHotRevision(config.tables)
-                const target = exported?.split('.')[0] === hotVersion.split('.')[0] ? exported : template.hotRevision
+                const target = template.hotRevision
                 assert.equal(patch.version, template.version)
                 assert.equal(patch.latestVersion, template.version)
                 assert.equal(patch.jobName, template.jobName)
@@ -136,10 +137,7 @@ test('HTTP discovery routes CBT3/OBT/JP-PC by client static package, logs versio
         assert.equal((await post('v1_0/getaccount', body)).zoneId, 908)
         const fallback = await post('v1_0/patch', { version: 'unknown-package', hotVersion: '9999999.1.2.3.4' })
         assert.equal(fallback.version, config.version)
-        assert.equal(
-            fallback.hotSlots.releaseHot,
-            tableHotRevision(config.tables) ?? discoveryConfiguration(config.discoveryProfile).hotRevision,
-        )
+        assert.equal(fallback.hotSlots.releaseHot, discoveryConfiguration(config.discoveryProfile).hotRevision)
         assert.deepEqual(await post('getCdnV1'), { cdn: config.cdnUrl, cdnBak: config.cdnBackupUrls })
         assert.equal((await post('v1_0/patch', { hotVersion: 'broken\nversion' })).version, config.version)
         // A query-string version also reaches the same request-local selector.

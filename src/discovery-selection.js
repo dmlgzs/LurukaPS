@@ -1,4 +1,4 @@
-import { discoveryProfiles, discoverySettings, tableHotRevision } from './config.js'
+import { discoveryProfiles, discoverySettings } from './config.js'
 
 export const discoveryPaths = new Set([
     '/version/client/v1_0/patch',
@@ -26,7 +26,7 @@ export function createDiscoverySelector(config) {
     const templates = new Map(),
         profiles = []
     for (const profile of discoveryProfiles) {
-        const settings = discoverySettings(profile, config.tables, { useTableVersion: false })
+        const settings = discoverySettings(profile)
         profiles.push(settings)
         const first = prefix(settings.hotRevision)
         if (!first) throw Error('Invalid discovery template resource prefix')
@@ -44,13 +44,8 @@ export function createDiscoverySelector(config) {
     }
     const select = (settings) => {
         const selected = settings.discoveryProfile === config.discoveryProfile ? config : { ...config, ...settings }
-        const exported = tableHotRevision(config.tables)
-        // Table metadata stays authoritative inside its own static-package
-        // family. A CN table export cannot become the JP/CBT patch target.
-        return {
-            ...selected,
-            hotRevision: prefix(exported) === prefix(settings.hotRevision) ? exported : settings.hotRevision,
-        }
+        // Client prefixes select a profile. Only its discovery template sets the release target.
+        return { ...selected, hotRevision: settings.hotRevision }
     }
     return (clientHotVersion, metadata = {}) => {
         const first = prefix(clientHotVersion),

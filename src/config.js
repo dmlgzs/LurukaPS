@@ -47,7 +47,7 @@ export function discoveryConfiguration(profile = 'obt') {
 export function discoveryHotRevision(profile) {
     return discoveryConfiguration(profile).hotRevision
 }
-export function discoverySettings(profile, tables, { useTableVersion = true } = {}) {
+export function discoverySettings(profile) {
     const discovery = discoveryConfiguration(profile)
     return {
         discoveryProfile: profile,
@@ -57,7 +57,7 @@ export function discoverySettings(profile, tables, { useTableVersion = true } = 
         clientChannel: discovery.channel ?? '',
         serverHotTag: discovery.serverHotTag,
         version: environment('AZUR_VERSION') || discovery.version,
-        hotRevision: (useTableVersion ? tableHotRevision(tables) : undefined) ?? discovery.hotRevision,
+        hotRevision: discovery.hotRevision,
         isForceHot:
             environment('AZUR_FORCE_HOT') === undefined ? discovery.isForceHot : environment('AZUR_FORCE_HOT') === '1',
         packageUrl: environment('AZUR_PACKAGE_URL') || discovery.pkgUrl,
@@ -86,7 +86,7 @@ export function loadProductionWorkPolicy(file, { optional = false } = {}) {
 export function configuration({ adminByDefault = false, recordSlowRequests = false } = {}) {
     const discoveryProfile = environment('AZUR_DISCOVERY_PROFILE') || 'obt',
         tables = tableDirectory()
-    const discovery = discoverySettings(discoveryProfile, tables)
+    const discovery = discoverySettings(discoveryProfile)
     const policyFile = environment('AZUR_PRODUCTION_WORK_POLICY_FILE'),
         productionWorkPolicy = loadProductionWorkPolicy(
             policyFile ?? resourcePath('configs/production-work-policy.json'),

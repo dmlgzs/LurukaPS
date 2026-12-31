@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { configuration, tableHotRevision, discoveryHotRevision } from '../src/config.js'
+import { createDiscoverySelector } from '../src/discovery-selection.js'
 import { tableExportManifest } from '../src/table-source.js'
 import { readAppConfig, signBody, discoveryMetadata } from '../../azurjs/scripts/query-cbt3-discovery.js'
 test('signed CBT3 query uses exact UTF8 JSON bytes and refuses an unsuccessful configuration update', () => {
@@ -20,7 +21,7 @@ test('signed CBT3 query uses exact UTF8 JSON bytes and refuses an unsuccessful c
         /unchanged/,
     )
     const c = configuration()
-    assert.equal(c.hotRevision, tableHotRevision(c.tables) ?? discoveryHotRevision('obt'))
+    assert.equal(c.hotRevision, discoveryHotRevision('obt'))
     assert.equal(c.discoveryProfile, 'obt')
     assert.equal(c.jobName, 'OB1-Client-AllPlatform-Release-V1.0.0')
     assert.equal(c.version, '1.0.0.30')
@@ -54,7 +55,7 @@ test('CBT3 discovery remains an explicit profile and unsupported profiles are re
         assert.equal(legacy.discoveryProfile, 'cbt3')
         assert.equal(legacy.jobName, 'CBT3-Client-PC-Release-V0.3.0')
         assert.equal(legacy.version, '0.3.0.6')
-        assert.equal(legacy.hotRevision, tableHotRevision(legacy.tables) ?? discoveryHotRevision('cbt3'))
+        assert.equal(legacy.hotRevision, discoveryHotRevision('cbt3'))
         process.env.LURUKAPS_DISCOVERY_PROFILE = '../unexpected'
         assert.throws(() => configuration(), /Invalid discovery profile/)
     } finally {
@@ -63,7 +64,7 @@ test('CBT3 discovery remains an explicit profile and unsupported profiles are re
     }
 })
 
-test('hot revisions follow selected table metadata, refresh after export and ignore both override namespaces', () => {
+test('discovery targets stay independent of table revisions, exports and both override namespaces', () => {
     const dir = fs.mkdtempSync(new URL('./discovery-tables-', import.meta.url)),
         tables = path.join(dir, 'Tables'),
         parentIndex = path.join(dir, 'tables_index.json'),
@@ -103,14 +104,23 @@ test('hot revisions follow selected table metadata, refresh after export and ign
             'asset package labels must not change persisted table provenance',
         )
         assert.equal(
-            configuration().hotRevision,
+            tableHotRevision(tables),
             '11.22.33.44.55',
             'read the exported field without assembling package labels',
         )
         write(parentIndex, '111.222.333.444.555')
-        assert.equal(configuration().hotRevision, '111.222.333.444.555', 'refresh metadata after an export')
+        assert.equal(tableHotRevision(tables), '111.222.333.444.555', 'refresh metadata after an export')
         write(localIndex, '41.42.43.44.45')
-        assert.equal(configuration().hotRevision, '41.42.43.44.45', 'support an index inside the table directory')
+        assert.equal(tableHotRevision(tables), '41.42.43.44.45', 'support an index inside the table directory')
+        const select = createDiscoverySelector(configuration())
+        for (const profile of ['obt', 'jp-pc', 'cbt3']) {
+            const target = discoveryHotRevision(profile)
+            const stale = target.split('.')[0] + '.1.2.3.4'
+            write(localIndex, stale)
+            assert.equal(configuration().hotRevision, fallback)
+            assert.equal(select(stale).config.hotRevision, target)
+            assert.equal(select(undefined).config.hotRevision, fallback)
+        }
         write(localIndex, undefined)
         assert.equal(configuration().hotRevision, fallback, 'old indexes retain the original JSON fallback')
         write(localIndex, 'invalid')

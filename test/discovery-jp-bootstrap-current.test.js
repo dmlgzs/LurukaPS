@@ -8,7 +8,7 @@ test('JP-PC initial getcdn without a hotVersion selects its own CDN before patch
     const source = configuration(),
         config = {
             ...source,
-            ...discoverySettings('obt', source.tables),
+            ...discoverySettings('obt'),
             host: '127.0.0.1',
             publicHost: '127.0.0.1',
             gamePort: 0,
@@ -86,7 +86,7 @@ test('discovery metadata selection keeps ambiguity and malformed hints bounded a
     assert.equal(select('3075915.1.2.3.4', { zoneId: 22, buildPipe: 1 }).config.discoveryProfile, 'jp-pc')
     const jpConfig = {
             ...config,
-            ...discoverySettings('jp-pc', config.tables, { useTableVersion: false }),
+            ...discoverySettings('jp-pc'),
             hotRevision: config.hotRevision,
         },
         jpFallback = createDiscoverySelector(jpConfig)(undefined)

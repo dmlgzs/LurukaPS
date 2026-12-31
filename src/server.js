@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { tableHotRevision, discoveryHotRevision } from './config.js'
+import { discoveryHotRevision } from './config.js'
 import { createDiscoverySelector, discoveryPaths, logDiscoveryVersion } from './discovery-selection.js'
 import { startAdminServer, validateAdminConfig } from './admin-server.js'
 import { releaseGmBattleSession } from './gm-session-battle.js'
@@ -102,7 +102,7 @@ export async function startServer(config, logger = console) {
     }
     config = {
         ...config,
-        hotRevision: tableHotRevision(config.tables) ?? discoveryHotRevision(config.discoveryProfile),
+        hotRevision: discoveryHotRevision(config.discoveryProfile),
     }
     const selectDiscovery = createDiscoverySelector(config)
     validateAdminConfig(config)
