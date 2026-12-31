@@ -256,6 +256,69 @@ test('5906 request/claim receipts are durable, replay rewards without granting t
     }
 })
 
+test('mail retries never copy unrelated changes or repeat a player sync for a paid claim ID', (t) => {
+    const f = fixture([mail(), mail({ guid: '2' }), mail({ guid: '3', read: true, collect: true })])
+    t.after(() => f.close())
+    const claimResult = f.call('MailClaim', claim()).response
+    f.call('MailRead', { mail_id: '2' })
+    const version = f.state().mailboxV1.version
+    const retry = f.call('MailClaim', claim(guid, 'claim-1', 'different-request'))
+    assert.deepEqual(retry.response.results, claimResult.results)
+    assert.deepEqual(
+        retry.packets.map((p) => p.name),
+        ['CSProtoMailClaim'],
+    )
+    assert.equal(retry.response.delta == null, true)
+    assert.equal(f.state().player.basic_info.gold, 7)
+    assert.equal(f.call('MailRead', { mail_id: guid }).response.delta == null, true)
+    assert.equal(f.call('MailFavorite', { mail_id: '3', favorite: true }).response.delta == null, true)
+    const req = { request_id: b64('protected-only'), selector: 1, mail_ids: ['2', '3', '2', '4'] }
+    const failed = f.call('MailDelete', req).response
+    assert.deepEqual(
+        failed.results.map((r) => r.code),
+        [Code.Protected, Code.Protected, Code.NotFound],
+    )
+    assert.equal(failed.delta == null, true)
+    assert.deepEqual(f.call('MailDelete', req).response, failed)
+    assert.equal(f.state().mailboxV1.version, version)
+})
+
+test('mail expiry and deletion reach the client in contiguous version order and protected-only retries keep fresh expiry', (t) => {
+    const f = fixture([
+        mail({ guid: '1', effecttm: 11 }),
+        mail({ guid: '2', read: true, fetch: true }),
+        mail({ guid: '3', read: true, effecttm: 12 }),
+        mail({ guid: '4', read: true }),
+    ])
+    t.after(() => f.close())
+    const initial = f.call('GetMailboxSummary').response.summary
+    const remove = (key) => f.call('MailDelete', { selector: 2, request_id: b64(key) })
+    f.setNow(now + 1)
+    const result = remove('batch-1')
+    const first = result.packets[0]
+    assert.equal(first.name, 'SCProtoMailboxDelta')
+    const expired = protocol.decode('cs.SCMailboxDelta', first.payload).delta
+    assert.equal(expired.base_version, initial.mailbox_version)
+    assert.deepEqual(
+        expired.changes.map((r) => r.mail_id),
+        ['1'],
+    )
+    assert.equal(result.response.delta.base_version, expired.mailbox_version)
+    assert.deepEqual(
+        result.response.delta.changes.map((r) => r.mail_id),
+        ['2'],
+    )
+    f.setNow(now + 2)
+    const noDeletion = remove('batch-2').response
+    assert.equal(noDeletion.delta.base_version, result.response.delta.mailbox_version)
+    assert.deepEqual(
+        noDeletion.delta.changes.map((r) => r.mail_id),
+        ['3'],
+    )
+    assert.deepEqual(remove('batch-2').response, noDeletion)
+    assert.equal(remove('batch-3').response.delta == null, true)
+})
+
 test('5906 and 5909 omit unrelated history on no-op claims but keep freshly observed expirations', (t) => {
     const f = fixture([mail({ read: true, fetch: true })])
     t.after(() => f.close())

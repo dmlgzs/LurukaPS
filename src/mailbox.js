@@ -214,10 +214,26 @@ export function mailboxLegacyPush(tables, state, now) {
     const { delta } = observeMailbox(tables, state, now)
     return delta ? { delta } : null
 }
-function finish(c) {
+function finish(c, observed) {
     const { delta } = observeMailbox(c.tables, c.state, c.now)
-    if (delta) c.push('SCProtoMailboxDelta', { delta })
-    return delta ?? copy(ledger(c.state).history.at(-1))
+    if (!delta) return observed ?? undefined
+    // On an established mailbox, delivery/expiry can advance the version
+    // before the operation. The client needs that step before the response.
+    if (observed && observed.base_version !== '0') c.pushBefore('SCProtoMailboxDelta', { delta: observed })
+    c.push('SCProtoMailboxDelta', { delta })
+    return delta
+}
+
+function setMailFlag(c, mail, field, value, observed) {
+    if (!!mail[field] !== value) {
+        mail[field] = value
+        return finish(c, observed)
+    }
+    if (observed) return observed
+    // Keep immediate retries usable without returning unrelated mail history.
+    const last = ledger(c.state).history.at(-1)
+    const only = last?.changes.length === 1 && last.changes[0]
+    return only && only.type === ChangeType.Upsert && only.mail_id === String(mail.guid) ? copy(last) : undefined
 }
 function remember(c, kind, requestId, input, execute) {
     const root = ledger(c.state),
@@ -344,7 +360,8 @@ function grantAttachments(c, mail, items, checkedBags) {
     if (!direct) Object.assign(c.state, draft)
     return granted
 }
-function claimOne(c, target, positions, checkedBags) {
+function claimOne(c, target, batch) {
+    const { positions, checkedBags } = batch
     const mail_id = id(target.mail_id),
         claim_id = target.claim_id
     if (!token(claim_id) || Buffer.from(claim_id, 'base64').length !== 16)
@@ -364,6 +381,7 @@ function claimOne(c, target, positions, checkedBags) {
             const granted = grantAttachments(c, mail, items, checkedBags)
             if (granted === null) result.code = MailOperationCode.ClaimCapacityFull
             else {
+                batch.granted = true
                 result = {
                     mail_id,
                     claim_id,
@@ -391,7 +409,7 @@ function claimMails(c, targets, observed) {
             if (views[key]) positions.set(key, i)
         })
     }
-    const checkedBags = positions ? new WeakSet() : undefined
+    const batch = { positions, checkedBags: positions ? new WeakSet() : undefined, granted: false }
     const results = targets.map((target) =>
         claimOne(
             c,
@@ -399,14 +417,13 @@ function claimMails(c, targets, observed) {
                 ...target,
                 claim_id: target.claim_id || randomBytes(16).toString('base64'),
             },
-            positions,
-            checkedBags,
+            batch,
         ),
     )
-    // A failed or empty claim can still observe a delivery or an expiry.
-    // Never copy an unrelated historical delta into its durable receipt.
-    if (!results.some((row) => row.code === MailOperationCode.Ok)) return { results, delta: observed ?? undefined }
-    const delta = finish(c)
+    // A successful claim ID can be repeated under a new request ID. The
+    // receipt still reports success, but no assets or mail were changed.
+    if (!batch.granted) return { results, delta: observed ?? undefined }
+    const delta = finish(c, observed)
     c.pushBefore('CSProtoSyncPlayerData', c.state.player)
     return { results, delta }
 }
@@ -445,32 +462,32 @@ export function registerMailbox(on) {
         }
     })
     on('MailRead', (c, r) => {
-        observeMailbox(c.tables, c.state, c.now)
+        const { delta: observed } = observeMailbox(c.tables, c.state, c.now)
         const mail = find(c, r.mail_id),
             mail_id = id(r.mail_id)
         if (!mail) return { result: { mail_id, code: MailOperationCode.NotFound }, code: MailOperationCode.NotFound }
-        mail.read = true
-        return { result: { mail_id, code: MailOperationCode.Ok }, delta: finish(c), code: MailOperationCode.Ok }
+        const delta = setMailFlag(c, mail, 'read', true, observed)
+        return { result: { mail_id, code: MailOperationCode.Ok }, delta, code: MailOperationCode.Ok }
     })
     on('MailFavorite', (c, r) => {
-        observeMailbox(c.tables, c.state, c.now)
+        const { summary: stats, delta: observed } = observeMailbox(c.tables, c.state, c.now)
         const mail = find(c, r.mail_id),
             mail_id = id(r.mail_id)
         if (!mail) return { result: { mail_id, code: MailOperationCode.NotFound }, code: MailOperationCode.NotFound }
         if (typeof r.favorite !== 'boolean') return { code: MailOperationCode.InvalidArgument }
-        if (r.favorite && !mail.collect && summary(ledger(c.state)).favorite_count >= limits(c.tables).favorites)
+        if (r.favorite && !mail.collect && stats.favorite_count >= limits(c.tables).favorites)
             return { result: { mail_id, code: MailOperationCode.FavoriteLimit }, code: MailOperationCode.FavoriteLimit }
-        mail.collect = r.favorite
-        return { result: { mail_id, code: MailOperationCode.Ok }, delta: finish(c), code: MailOperationCode.Ok }
+        const delta = setMailFlag(c, mail, 'collect', r.favorite, observed)
+        return { result: { mail_id, code: MailOperationCode.Ok }, delta, code: MailOperationCode.Ok }
     })
     on('MailDelete', (c, r) => {
-        observeMailbox(c.tables, c.state, c.now)
+        const { root, delta: observed } = observeMailbox(c.tables, c.state, c.now)
         if (!token(r.request_id)) return { code: MailOperationCode.InvalidArgument }
         if (![Select.MailIds, Select.AllRead].includes(r.selector)) return { code: MailOperationCode.UnknownEnum }
         const selected =
             r.selector === Select.MailIds
                 ? (r.mail_ids ?? []).map(id)
-                : Object.values(ledger(c.state).views)
+                : Object.values(root.views)
                       .filter((m) => m.read)
                       .map((m) => m.mail_id)
         if (!selected.length && r.selector === Select.MailIds) return { code: MailOperationCode.InvalidArgument }
@@ -480,17 +497,22 @@ export function registerMailbox(on) {
             r.request_id,
             { selector: r.selector, mail_ids: r.selector === Select.MailIds ? selected : [] },
             () => {
+                const remove = new Set()
                 const results = [...new Set(selected)].map((mail_id) => {
-                    const mail = find(c, mail_id)
+                    const mail = root.views[mail_id]
                     const code = !mail
                         ? MailOperationCode.NotFound
-                        : !mail.read || mail.collect || (!mail.fetch && rewards(mail).length)
+                        : !mail.read || mail.favorite || (!mail.claimed && mail.reward.rewards.length)
                           ? MailOperationCode.Protected
                           : MailOperationCode.Ok
-                    if (code === MailOperationCode.Ok) mail.is_delete = true
+                    if (code === MailOperationCode.Ok) remove.add(mail_id)
                     return { mail_id, code }
                 })
-                return { results, delta: finish(c), code: MailOperationCode.Ok, has_more: false }
+                if (remove.size) {
+                    for (const mail of c.state.mail) if (remove.has(String(mail.guid))) mail.is_delete = true
+                }
+                const delta = remove.size ? finish(c, observed) : (observed ?? undefined)
+                return { results, delta, code: MailOperationCode.Ok, has_more: false }
             },
         )
     })
