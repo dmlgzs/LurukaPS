@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { invokeResourceHandler } from './currency-spending-context.js'
 import { novicePackObservationDue } from './novice-pack.js'
-import { worldDailyCollectionsDue, needsMapEggs } from './world-daily-collections.js'
+import { dailyQueryDue, needsMapEggs } from './world-daily-collections.js'
 import { medicineDue } from './medicine.js'
 
 // Audited handler/helper reads, not a name-based classification. Keep writers
@@ -74,11 +74,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
             return null
         // The client caches 9170 answers. If it wins the race with the daily
         // tick, run the normal reset transaction before answering this batch.
-        if (
-            entry.name === 'CSProtoClientQueryObjInfo' &&
-            base.worldDailyCollectionClock &&
-            worldDailyCollectionsDue(base, now)
-        )
+        if (entry.name === 'CSProtoClientQueryObjInfo' && dailyQueryDue(game.tables, base, now, request.obj_id))
             return null
         const state = mailbox ? mailboxDraft(base) : base
         if (!state && !historySource && !basicsOnly) return null

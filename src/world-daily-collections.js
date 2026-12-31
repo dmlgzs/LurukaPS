@@ -141,6 +141,36 @@ export function worldDailyCollectionsDue(state, now) {
     return !value?.bySpawner || !value.taskSteps || (value.next_time > 0 && value.next_time <= now)
 }
 
+function dailyScene(tables, map) {
+    if (tables.find('world_city', map)?.type !== 1) return null
+    const name = 'worldmap_' + map,
+        manifest = tableExportManifest(tables)
+    return !manifest || manifest.names.has(name) ? name : null
+}
+
+// Legacy saves can have completed objects but no derived calendar. Before
+// the first timer tick only inspect the requested IDs, never the whole map.
+export function dailyQueryDue(tables, state, now, ids) {
+    if (!worldDailyCollectionsDue(state, now)) return false
+    if (clock(state)) return true
+    if (!Array.isArray(ids) || ids.length > 100) return false
+    const map = state.world.map_id,
+        records = worldView(state)
+    let scene
+    for (const id of ids) {
+        if (!uint(id) || !id) continue
+        const record = records?.[map + ':' + id]
+        if (record?.complete !== true || record.expand_data?.dynamic_obj) continue
+        const at = deadline(tables, record, now)
+        if (at === null || at > now) continue
+        scene ??= dailyScene(tables, map)
+        if (!scene) return false
+        const row = tables.find(scene, id)
+        if (row && ordinary(tables, state, row, tables.find('world_spawner', row.spawnerId), record)) return true
+    }
+    return false
+}
+
 export function initializeWorldDailyCollections(tables, state, now) {
     if (state.sharedTeamRun) return { resets: [], updates: [] }
     clock(state)
@@ -169,12 +199,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
         if (!/^[1-9]\d*:[1-9]\d*$/.test(key) || !record || typeof record !== 'object') continue
         const split = key.indexOf(':'),
             map = Number(key.slice(0, split))
-        if (!scenes.has(map)) {
-            const name = 'worldmap_' + map
-            const world = tables.find('world_city', map)?.type === 1
-            const manifest = world && tableExportManifest(tables)
-            scenes.set(map, world && (!manifest || manifest.names.has(name)) ? name : null)
-        }
+        if (!scenes.has(map)) scenes.set(map, dailyScene(tables, map))
         const name = scenes.get(map)
         if (!name) continue
         const id = Number(key.slice(split + 1))

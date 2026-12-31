@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { petModelFixture } from './pet-model-fixture.js'
+import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { queryWorldObjectStates } from '../src/world-object-aoi.js'
 import { tableExportManifest } from '../src/table-source.js'
@@ -52,6 +53,68 @@ test('9170 separates dynamic records from undeclared maps and checks the current
         () => query([400613]),
         (e) => e.code === ErrorCode.GameConfig,
     )
+})
+
+test('9170 cold login with no calendar resets only when an expired resource is queried before the first tick', () => {
+    const name = 'legacy-daily-login',
+        f = petModelFixture(name)
+    try {
+        const fruit = new WorldObjectCatalog(f.tables).object(100, 400613)
+        const key = '100:400613',
+            session = {}
+        const yesterday = f.game.clock() - 86400
+        f.store.transact(f.session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10045)), {
+                pos: fruit.pos,
+                client_loaded: true,
+            })
+            delete s.worldDailyCollectionClock
+            s.worldObjects = {
+                [key]: {
+                    obj_id: 400613,
+                    active: false,
+                    complete: true,
+                    time: yesterday,
+                    pos: fruit.pos,
+                    claims: { complete: true },
+                },
+            }
+        })
+        f.call('EnterGame', { open_id: name }, session)
+        const query = (obj_id) => f.call('ClientQueryObjInfo', { obj_id }, session)
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        const before = f.state()
+        assert.equal(before.world.map_id, 100)
+        assert.equal(before.worldDailyCollectionClock, undefined)
+        assert.deepEqual(
+            query([100002]).map((p) => p.id),
+            [9170],
+        )
+        assert.deepEqual(f.state(), before)
+        const packets = query([400613, 100002])
+        const reset = packets.find((p) => p.id === 9103 && decode(p).map_info?.default_objs?.includes(400613))
+        const response = packets.find((p) => p.id === 9170)
+        assert(reset && packets.indexOf(reset) < packets.indexOf(response))
+        assert.deepEqual(decode(response).data_list, [
+            { obj_id: 400613, state: 1 },
+            { obj_id: 100002, state: 1 },
+        ])
+        const after = f.state()
+        assert.equal(after.worldObjects[key].complete, false)
+        assert.deepEqual(after.player.sbag_infos, before.player.sbag_infos)
+        assert.deepEqual(
+            query([400613]).map((p) => p.id),
+            [9170],
+        )
+        assert(
+            !f.game
+                .tick(session.id, session)
+                .some((p) => p.id === 9103 && decode(p).map_info?.default_objs?.includes(400613)),
+        )
+    } finally {
+        f.store.close()
+    }
 })
 
 test('9170 first query at daily reset publishes the new life before the reply and resumes read-only polling', () => {
