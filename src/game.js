@@ -2787,8 +2787,10 @@ export class Game {
                     return this.packet(name, value, meta, syncPlan)
                 }
                 let ndaySourceChanged = false,
+                    taskVisibilityChanged = false,
                     cardPointsChanged = false
                 const emit = (target, name, value, meta) => {
+                    if (name === 'CSProtoTaskSync') taskVisibilityChanged = true
                     if (name === 'CSProtoAchievementFinishNotice') cardPointsChanged = true
                     if (
                         name === 'CSProtoTeachInfoSync' ||
@@ -3261,7 +3263,11 @@ export class Game {
                     })
                     syncBattle({ ...context, push: context.pushBefore })
                 }
-                if (!battleReport) check('habitats', refreshRandomHabitats)
+                if (!battleReport) {
+                    if (taskVisibilityChanged && source)
+                        refreshRandomHabitats(context, { previousTasks: source, before: true })
+                    else check('habitats', refreshRandomHabitats)
+                }
                 refreshWorldEnemyRespawns(context, { checkBlocked: !battleReport })
                 prepareWeeklyRareKibo(context)
                 const saddlesChanged =

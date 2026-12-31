@@ -224,8 +224,33 @@ function mapRows(tables, map) {
         if (error.code !== 'ENOENT') throw error
         rows = []
     }
-    const entries = rows.filter((row) => tables.find('world_spawner', row.spawnerId)?.objectType === 51)
-    const result = { entries, byId: new Map(entries.map((row) => [row.id, row])) }
+    const entries = [],
+        taskGates = new Map()
+    for (const row of rows) {
+        const spawner = tables.find('world_spawner', row.spawnerId)
+        if (spawner?.objectType === 51) entries.push(row)
+        if (
+            !row.appearCond ||
+            !/^(?:12045#[1-9]\d*#[1-9]\d*|2007#[1-9]\d*)$/.test(row.appearCond) ||
+            ![50, 51].includes(spawner?.objectType) ||
+            row.disappearCond ||
+            row.referObject ||
+            row.isstory ||
+            row.initStatus ||
+            row.initialCompleteState ||
+            row.fsm ||
+            row.blueprint ||
+            row.statusReward ||
+            spawner.fsm ||
+            spawner.blueprint
+        )
+            continue
+        let gate = taskGates.get(row.appearCond)
+        if (!gate) taskGates.set(row.appearCond, (gate = { fixed: [], random: [] }))
+        if (spawner.objectType === 51) gate.random.push(row.id)
+        else gate.fixed.push(row)
+    }
+    const result = { entries, byId: new Map(entries.map((row) => [row.id, row])), taskGates }
     cache.set(map, result)
     return result
 }
@@ -355,9 +380,32 @@ function choose(model, randomInt) {
         return { type: pool.type, group_id: selected.id }
     })
 }
+// AOIItemAppearCond listens to task changes in the current scene. Admit only
+// newly visible sites and leave existing combat, capture and respawn owners alone.
+function openedTaskSites(c, index, previous) {
+    const { state, tables } = c
+    if (!previous || previous.world?.map_id !== state.world.map_id) return
+    let opened
+    for (const [gate, sites] of index.taskGates) {
+        if (!worldCondition(gate, state, tables) || worldCondition(gate, previous, tables)) continue
+        opened ??= { fixed: [], random: new Set() }
+        opened.fixed.push(...sites.fixed)
+        for (const id of sites.random) opened.random.add(id)
+    }
+    return opened
+}
+
 export function refreshRandomHabitats(
     c,
-    { initialize = false, sceneReset = false, publish = true, before = false, rebirthIds, beforeRebirth } = {},
+    {
+        initialize = false,
+        sceneReset = false,
+        publish = true,
+        before = false,
+        rebirthIds,
+        beforeRebirth,
+        previousTasks,
+    } = {},
 ) {
     const state = c.state,
         map = state.world.map_id
@@ -369,7 +417,8 @@ export function refreshRandomHabitats(
         rebirthIds?.size === 1 && !sceneReset
             ? [index.byId.get(rebirthIds.values().next().value)].filter(Boolean)
             : index.entries
-    if (!rows.length) return []
+    const opened = openedTaskSites(c, index, previousTasks)
+    if (!rows.length && !opened) return []
     let birth
     const oldRuntime = readDraftField(state, 'worldHabitatRuntime')
     valid(
@@ -412,7 +461,14 @@ export function refreshRandomHabitats(
             objects = worldView(state),
             record = objects?.[key]
         if (record?.expand_data?.dynamic_obj) continue
-        if (!rebuilding && !initialize && !record?.claims?.random_habitat && record?.active !== true) continue
+        if (
+            !rebuilding &&
+            !initialize &&
+            !record?.claims?.random_habitat &&
+            record?.active !== true &&
+            (record || !opened?.random.has(row.id))
+        )
+            continue
         if (
             !worldSearchVisible(row, rebuilding ? { ...record, active: true, complete: false } : record, state, {
                 tables: c.tables,
@@ -564,6 +620,19 @@ export function refreshRandomHabitats(
                 if (replacement) replacements.add(next.obj_id)
             }
         }
+    }
+    if (opened?.fixed.length) {
+        birth ??= wildBirthBatch(c)
+        if (birth)
+            for (const row of opened.fixed) {
+                const key = map + ':' + row.id
+                if (worldView(state)?.[key]) continue
+                const special = birth(row)
+                if (special) {
+                    putWorld(state, key, special)
+                    updates.push(special)
+                }
+            }
     }
     // Retire effects and leases for the entire replacement set before
     // publishing any scene packets. They are independent across roots.

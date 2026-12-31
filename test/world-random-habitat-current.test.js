@@ -11,7 +11,85 @@ import { Game } from '../src/game.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
+import { petModelFixture } from './pet-model-fixture.js'
+import { makeNode, TaskGraphs } from '../src/tasks.js'
+import { deliveryKey } from '../src/task-delivery.js'
 import { refreshRandomHabitats } from '../src/world-random-habitats.js'
+
+test('task completion publishes newly visible random habitats and fixes the first natural birth before reentry', () => {
+    const f = petModelFixture('task-106022-live')
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            s.player.basic_info.lv = 40
+            const node = makeNode(new TaskGraphs(f.tables).get(106022), 11, s)
+            s.tasks = [
+                {
+                    task_id: 106022,
+                    nodes: [{ ...node, client_before: true, client_cond_after: [true], node_values: [1] }],
+                    finish_nodes: [10],
+                    reward_nodes: [],
+                    start_time: 1,
+                },
+            ]
+            s.taskEvents = { ...s.taskEvents, [deliveryKey(s, 106022, 11, 0)]: 1 }
+        })
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
+        const request = { task_id: 106022, node_id: 11 }
+        const advance = () => f.call('TaskClientAfter', request)
+        const gated = f.tables
+            .get('worldmap_100')
+            .filter(
+                (r) =>
+                    r.appearCond === '12045#106022#11' && f.tables.find('world_spawner', r.spawnerId).objectType === 51,
+            )
+        assert.equal(gated.length, 11)
+        const before = f.state()
+        assert(gated.every((r) => !before.worldObjects['100:' + r.id]))
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (schema, data, ...args) {
+                if (
+                    schema === f.protocol.byId.get(9103).rsp &&
+                    data.map_info?.objs?.some((x) => x.obj_id === gated[0].id)
+                )
+                    throw Error('task habitat rollback')
+                return encode.call(this, schema, data, ...args)
+            }
+            assert.throws(advance, /task habitat rollback/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const frames = advance()
+        const objects = (packets) =>
+            packets
+                .filter((p) => p.id === 9103)
+                .flatMap((p) => f.protocol.decode(f.protocol.byId.get(9103).rsp, p.payload).map_info?.objs ?? [])
+        const sent = objects(frames)
+        const after = f.state()
+        assert.equal(after.world.map_id, 100)
+        for (const row of gated) {
+            const group = sent.filter((o) => o.obj_id === row.id)
+            assert.equal(group.length, 1)
+            assert(group[0].active)
+            assert(group[0].expand_data.random_battle_group.random_groups.length)
+            assert.equal(after.worldObjects['100:' + row.id].claims.random_habitat.generation, 1)
+        }
+        const fixed = f.tables
+            .get('worldmap_100')
+            .filter(
+                (r) =>
+                    r.appearCond === '12045#106022#11' && f.tables.find('world_spawner', r.spawnerId).objectType === 50,
+            )
+        assert(fixed.some((row) => !before.wildBirths.maps[100][row.id] && after.wildBirths.maps[100][row.id]))
+        assert(!objects(advance()).some((o) => gated.some((row) => row.id === o.obj_id)))
+        assert.deepEqual(f.state().wildBirths, after.wildBirths)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('daylight change retires affected skills, bullets, effects and leases once without touching all-day groups', () => {
     const tables = new Tables(configuration().tables),
