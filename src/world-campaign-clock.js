@@ -70,6 +70,24 @@ export function worldCampaignClockSnapshot(tables, state, now, nowMs = now * 100
         total_paused_ms: String(total),
     }
 }
+
+// Loading, cutscenes and terminal clocks can also report paused=true.
+// Only resume a player's actual pause when the surviving scene owns it.
+export function retainedScenePause(state) {
+    if (!state.world.pause?.operate || state.sharedTeamRun) return false
+    const map = state.world.map_id
+    const run = state.entrust?.run
+    if (run?.map_id === map) return run.campaign_pause_at_ms !== undefined
+    if (state.abyssRun?.map_id === map) return state.abyssRun.clock_paused_at !== undefined
+    if (state.cultTrial?.map_id === map) return state.cultTrial.clock_paused_at_ms !== undefined
+    const duel = state.combat?.npcDuel
+    if (duel?.map_id === map) return !!duel.pause
+    const clock = state.worldCampaignClock
+    const story = state.storyCampaign
+    const instance = story?.map_id === map ? (story.instance_id ?? story.start_time) : undefined
+    return clock?.map_id === map && clock.story_instance === instance && clock.paused_at_ms !== undefined
+}
+
 // A 10786 belongs to the scene/attempt that accepted it. The destination
 // owns its own clock, including intro and settlement holds independent of 10786.
 export function retireScenePause(c) {

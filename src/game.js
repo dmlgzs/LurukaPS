@@ -21,6 +21,7 @@ import { syncClientMenuAvailability } from './client-menu-availability.js'
 import { redPointSnapshot } from './red-point-state.js'
 import {
     enterHeroFoodSession,
+    acceptHeroFoodPause,
     settleHeroFood,
     heroFoodDue,
     replayHeroFood,
@@ -235,7 +236,7 @@ import { cultTrialSnapshot, ensureCultTrialScene, recordCultTrialResult, expireC
 import { appendCultInstances } from './cult-trial-history.js'
 import { appendStoryInstances } from './story-instance-history.js'
 import { cultClockSnapshot, cultTimeoutDue } from './cult-trial-clock.js'
-import { worldCampaignClockSnapshot } from './world-campaign-clock.js'
+import { worldCampaignClockSnapshot, retainedScenePause } from './world-campaign-clock.js'
 import { taskStuckDue, observeTaskStuck } from './task-stuck.js'
 import { ensureCultFormation } from './cult-formation.js'
 import { registerCultTrialQuery } from './handlers/cult-trial-query.js'
@@ -2068,6 +2069,7 @@ export class Game {
                     }
                 if (freshLoginDay)
                     recordCrisisTrigger({ ...entryContext, randomInt: this.rng }, 12001, 1, { login: true })
+                if (retainedScenePause(state)) acceptHeroFoodPause(entryContext)
                 replayHeroFood(entryContext)
                 settleFriendlyPetLife(entryContext, { enter: true })
                 settlePetHandbookReports(this.tables, state)
@@ -4973,12 +4975,15 @@ export class Game {
         preparePamiMail(this.tables, state, now)
         prepareSocialWheel(this.tables, state)
         prepareEscBackground(this.tables, state)
-        const materialClock = materialCampaignClockSnapshot(this.tables, state, now)
-        const cultClock = cultClockSnapshot(state, now, this.arenaTime(now))
-        const worldClock = worldCampaignClockSnapshot(this.tables, state, now, this.arenaTime(now))
+        // Keep the same millisecond anchor as live 9205. A reconnect in the
+        // pause's first second must not rewind the campaign to the previous second.
+        const clockAt = this.arenaTime(now)
+        const materialClock = materialCampaignClockSnapshot(this.tables, state, now, clockAt)
+        const cultClock = cultClockSnapshot(state, now, clockAt)
+        const worldClock = worldCampaignClockSnapshot(this.tables, state, now, clockAt)
         const npcClock =
             state.combat?.npcDuel?.map_id === state.world.map_id
-                ? npcArenaClockSnapshot({ state, now, arena_now_ms: this.arenaTime(now) })
+                ? npcArenaClockSnapshot({ state, now, arena_now_ms: clockAt })
                 : null
         // Producers below may initialize home, activity and calendar facts.
         // Observe only after they finish, then encode at the original wire slot.
