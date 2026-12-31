@@ -18,6 +18,8 @@ import {
 } from './capture-pets.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreHomeHubOrder } from './home-hub.js'
+import { homeBuildingGroup } from './home-building-availability.js'
+import { readCanteenFoodLedger } from './canteen-food-ledger.js'
 import { buildingGroupLimit } from './home-grid.js'
 import { validateCollectionStock } from './collection-claims.js'
 import { GameError } from './handlers/common.js'
@@ -996,7 +998,7 @@ function buildHome(tables, state, capture, ids, part, skipped) {
                     builds.set(build.guid, build)
             }
         }
-        if (builds.size) home.builds = [...builds.values()].map(emptyBuild)
+        if (builds.size) home.builds = [...builds.values()].map((build) => emptyBuild(tables, build, skipped))
         home.nextBuildGuid = Math.max(0, ...home.builds.map((row) => row.guid)) + 1
         if (sites.size) restoreCollectionSites(tables, draft, sites, skipped)
         if (builds.size || home.worldCollections)
@@ -1053,8 +1055,34 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         )
     })
 }
+// HomeBuildPetCanteen.foods is the remaining stock. Pending servings
+// are already deducted, and imported pets have no active work assignments.
+function capturedCanteen(tables, build, skipped) {
+    const saved = build.pet_canteen
+    if (build.build_type !== 6 || !saved) return {}
+    const config = tables.find('home_building', build.build_id)
+    if (homeBuildingGroup(tables, config?.groupId)?.type === 6) {
+        try {
+            const stock = readCanteenFoodLedger(tables, { ...saved, foods: saved.foods ?? [] })
+            return {
+                pet_canteen: {
+                    foods: [...stock].map(([itemid, itemnum]) => ({ itemtype: 3, itemid, itemnum })),
+                    food_value: saved.food_value ?? 0,
+                    pets: [],
+                    food_extra_ids: [],
+                    food_extra_values: [],
+                },
+            }
+        } catch (error) {
+            if (!(error instanceof GameError)) throw error
+        }
+    }
+    skipped.push(`奇波餐桌 ${build.guid}（库存、饱腹总值或建筑类型与当前表不符）`)
+    return {}
+}
+
 // The building, its place and what it has in store, without work in progress.
-function emptyBuild(build) {
+function emptyBuild(tables, build, skipped) {
     const { guid, build_id, build_type, build_level = 1, status = 1, locate, collect_build_data: collect } = build
     return {
         guid,
@@ -1064,6 +1092,7 @@ function emptyBuild(build) {
         status,
         station_pet_guid: '0',
         locate,
+        ...capturedCanteen(tables, build, skipped),
         ...(build.crop_info && {
             crop_info: {
                 field_type: build.crop_info.field_type ?? 0,
