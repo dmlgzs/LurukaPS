@@ -7,7 +7,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
-import { attendanceSnapshot } from '../src/activity-version-sign.js'
+import { attendanceSnapshot, capturedAttendance } from '../src/activity-version-sign.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
@@ -376,6 +376,56 @@ test('current10428 publishes nonnull VersionSign, grants real2D-table tickets, l
         for (const currency of ['gold', 'diamond'])
             assert.equal(f.state().player.basic_info[currency], player.basic_info[currency])
         assert.deepEqual(f.call('ActivityVersionSign', { u32: 2002 }).data.rewards, [])
+    } finally {
+        f.close()
+    }
+})
+
+test('10428 and 10403 preserve sparse day claims across login and 1.0 bulk requests', () => {
+    const f = fixture()
+    try {
+        f.advance(86400)
+        f.login()
+        const before = f.tickets()
+        const day = (bit) => f.call('ActivityVersionSign', { activity_id: 2002, reward_bit: bit })
+        assert.throws(
+            () => day(4),
+            (e) => e.code === ErrorCode.ActivityRewardStateError,
+        )
+        assert.throws(
+            () => day(3),
+            (e) => e.code === ErrorCode.ActivityRewardParamError,
+        )
+        const paid = day(2)
+        const sign = f.protocol
+            .decode(f.protocol.byId.get(10400).rsp, paid.packets.find((p) => p.id === 10400).payload)
+            .activitys.find((r) => r.id === 2002).data.version_sign
+        assert.equal(sign.reward_count, 1)
+        assert.equal(sign.reward_bit, 2)
+        assert.equal(f.tickets(), before + 1)
+        f.login()
+        assert.deepEqual(day(2).data.rewards, [])
+        assert.equal(f.tickets(), before + 1)
+        f.call('ActivityVersionSign', { u32: 2002 })
+        assert.equal(f.tickets(), before + 2)
+        assert.equal(f.sign().reward_count, 2)
+        assert.deepEqual(day(1).data.rewards, [])
+        const imported = capturedAttendance(sign, false)
+        assert.equal(
+            attendanceSnapshot(
+                f.tables,
+                { versionSign: imported },
+                f.tables.find('game_events', 2002),
+                sign.time,
+                () => 0,
+            ).reward_bit,
+            2,
+        )
+        const daily = f.call('ActivityDailySign', { activity_id: 2001, reward_bit: 2 })
+        assert.ok(daily.data.rewards.length)
+        assert.equal(f.state().activities[2001].sign.reward_count, 1)
+        assert.ok(f.call('ActivityDailySign', { u32: 2001 }).data.rewards.length)
+        assert.equal(f.state().activities[2001].sign.reward_count, 2)
     } finally {
         f.close()
     }

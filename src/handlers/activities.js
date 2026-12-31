@@ -22,7 +22,7 @@ export function registerActivities(on, tables, options = {}) {
         drops = new WorldObjectCatalog(tables)
     registerKiboTours(on, catalog)
     const activityTables = catalog.tables
-    on('ActivityVersionSign', (c, r) => claimAttendance(c, catalog, r.activity_id ?? r.u32, 4))
+    on('ActivityVersionSign', (c, r) => claimAttendance(c, catalog, r.activity_id ?? r.u32, 4, r.reward_bit))
     on('ActivityFollowReward', (c, r) => claimActivityFollow(c, catalog, r, drops))
     const publish = (c) => catalog.notify(c, true)
     const grant = (c, items) => {
@@ -98,7 +98,7 @@ export function registerActivities(on, tables, options = {}) {
         if (nday) c.pushBefore('SCProtoNDayInfoSync', nday)
         return { confs: snapshot.confs }
     })
-    on('ActivityDailySign', (c, r) => claimAttendance(c, catalog, r.activity_id ?? r.u32, 3))
+    on('ActivityDailySign', (c, r) => claimAttendance(c, catalog, r.activity_id ?? r.u32, 3, r.reward_bit))
     on('ActivitySign', (c, r) => {
         const { entry } = catalog.require(c.state, c.now, r.u32, [1])
         entry.sign.hidden = true

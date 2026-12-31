@@ -1,4 +1,5 @@
 import { seedPlayer } from './player.js'
+import { capturedAttendance } from './activity-version-sign.js'
 import { capturedTasks } from './capture-tasks.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
 import { capturedExchangeBoard } from './home-exchange-orders.js'
@@ -1210,14 +1211,15 @@ function activities(game, syncs, daySyncs, trialSyncs, rosters, levels, at, uid,
                     .filter((value) => value.state === 2)
                     .map((value) => value.id)
             if (sign) {
-                const saved = { count: sign.count ?? 0, time: sign.time ?? 0, reward_count: sign.reward_count ?? 0 }
-                if (config.type === 1) entry.sign = { ...saved, hidden: !sign.show }
-                else if (config.type === 3) entry.sign = saved
-                // One receipt stands for everything claimed there.
-                const receipt = saved.reward_count
-                    ? [{ from: 1, to: saved.reward_count, time: saved.time, key: null }]
-                    : []
-                if (config.type === 4) entry.versionSign = { version: 1, ...saved, claims: receipt }
+                if (config.type === 1)
+                    entry.sign = {
+                        count: sign.count ?? 0,
+                        time: sign.time ?? 0,
+                        reward_count: sign.reward_count ?? 0,
+                        hidden: !sign.show,
+                    }
+                else if (config.type === 3) entry.sign = capturedAttendance(sign, true)
+                else if (config.type === 4) entry.versionSign = capturedAttendance(sign, false)
             }
         }
         // GameEventStore applies del_activitys after the payload of the same
