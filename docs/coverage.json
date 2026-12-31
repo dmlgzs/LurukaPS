@@ -2852,7 +2852,7 @@
     "req": "cs.CSClientQueryGridObjs",
     "rsp": "cs.ProtoNullRsp",
     "desc": "前端请求格子内物件",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9179,

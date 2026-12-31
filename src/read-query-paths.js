@@ -17,6 +17,7 @@ export const readOnlyQueryNames = new Set([
     'CSProtoChatGetIsolateList',
     'CSProtoAbyssData',
     'CSProtoClientQueryObjInfo',
+    'CSProtoClientQueryGridObjs',
     'SCProtoDynamicObjInfosReq',
     'CSProtoShopInfoReq',
     'CSProtoListShopArrayItems',

@@ -61,6 +61,7 @@ test('audited current query routes preserve ordered wire output on frozen pendin
                 ['ChatGetIsolateList', {}],
                 ['AbyssData', {}],
                 ['ClientQueryObjInfo', { obj_id: [0xffffffff] }],
+                ['ClientQueryGridObjs', { obj_indexs: [{ x: 0, z: 0 }] }],
                 ['SCProtoDynamicObjInfosReq', { u32: current.world.map_id }],
                 ['ShopInfoReq', { shop_id: shop }],
                 ['ListShopArrayItems', { shop_ids: [shop] }],
