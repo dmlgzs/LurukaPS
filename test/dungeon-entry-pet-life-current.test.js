@@ -61,6 +61,79 @@ test('9500 preserves the permanent pet during a regular story admission without 
     assert.equal(f.state().combat.petSp[pet.guid], 37)
 })
 
+test('9503 restores a suspended permanent partner and cooldowns after the forced 5987 trial', (t) => {
+    const f = petModelFixture('story-forced-return-pet-life')
+    t.after(() => f.store.close())
+    const pet = f.owned(500001)
+    const hero = f.state().player.heros_info.heros[0].guid
+    f.call('WearPet', { hero_guid: hero, pet_guid: pet.guid })
+    const graph = new TaskGraphs(f.tables).get(900001)
+    const skill = pet.inherent_skills.find((row) => row.skill_slot === 206).skill_id
+    f.store.transact(f.session.id, 0, (s) => {
+        Object.assign(s.world, f.tables.position(f.tables.find('world_borthpos', 10045)))
+        s.tasks = [
+            {
+                task_id: 900001,
+                nodes: [makeNode(graph, 3, s)],
+                finish_nodes: [],
+                reward_nodes: [],
+                client_trace: true,
+                start_time: 1800000000,
+            },
+        ]
+        ;(s.taskEpochs ??= {})[900001] = 1
+        seedLife(s, pet.guid)
+        s.player.heros_info.battle_infos.find((row) => row.hero_id === hero).sp = 51
+        s.combat.heroCooldowns = {
+            version: 1,
+            actors: {
+                [pet.guid]: {
+                    [skill]: { skill_id: skill, begin_time: '1799999998000', cd_time_p: '1800000016000', cd: 18000 },
+                },
+            },
+        }
+    })
+    f.call('CampaignCreate', { group_id: 230, difficulty: 1 })
+    assert.equal(f.state().combat.heroCooldowns, undefined)
+    f.call('TrialGroupChange', { open: true, trial_id: 6242 })
+    const trial = f.state().trialGroup.heroes[0].guid
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const quit = () => f.call('CampaignQuit')
+    const before = structuredClone(f.state())
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, v, ...args) {
+            if (type === this.byId.get(9103).rsp && v.cmd === 256) throw Error('return-cut-rollback')
+            return encode.call(this, type, v, ...args)
+        }
+        assert.throws(quit, /return-cut-rollback/)
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const frames = quit()
+    const left = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 6)
+    const ack = frames.findIndex((p) => p.id === 9503)
+    const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+    assert(left >= 0 && left < ack && ack < cut)
+    for (const part of [frames.slice(left + 1, ack), frames.slice(ack + 1, cut)]) {
+        const rows = part.filter((p) => p.id === 10009).flatMap((p) => decode(p).infos)
+        const restored = rows.find((row) => row.uuid === pet.guid)
+        assert.deepEqual([restored?.hp, restored?.sp], [192, 37])
+        assert.equal(rows.find((row) => row.uuid === hero)?.sp, 51)
+        assert(!rows.some((row) => row.uuid === trial))
+    }
+    const saved = f.state()
+    assert.equal(saved.trialGroup, undefined)
+    assert.equal(saved.combat.friendlyPets[pet.guid].hp, 192)
+    assert.equal(saved.combat.petSp[pet.guid], 37)
+    assert.equal(saved.combat.heroCooldowns.actors[pet.guid][skill].cd_time_p, '1800000016000')
+    assert.equal(saved.combat.entities['999'], undefined)
+    assert.equal(saved.storyCampaign, undefined)
+    f.call('TrialGroupChange', { open: false })
+    assert.equal(f.state().combat.petSp[pet.guid], 37)
+})
+
 test('9510 carries the actual bound pet through a material entry and preserves explicit zero SP over a stale entity', (t) => {
     const f = materialServerFixture('material-entry-pet-life')
     t.after(() => f.close())

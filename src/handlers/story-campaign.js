@@ -506,7 +506,7 @@ export function resumeWonTaskDungeon(c) {
     return party
 }
 
-export function exitStoryCampaign(c) {
+export function exitStoryCampaign(c, { ackBeforeReturn = false } = {}) {
     const run = c.state.storyCampaign
     ensure(run, 'No active story dungeon', ErrorCode.EntrustNotInEntrust)
     expireStoryWaveRequest(c)
@@ -520,11 +520,11 @@ export function exitStoryCampaign(c) {
     // DungeonManager.ServerInfoSync clears the dungeon task HUD on CST_QUIT
     // only. This notification must not overwrite the earned result below.
     c.pushBefore('CSProtoCampaignInfoSync', { ...storyCampaignSnapshot(c.state, c.arena_now_ms), status: 1 })
-    const returning = { ...c, push: c.pushBefore }
-    publishDungeonMapQuit(returning)
+    const leaving = { ...c, push: c.pushBefore }
+    publishDungeonMapQuit(leaving)
     // A wave trial can use the permanent party without a dungeon_task chain.
     // The return snapshot itself excludes trial actors and removed members.
-    const restoreParty = run.return_party ? null : leaveSoloDungeonParty(returning)
+    const restoreParty = run.return_party ? null : leaveSoloDungeonParty(leaving)
     const reset = restoreStoryExterior(c, run)
     if (reset) {
         c.pushBefore('CSProtoTaskSync', reset)
@@ -532,9 +532,14 @@ export function exitStoryCampaign(c) {
         c.pushBefore('CSProtoPlayableSync', playableSnapshot(c.state))
     }
     delete c.state.combat
+    // Only a direct 9503 has the quit callback between departure and CutWorld.
+    // An internal recovery or skip retains the calling protocol's ordering.
+    const returning = ackBeforeReturn ? { ...c, pushBefore: c.push } : leaving
     const publishWorld = worldSync(returning, {}, WORLD_MAP_CMD_ENTER, true, { deferPublish: true })
-    if (run.return_party) restoreDungeonParty(returning, run.return_party)
-    else restoreParty?.(returning)
+    if (run.return_party) {
+        restoreDungeonParty(returning, run.return_party)
+        if (ackBeforeReturn) snapshotDungeonParty(leaving, true, { includeCooldowns: false })
+    } else restoreParty?.(returning)
     syncDungeonReturnBattle(returning, publishWorld)
     return {}
 }
@@ -729,9 +734,15 @@ export function registerStoryCampaign(register, tables) {
         // Fresh 9500 leaves the actual exterior before any internal task or
         // roster changes. A 9501 retry already owns its dungeon lifecycle.
         if (!c.campaignRestart) publishDungeonMapQuit({ ...c, push: c.pushBefore })
-        const party = snapshotDungeonParty(c, false, { includeCooldowns: false })
+        // Scene-owned forced formations can replace every slot before quit.
+        // Keep the return snapshot independent of temporary trial actors.
+        const suspended = config.scenes.every(
+            ({ scene }) => scene.trialsId > 0 && tables.find('heropet_interim_group', scene.trialsId)?.force === 1,
+        )
+        const party = snapshotDungeonParty(c, false, { includeCooldowns: suspended })
         const w = c.state.world
         const run = (c.state.storyCampaign = {
+            ...(suspended && party ? { return_party: party } : {}),
             dungeon_id: config.dungeon.id,
             group_id: r.group_id,
             difficulty: r.difficulty,
@@ -821,7 +832,7 @@ export function registerStoryCampaign(register, tables) {
                 syncBattle(entry)
                 syncStoryCampaignEnemies(entry)
             }
-        restoreDungeonParty(entry, party, false)
+        if (party?.pets.length) restoreDungeonParty(entry, { pets: party.pets }, false)
         syncDungeonEntryBattle(entry, publishScene)
         syncStoryCampaignEnemies(entry)
         return {}

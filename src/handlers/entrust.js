@@ -1219,7 +1219,11 @@ export function registerEntrust(on, tables) {
             c.sharedTeamRuns?.repeatSceneExit(c)
         )
             return {}
-        return c.state.cultTrial ? exitCultTrial(c) : c.state.storyCampaign ? exitStoryCampaign(c) : exitEntrust(c)
+        return c.state.cultTrial
+            ? exitCultTrial(c)
+            : c.state.storyCampaign
+              ? exitStoryCampaign(c, { ackBeforeReturn: true })
+              : exitEntrust(c)
     })
     on('StaminaBoxGet', (c, r) => {
         const run = c.state.entrust?.run
