@@ -1,11 +1,11 @@
 {
     "source": "https://version.azurpromilia.jp/version/client/v1_0/patch",
-    "fetchedAt": "2026-12-26T20:03:16.527Z",
+    "fetchedAt": "2026-12-31T14:03:00.425Z",
     "zoneId": 908,
     "buildPipe": 1,
     "jobName": "P3.Daily.PC.JP.OB1.0.Release",
     "version": "1.0.0.16",
-    "hotRevision": "3075915.36073714.36073714.36073714.36073714",
+    "hotRevision": "3075915.36345835.36345835.36345835.36345835",
     "isForceHot": false,
     "pkgUrl": "https://azurpromilia.jp/PCdownload",
     "cdn": "https://pjs-static.azurpromilia.jp/project-3/",
