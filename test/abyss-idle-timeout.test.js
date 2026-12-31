@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssFixture, abyssIntroFixture } from './abyss-fixture.js'
 import { abyssBattlePlan } from '../src/abyss-battle-config.js'
 import { abyssTimeoutDue, expireAbyssTimeout } from '../src/abyss-battle.js'
 import { ErrorCode } from '../src/error-codes.js'
@@ -269,7 +269,7 @@ test('idle tick reaches the actual 2901 deadline without another combat request,
 })
 
 test('boss intro excludes paused wall time and resumes the actual remaining countdown before an idle defeat', () => {
-    const f = abyssFixture('abyss-idle-intro')
+    const f = abyssIntroFixture('abyss-idle-intro')
     try {
         f.store.transact(f.session.id, 0, (state) => {
             state.abyss = {

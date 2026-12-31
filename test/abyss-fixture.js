@@ -4,7 +4,29 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { petData } from '../src/pets.js'
+import { abyssTables } from '../src/abyss-catalog.js'
 const cfg = configuration()
+
+// Isolated compatibility inputs for the still-supported 11467/11468 pair.
+// Current type-26 scenes have enemy tags but no wave story parameters.
+// Only the test's own adapter gains these fields. Keep actual groups and HP.
+export function abyssIntroFixture(...args) {
+    const f = abyssFixture(...args)
+    const adapter = abyssTables(f.tables),
+        find = adapter.find.bind(adapter)
+    const params = new Map([
+        [6824, 'story_id_1#6110004|storyworldmapId_1#1500008'],
+        [6835, 'story_id_1#6110007|storyworldmapId_1#1500009'],
+        [6837, 'story_id_1#6110004|storyworldmapId_1#1500009'],
+        [6840, 'story_id_1#6110005|storyworldmapId_1#1500009'],
+    ])
+    adapter.find = (name, id, ...rest) => {
+        const row = find(name, id, ...rest)
+        if (name !== 'dungeon_scene' || !row || !params.has(id)) return row
+        return { ...row, intParam: [row.intParam, params.get(id)].filter(Boolean).join('|') }
+    }
+    return f
+}
 export function abyssFixture(name = 'abyss-challenge', file = ':memory:', resume = false) {
     const tables = new Tables(cfg.tables),
         p = new Protocol(cfg.base),

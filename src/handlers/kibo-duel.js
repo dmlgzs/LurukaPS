@@ -51,6 +51,7 @@ import { acknowledgeAbyssSceneLoaded } from '../abyss-scene.js'
 import { publishAbyssClock } from '../abyss-clock.js'
 import { publishNpcArenaClock, npcArenaDeadlineSeconds } from '../npc-kibo-campaign-clock.js'
 import { publishAbyssEnemyPresence } from '../abyss-presence.js'
+import { publishAbyssIntro } from '../abyss-intro.js'
 
 const ids = (text) =>
     String(text ?? '')
@@ -640,6 +641,9 @@ export function registerKiboDuel(on, tables, protocol) {
             const response = acknowledgeAbyssSceneLoaded(tables, c.state)
             publishAbyssClock(c)
             publishAbyssEnemyPresence(c)
+            // A reconnect can load the graph without EnterDungeonScene.
+            // Prime the current wave before replaying its pending story.
+            publishAbyssIntro(c)
             return response
         }
         if (c.state.storyCampaign) {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssIntroFixture } from './abyss-fixture.js'
 import { abyssIntroPlan } from '../src/abyss-intro.js'
 import { abyssTables } from '../src/abyss-catalog.js'
 import { ErrorCode } from '../src/error-codes.js'
@@ -20,8 +20,8 @@ function enter(f) {
     f.call('AbyssChallenge', f.request(2, 20007))
     return f.call('AbyssChallengeRealStart')
 }
-test('11468 is produced only by four actual scene story/target parameter pairs; unrelated rooms invent no intro', () => {
-    const f = abyssFixture('abyss-intro-catalog')
+test('11467 uses only the four supplied scene story/target pairs; unrelated rooms invent no intro', () => {
+    const f = abyssIntroFixture('abyss-intro-catalog')
     try {
         const tables = abyssTables(f.tables),
             found = []
@@ -43,8 +43,8 @@ test('11468 is produced only by four actual scene story/target parameter pairs; 
         f.store.close()
     }
 })
-test('11467 starts the configured real boss intro, ignores cinematic HP packets, and 11468 resumes its clock without granting a win', () => {
-    const f = abyssFixture('abyss-intro-real')
+test('11467 starts the configured boss intro, ignores cinematic HP packets, and 11468 resumes its clock without granting a win', () => {
+    const f = abyssIntroFixture('abyss-intro-real')
     try {
         const start = enter(f),
             run = f.state().abyssRun,
@@ -73,18 +73,57 @@ test('11467 starts the configured real boss intro, ignores cinematic HP packets,
         f.time.now += 5
         f.call('AbyssBossIntroDone', { stage_id: 6110004 })
         assert.equal(f.state().abyssRun.real_start_time, f.time.now - 5)
-        f.call('BattleInfoReduce', {
-            uint64_dic: [run.challenges[0].control, enemy.uuid],
-            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
-        })
+        // Room 6824 now contains two waves, not just the intro target.
+        let stamp = f.time.now * 1000
+        for (const wave of new Set(run.rooms[0].object_ids)) {
+            const state = f.state()
+            assert(state.abyssRun.wave_objects.includes(wave))
+            const targets = Object.values(state.combat.entities).filter((x) => x.object_id === wave && x.hp > 0)
+            assert(targets.length)
+            for (const target of targets)
+                f.call('BattleInfoReduce', {
+                    base_time: String(++stamp),
+                    uint64_dic: [run.challenges[0].control, target.uuid],
+                    battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -target.hp } }],
+                })
+        }
+        assert.equal(f.state().combat.entities[enemy.uuid].hp, 0)
         assert.equal(f.state().abyssRun.phase, 'won')
         assert.equal(f.state().abyssRun.total_battle_time, 5)
     } finally {
         f.store.close()
     }
 })
+test('9509 replays an interrupted intro once after the current enemy wave on a fresh connection', () => {
+    const name = 'abyss-intro-graph'
+    const f = abyssIntroFixture(name)
+    try {
+        enter(f)
+        assert(!f.call('StartDungeonClientOk').some((p) => p.id === 11467))
+        const session = {}
+        let seq = 300
+        function call(name, data = {}) {
+            const e = f.p.byName.get('CSProto' + name)
+            return f.game.dispatch(session, { id: e.id, seq: seq++, payload: f.p.encode(e.req, data) })
+        }
+        assert(!call('EnterGame', { open_id: name }).some((p) => p.id === 11467))
+        assert(!call('MultiCampaignPlayerLoaded').some((p) => p.id === 11467))
+        const packets = call('StartDungeonClientOk'),
+            ids = packets.map((p) => p.id)
+        assert.equal(ids.filter((id) => id === 11467).length, 1)
+        assert(ids.includes(11063) && ids.lastIndexOf(11063) < ids.indexOf(11467))
+        const intro = f.decode(packets, 'SCProtoAbyssBossIntro')
+        assert.deepEqual(intro, { stage_id: 6110004, target_id: 1500008 })
+        assert(!call('StartDungeonClientOk').some((p) => p.id === 11467))
+        call('AbyssBossIntroDone', { stage_id: intro.stage_id })
+        assert.equal(f.state().abyssRun.phase, 'running')
+        assert(!call('StartDungeonClientOk').some((p) => p.id === 11467))
+    } finally {
+        f.store.close()
+    }
+})
 test('11468 codec failure preserves its pending cinematic and retry issues the same configured story for a fresh attempt', () => {
-    const f = abyssFixture('abyss-intro-codec')
+    const f = abyssIntroFixture('abyss-intro-codec')
     try {
         enter(f)
         const before = f.state(),
@@ -112,11 +151,11 @@ test('11468 pending story survives SQLite reconnect, replays once per connection
         file = path.join(dir, 'save.sqlite')
     let f
     try {
-        f = abyssFixture('abyss-intro-sql', file)
+        f = abyssIntroFixture('abyss-intro-sql', file)
         enter(f)
         const instance = f.state().abyssRun.instance_id
         f.store.close()
-        f = abyssFixture('abyss-intro-sql', file, true)
+        f = abyssIntroFixture('abyss-intro-sql', file, true)
         assert.equal(f.state().abyssRun.phase, 'intro')
         assert.equal(f.state().abyssRun.instance_id, instance)
         const packets = f.call('EnterDungeonScene', { scene_id: 6824 })

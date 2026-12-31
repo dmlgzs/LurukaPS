@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { abyssTables } from './abyss-catalog.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -51,8 +52,18 @@ export function beginAbyssIntro(c) {
 export function publishAbyssIntro(c) {
     const run = c.state.abyssRun,
         intro = run?.intro
-    if (!intro || intro.status !== 'pending' || run.map_id !== c.state.world.map_id) return false
-    const connection = c.combatSessionId ?? c.connectionKey
+    if (run?.phase !== 'intro' || intro?.status !== 'pending' || run.map_id !== c.state.world.map_id) return false
+    ensure(
+        intro.instance_id === run.instance_id &&
+            intro.part_index === run.part_index &&
+            intro.wave_index === run.wave_index &&
+            run.wave_objects?.includes(intro.target_id) &&
+            c.tables.find('story', intro.stage_id),
+        'Pending abyss intro does not match the current wave',
+        ErrorCode.GameConfig,
+    )
+    const token = c.combatSessionId ?? c.connectionKey
+    const connection = token && createHash('sha256').update(token).digest('hex')
     if (connection && intro.connection === connection) return false
     c.push('SCProtoAbyssBossIntro', { stage_id: intro.stage_id, target_id: intro.target_id })
     if (connection) intro.connection = connection
