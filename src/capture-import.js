@@ -1172,14 +1172,41 @@ function activities(game, syncs, daySyncs, trialSyncs, at, uid, skipped) {
     if (daySyncs.length && seven) {
         // NDaysActivityStore merges each 10772 by target and total ID. A
         // partial push need not contain unlock_day or repeat earlier rows.
-        const data = merged(daySyncs, { target_infos: 'id', total_infos: 'id' })
         const model = catalog.ndayModel(seven)
         const targetIds = new Set(model.targets.map((row) => row.id))
         const totalIds = new Set(catalog.tables.get('seven_day_target_reward').map((row) => row.id))
-        const day = daySyncs.findLast((row) => row.unlock_day !== undefined)?.unlock_day ?? 1
-        const targets = data.target_infos.filter((row) => targetIds.has(row.id)),
-            done = (state) => targets.filter((row) => row.state >= state && row.state <= 2).map((row) => row.id),
-            opened = result[seven.id]?.opened ?? at - Math.max(0, Math.min(day, model.lastDay) - 1) * 86400
+        const targets = new Map(),
+            totals = new Set()
+        let day = 1
+        for (const data of daySyncs) {
+            // The recorder expands an absent optional unlockDay to zero.
+            // A later partial update cannot rewind this permanent activity.
+            if (Number.isInteger(data.unlock_day) && data.unlock_day > day)
+                day = Math.min(model.lastDay, data.unlock_day)
+            for (const row of data.target_infos ?? []) {
+                if (!targetIds.has(row.id)) continue
+                const previous = targets.get(row.id)
+                const status = row.state ?? 0,
+                    progress = row.progress ?? 0
+                if (
+                    ![0, 1, 2].includes(status) ||
+                    !Number.isSafeInteger(progress) ||
+                    progress < 0 ||
+                    progress > 0xffffffff
+                )
+                    continue
+                targets.set(row.id, {
+                    id: row.id,
+                    state: Math.max(status, previous?.state ?? 0),
+                    progress: Math.max(progress, previous?.progress ?? 0),
+                })
+            }
+            for (const row of data.total_infos ?? []) if (totalIds.has(row.id) && row.state === 2) totals.add(row.id)
+        }
+        const ordered = [...targets.values()].sort((a, b) => a.id - b.id)
+        const done = (status) => ordered.filter((row) => row.state >= status).map((row) => row.id)
+        const start = result[seven.id]?.opened
+        const opened = start && catalog.day(at) - catalog.day(start) + 1 >= day ? start : at - (day - 1) * 86400
         result[seven.id] = {
             claims: [],
             sign: { count: 0, time: 0, reward_count: 0 },
@@ -1187,9 +1214,9 @@ function activities(game, syncs, daySyncs, trialSyncs, at, uid, skipped) {
             opened,
             nday_claims: done(2),
             nday_finished: done(1),
-            nday_totals: data.total_infos.filter((row) => totalIds.has(row.id) && row.state === 2).map((row) => row.id),
+            nday_totals: [...totals].sort((a, b) => a - b),
             nday_progress: Object.fromEntries(
-                targets.filter((row) => row.progress).map((row) => [row.id, row.progress]),
+                ordered.filter((row) => row.progress).map((row) => [row.id, row.progress]),
             ),
         }
     }

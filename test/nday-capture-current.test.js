@@ -22,6 +22,15 @@ test('10772 import merges partial day and total rewards before world entry witho
     frames.push(
         game.packet(10772, { target_infos: [row(10103, 5, 2), row(10305, 1, 2)], total_infos: [{ id: 1, state: 2 }] }),
     )
+    // A decoded partial frame can have a default zero day, and the
+    // recorder can repeat a stale pre-claim target or total.
+    frames.push(
+        game.packet(10772, {
+            unlock_day: 0,
+            target_infos: [row(10103, 0, 0), row(10204, 1, 0)],
+            total_infos: [{ id: 1, state: 0 }],
+        }),
+    )
     const capture = readCapture(protocol, officialCapture(protocol, frames).join('\n'))
     assert.deepEqual(capture.missing, [])
     const { state } = captureState({ game, tables, capture, openId: 'nday-import', now })
