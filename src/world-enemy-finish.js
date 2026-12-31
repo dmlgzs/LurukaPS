@@ -33,7 +33,11 @@ export function publishWorldEnemyFinish(c, source, id, before = false) {
             record.next_time !== timer.due)
     )
         return
-    if (!timer && record?.active === false) return
+    // Calendar spawns keep a per-cycle retirement instead of a seconds timer.
+    const retiredGroup =
+        !!timer ||
+        (source.rule.type === 5 && record?.active === false && record.claims?.weekly_rare_kibo?.retired === true)
+    if (!retiredGroup && record?.active === false) return
     const random = source.spawner.objectType === 51
     const field = random ? 'random_battle_group' : 'battle_group'
     const prior = record?.expand_data?.[field]
@@ -51,7 +55,7 @@ export function publishWorldEnemyFinish(c, source, id, before = false) {
     })
     // Another member may still be in its catch animation. Its callback
     // publishes the final inactive edge, even if callbacks arrive out of order.
-    if (timer && living.length) return
+    if (retiredGroup && living.length) return
     const group = c.tables.find('world_enemy_group', source.groupId)
     const selected = prior?.world_indexes
     const visible = selected?.length
@@ -62,8 +66,8 @@ export function publishWorldEnemyFinish(c, source, id, before = false) {
     const indexes = visible.length ? visible : [living[0] ?? members.indexOf(id)]
     const obj = {
         obj_id: row.id,
-        active: !timer,
-        complete: !!timer,
+        active: !retiredGroup,
+        complete: retiredGroup,
         time: timer?.death_time ?? c.now,
         next_time: timer?.due ?? record?.next_time ?? 0,
         expand_data: { [field]: { ...prior, monsters, world_indexes: indexes } },
@@ -71,5 +75,5 @@ export function publishWorldEnemyFinish(c, source, id, before = false) {
     const packet = { cmd: 4, creator_id: c.id, map_id: map, map_info: { creator_id: c.id, map_id: map, objs: [obj] } }
     if (c.pushWorldObjects) c.pushWorldObjects(packet, { before })
     else (before ? c.pushBefore : c.push)('CSProtoWorldMapSync', packet)
-    if (before && timer) c.pushBefore('CSProtoHatredResetSync', { is_player: false, obj_id: root })
+    if (before && retiredGroup) c.pushBefore('CSProtoHatredResetSync', { is_player: false, obj_id: root })
 }

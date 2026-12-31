@@ -107,7 +107,7 @@ export function recordGuidedKill(tables, state, entity, now, worldFinishes) {
     })
     if (now !== undefined) {
         recordWorldEnemyRetirement(tables, state, entity, now, worldFinishes)
-        recordWeeklyRareRetirement(tables, state, entity, now)
+        recordWeeklyRareRetirement(tables, state, entity, now, worldFinishes)
     }
     return activityChanged
 }

@@ -3,7 +3,6 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { worldView, putWorld } from './world-object-draft.js'
-import { currentCaptureResult } from './pet-capture-scope.js'
 import { deleteWorldObjectAoi } from './world-object-aoi.js'
 
 const catalogs = new WeakMap()
@@ -99,7 +98,21 @@ function catalog(tables) {
                 'Weekly rare kibo source is malformed',
                 ErrorCode.GameConfig,
             )
+            const group = tables.find('world_enemy_group', row.expandId)
+            const packIds = String(group?.enemyList ?? '')
+                .split('|')
+                .map(Number)
+            ensure(
+                packIds.length === 1 && packIds[0] > 0 && tables.find('enemy_pack', packIds[0]),
+                'Weekly rare kibo requires a single configured enemy',
+                ErrorCode.GameConfig,
+            )
+            const root = ((3n << 56n) | BigInt(row.id)).toString()
             rares.push({
+                root,
+                members: [root],
+                packIds,
+                groupId: row.expandId,
                 map: city.id,
                 row,
                 spawner,
@@ -217,7 +230,11 @@ export function prepareWeeklyRareKibo(c) {
     }
     return changed
 }
-export function recordWeeklyRareRetirement(tables, state, entity, now) {
+export function weeklyRareSource(tables, map, objectId) {
+    return weeklyRareKiboRows(tables, map).find((rare) => rare.row.id === objectId)
+}
+
+export function recordWeeklyRareRetirement(tables, state, entity, now, finishes) {
     if (
         !entity ||
         entity.hp !== 0 ||
@@ -230,14 +247,15 @@ export function recordWeeklyRareRetirement(tables, state, entity, now) {
     )
         return false
     const objectId = Number(BigInt(entity.uuid) & 0xffffffffn)
-    const rare = weeklyRareKiboRows(tables, state.world.map_id).find((row) => row.row.id === objectId)
-    if (!rare) return false
+    const rare = weeklyRareSource(tables, state.world.map_id, objectId)
+    if (!rare || String(entity.uuid) !== rare.root || (entity.pack_id && entity.pack_id !== rare.packIds[0]))
+        return false
     const key = state.world.map_id + ':' + objectId
     const previous = worldView(state)?.[key]
     const cycle = currentWeeklyRareCycle(tables, now, rare.rule.weekdays)
     const claim = claimOf(previous)
-    if (previous?.active === false && claim?.retired && claim.cycle === cycle) return false
-    if (!entity.captured && !currentCaptureResult(state, entity.uuid) && entity.hp !== 0) return false
+    if (previous?.active === false) return false
+    finishes?.set(rare.root, { source: rare, id: rare.root })
     putWorld(state, key, hiddenRecord(rare.row, previous, now, claim?.cycle ?? cycle, true))
     return true
 }

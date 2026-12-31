@@ -10,7 +10,7 @@ import { settleWorldEnemyCapture, presentWorldEnemyCapture } from '../world-enem
 import { publishWorldEnemyFinish } from '../world-enemy-finish.js'
 import { rewardSource } from '../reward-source.js'
 import { recordNoviceCounter } from '../novice-counters.js'
-import { recordWeeklyRareRetirement } from '../world-weekly-rare-kibo.js'
+import { recordWeeklyRareRetirement, weeklyRareSource } from '../world-weekly-rare-kibo.js'
 import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { ErrorCode } from '../error-codes.js'
@@ -526,12 +526,10 @@ export function registerPetCatch(on, policy = catchPolicy) {
         if (finishCapturedEnemy(c, id)) {
             presentWorldEnemyCapture(c, id)
             if (BigInt(id) >> 56n === 3n) {
-                const source = worldEnemyRespawnSource(
-                    c.tables,
-                    c.state,
-                    c.state.world.map_id,
-                    Number(BigInt(id) & 0xffffffffn),
-                )
+                const objectId = Number(BigInt(id) & 0xffffffffn)
+                const source =
+                    worldEnemyRespawnSource(c.tables, c.state, c.state.world.map_id, objectId) ??
+                    weeklyRareSource(c.tables, c.state.world.map_id, objectId)
                 if (source) publishWorldEnemyFinish(c, source, id, true)
             }
         }
