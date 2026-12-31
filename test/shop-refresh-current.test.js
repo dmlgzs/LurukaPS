@@ -2,6 +2,43 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 
+test('6073 and 6072 preserve unlimited stock while keeping timed availability and real purchases', (t) => {
+    // 20261215214826, lines 307/328: a level 38 account requests both shops together.
+    const f = achievementFixture('ordinary-shop-wire', ':memory:', { now: 1797342616 })
+    t.after(() => f.store.close())
+    const { protocol, store, session } = f
+    const decode = (frames, id) => protocol.decode(protocol.byId.get(id).rsp, frames.find((p) => p.id === id).payload)
+    store.transact(session.id, 0, (state) => {
+        state.player.basic_info.lv = 38
+        const attrs = state.player.attr_infos.attrs
+        const currency = attrs.find((a) => a.attr_id === 413)
+        if (currency) currency.attr_val = '32'
+        else attrs.push({ attr_id: 413, attr_val: '32' })
+    })
+    const listed = decode(f.call('ListShopArrayItems', { shop_ids: [502, 504] }), 6073).infos
+    assert.deepEqual(
+        listed.map((r) => [r.shop_id, r.begin_time, r.end_time, r.shop_items.length]),
+        [
+            [502, 0, 0, 17],
+            [504, 0, 0, 5],
+        ],
+    )
+    const stock = (shop, id) => shop.shop_items.find((row) => row.goods_id === id)
+    assert.equal(stock(listed[0], 502014).shop_store_num, 0xffffffff)
+    assert.equal(stock(listed[0], 502001).shop_store_num, 20)
+    assert.equal(stock(listed[0], 502015).dead_time, 1797796800)
+    assert.equal(stock(listed[1], 504001).dead_time, 1798747200)
+    assert.deepEqual(stock(listed[1], 504003).unlock_progress, [38])
+    const purchase = f.call('ShopBuyItems', { shop_id: 502, items: [{ slot_id: 502014, goods_id: 502014, times: 2 }] })
+    const bought = stock(decode(purchase, 6072).shop_info, 502014)
+    assert.equal(bought.buy_times, 2)
+    assert.equal(bought.shop_store_num, 0xffffffff)
+    assert.equal(bought.dead_time, 0)
+    assert.equal(f.state().shopPurchases['502:502014'].count, 2)
+    const timed = decode(f.call('ShopInfoReq', { shop_id: 100101 }), 6072).shop_info
+    assert.ok(timed.begin_time > 0 && timed.end_time > timed.begin_time)
+})
+
 test('6076 uses current stock windows and advances once per boundary without clearing purchases', () => {
     // Official 20261215214826 lines 98/101. Compare by shop ID, not map iteration order.
     let now = 1797342616
@@ -24,21 +61,13 @@ test('6076 uses current stock windows and advances once per boundary without cle
             weekly = 1797796800,
             monthly = 1798747200
         const groups = [
-            [daily, [1000, 1110, 1120, 1211, 1212, 1221, 1222, 200001, 200023, 200024]],
-            [weekly, [502, 130100, 200011, 200022, 200025]],
+            [daily, [1000, 1110, 1120, 1211, 1212, 1221, 1222, 200001, 200024]],
+            [weekly, [502, 130100, 200011, 200022, 200023, 200025]],
             [monthly, [504]],
         ]
         const expected = new Map(groups.flatMap(([end, ids]) => ids.map((id) => [id, end])))
-        // The capture reports a daily notification for 200023, while its
-        // current catalogue has only weekly and permanent slots. Do not
-        // invent a daily stock rollover to match unrelated red-dot metadata.
         const login = read(f.entryPackets)
-        assert.deepEqual(
-            [...login.keys()].filter((id) => login.get(id) !== expected.get(id)),
-            [200023],
-        )
         assert.equal(login.get(200023), weekly)
-        expected.set(200023, weekly)
         assert.deepEqual(login, expected)
         assert(f.entryPackets.findIndex((p) => p.id === 6076) > f.entryPackets.findIndex((p) => p.id === 5001))
         const current = game.shops.catalog.refreshCalendar(now)

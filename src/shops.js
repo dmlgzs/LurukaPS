@@ -213,7 +213,9 @@ export class ShopCatalog {
             wire: {
                 slot_id: id,
                 goods_id: goods.goodsId,
-                shop_store_num: Math.max(0, goods.goodsNum),
+                // goodsNum is signed in the table but ShopItem uses uint32.
+                // Preserve the unlimited stock sentinel without changing buy limits.
+                shop_store_num: goods.goodsNum === -1 ? 0xffffffff : goods.goodsNum,
                 buy_times: bought,
                 dead_time: window.end,
                 begin_time: start,
@@ -227,6 +229,14 @@ export class ShopCatalog {
         const items = shop.open
             ? this.members(shop.config).ids.map((slot) => this.item(shop.config, slot, state, now).wire)
             : []
-        return { shop_id: id, shop_items: items, begin_time: shop.start, end_time: shop.end }
+        // Permanent shops have a historical launch date in the table.
+        // Enforce it above, but don't advertise it as a timed offer to the UI.
+        const permanent = !shop.config.launchType && !shop.config.timelimit && !shop.end
+        return {
+            shop_id: id,
+            shop_items: items,
+            begin_time: permanent && shop.open ? 0 : shop.start,
+            end_time: shop.end,
+        }
     }
 }
