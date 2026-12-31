@@ -73,6 +73,25 @@ export function startArenaClock(c) {
     }
 }
 
+// Reuse the same table segments and active trainer effects for the HUD
+// deadline and for integration between consecutive simulation boundaries.
+function recoverySeconds(timing, run, camp, at, effects) {
+    const start = secondsToArenaMs(run.action_started_at ?? run.regular_started_at)
+    const segment = timing.schedule.findLast((row) => at - start > secondsToArenaMs(row.at)) ?? timing.schedule[0]
+    let percent = 0
+    for (const effect of effects ?? []) {
+        if (
+            effect.camp === camp &&
+            effect.kind === 'interval_percent' &&
+            effect.at_ms <= at &&
+            effect.at_ms + effect.duration_ms > at
+        )
+            percent += effect.value
+    }
+    ensure(1 + percent > 0, 'Invalid arena action point recovery modifier', ErrorCode.GameConfig)
+    return segment.interval * (1 + percent)
+}
+
 export function advanceArenaEnergy(c) {
     c = arenaContext(c)
     const battle = c.state.combat,
@@ -106,19 +125,8 @@ export function advanceArenaEnergy(c) {
             const start = boundaries[i - 1],
                 end = boundaries[i],
                 middle = (start + end) / 2
-            const segment = timing.schedule.findLast(
-                (item) => secondsToArenaMs((run.action_started_at ?? run.regular_started_at) + item.at) <= middle,
-            )
-            const percent = events
-                .filter(
-                    (effect) =>
-                        effect.kind === 'interval_percent' &&
-                        effect.at_ms <= middle &&
-                        effect.at_ms + effect.duration_ms > middle,
-                )
-                .reduce((sum, effect) => sum + effect.value, 0)
-            ensure(1 + percent > 0, 'Invalid arena action point recovery modifier', ErrorCode.GameConfig)
-            points = Math.min(timing.max, points + (end - start) / (10 * segment.interval * (1 + percent)))
+            const interval = recoverySeconds(timing, run, camp, middle, events)
+            points = Math.min(timing.max, points + (end - start) / (10 * interval))
             for (const effect of events)
                 if (effect.kind === 'points' && effect.at_ms === end && effect.at_ms > fromMs)
                     points = Math.max(0, Math.min(timing.max, points + effect.value * 100))
@@ -140,9 +148,8 @@ export function arenaCostStage(c) {
     const elapsed = (run.pause?.server_at ?? c.now) - (run.action_started_at ?? run.regular_started_at)
     // Native UpdateRecoverSpeed uses battleTime > costTime[n][0]. The UI's
     // event7 selects costTime[0][1]; event6/in_speed_stage is separate Fever.
-    return arenaTiming(c.tables, run.duel_id)
-        .schedule.slice(1)
-        .some((segment) => elapsed > segment.at)
+    const change = arenaTiming(c.tables, run.duel_id).schedule[1]
+    return !!change && elapsed > change.at
 }
 
 export function publishArenaCostStage(c) {
@@ -158,6 +165,8 @@ export function publishArenaCostStage(c) {
         !arenaCostStage(c)
     )
         return
+    // SyncCostInfo refreshes the current bar before the speed event.
+    publishArenaEnergy(c)
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 4,
         status_endtime: npcArenaDeadlineSeconds(c, run.end_at),
@@ -167,8 +176,7 @@ export function publishArenaCostStage(c) {
     })
     // Repeating true restarts native StartCostRecover. Replay only after an
     // entity/UI rebuild or through the explicit pause-resume snapshot.
-    c.state.combat.npcDuel = { ...run, cost_stage_sent: true }
-    publishArenaEnergy(c)
+    c.state.combat.npcDuel = { ...c.state.combat.npcDuel, cost_stage_sent: true }
 }
 
 // The server returns the outgoing partner to the slot that was played.
@@ -213,7 +221,7 @@ export function publishArenaHand(c, { afterDeath = false } = {}) {
     if (!run.hand_sent) c.state.combat.npcDuel = { ...run, hand_sent: true }
 }
 
-export function publishArenaEnergy(c, force = true, nextRecoverMs = 0) {
+export function publishArenaEnergy(c, force = true, nextRecoverMs) {
     c = arenaContext(c)
     const run = c.state.combat.npcDuel,
         timing = arenaTiming(c.tables, run.duel_id)
@@ -225,6 +233,10 @@ export function publishArenaEnergy(c, force = true, nextRecoverMs = 0) {
     // 350ms CostInit animation and are not required after the first debit.
     const whole = `${Math.floor(current / 100)}:${timing.max}`
     if (!force && run.energy_sent_whole === whole) return
+    if (current < timing.max && nextRecoverMs === undefined) {
+        const now = arenaActionMillis(c)
+        nextRecoverMs = now + secondsToArenaMs(recoverySeconds(timing, run, 1, now, run.trainer_effects))
+    }
     c.pushBefore('SCProtoKiboDuelArenaActionPointSync', {
         current_points: current,
         max_points: timing.max,

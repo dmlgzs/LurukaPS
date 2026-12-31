@@ -76,6 +76,15 @@ test('first deployment debits the initial point after REGULAR without GCD and ca
         f.tick()
         assert.equal(run().energy[1].points, 100)
         const summoned = f.call('KiboDuelArenaSummonReq', summon)
+        const debit = f.decode(summoned, 'SCProtoKiboDuelArenaActionPointSync')
+        assert.deepEqual(
+            debit.map((p) => [p.current_points, p.next_recover_time]),
+            [[0, String(f.nowMs + seconds * 1000)]],
+        )
+        assert.deepEqual(
+            summoned.map((p) => p.id).filter((id) => [11814, 11876, 11804].includes(id)),
+            [11814, 11876, 11804],
+        )
         assert.equal(run().energy[1].points, 0)
         assert.equal(run().gcd_until[1], f.nowMs + 1000, 'ordinary deployment retains its configured GCD')
         // A paid summon can play 11876 before 11811 actually puts it on the field.

@@ -667,16 +667,17 @@ export function registerNpcArenaSummons(on) {
             return {}
         }
         consumeArenaPoint(c, camp)
-        if (camp === 1 && beginArenaSummonPresentation(c, actor, move, replacement)) {
-            if (replacement !== '0') stopArenaCasts(c, [replacement])
-            publishArenaHand(c)
+        if (camp === 1) {
             publishArenaEnergy(c)
-            return {}
+            if (beginArenaSummonPresentation(c, actor, move, replacement)) {
+                if (replacement !== '0') stopArenaCasts(c, [replacement])
+                publishArenaHand(c)
+                return {}
+            }
+            publishArenaNoSummonMovie(c)
         }
-        if (camp === 1) publishArenaNoSummonMovie(c)
         deployArenaPet(c, actor, move, replacement)
         if (camp === 1) publishArenaHand(c)
-        publishArenaEnergy(c)
         return {}
     }
     on('KiboDuelArenaSummonReq', summon(1))

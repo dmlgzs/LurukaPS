@@ -5,6 +5,7 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { npcArenaFixture } from './npc-arena-501-fixture.js'
 
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -66,30 +67,41 @@ function fixture(duelId = 1002) {
 
 const changes = (packets) => packets.filter((packet) => packet.id === 11800 && packet.data.cost_change)
 
-test('configured cost threshold sends one native cost event, separately from the fever event and before energy sync', () => {
-    const f = fixture()
-    try {
-        const start = f.run().regular_started_at
-        for (const seconds of [17, 18]) {
-            f.set(start + seconds)
-            assert.equal(changes(f.tick()).length, 0)
-        }
-        f.set(start + 18.1)
-        const packets = f.tick(),
-            speed = changes(packets)
-        assert.equal(speed.length, 1, 'native event7 must switch ModuleDuelEnergy.isSpeed')
-        assert.equal(speed[0].data.status, 4)
-        assert.equal(speed[0].data.status_endtime, String(f.run().end_at))
-        assert.ok(!speed[0].data.in_speed_stage, 'event6/Fever is a different feature')
-        assert.ok(packets.indexOf(speed[0]) < packets.findIndex((packet) => packet.id === 11814))
-        assert.ok(Math.abs(f.run().energy[1].points - 202) < 1e-5)
-        for (const seconds of [19, 20, 21, 24]) {
-            f.set(start + seconds)
-            assert.equal(changes(f.tick()).length, 0, 'repeated true events restart the native recovery animation')
-        }
-    } finally {
-        f.store.close()
+test('configured cost threshold synchronizes current points before the single speed event, independently of fever', (t) => {
+    const f = npcArenaFixture('arena-speed-sync-current', 1003)
+    t.after(() => f.close())
+    f.prepare()
+    f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    f.call('ControlMapAI', { control_type: 0, status: 1 })
+    f.ready()
+    const run = () => f.state().combat.npcDuel
+    const [at, interval] = f.duel.costTime.split('#').map(Number)
+    const step = (ms) => {
+        f.advance(ms)
+        return f
+            .tick()
+            .filter((p) => p.id === 11800 || p.id === 11814)
+            .map((p) => ({ id: p.id, data: f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload) }))
     }
+    assert.equal(changes(step((at - 1) * 1000)).length, 0)
+    assert.equal(changes(step(1000)).length, 0)
+    const packets = step(interval * 20),
+        speed = changes(packets)
+    assert.equal(speed.length, 1, 'native event7 must switch ModuleDuelEnergy.isSpeed')
+    assert.equal(speed[0].data.status, 4)
+    assert.equal(speed[0].data.status_endtime, String(Math.ceil(run().end_at)))
+    assert.ok(!speed[0].data.in_speed_stage, 'event6/Fever is a different feature')
+    assert.deepEqual(
+        packets.map((p) => p.id),
+        [11814, 11800],
+    )
+    assert.equal(packets[0].data.next_recover_time, String(f.nowMs + interval * 1000))
+    assert.ok(Math.abs(run().energy[1].points - 202) < 1e-5)
+    for (const ms of [1000, 1000, 1000, 3000])
+        assert.equal(changes(step(ms)).length, 0, 'repeated true events restart the native recovery animation')
+    const full = step(10000).find((p) => p.id === 11814)
+    assert.equal(full.data.current_points, full.data.max_points)
+    assert.equal(full.data.next_recover_time, '0')
 })
 
 test('relogin resets the cost stage and the new challenge reaches its own threshold once', () => {

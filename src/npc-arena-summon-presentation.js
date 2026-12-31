@@ -237,7 +237,7 @@ function close(c, deploy) {
         // The slot was already reserved at 11810. Only restore it if
         // the deferred deployment failed while the battle stayed live.
         if (!c.state.combat.npcDuel.in_fight[perform.actor_uuid]) publishArenaHand(c)
-        publishArenaEnergy(c)
+        publishArenaEnergy(c, false)
     }
     return true
 }
