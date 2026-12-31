@@ -10,10 +10,14 @@ function heroSkillPresentation(tables, value) {
         heroes = info && readDraftField(info, 'heros')
     if (!Array.isArray(heroes) || !heroes.length) return value
     let changed = false
+    let activeMain
     const projected = heroes.map((hero) => {
         // Temporary snapshot actors have their own lifecycle. GUID-only deltas
         // must not fabricate progression or overwrite the client's skill list.
         if (hero.trail || hero.type === 2 || hero.abyss || !hero.conf_id) return hero
+        // 1.1 reads the active protagonist after applying roster rows.
+        // Keep HT_MAIN for 1.0. Neither value follows the controlled teammate.
+        if (hero.type === 1 && hero.guid) activeMain = hero.guid
         // HeroData.Populate reads both fields under ShouldSerializeHeroStar.
         // Old saves can have a grade but omit the zero-valued star field.
         if (hero.hero_star == null && Number.isInteger(hero.hero_grade)) {
@@ -30,11 +34,12 @@ function heroSkillPresentation(tables, value) {
         changed = true
         return { ...hero, system_skill_levels: levels }
     })
-    if (!changed && !isQueryDraft(info)) return value
+    if (!changed && !activeMain && !isQueryDraft(info)) return value
     // Encoding must not copy the roster into the request.
     const view = {}
     for (const key of Object.keys(info)) view[key] = readDraftField(info, key)
     if (changed) view.heros = projected
+    if (activeMain) view.active_main_hero_guid = activeMain
     return { ...value, heros_info: view }
 }
 
