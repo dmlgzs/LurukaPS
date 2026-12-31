@@ -109,7 +109,10 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
         assert.equal(stock(), before)
         const first = reserve('2')
         assert.equal(stock(), before - 1)
-        assert.deepEqual(session.requestProjections.get('capture.pending').keys, [first])
+        assert.deepEqual(
+            session.requestProjections.get('capture.pending').entries.map((x) => x.key),
+            [first],
+        )
         const pending = structuredClone(state())
         draws.push(9999, 499)
         try {
@@ -122,7 +125,10 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
             protocol.encode = encode
         }
         assert.deepEqual(state(), pending)
-        assert.deepEqual(session.requestProjections.get('capture.pending').keys, [first])
+        assert.deepEqual(
+            session.requestProjections.get('capture.pending').entries.map((x) => x.key),
+            [first],
+        )
         assert.equal(reserve('2'), first)
         assert.equal(stock(), before - 1)
         assert.deepEqual(draws, [])
@@ -141,7 +147,10 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
         )
         assert.equal(state().petCatchCards[first].state, 'failed')
         assert.equal(state().petCatchCards[first].result.recycled, true)
-        assert.deepEqual(session.requestProjections.get('capture.pending').keys, [])
+        assert.deepEqual(
+            session.requestProjections.get('capture.pending').entries.map((x) => x.key),
+            [],
+        )
         assert.deepEqual(read(hit(first), 10714).rewards.rewards, [])
         assert.equal(cancel(first).item_id, 0)
         assert.equal(stock(), before)
@@ -169,7 +178,10 @@ test('10714 card recovery uses the highest learned rate once per paid hit on fai
         game.rng = catchRoll
         assert.deepEqual(draws, [])
         assert.ok(success.success)
-        assert.deepEqual(session.requestProjections.get('capture.pending').keys, [])
+        assert.deepEqual(
+            session.requestProjections.get('capture.pending').entries.map((x) => x.key),
+            [],
+        )
         assert.deepEqual(
             success.rewards.rewards.map((r) => r.itemtype),
             [5, 3],

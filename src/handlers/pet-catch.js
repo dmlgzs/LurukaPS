@@ -1,4 +1,5 @@
 import { catchBirthSource } from '../pet-catch-birth.js'
+import { pendingThrows, stageThrow, closeReservation, requireLiveThrow } from '../catch-card-reservations.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { inactiveRandomHabitatGroup } from '../world-random-habitats.js'
 import {
@@ -61,24 +62,6 @@ function reserveKey(state) {
     ensure(key <= 0xffffffff, 'Catch key space exhausted')
     state.nextCatchKey = key + 1
     return key
-}
-
-// Keep only in-flight keys in the committed session projection. A new
-// allocation always advances nextCatchKey. A cold or out-of-date projection
-// can be rebuilt from the actual receipts, without changing any balance.
-const reservationIndex = 'capture.pending'
-function pendingKeys(c) {
-    const saved = c.readProjection?.(reservationIndex)
-    if (saved && saved.next === c.state.nextCatchKey) return saved.keys
-    const keys = []
-    const cards = c.state.petCatchCards
-    if (cards) for (const key in cards) if (cards[key].state === 'reserved') keys.push(Number(key))
-    return keys
-}
-function closeReservation(c, key) {
-    const saved = c.readProjection?.(reservationIndex)
-    if (saved && saved.next === c.state.nextCatchKey)
-        c.stageProjection?.(reservationIndex, { next: saved.next, keys: saved.keys.filter((k) => k !== key) })
 }
 
 function target(c, value, preview = false, probabilityQuery = false) {
@@ -357,6 +340,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
             )
             return { tar_id: id, success, guid, rand_rate: card.result?.randRate ?? 1, rewards: { rewards: [] } }
         }
+        if (card?.state === 'reserved') requireLiveThrow(c, r.catch_key)
         const resolved = target(c, r.tar_id),
             { petId, enemy } = resolved
         const past = currentCaptureResult(c.state, id)
@@ -370,7 +354,11 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 rewards: { rewards: [] },
             }
         }
-        ensure(card?.state === 'reserved' && card.item_id === r.item_id, 'Catch card reservation unavailable')
+        ensure(
+            card?.state === 'reserved' && card.item_id === r.item_id,
+            'Catch card reservation unavailable',
+            ErrorCode.CatchParamErr,
+        )
         if (r.position)
             ensure(
                 ['x', 'y', 'z'].every(
@@ -484,9 +472,9 @@ export function registerPetCatch(on, policy = catchPolicy) {
         if (r.is_create) {
             const definition = catchCardDefinition(c.tables, r.item_id)
             const param = String(r.client_param ?? '0')
-            const pending = pendingKeys(c)
+            const pending = pendingThrows(c)
             if (param !== '0')
-                for (const key of pending) {
+                for (const { key } of pending.entries) {
                     const previous = c.state.petCatchCards?.[key]
                     if (previous?.state !== 'reserved' || previous.client_param !== param) continue
                     ensure(previous.item_id === r.item_id, 'Catch card request mismatch')
@@ -503,7 +491,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
                     ? { appearance_seed: randomBytes(16).toString('hex') }
                     : {}),
             }
-            c.stageProjection?.(reservationIndex, { next: c.state.nextCatchKey, keys: [...pending, key] })
+            stageThrow(c, pending, key)
             return { catch_key: key, item_id: r.item_id, is_create: true, client_param: param }
         }
         ensure(Number.isInteger(r.catch_key) && r.catch_key > 0, 'Missing catch key')

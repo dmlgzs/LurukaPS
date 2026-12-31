@@ -284,6 +284,12 @@ import { repeatFormationBefore, validateRepeatFormation } from './repeat-formati
 import { repeatSnapshot, repeatTaskSnapshot, observeRepeatStamina } from './repeat-event.js'
 import { registerPetCatch } from './handlers/pet-catch.js'
 import { refundPendingCatchCards } from './handlers/pet-catch.js'
+import {
+    clearThrowTimers,
+    dueCatchThrows,
+    refundTransferredThrows,
+    tickCatchThrows,
+} from './catch-card-reservations.js'
 import { repairCaptureCardOrigins } from './capture-card-origin-repair.js'
 import { initializePetSignatureUse } from './pet-signature-use-progress.js'
 import { repairCharacterCreationMarker } from './character-creation.js'
@@ -1745,8 +1751,10 @@ export class Game {
         publishRequestProjections(session, packets)
         const entry = this.protocol.byId.get(frame.id)
         if (entry?.name !== 'CSProtoPing' && entry?.name !== 'CSProtoHeartbeat') session.combatEnergyWakeMs = 0
-        if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name))
+        if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name)) {
+            if (entry.name === 'CSProtoEnterGame') clearThrowTimers(session)
             this.abyssTickOwners.set(session.id, session)
+        }
         const prepared = finishPreparedSync(this.protocol, session, packets, this.syncOptimization)
         if (prepared) return prepared
         if (!this.syncOptimization) return packets
@@ -3735,6 +3743,8 @@ export class Game {
                         heroes: cardHeroesChanged,
                         pets: !!handbookPayload,
                     })
+                // Keep map-change refunds in the same transaction and inventory delta.
+                if (state.world.map_id !== context.previousMapId) refundTransferredThrows(context)
                 if (snapshot) assetsBefore.delete(state)
                 if (original) {
                     if (Object.getOwnPropertyDescriptor(state, 'taskEvents')?.get) state.taskEvents = snapshot.events
@@ -4189,6 +4199,7 @@ export class Game {
         const expiredChest = ownsTimer && expiredSoloChestStage(this.tables, current, now)
         const waveExpired = ownsTimer && storyWaveTimeoutDue(current, timerAt)
         const cultExpired = ownsTimer && cultTimeoutDue(current, timerAt)
+        const expiringThrows = ownsTimer && dueCatchThrows(session, current, timerAt)
         const timedItemsReady = ownsTimer && staminaItemsDue(this.tables, current, now)
         const monthlyMailReady = ownsTimer && monthlyNoticeDue(this.tables, current, now)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
@@ -4226,6 +4237,7 @@ export class Game {
             arenaDue = npcArenaTickDue(current, exact),
             abyssDue = ownsTimer && abyssClockDue(this.tables, current, now, timerAt),
             progress =
+                !!expiringThrows ||
                 monthlyMailReady ||
                 taskStuckReady ||
                 achievementReady ||
@@ -4272,6 +4284,7 @@ export class Game {
             return
         }
         return {
+            expiringThrows,
             monthlyMailReady,
             taskStuckReady,
             achievementReady,
@@ -4357,6 +4370,7 @@ export class Game {
             return refresh ?? []
         }
         const {
+            expiringThrows,
             monthlyMailReady,
             taskStuckReady,
             achievementReady,
@@ -4397,6 +4411,7 @@ export class Game {
         } = plan ?? {}
         // A shared maintenance transaction must own the resource attributes.
         const durable = planDurable || staminaReady || !!carry
+        let publishThrows
         const result = this.store.transact(
             id,
             0,
@@ -4407,6 +4422,15 @@ export class Game {
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
+                if (expiringThrows)
+                    publishThrows = tickCatchThrows(
+                        this,
+                        session,
+                        state,
+                        session.receivedAtMs ?? arenaNowMs,
+                        expiringThrows,
+                        packets,
+                    )
                 if (monthlyMailReady && deliverMonthlyNotice(this.tables, state, now)) {
                     const delta = mailboxLegacyPush(this.tables, state, now)
                     if (delta) packets.push(this.packet('SCProtoMailboxDelta', delta))
@@ -4973,6 +4997,7 @@ export class Game {
                     : undefined,
             }),
         )
+        publishThrows?.()
         if (shopClock) session.shopRefreshAt = shopClock.next
         if (shopPacket) result.push(shopPacket)
         if (!watch) return result

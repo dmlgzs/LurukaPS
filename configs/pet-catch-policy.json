@@ -6,6 +6,11 @@
     "strategy": "current-client",
     "probability": 10000,
     "probabilityUnit": "basis-points",
+    "reservation": {
+        "origin": "LOCAL",
+        "onlineSeconds": 30,
+        "todo": "命中或取消前在线未暂停 30 秒退卡，真正换图立即退卡。客户端 11225 确认移除投掷物并显示退款，官方截止时间和换图时机待核实。"
+    },
     "cardRecovery": {
         "origin": "LOCAL",
         "userApproved": true,

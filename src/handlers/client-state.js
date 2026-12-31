@@ -1,4 +1,5 @@
 import { acceptHeroFoodPause } from '../hero-food.js'
+import { pauseCatchThrows } from '../catch-card-reservations.js'
 import { settleCombatEnergy } from '../combat-energy.js'
 import { recordSpecialMiss } from '../special-miss-progress.js'
 import { recordLocalCampaignStory } from '../campaign-playable-story.js'
@@ -47,6 +48,7 @@ export function registerClientState(on, store) {
                 settleCombatEnergy(c)
                 reconcileHeroCooldownPause(c)
                 acceptHeroFoodPause(c)
+                pauseCatchThrows(c)
                 return { operate: c.state.world.pause.operate, game_time: c.state.world.pause.game_time }
             }
             if (updateNpcArenaPause(c, r)) return accepted()
