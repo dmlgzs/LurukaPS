@@ -2,5 +2,5 @@
     "schema_version": 1,
     "mode": "public-template-link",
     "allowed_origins": ["https://survey.manjuu.com"],
-    "notes": "Local public HTTPS origin policy only. Mail definitions and links come from the current external mail table; no historical template or URL fallback. Per-user signing and questionnaire completion are not implemented."
+    "notes": "LOCAL public HTTPS only. Resolve current templates or a single url tag in template-zero mail. No legacy lookup, account signing, completion or rewards."
 }
