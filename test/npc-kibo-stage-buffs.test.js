@@ -132,6 +132,7 @@ test('the first stage starts at table120 seconds, applies actual roots to both r
             info = packets.find((packet) => packet.id === 11800 && packet.data.in_speed_stage)
         assert.ok(info, 'Fever event and actual effect delivery must both exist')
         assert.equal(info.data.status_elapsed_time, '120000')
+        assert.equal(info.data.cost_change, true, 'the earlier speed change stays active during Fever')
         assert.equal(rows.length, 16)
         assert.deepEqual(new Set(rows.map((row) => row.tar_id)), new Set(Object.keys(f.run().actors)))
         assert.ok(
@@ -288,7 +289,21 @@ test('result and early quit remove roots; a new match cannot inherit the previou
                 new Set(before.map((row) => row.uniqueId)),
             )
             if (end === 'MultiCampaignQuit') continue
-            assert.ok(ended.filter((packet) => packet.id === 11800).every((packet) => !packet.data.in_speed_stage))
+            const terminal = ended.filter((packet) => packet.id === 11800).map((packet) => packet.data)
+            assert.deepEqual(
+                terminal.map((row) => row.status),
+                [5, 6, 7],
+            )
+            assert.ok(terminal.every((row) => row.in_speed_stage && row.cost_change && row.status_elapsed_time === '0'))
+            assert.equal(
+                f.run().fever_sent,
+                false,
+                'live effects are cleared even though the result HUD retains the flags',
+            )
+            assert.deepEqual(f.run().stage_buffs, {})
+            const replay = f.call('MultiCampaignPlayerLoadFinish').find((p) => p.id === 11800)
+            assert.equal(replay.data.status, 7)
+            assert.ok(replay.data.cost_change && replay.data.in_speed_stage)
             f.set(f.run().exit_at)
             f.tick()
             f.call('MultiCampaignRestart')
@@ -296,7 +311,10 @@ test('result and early quit remove roots; a new match cannot inherit the previou
             f.call('MultiCampaignPlayerLoadFinish')
             f.call('KiboDuelArenaFirstConfirmReq')
             f.set(f.run().intro_until)
-            assert.equal(elements(f.tick()).length, 0)
+            const opening = f.tick()
+            assert.equal(elements(opening).length, 0)
+            assert.equal(f.run().result_stage, undefined)
+            assert.ok(opening.filter((p) => p.id === 11800).every((p) => !p.data.in_speed_stage && !p.data.cost_change))
             f.call('ControlMapAI', { control_type: 0, status: 1 })
             f.set(f.run().regular_started_at + 120)
             const after = elements(f.tick())

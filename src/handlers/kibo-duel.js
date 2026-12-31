@@ -716,7 +716,7 @@ export function registerKiboDuel(on, tables, protocol) {
         const { duel_id, arena_status, formation_slot, ...wire } = info
         c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [wire] })
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', wire)
-        if (c.state.combat?.npcDuel?.result) c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 7 })
+        if (run?.result) c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 7, ...run.result_stage })
         const previous = c.state.worldHistory?.pop()
         ensure(previous, 'Dungeon return position unavailable')
         // 9511 returns first. Then retire the old proxy before priming the

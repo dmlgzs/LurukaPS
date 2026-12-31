@@ -120,6 +120,9 @@ test('passive score exhaustion publishes stage3 and EXIT together without a last
             stages.map((stage) => stage.status),
             [5, 6, 7],
         )
+        assert.ok(
+            stages.every((stage) => !stage.in_speed_stage && !stage.cost_change && stage.status_elapsed_time === '0'),
+        )
         assert.equal(stages[1].status_endtime, '0')
         assert.equal(stages[2].status_endtime, '0')
         assert.equal(stories[0].stage, '3')

@@ -106,6 +106,7 @@ export function publishNpcArenaSettlement(c) {
     })
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 6,
+        ...run.result_stage,
         status_endtime: run.settlement_instant ? '0' : String(Math.ceil(run.exit_at)),
         enter_type: 0,
     })
@@ -117,5 +118,5 @@ export function finishNpcArenaSettlement(c) {
     if (!run?.result || c.state.multiCampaign?.arena_status !== 6 || !(c.now >= run.exit_at)) return
     c.state.multiCampaign.arena_status = 7
     c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', run.result)
-    c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 7, status_endtime: '0', enter_type: 0 })
+    c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 7, status_endtime: '0', enter_type: 0, ...run.result_stage })
 }

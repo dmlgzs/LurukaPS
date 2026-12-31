@@ -48,10 +48,16 @@ const elapsed = (c) => {
 export function arenaFeverInfo(c) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel
+    // A login replays a pending stinger through the loading stage first.
+    // The actual settlement snapshot follows entity readiness.
+    if (run?.result)
+        return c.state.multiCampaign?.arena_status === 6
+            ? { status_elapsed_time: '0' }
+            : (run.result_stage ?? { status_elapsed_time: '0' })
     const time = elapsed(c)
-    const active =
-        run && !run.result && run.map_id === c.state.world.map_id && c.state.multiCampaign?.arena_status === 4
+    const active = run && run.map_id === c.state.world.map_id && c.state.multiCampaign?.arena_status === 4
     return {
+        ...(active && run.cost_stage_sent && { cost_change: true }),
         in_speed_stage:
             !!active && arenaStageBuffSchedule(c.tables, run.duel_id).some((row) => time >= secondsToArenaMs(row.at)),
         status_elapsed_time: String(time),

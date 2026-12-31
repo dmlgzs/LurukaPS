@@ -474,6 +474,7 @@ export function reportNpcArenaLoadFinish(c) {
         }
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: info.arena_status,
+            ...run.result_stage,
             status_endtime: info.arena_status === 7 ? '0' : String(Math.ceil(run.exit_at ?? c.now)),
             enter_type: 0,
         })

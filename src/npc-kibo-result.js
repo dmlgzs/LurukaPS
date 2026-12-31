@@ -227,12 +227,20 @@ export function settleNpcArena(c, outcome) {
         'NPC settlement duration unavailable',
         ErrorCode.GameConfig,
     )
+    // These are latched HUD flags, independent of the active element
+    // ledger. Time spent in the settlement animation cannot open a stage.
+    const result_stage = {
+        cost_change: !!run.cost_stage_sent,
+        in_speed_stage: !!run.fever_sent,
+        status_elapsed_time: '0',
+    }
     stopArenaPetAI(c)
     clearArenaStageBuffs(c)
     c.state.combat.npcDuel = {
         ...withoutArenaOrigins(c.state.combat.npcDuel),
         pet_ai: c.state.combat.npcDuel.pet_ai,
         result,
+        result_stage,
         pause: undefined,
         finished_at: c.now,
         exit_at: c.now + settlementSeconds,
@@ -250,6 +258,7 @@ export function settleNpcArena(c, outcome) {
     stopArenaCasts(c, Object.keys(run.in_fight))
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 5,
+        ...result_stage,
         status_endtime: settlementSeconds === 0 ? '0' : String(Math.ceil(c.now + settlementSeconds)),
         enter_type: 0,
     })
