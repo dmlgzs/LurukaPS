@@ -20,13 +20,12 @@ import { notifyPamiMail } from './pami-mail.js'
 import { recordedRequestInputs } from './condition-change-dependencies.js'
 import { requestWritePaths } from './entity-layout.js'
 import { requestRuntimePaths } from './request-writes.js'
-const worldRequestNames = new Set([
+export const presenceRequestNames = new Set([
     'CSProtoTryCreateWorldObj',
     'CSProtoTryDeleteWorldObj',
-    'CSProtoMapLoadFinish',
-    'CSProtoGamePause',
+    'CSProtoClientDeleteAgent',
 ])
-const presenceRequestNames = new Set(['CSProtoTryCreateWorldObj', 'CSProtoTryDeleteWorldObj'])
+const worldRequestNames = new Set([...presenceRequestNames, 'CSProtoMapLoadFinish', 'CSProtoGamePause'])
 
 // Native movement/telemetry transactions are executed by RequestKernel.transact
 // through the existing Store draft adapter. Only row-reactive scene commands

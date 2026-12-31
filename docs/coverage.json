@@ -2860,7 +2860,7 @@
     "req": "cs.CSClientDeleteAgent",
     "rsp": "cs.ProtoNullRsp",
     "desc": "前端请求删除agent",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9180,
