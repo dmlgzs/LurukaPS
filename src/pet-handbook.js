@@ -1,7 +1,6 @@
-import { readDraftField } from './dirty-rows.js'
-import { markAchievementSource } from './dirty-rows.js'
+import { readDraftField, markAchievementSource } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
-import { petView } from './roster-draft.js'
+import { petByGuid, petView } from './roster-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeHandbookAppearance } from './pet-handbook-appearance.js'
@@ -398,51 +397,50 @@ export function petHandbookAttributes(tables, state, pet, bonuses = readDraftFie
             result.set(Number(key), (result.get(Number(key)) ?? 0) + amount)
     return result
 }
-// Only called after the active formation, actor, signature slot and native
+// Only used after the active formation, actor, signature slot and native
 // start counter have been accepted. A borrowed template is never a specimen.
-function trialHandbookCast(c, pet) {
-    const { state, tables } = c
+function inActiveTrial(state, pet) {
     const run = state.cultTrial
-    if (
-        !run ||
-        run.map_id !== state.world.map_id ||
-        !trialPolicy.cultivationActivities.includes(run.activity_id) ||
-        !run.current_wave ||
-        run.status !== 2 ||
-        run.battle_complete ||
-        !run.pets.some((p) => p.guid === pet.guid && p.config_id === pet.config_id)
+    return (
+        run?.map_id === state.world.map_id &&
+        trialPolicy.cultivationActivities.includes(run.activity_id) &&
+        run.current_wave > 0 &&
+        run.status === 2 &&
+        !run.battle_complete &&
+        run.pets.some((p) => p.guid === pet.guid && p.config_id === pet.config_id)
     )
-        return false
-    const id = pet.config_id
-    const book = readDraftField(state, 'petHandbook')
-    const old = book?.[id]
-    if (!old || old.pet_id !== id) return false
-    const data = catalog(tables)
-    const plan = data.plans.get(id)
-    const count = state.petHandbookCasts?.[id] ?? 0
-    if (!plan || count >= plan.maxCasts) return false
+}
+
+// On a current roster, a skill can only change the cast metric. Reuse the
+// observed maxima instead of regrouping every specimen on every start.
+function updateCastProgress(c, plan, old, casts) {
+    const { state, tables } = c
+    const id = old.pet_id
     const progress = handbookProgress(plan, old, {
         13051: old.max_level ?? 0,
         13052: old.max_talent ?? 0,
-        13081: count + 1,
+        13081: casts,
         13127: old.max_favor ?? 0,
     })
-    state.petHandbookCasts = { ...state.petHandbookCasts, [id]: count + 1 }
-    state.petHandbook = { ...book, [id]: { ...old, ...progress } }
+    state.petHandbookCasts = { ...state.petHandbookCasts, [id]: casts }
+    state.petHandbook = { ...state.petHandbook, [id]: { ...old, ...progress } }
     markHandbookDirty(state, id)
-    if (old.lv !== progress.lv) rebuildBonuses(data, state)
+    if (old.lv !== progress.lv) rebuildBonuses(catalog(tables), state)
     return true
 }
 
 export function recordHandbookSkill(c, pet, request, acceptedSignature = false) {
-    if (pet.type === 2) return acceptedSignature && trialHandbookCast(c, pet)
-    const plan = handbookPlan(c.tables, pet.config_id)
-    if (!plan || !(c.state.recordPets ?? []).includes(pet.config_id)) return false
+    const trial = pet.type === 2
+    if (trial ? !acceptedSignature : !isPetSignatureSkill(pet, request.skill?.skill_id)) return false
+    const id = pet.config_id
+    const plan = handbookPlan(c.tables, id)
+    const count = c.state.petHandbookCasts?.[id] ?? 0
+    if (!plan || count >= plan.maxCasts) return false
+    const old = readDraftField(c.state, 'petHandbook')?.[id]
+    if (trial) return old?.pet_id === id && inActiveTrial(c.state, pet) && updateCastProgress(c, plan, old, count + 1)
+    const records = readDraftField(c.state, 'recordPets') ?? []
+    if (!records.includes(id) || petByGuid(c.state, pet.guid)?.config_id !== id) return false
     // Permanent partners keep the existing one-way start receipt contract.
-    if (!isPetSignatureSkill(pet, request.skill?.skill_id)) return false
-    const count = c.state.petHandbookCasts?.[pet.config_id] ?? 0
-    if (count >= plan.maxCasts) return false
-    if (!petView(c.state).some((p) => p.guid === pet.guid)) return false
     const index = String(request.verify_info?.battle_index ?? '0'),
         time = String(request.op_time ?? '0')
     const scope = c.connectionKey ?? c.requestKey?.split(':').slice(0, -2).join(':') ?? String(c.id ?? '')
@@ -459,8 +457,15 @@ export function recordHandbookSkill(c, pet, request, acceptedSignature = false) 
         c.state.petHandbookCastReceipts = [...(c.state.petHandbookCastReceipts ?? []), receipt].slice(-256)
     }
     markAchievementSource(c.state, 'pet-signature-use')
-    c.state.petHandbookCasts = { ...(c.state.petHandbookCasts ?? {}), [pet.config_id]: count + 1 }
-    preparePetHandbook(c.tables, c.state, { only: [pet.config_id] })
+    if (
+        old?.pet_id === id &&
+        old.had !== false &&
+        c.state.handbookObservedPetRevision === (c.state.petRevision ?? 0) &&
+        c.state.handbookObservedRecords === records.join(',')
+    )
+        return updateCastProgress(c, plan, old, count + 1)
+    c.state.petHandbookCasts = { ...(c.state.petHandbookCasts ?? {}), [id]: count + 1 }
+    preparePetHandbook(c.tables, c.state, { only: [id] })
     return true
 }
 export function handbookRewardPlan(tables, state) {
