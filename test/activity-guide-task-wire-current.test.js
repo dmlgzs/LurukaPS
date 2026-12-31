@@ -7,6 +7,43 @@ import { TaskGraphs, acceptAvailableSideTasks } from '../src/tasks.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { AdminTasks } from '../src/admin-tasks.js'
 
+test('9500 cannot use a closed guide as an entry ticket and reopens with the original progress', () => {
+    const f = petModelFixture('activity-guide-campaign')
+    try {
+        const { game, tables } = f
+        const settings = new OpeningSettings(f.store.db, tables)
+        const now = game.clock()
+        f.store.transact(f.session.id, 0, (state) => {
+            qualifyCurrentCombatWorld(tables, state)
+            state.taskRecords.push(...[106013, 106015].map((task_id) => ({ task_id, count: 1, time: 1 })))
+            state.player.basic_info.lv = 30
+        })
+        const client = {}
+        const call = (name, r) => f.call(name, r, client)
+        call('EnterGame', { open_id: f.name })
+        call('ActivityConditionOpen', { u32: 60002 })
+        const guide = () => f.state().tasks.find((t) => t.task_id === 900001)
+        const initial = guide()
+        const activity = tables.find('game_events', 60002)
+        const group_id = tables.get('game_events_cul').find((row) => row.Id === activity.systemId).taskDungeon
+        const create = () => call('CampaignCreate', { group_id, difficulty: 1 })
+        settings.save('activity', 60002, { enabled: false, starts_at: 0, ends_at: 0, revision: 1 })
+        game.refreshOpenings(client)
+        const closed = f.state()
+        assert.throws(create, { code: ErrorCode.ActivityTimeLimit })
+        assert.deepEqual(f.state(), closed)
+        settings.save('activity', 60002, null)
+        game.refreshOpenings(client)
+        assert.deepEqual(guide(), initial)
+        create()
+        assert.equal(f.state().storyCampaign.dungeon_id, 10082)
+        assert.equal(f.state().world.map_id, 6242)
+        assert.equal(f.state().tasks.filter((t) => t.task_id === 900002).length, 1)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('9850 and acceptall require the open activity and its unlock before accepting a guide', () => {
     const f = petModelFixture('guide-admission')
     try {

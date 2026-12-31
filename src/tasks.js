@@ -368,18 +368,23 @@ export function taskUnlocked(graph, state, context) {
 }
 // GameEventData.IsValid gates activity guides separately from the ordinary
 // task conditions. These rows can have an empty task.unlockcondition.
+export function activityGuideError(graph, state, context) {
+    if (graph.config.type !== 4) return
+    const { activityCatalog, now } = context
+    const activity = activityCatalog?.guideByTask.get(graph.config.id)
+    if (!activity) return ErrorCode.NoActivityConf
+    if (!Number.isSafeInteger(now)) return ErrorCode.GameConfig
+    if (!activityCatalog.active(activity, state, now)) {
+        if (activityCatalog.removedByCapture(state, activity.id)) return ErrorCode.ActivityNotOpen
+        const w = activityCatalog.window(activity, now)
+        if (now < w.start_time || now > w.end_time) return ErrorCode.ActivityTimeLimit
+        return ErrorCode.ActivityConditionNone
+    }
+}
 export function taskAdmissionError(graph, state, context) {
-    if (graph.config.type === 4 && context?.accepting) {
-        const { activityCatalog, now } = context
-        const activity = activityCatalog?.guideByTask.get(graph.config.id)
-        if (!activity) return ErrorCode.NoActivityConf
-        if (!Number.isSafeInteger(now)) return ErrorCode.GameConfig
-        if (!activityCatalog.active(activity, state, now)) {
-            if (activityCatalog.removedByCapture(state, activity.id)) return ErrorCode.ActivityNotOpen
-            const w = activityCatalog.window(activity, now)
-            if (now < w.start_time || now > w.end_time) return ErrorCode.ActivityTimeLimit
-            return ErrorCode.ActivityConditionNone
-        }
+    if (context?.accepting) {
+        const reason = activityGuideError(graph, state, context)
+        if (reason !== undefined) return reason
     }
     if (!taskRequirementsMet(graph, state, context)) return ErrorCode.InvalidArgument
 }
