@@ -189,7 +189,10 @@ function settleAbyssRoom(c, win, expiredRotation = false) {
     const run = c.state.abyssRun,
         states = heroStates(c.state),
         part = run.challenges[run.part_index],
-        elapsedMs = abyssRoomMillis(run, campaignReceiptMillis(c)),
+        elapsedMs = Math.min(
+            abyssRoomMillis(run, campaignReceiptMillis(c)),
+            Math.max(0, abyssBattlePlan(c.tables, run.dungeon_id).limit - run.total_battle_time) * 1000,
+        ),
         cost = Math.floor(elapsedMs / 1000)
     run.clock_final_ms = elapsedMs
     run.total_battle_time += cost
@@ -240,29 +243,39 @@ function forkAbyssScene(c) {
         c.state.worldObjects[key] = { ...c.state.worldObjects[key] }
     }
 }
-export function advanceAbyssCombat(c, deaths) {
+// Validate before 10705 writes HP, kill credit or damage receipts. The same
+// plan is used after reduction, with no second lookup on ordinary hits.
+export function admitAbyssReport(c) {
     const run = c.state.abyssRun
-    if (!run || run.map_id !== c.state.world.map_id || run.phase !== 'running') return false
+    if (!run || run.map_id !== c.state.world.map_id || run.phase !== 'running') return null
     if (rotationBoundary(run, c.now)) {
         const tables = abyssTables(c.tables)
         const current = activeAbyssRotation(tables, c.now)
         if (current?.id !== run.rotation_id) {
             settleAbyssRoom(c, false, true)
-            return true
+            return null
         }
         // The offline schedule can extend the same season. Its new deadline
         // does not reset the running room's battle clock.
         run.rotation_end = current.effectiveEnd
         c.push('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(tables, c.state, c.now)))
     }
-    const plan = abyssBattlePlan(c.tables, run.dungeon_id),
-        states = heroStates(c.state),
+    const plan = abyssBattlePlan(c.tables, run.dungeon_id)
+    if (abyssRunTime(run, c.now, campaignReceiptMillis(c)) >= plan.limit) {
+        settleAbyssRoom(c, false)
+        return null
+    }
+    return plan
+}
+export function advanceAbyssCombat(c, deaths, admittedPlan) {
+    const run = c.state.abyssRun
+    if (!run || run.map_id !== c.state.world.map_id || run.phase !== 'running') return false
+    const plan = admittedPlan ?? admitAbyssReport(c)
+    if (!plan) return true
+    const states = heroStates(c.state),
         ids = run.challenges[run.part_index].heros.map((x) => x.hero.hero_guid).filter((x) => x !== '0')
     for (const id of ids) if (states.get(id)?.hp === 0 && !run.dead_hero_ids.includes(id)) run.dead_hero_ids.push(id)
-    if (
-        abyssRunTime(run, c.now, campaignReceiptMillis(c)) >= plan.limit ||
-        ids.every((id) => states.get(id)?.hp === 0)
-    ) {
+    if (ids.every((id) => states.get(id)?.hp === 0)) {
         settleAbyssRoom(c, false)
         return true
     }

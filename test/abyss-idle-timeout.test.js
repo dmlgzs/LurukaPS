@@ -40,6 +40,94 @@ function clearRoom(f) {
     assert.equal(f.state().abyssRun.phase, 'won')
 }
 
+test('abyss report uses server arrival before damage, caps the timeout and ignores subsequent hits', () => {
+    const f = abyssFixture('abyss-report-deadline')
+    try {
+        start(f)
+        const state = f.state(),
+            run = state.abyssRun,
+            cap = limit(f),
+            victim = Object.values(state.combat.entities).find(
+                (x) => run.wave_objects.includes(x.object_id) && x.hp > 0,
+            ),
+            deadline = run.real_start_ms + cap * 1000
+        const report = (at, id) => {
+            f.session.receivedAtMs = at
+            try {
+                return f.call('BattleInfoReduce', {
+                    base_time: String(run.real_start_ms),
+                    uint64_dic: [run.challenges[0].control, victim.uuid],
+                    battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, dmg_inc_id: id } }],
+                })
+            } finally {
+                delete f.session.receivedAtMs
+            }
+        }
+        f.time.now += cap + 2
+        assert.equal(endCount(report(deadline - 1, 1)), 0)
+        const hp = () => f.state().combat.entities[victim.uuid].hp
+        assert.equal(hp(), victim.hp - 1)
+        const packets = report(deadline, 2)
+        assert.equal(endCount(packets), 1)
+        assert.equal(f.decode(packets, 'CSProtoAbyssDungeonEndSync').state, 4)
+        assert(!packets.some((p) => [10009, 10706].includes(p.id)))
+        assert.equal(hp(), victim.hp - 1)
+        assert.equal(endCount(report(deadline + 2000, 3)), 0)
+        assert.equal(hp(), victim.hp - 1)
+    } finally {
+        f.store.close()
+    }
+})
+test('abyss late idle timeout freezes the final clock at the room budget', () => {
+    const f = abyssFixture('abyss-late-clock')
+    try {
+        start(f)
+        const cap = limit(f)
+        f.time.now += cap + 2
+        const packets = tick(f)
+        assert.equal(f.decode(packets, 'CSProtoAbyssDungeonEndSync').cost_time, cap)
+        const clock = f.decode(packets, 'SCProtoPausableClockSync')
+        assert.equal(clock.now_ms, String(cap * 1000))
+        assert.equal(clock.paused, true)
+    } finally {
+        f.store.close()
+    }
+})
+
+test('current 20007 opening uses the scene parameters and accepts a live hit without a phantom intro', () => {
+    const f = abyssFixture('abyss-live-open')
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            s.abyss = {
+                modes: {
+                    1: { levels: { 10007: { passed: true, star_num: 3 } } },
+                    2: { levels: { 20006: { passed: true, star_num: 3 } } },
+                },
+            }
+        })
+        f.call('AbyssChallenge', f.request(2, 20007))
+        const packets = f.call('AbyssChallengeRealStart')
+        const state = f.state(),
+            run = state.abyssRun
+        assert.equal(run.phase, 'running')
+        assert.equal(
+            packets.some((x) => x.id === 11467),
+            false,
+        )
+        const victim = Object.values(state.combat.entities).find(
+            (x) => run.wave_objects.includes(x.object_id) && x.hp > 0,
+        )
+        f.call('BattleInfoReduce', {
+            base_time: String(run.real_start_ms),
+            uint64_dic: [run.challenges[0].control, victim.uuid],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1, dmg_inc_id: 1 } }],
+        })
+        assert.equal(f.state().combat.entities[victim.uuid].hp, victim.hp - 1)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('abyss milliseconds survive a subsecond pause across the second boundary up to the exact idle deadline', () => {
     const f = abyssFixture('abyss-fraction-clock')
     try {

@@ -107,7 +107,7 @@ import {
 } from './story-campaign.js'
 import { observeTeachingSkill, observeTeachingElement } from '../teaching-kill-conditions.js'
 import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js'
-import { advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
+import { admitAbyssReport, advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
 import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationManager } from '../trial-actors.js'
 import { ensure } from './common.js'
 import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks } from '../combat-break.js'
@@ -437,9 +437,11 @@ export function registerCombat(on) {
         { local: true },
     )
     const reduceBattleInfo = (c, r) => {
-        // The configured boss intro is a cinematic barrier, not a kill report.
-        // Ignore stale HP reports until the issued story's 11468 callback.
-        if (c.state.abyssRun?.map_id === c.state.world.map_id && c.state.abyssRun.phase === 'intro') return {}
+        let abyssPlan
+        if (c.state.abyssRun?.map_id === c.state.world.map_id) {
+            abyssPlan = admitAbyssReport(c)
+            if (!abyssPlan) return {}
+        }
         const rows = expandBattleReport(r, c.decodedBattleReport === r && !c.sharedBattle),
             previewRows = cultPreviewReport(c, rows)
         if (previewRows?.size === rows.length) return {}
@@ -1282,7 +1284,7 @@ export function registerCombat(on) {
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)
         if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths, deadGroups)
-        advanceAbyssCombat(c, deadGroups)
+        if (abyssPlan) advanceAbyssCombat(c, deadGroups, abyssPlan)
         const advanced = advanceEntrustCombat(c, deadGroups, ownedDeaths)
         // Coalesce kill, level and victory progress, including upgrades after
         // the daily kill counter has already reached its cap.
