@@ -3377,7 +3377,18 @@ export class Game {
                     notifySystems &&
                     (reportRewardsChanged ||
                         grantActivity ||
-                        /^(CSProtoTask|CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust)/.test(
+                        // A trace or node acknowledgement changes TaskStore. Only
+                        // 12045 steps (above), real rewards and other activity
+                        // inputs need a directory rebuild. TaskFinish still
+                        // publishes the 2007 completion and seven-day counters.
+                        (deferredTaskProgress.has(e.name)
+                            ? levelChanged ||
+                              gainedPets?.length ||
+                              activityGuides.length ||
+                              response?.rewards?.length ||
+                              this.activities.due(state, now)
+                            : e.name.startsWith('CSProtoTask')) ||
+                        /^(CSProtoGMCommand|CSProtoAddChat|CSProtoLvUp|CSProtoEnterEntrust|CSProtoQuitEntrust)/.test(
                             e.name,
                         ))
                 )

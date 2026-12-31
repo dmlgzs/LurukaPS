@@ -1,4 +1,5 @@
 import { petView, editPet } from './roster-draft.js'
+import { readDraftField } from './dirty-rows.js'
 import defaults from '../configs/kibo-tour-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -143,7 +144,7 @@ export class KiboTourSystem {
         return Object.values(entry?.kiboTour?.runs ?? {}).some((r) => r?.state === 0 || r?.state === 1)
     }
     due(state, now) {
-        return Object.values(state.activities ?? {}).some((e) =>
+        return Object.values(readDraftField(state, 'activities') ?? {}).some((e) =>
             Object.values(e.kiboTour?.runs ?? {}).some((r) => r.state === 0 && now >= r.end_time),
         )
     }

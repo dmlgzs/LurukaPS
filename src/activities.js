@@ -534,7 +534,9 @@ export class ActivityCatalog {
         return { confs, activitys, del_activitys: removed }
     }
     due(state, now) {
-        return (!!state.activities && state.activityDay !== this.day(now)) || this.tours.due(state, now)
+        return (
+            (!!readDraftField(state, 'activities') && state.activityDay !== this.day(now)) || this.tours.due(state, now)
+        )
     }
     growupAssistants(activityId, g) {
         // OnSync_AssistCharacter populates the client cache independently

@@ -21,6 +21,54 @@ function activityPackets(f, packets) {
     return cards
 }
 
+test('ordinary task tracking and acknowledgement avoid full activity snapshots until the next day', (t) => {
+    const f = petModelFixture('task-activity-refresh')
+    t.after(() => f.store.close())
+    const { game, tables } = f,
+        now = game.clock()
+    const task_id = 106010,
+        node_id = 156
+    f.store.transact(f.session.id, 0, (state) => {
+        const node = makeNode(new TaskGraphs(tables).get(task_id), node_id, state)
+        state.tasks = [
+            {
+                task_id,
+                nodes: [{ ...node, client_before: true, client_cond_after: [true], node_values: [1] }],
+                finish_nodes: [78, 148, 153, 177],
+                reward_nodes: [],
+                start_time: 1,
+            },
+        ]
+        state.taskEvents = { ...state.taskEvents, [deliveryKey(state, task_id, node_id, 0)]: 1 }
+        state.player.basic_info.lv = 20
+        Object.assign(state.world, tables.position(tables.find('world_borthpos', 10045)))
+        delete state.pendingTaskScene
+        delete state.pendingTaskStorySync
+    })
+    const client = {}
+    f.call('EnterGame', { open_id: f.name }, client)
+    const previous = structuredClone(f.state().activities)
+    let snapshots = 0
+    const snapshot = game.activities.snapshot
+    game.activities.snapshot = function (...args) {
+        snapshots++
+        return snapshot.apply(this, args)
+    }
+    const trace = (is_trace) => f.call('TaskClientTrace', { task_id, is_trace }, client)
+    const traced = trace(true)
+    assert(traced.some((p) => p.id === 9853))
+    assert(f.state().tasks.find((row) => row.task_id === task_id).client_trace)
+    const before = f.call('TaskClientBefore', { task_id, node_id }, client)
+    const condition = f.call('TaskClientCondAfter', { task_id, node_id, indexes: [0] }, client)
+    assert(![...traced, ...before, ...condition].some((p) => [10400, 10424, 10772].includes(p.id)))
+    assert.equal(snapshots, 0)
+    assert.deepEqual(f.state().activities, previous)
+    game.clock = () => now + 86400
+    assert(trace(false).some((p) => p.id === 10400))
+    assert.equal(snapshots, 1)
+    assert.equal(f.state().activities[2002].versionSign.count, 2)
+})
+
 test('9882 activates the handbook activity after the task sync with the current claimable reward', () => {
     const f = petModelFixture('activity-open-step-batch')
     try {
