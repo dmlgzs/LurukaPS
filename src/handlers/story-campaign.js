@@ -729,6 +729,7 @@ export function registerStoryCampaign(register, tables) {
         // Fresh 9500 leaves the actual exterior before any internal task or
         // roster changes. A 9501 retry already owns its dungeon lifecycle.
         if (!c.campaignRestart) publishDungeonMapQuit({ ...c, push: c.pushBefore })
+        const party = snapshotDungeonParty(c, false, { includeCooldowns: false })
         const w = c.state.world
         const run = (c.state.storyCampaign = {
             dungeon_id: config.dungeon.id,
@@ -820,6 +821,7 @@ export function registerStoryCampaign(register, tables) {
                 syncBattle(entry)
                 syncStoryCampaignEnemies(entry)
             }
+        restoreDungeonParty(entry, party, false)
         syncDungeonEntryBattle(entry, publishScene)
         syncStoryCampaignEnemies(entry)
         return {}

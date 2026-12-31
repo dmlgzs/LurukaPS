@@ -50,7 +50,7 @@ import { loadCultTrialScene } from '../cult-trial.js'
 import { enterAbyssScene } from './abyss-challenge.js'
 import { reportNpcArenaLoadFinish } from '../npc-kibo-battle.js'
 import { restoreDungeonRestartHeroes, restoreWipedDungeonHeroes } from '../actor-revival.js'
-import { leaveSoloDungeonParty } from '../dungeon-party-return.js'
+import { leaveSoloDungeonParty, snapshotDungeonParty, restoreDungeonParty } from '../dungeon-party-return.js'
 import {
     requireChestMultiplier,
     requireChestTime,
@@ -801,6 +801,9 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     if (config.material && !restart && !deferPublish && materialClearCatalogue(tables).rows.get(id)?.tag === 3)
         requireEquipmentSpace(c)
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
+    // The old combat runtime owns pet life and SP. Snapshot only the
+    // participating permanent pairs before creating the new encounter.
+    const party = !deferPublish ? snapshotDungeonParty(c, false, { includeCooldowns: false }) : undefined
     const entrust = normalizeEntrustInstanceState(c.state)
     {
         const w = c.state.world
@@ -854,6 +857,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
             deferPublish: true,
             preparedDungeonInfo: !deferPublish,
         })
+    restoreDungeonParty(entryOutput, party, false)
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
     else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)

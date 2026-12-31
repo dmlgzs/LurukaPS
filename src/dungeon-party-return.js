@@ -37,11 +37,11 @@ export function leaveSoloDungeonParty(c) {
 
 // Cultivation replaces the whole roster until the trial ends. Keep only the
 // permanent actors' combat data, never the outgoing encounter or trial copies.
-export function snapshotDungeonParty(c, notify = false) {
+export function snapshotDungeonParty(c, notify = false, { includeCooldowns = true } = {}) {
     const state = c.state
     if (state.combat?.map_id !== state.world.map_id || state.sharedTeamRun) return
     const ids = permanentParty(state)
-    const cooldowns = dungeonReturnCooldowns(c, ids)
+    const cooldowns = includeCooldowns ? dungeonReturnCooldowns(c, ids) : undefined
     const infos = notify ? [] : null,
         pets = []
     for (const guid of ids) {
