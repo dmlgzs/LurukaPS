@@ -1639,7 +1639,7 @@ export class Game {
             return withCultRankSource(this.activities.cultRankReader, () =>
                 withPetAcquisitionRequest(() =>
                     withCurrencySpendingRequest(() =>
-                        this.dispatchAcceptedRequest(session, frame, commitOwner, acceptedAt),
+                        this.dispatchRequest(session, frame, commitOwner, undefined, acceptedAt),
                     ),
                 ),
             )
@@ -1655,19 +1655,44 @@ export class Game {
             suspend: !!this.transactionPolicies.get(frame.id)?.kernel,
         })
     }
-    dispatchAcceptedRequest(session, frame, commitOwner, acceptedAt) {
-        const packets = withGmBattleSession(this.tables, session, () =>
-            this.dispatchRaw(session, frame, commitOwner, acceptedAt),
+    // 5101 invalidates client caches independently of which server ledger
+    // rolls first. Encode before work, consume the deadline only on success.
+    prepareDayChange(session, id, now, frame) {
+        if (
+            !(now >= session?.nextDayAt) ||
+            !session.entered ||
+            session.id !== id ||
+            this.abyssTickOwners.get(id) !== session
         )
-        if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
-        return this.finishDispatch(session, frame, packets)
+            return
+        if (
+            frame &&
+            ['CSProtoPing', 'CSProtoHeartbeat', 'CSProtoEnterGame', 'CSProtoRenterGame', 'CSProtoLogin'].includes(
+                this.protocol.byId.get(frame.id)?.name,
+            )
+        )
+            return
+        const notice = this.packet('CSProtoDayChanged', {})
+        const next = this.activities.nextDayAt(now)
+        return (packets) => {
+            if (session.nextDayAt >= next || this.abyssTickOwners.get(id) !== session) return packets
+            session.nextDayAt = next
+            return [notice, ...packets]
+        }
     }
-    dispatchRequest(session, frame, commitOwner, pause) {
+    dispatchRequest(session, frame, commitOwner, pause, acceptedAt) {
+        const now = acceptedAt?.now ?? this.clock()
+        const rollover = this.prepareDayChange(session, session.id, now, frame)
         const packets = withGmBattleSession(this.tables, session, () =>
-            this.dispatchRaw(session, frame, commitOwner, undefined, pause),
+            this.dispatchRaw(session, frame, commitOwner, acceptedAt, pause, now),
         )
-        if (packets?.then) return packets.then((result) => this.finishDispatch(session, frame, result))
-        return this.finishDispatch(session, frame, packets)
+        if (packets?.then)
+            return packets.then((result) => {
+                const output = this.finishDispatch(session, frame, result)
+                return rollover ? rollover(output) : output
+            })
+        const output = this.finishDispatch(session, frame, packets)
+        return rollover ? rollover(output) : output
     }
     finishDispatch(session, frame, packets) {
         publishRequestProjections(session, packets)
@@ -1685,10 +1710,9 @@ export class Game {
             : undefined
         return optimizeSyncPackets(this.protocol, session, packets, entry?.name, taskId)
     }
-    dispatchRaw(session, frame, commitOwner, acceptedAt, pause) {
+    dispatchRaw(session, frame, commitOwner, acceptedAt, pause, now = acceptedAt?.now ?? this.clock()) {
         const e = this.protocol.byId.get(frame.id)
-        const now = acceptedAt?.now ?? this.clock(),
-            arenaNowMs = acceptedAt?.arenaNowMs ?? this.arenaTime(now)
+        const arenaNowMs = acceptedAt?.arenaNowMs ?? this.arenaTime(now)
         setCurrencySpendingRequest(this.tables, now)
         if (!e) throw new GameError('Unknown message ID', ErrorCode.InvalidProtoID)
         const atomicSharedTelemetry =
@@ -2100,6 +2124,7 @@ export class Game {
             session.homeMealStart = now
             session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
             session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
+            session.nextDayAt = this.activities.nextDayAt(now)
             recordEntryWork(this, session, now)
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
@@ -4050,7 +4075,10 @@ export class Game {
         return this.syncOptimization && session ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
     }
     tickRaw(id, session) {
-        return withCultRankSource(this.activities.cultRankReader, () => this.tickRequest(id, session))
+        const now = this.clock()
+        const rollover = this.prepareDayChange(session, id, now)
+        const packets = withCultRankSource(this.activities.cultRankReader, () => this.tickRequest(id, session, now))
+        return rollover ? rollover(packets) : packets
     }
     // The timer and local requests consult the same read-only deadlines.
     // Settlement still runs on the original transaction and clock.
@@ -4194,9 +4222,8 @@ export class Game {
             durable: progress || !!npcArenaOutcome(current, exact),
         }
     }
-    tickRequest(id, session) {
-        const now = this.clock(),
-            arenaNowMs = this.arenaTime(now),
+    tickRequest(id, session, now = this.clock()) {
+        const arenaNowMs = this.arenaTime(now),
             current = this.store.read(id, (state) => state, { cacheKey: session }),
             token = session && this.store.layoutVersion === 5 && this.store.readCacheToken?.(id),
             plan = this.maintenancePlan(current, session, id, now, arenaNowMs, token),
@@ -5336,6 +5363,7 @@ export class Game {
         session.homeMealStart = now
         session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
         session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
+        session.nextDayAt = this.activities.nextDayAt(now)
         recordEntryWork(this, session, now)
         return output
     }

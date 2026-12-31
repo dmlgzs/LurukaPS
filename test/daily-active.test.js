@@ -180,13 +180,45 @@ test('an online first claim after daily rollover clears old client chest flags b
         })
         f.reload()
         f.setNow(monday + 86400)
-        const pushes = claim(f, [1]).filter((p) => p.id === 6601)
+        const packets = claim(f, [1])
+        assert.equal(packets[0].id, 5101)
+        assert.ok(!f.game.tick(f.session.id, f.session).some((p) => p.id === 5101))
+        const pushes = packets.filter((p) => p.id === 6601)
         assert.equal(pushes[0].data.group_infos[0].active_value, 0)
         assert.equal(pushes.at(-1).data.group_infos[0].active_value, 20)
         assert.deepEqual(pushes.at(-1).data.group_infos[0].reward_ids, [])
     } finally {
         f.close()
     }
+})
+
+test('5101 goes to the current session once after a successful rollover, never on login or a failed encoding', (t) => {
+    const boundary = Date.parse('2026-12-30T20:00:00Z') / 1000
+    const f = fixture(':memory:', boundary - 1)
+    t.after(() => f.close())
+    const tick = (session = f.session) => f.game.tick(session.id, session).filter((p) => p.id === 5101)
+    const stale = f.session
+    assert.ok(!f.reload().some((p) => p.id === 5101))
+    assert.deepEqual(tick(), [])
+    f.setNow(boundary)
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, ...args) {
+            if (type === this.byId.get(6601).rsp) throw Error('daily-rollover-rollback')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => tick(), /daily-rollover-rollback/)
+    } finally {
+        f.protocol.encode = encode
+    }
+    assert.deepEqual(tick(stale), [])
+    const notices = tick()
+    assert.equal(notices.length, 1)
+    assert.equal(notices[0].payload.length, 0)
+    assert.deepEqual(tick(), [])
+    f.setNow(boundary + 86400)
+    assert.ok(!f.reload().some((p) => p.id === 5101))
+    assert.deepEqual(tick(), [])
 })
 
 test('idle normal ticks reset the calendar once, while unchanged ticks do not write SQLite', () => {
@@ -197,6 +229,8 @@ test('idle normal ticks reset the calendar once, while unchanged ticks do not wr
         f.setNow(monday + 86400)
         const out = f.game.tick(f.session.id, f.session)
         assert(out.some((p) => p.id === 6601))
+        assert.equal(out[0].id, 5101)
+        assert.equal(out.filter((p) => p.id === 5101).length, 1)
         assert.equal(task(f, 1).task_status, 1)
         assert.equal(f.state().dailyActive.day.active, 0)
         assert.equal(task(f, 1001).task_value, 2)

@@ -115,6 +115,9 @@ export class ActivityCatalog {
     day(now) {
         return Math.floor((now + (8 - this.resetHour) * 3600) / 86400)
     }
+    nextDayAt(now) {
+        return (this.day(now) + 1) * 86400 - (8 - this.resetHour) * 3600
+    }
     window(row, now) {
         return activityWindow(this.tables, row, now)
     }
