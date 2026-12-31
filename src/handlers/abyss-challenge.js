@@ -21,7 +21,8 @@ import cooldownPolicy from '../../configs/dungeon-entry-cooldown-policy.json' wi
 export function publishAbyssEntry(c, { fresh = false } = {}) {
     const run = c.state.abyssRun,
         tables = abyssTables(c.tables)
-    run.task_tags ??= abyssTaskTags(c.tables, run, c.now)
+    if (!run.task_tags || run.phase === 'running' || run.phase === 'intro')
+        run.task_tags = abyssTaskTags(c.tables, run, c.now, false, c.arena_now_ms)
     // A full scene entry replaces the client's creation registry. Its graph
     // readiness report will re-admit only the still-active room groups.
     clearAbyssEnemyPresence({ ...c, push: c.pushBefore ?? c.push })

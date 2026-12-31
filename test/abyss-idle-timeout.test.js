@@ -40,6 +40,77 @@ function clearRoom(f) {
     assert.equal(f.state().abyssRun.phase, 'won')
 }
 
+function objectives(f, packets) {
+    return f.decode(packets, 'SCProtoAbyssDungeonInfoSync').task_tags_list.map((tag) => tag.status)
+}
+test('abyss live objective flips once at the table cutoff, never restarts the wave and resets on retry', () => {
+    const f = abyssFixture('abyss-objective-clock')
+    try {
+        start(f)
+        f.time.now += 119
+        assert(!tick(f).some((p) => p.id === 11464))
+        const before = f.state().combat.entities
+        f.time.now++
+        const changed = tick(f)
+        assert.deepEqual(objectives(f, changed), [1, 1, 3])
+        assert(!changed.some((p) => [9103, 9205, 11063, 11461].includes(p.id)))
+        assert.deepEqual(f.state().combat.entities, before)
+        const saved = db(f).revision
+        assert(!tick(f).some((p) => p.id === 11464))
+        assert.equal(db(f).revision, saved)
+        assert.deepEqual(objectives(f, f.call('AbyssChallengeRetry')), [1, 1, 1])
+    } finally {
+        f.store.close()
+    }
+})
+
+test('abyss live objective reflects an expired star on cold login without a tick or a second start', () => {
+    const name = 'abyss-objective-login',
+        f = abyssFixture(name)
+    try {
+        start(f)
+        f.time.now += 121
+        const next = {},
+            entry = f.p.byName.get('CSProtoEnterGame')
+        const login = f.game.dispatch(next, {
+            id: entry.id,
+            seq: 99,
+            payload: f.p.encode(entry.req, { open_id: name }),
+        })
+        assert.deepEqual(objectives(f, login), [1, 1, 3])
+        assert(!tick(f, next).some((p) => p.id === 11464))
+        assert.equal(f.state().abyssRun.phase, 'running')
+    } finally {
+        f.store.close()
+    }
+})
+
+test('abyss live objective reports a fallen teammate without waiting for a wave clear', () => {
+    const f = abyssFixture('abyss-objective-fall')
+    try {
+        const req = f.request(),
+            team = req.challenge_list[0]
+        team.heros[1].hero.hero_guid = f.state().player.heros_info.heros.find((x) => x.guid !== team.control).guid
+        f.call('AbyssChallenge', req)
+        f.call('AbyssChallengeRealStart')
+        const state = f.state(),
+            run = state.abyssRun
+        const enemy = Object.values(state.combat.entities).find(
+            (x) => run.wave_objects.includes(x.object_id) && x.hp > 0,
+        )
+        const packets = f.call('BattleInfoReduce', {
+            base_time: String(f.time.now * 1000),
+            uint64_dic: [enemy.uuid, run.challenges[0].heros[1].hero.hero_guid],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1000000, dmg_inc_id: 1 } }],
+        })
+        assert.deepEqual(objectives(f, packets), [1, 3, 1])
+        assert.equal(f.state().abyssRun.phase, 'running')
+        assert(!tick(f).some((p) => p.id === 11464))
+    } finally {
+        f.store.close()
+    }
+})
+
 test('abyss report uses server arrival before damage, caps the timeout and ignores subsequent hits', () => {
     const f = abyssFixture('abyss-report-deadline')
     try {

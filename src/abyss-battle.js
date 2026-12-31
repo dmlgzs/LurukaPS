@@ -41,6 +41,9 @@ function rotationBoundary(run, now) {
     return run.mode === 3 && run.rotation_end > 0 && now >= run.rotation_end
 }
 export function abyssTimeoutDue(external, state, now, at = now * 1000) {
+    return abyssClockDue(external, state, now, at, false)
+}
+export function abyssClockDue(external, state, now, at, includeTargets = true) {
     const run = state.abyssRun
     if (!run || run.map_id !== state.world.map_id || run.phase !== 'running') return false
     ensure(
@@ -48,9 +51,11 @@ export function abyssTimeoutDue(external, state, now, at = now * 1000) {
         'Abyss timer state is malformed',
         ErrorCode.GameConfig,
     )
-    if (!rotationBoundary(run, now) && abyssRunTime(run, now, at) < abyssBattlePlan(external, run.dungeon_id).limit)
-        return false
+    const elapsed = abyssRunTime(run, now, at)
+    const targetsOnly = !rotationBoundary(run, now) && elapsed < abyssBattlePlan(external, run.dungeon_id).limit
+    if (targetsOnly && (!includeTargets || !hasFailedTarget(external, run, elapsed))) return false
     return {
+        targetsOnly,
         instance_id: run.instance_id,
         map_id: run.map_id,
         part_index: run.part_index,
@@ -60,36 +65,62 @@ export function abyssTimeoutDue(external, state, now, at = now * 1000) {
     }
 }
 export function expireAbyssTimeout(c, expected) {
-    const due = abyssTimeoutDue(c.tables, c.state, c.now, campaignReceiptMillis(c))
+    const due = abyssClockDue(c.tables, c.state, c.now, campaignReceiptMillis(c))
     if (!due || !expected || Object.keys(due).some((key) => due[key] !== expected[key])) return false
+    if (due.targetsOnly) {
+        publishLiveTargets(c)
+        return true
+    }
     // Reuse the actual defeat/ledger/scene producer. A timer never marks a wave
     // dead, starts another room, grants stars or creates reward receipts.
     return advanceAbyssCombat(c)
 }
+// Compile once per level row. Idle checks compare integers without creating
+// task objects, and only a newly failed objective requires a transaction.
+const targetRules = new WeakMap()
+function rulesFor(tables, run) {
+    const level = abyssTables(tables).find('abbys_level', run.level_id)
+    ensure(level, 'Abyss level configuration unavailable', ErrorCode.AbyssInvalidLevel)
+    let rules = targetRules.get(level)
+    if (!rules) {
+        rules = String(level.challenge)
+            .split('|')
+            .map((text) => {
+                const [kind, a, b, ...extra] = text.split('#').map(Number)
+                ensure(
+                    !extra.length &&
+                        ((kind === 3006 && Number.isSafeInteger(a) && a > 0 && b === undefined) ||
+                            (kind === 60007 && a === 0 && b === 1)),
+                    'Unsupported abyss star condition',
+                    ErrorCode.GameConfig,
+                )
+                return { timed: kind === 3006, limit: kind === 3006 ? a : b }
+            })
+        targetRules.set(level, rules)
+    }
+    return rules
+}
+function hasFailedTarget(tables, run, elapsed) {
+    const rules = rulesFor(tables, run)
+    for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i]
+        if (run.task_tags?.[i]?.status !== 3 && (rule.timed ? elapsed : run.dead_hero_ids.length) >= rule.limit)
+            return true
+    }
+    return false
+}
 export function abyssTaskTags(tables, run, now, final = false, at = now * 1000) {
-    const elapsed = abyssRunTime(run, now, at),
-        fallen = run.dead_hero_ids.length,
-        level = abyssTables(tables).find('abbys_level', run.level_id)
-    return String(level.challenge)
-        .split('|')
-        .map((text, index) => {
-            const [kind, a, b, ...extra] = text.split('#').map(Number)
-            ensure(
-                !extra.length &&
-                    ((kind === 3006 && a > 0 && b === undefined) || (kind === 60007 && a === 0 && b === 1)),
-                'Unsupported abyss star condition',
-                ErrorCode.GameConfig,
-            )
-            // The actual level descriptions pair 60007#0#1 with “无人倒地”.
-            // Count unique formation hero deaths, matching the client's alive-state
-            // listener; pet deaths and repeated death reports cannot increment it.
-            const failed = kind === 3006 ? elapsed >= a : fallen >= b
-            return {
-                tag_type: index,
-                tag_progress: String(kind === 3006 ? elapsed : fallen),
-                status: failed ? 3 : final ? 2 : 1,
-            }
-        })
+    const elapsed = abyssRunTime(run, now, at)
+    return rulesFor(tables, run).map(({ timed, limit }, index) => {
+        // 60007#0#1 counts distinct fallen formation heroes, never their pets.
+        const progress = timed ? elapsed : run.dead_hero_ids.length
+        return { tag_type: index, tag_progress: String(progress), status: progress >= limit ? 3 : final ? 2 : 1 }
+    })
+}
+function publishLiveTargets(c) {
+    const run = c.state.abyssRun
+    run.task_tags = abyssTaskTags(c.tables, run, c.now, false, campaignReceiptMillis(c))
+    c.push('SCProtoAbyssDungeonInfoSync', abyssDungeonInfo(c.state))
 }
 function saveAbyssProgress(c) {
     const s = c.state,
@@ -274,6 +305,7 @@ export function advanceAbyssCombat(c, deaths, admittedPlan) {
     if (!plan) return true
     const states = heroStates(c.state),
         ids = run.challenges[run.part_index].heros.map((x) => x.hero.hero_guid).filter((x) => x !== '0')
+    const previousFallen = run.dead_hero_ids.length
     for (const id of ids) if (states.get(id)?.hp === 0 && !run.dead_hero_ids.includes(id)) run.dead_hero_ids.push(id)
     if (ids.every((id) => states.get(id)?.hp === 0)) {
         settleAbyssRoom(c, false)
@@ -284,6 +316,11 @@ export function advanceAbyssCombat(c, deaths, admittedPlan) {
     if (!run.wave_objects.every((id) => plan.slots.get(id).every((x) => c.state.combat?.entities[x.uuid]?.hp === 0))) {
         const scene = publishPartialDungeonDeaths(c, run, run.wave_objects, deaths)
         if (scene) run.scene_objects = scene
+        if (
+            run.dead_hero_ids.length !== previousFallen &&
+            hasFailedTarget(c.tables, run, abyssRunTime(run, c.now, campaignReceiptMillis(c)))
+        )
+            publishLiveTargets(c)
         return false
     }
     if (

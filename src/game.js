@@ -192,7 +192,7 @@ import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campa
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
-import { abyssTimeoutDue, expireAbyssTimeout } from './abyss-battle.js'
+import { abyssClockDue, abyssTaskTags, expireAbyssTimeout } from './abyss-battle.js'
 import { installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from './abyss-run.js'
 import { homeExchangeDue, homeExchangeLoginData, exchangeClock } from './home-exchange.js'
 import { prepareHomeTrading, exchangeOrderSnapshot } from './home-exchange-orders.js'
@@ -1935,7 +1935,12 @@ export class Game {
                 yield
                 ensureCultTrialScene(this.tables, state, now, arenaNowMs)
                 ensureAbyssScene(this.tables, state, now)
-                if (state.abyssRun?.map_id === state.world.map_id) installAbyssFormation(state)
+                if (state.abyssRun?.map_id === state.world.map_id) {
+                    const run = state.abyssRun
+                    if (run.phase === 'running' || run.phase === 'intro')
+                        run.task_tags = abyssTaskTags(this.tables, run, now, false, arenaNowMs)
+                    installAbyssFormation(state)
+                }
                 recordCultTrialResult(this.tables, state, now)
                 ensureCultFormation(this.tables, this.activities, state, session.id)
                 reconcileCultTrialPreparation(
@@ -4145,10 +4150,7 @@ export class Game {
                 (ownsTimer && (session.calendarMaintenancePending || now >= session.nextDayAt)),
             weeklyReady = weeklyQuotaDue(this.tables, current, now) || crisisKeysDue(this.tables, current, now),
             arenaDue = npcArenaTickDue(current, exact),
-            abyssDue =
-                session?.entered && session.id === id && this.abyssTickOwners.get(id) === session
-                    ? abyssTimeoutDue(this.tables, current, now, timerAt)
-                    : false,
+            abyssDue = ownsTimer && abyssClockDue(this.tables, current, now, timerAt),
             progress =
                 taskStuckReady ||
                 achievementReady ||
