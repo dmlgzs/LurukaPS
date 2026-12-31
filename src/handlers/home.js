@@ -6,6 +6,7 @@ import { ensure, textValue, pet } from './common.js'
 import { ensurePetName } from '../pets.js'
 import { caressPet, caressTarget } from '../pet-caress.js'
 import { ensureHome } from '../home.js'
+import { setHomeTime } from '../home-time.js'
 import { changeHomeHubPosition, homeHubStationPets } from '../home-hub.js'
 import { homeTreePayload, homeTreeState, upgradeHomeTree } from '../home-tree.js'
 import { detachFormationWorker } from '../formation-pets.js'
@@ -121,6 +122,7 @@ export function registerHome(on, tables) {
         change(c)
         return {}
     })
+    on('HomeSetTime', setHomeTime)
     on('EnterHome', (c, r) => {
         ensure(
             !r.creator_id || r.creator_id === c.id,

@@ -164,6 +164,7 @@ export function homePayload(tables, state) {
         tree,
         home_lv: h.stage,
         home_name: h.name,
+        ...h.clock,
         builds: h.inventory,
         home_builds: homeBuilds,
         dorm,

@@ -1,4 +1,5 @@
 import { seedPlayer } from './player.js'
+import { capturedHomeClock } from './home-time.js'
 import { capturedAttendance } from './activity-version-sign.js'
 import { capturedTasks } from './capture-tasks.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
@@ -1035,6 +1036,8 @@ function buildHome(tables, state, capture, ids, part, skipped) {
             home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
             restoreStoredTotems(tables, draft, head.builds, skipped)
         }
+        const homeClock = capturedHomeClock(homes)
+        if (homeClock) home.clock = homeClock
         home.shortcuts = head.shortcut_bars ?? []
         home.craftCounts = Object.fromEntries((head.formula ?? []).map((row) => [row.product_id, row.craft_count]))
         // Only the unspent points are known. Those from levels that are missing

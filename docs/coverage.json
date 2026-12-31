@@ -2196,7 +2196,7 @@
     "req": "cs.CSHomeSetTime",
     "rsp": "cs.ProtoNullRsp",
     "desc": "房主设置自己家园的时间(A);基准B由服务端盖戳,随后随家园同步通道下发房主与全部在场访客",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7623,
