@@ -5,7 +5,71 @@ import { committedPlayer } from './helpers/committed-player.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
 import { tableExportManifest } from '../src/table-source.js'
 import { Tables } from '../src/player.js'
-import { worldDailyCollectionsDue } from '../src/world-daily-collections.js'
+import { worldDailyCollectionsDue, initializeWorldDailyCollections } from '../src/world-daily-collections.js'
+
+test('daily task-gated resources recover a previously unscheduled claim and give a fresh 9133 harvest only after reset', () => {
+    const f = petModelFixture('world-daily-task-gate')
+    const boundary = Date.UTC(2027, 0, 17, 20) / 1000
+    let now = boundary - 60
+    f.game.clock = () => now
+    try {
+        const fruit = new WorldObjectCatalog(f.tables).object(200, 400103)
+        assert.equal(fruit.row.appearCond, '12045#106009#10')
+        const key = '200:400103'
+        const done = {
+            obj_id: fruit.row.id,
+            active: false,
+            complete: true,
+            time: now - 86400,
+            claims: { complete: true },
+            pos: fruit.pos,
+        }
+        const locked = {
+            tasks: [{ task_id: 106009, finish_nodes: [] }],
+            taskRecords: [{ task_id: 106009, count: 1 }],
+            worldObjects: { [key]: structuredClone(done) },
+        }
+        assert.deepEqual(initializeWorldDailyCollections(f.tables, locked, now).resets, [])
+        assert.deepEqual(locked.worldObjects[key], done)
+        locked.tasks[0].finish_nodes = [10]
+        assert.equal(initializeWorldDailyCollections(f.tables, locked, now).resets.length, 1)
+        f.store.transact(f.session.id, 0, (state) => {
+            state.tasks = []
+            state.taskRecords = [{ task_id: 106009, count: 1 }]
+            Object.assign(state.world, { map_id: 200, pos: fruit.pos, client_loaded: true })
+            state.worldDailyCollectionClock = { version: 1, bySpawner: true, next_time: 0 }
+            state.worldObjects = { [key]: done }
+        })
+        const refresh = () =>
+            f.game
+                .tick(f.session.id, f.session)
+                .filter((p) => p.id === 9103)
+                .flatMap(
+                    (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).map_info?.default_objs ?? [],
+                )
+        const claim = () => {
+            const packets = f.call('WorldObjInteract', {
+                objs: [{ obj: { obj_id: fruit.row.id, complete: true }, pos: fruit.pos, interact_type: 2 }],
+            })
+            return f.protocol.decode(f.protocol.byId.get(9133).rsp, packets.find((p) => p.id === 9133).payload).objs[0]
+        }
+        const bag = f.state().player.sbag_infos
+        assert.deepEqual(refresh(), [fruit.row.id])
+        assert.deepEqual(f.state().player.sbag_infos, bag)
+        assert.equal(worldDailyCollectionsDue(f.state(), now), false)
+        const first = claim()
+        assert(first.rewards.rewards.length)
+        assert.equal(first.obj.next_time, boundary)
+        assert.equal(first.obj.across_day, true)
+        assert.equal(claim().rewards.rewards.length, 0)
+        now = boundary
+        assert.deepEqual(refresh(), [fruit.row.id])
+        assert.deepEqual(refresh(), [])
+        assert(claim().rewards.rewards.length)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('daily spawner calendar recovers unlisted trees and visibility-tagged bushes without replaying rewards', () => {
     const f = petModelFixture('daily-spawner-recovery')

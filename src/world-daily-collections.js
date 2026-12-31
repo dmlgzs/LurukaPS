@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { rotateWildEggs, rotateKnownEggRounds, eggRoundDue } from './dynamic-wild-eggs.js'
 import { dynamicWorldObjectSnapshot } from './world-object-aoi.js'
 import { worldBossDailySnapshot } from './world-boss-daily.js'
@@ -45,7 +46,22 @@ export function nextWorldDailyBoundary(tables, time) {
     ensure(uint(next) && next > time, 'Daily world collection boundary is invalid', ErrorCode.GameConfig)
     return next
 }
-function ordinary(tables, row, spawner, record) {
+// Only permanent task unlocks are independent of the daily resource life.
+// A temporary appearance window or a scripted object still owns its reset.
+function unlockedStep(tables, state, condition, cache) {
+    if (!condition) return true
+    if (cache?.has(condition)) return cache.get(condition)
+    const match = /^12045#([1-9]\d*)#([1-9]\d*)$/.exec(condition)
+    const task = match && tables.find('task', Number(match[1]))
+    const active =
+        task?.type === 1 &&
+        task.canRepeat === 0 &&
+        tables.find('common_condition', 12045)?.name === 'CompleteTaskStep' &&
+        taskNodeFinishedCurrentAttempt(state, task.id, Number(match[2]))
+    cache?.set(condition, active)
+    return active
+}
+function ordinary(tables, state, row, spawner, record, gates) {
     // world_collecting lists traceable materials. Some daily resources,
     // including tree variants with real drops, have no entry in that list.
     return (
@@ -58,7 +74,6 @@ function ordinary(tables, row, spawner, record) {
         row.initialCompleteState === 0 &&
         row.isstory === 0 &&
         !row.referObject &&
-        !row.appearCond &&
         !row.disappearCond &&
         !row.statusReward &&
         (!row.commonTag || String(row.commonTag) === storyAlwaysShowTag) &&
@@ -68,7 +83,8 @@ function ordinary(tables, row, spawner, record) {
         !spawner.fsm &&
         !spawner.blueprint &&
         !record?.expand_data?.dynamic_obj &&
-        !record?.claims?.repair
+        !record?.claims?.repair &&
+        unlockedStep(tables, state, row.appearCond, gates)
     )
 }
 function progress(record) {
@@ -92,10 +108,16 @@ function deadline(tables, record, now) {
     // boundary is safe: preserve its claims today, then regenerate normally.
     return nextWorldDailyBoundary(tables, time ?? now)
 }
-function writeClock(state, next) {
+function writeClock(state, next, rebuilt = false) {
     const old = clock(state)
-    if (!old?.bySpawner || old.next_time !== next)
-        state.worldDailyCollectionClock = { ...old, version: 1, next_time: next, bySpawner: true }
+    if (!old?.bySpawner || old.next_time !== next || (rebuilt && !old.taskSteps))
+        state.worldDailyCollectionClock = {
+            ...old,
+            version: 1,
+            next_time: next,
+            bySpawner: true,
+            ...(rebuilt ? { taskSteps: true } : {}),
+        }
 }
 
 function eggDeadline(calendar, now, next) {
@@ -115,8 +137,8 @@ export function ensureMapEggs(c, map = c.state.world.map_id) {
 export function worldDailyCollectionsDue(state, now) {
     if (state.sharedTeamRun) return false
     const value = clock(state)
-    // Rebuild the tracking-only calendar once even if it reported no work.
-    return !value?.bySpawner || (value.next_time > 0 && value.next_time <= now)
+    // The older spawner-only index omitted resources behind task steps.
+    return !value?.bySpawner || !value.taskSteps || (value.next_time > 0 && value.next_time <= now)
 }
 
 export function initializeWorldDailyCollections(tables, state, now) {
@@ -125,7 +147,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
     if (hour(tables) === null) {
         // This is only a derived wake-up cache. Preserve primary records and
         // avoid repeated durable ticks while the calendar model is unavailable.
-        writeClock(state, 0)
+        writeClock(state, 0, true)
         return { resets: [], updates: [] }
     }
     ensure(uint(now), 'Daily world collection time is invalid', ErrorCode.GameConfig)
@@ -140,7 +162,8 @@ export function initializeWorldDailyCollections(tables, state, now) {
         if (records === current) records = { ...current }
         records[key] = value
     }
-    const scenes = new Map()
+    const scenes = new Map(),
+        gates = new Map()
     for (const key of Object.keys(current)) {
         const record = current[key]
         if (!/^[1-9]\d*:[1-9]\d*$/.test(key) || !record || typeof record !== 'object') continue
@@ -159,7 +182,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
         const row = tables.find(name, id)
         if (!row || !progress(record)) continue
         const spawner = tables.find('world_spawner', row.spawnerId)
-        if (!ordinary(tables, row, spawner, record)) continue
+        if (!ordinary(tables, state, row, spawner, record, gates)) continue
         if (!(uint(record.time) && record.time > 0) && !(uint(record.next_time) && record.next_time > 0))
             undated.push(key)
         const at = deadline(tables, record, now)
@@ -203,7 +226,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
         if (calendar !== old) state.worldDailyCollectionClock = calendar
         next = eggDeadline(calendar, now, next)
     }
-    writeClock(state, next)
+    writeClock(state, next, true)
     if (undated.length)
         console.warn(
             '[world-daily-collection]',
@@ -253,15 +276,13 @@ export function prepareWorldDailyCollections(c) {
         if (map_id === c.state.world.map_id || !obj.expand_data?.dynamic_obj) continue
         if (!remote.has(map_id)) remote.set(map_id, [])
         if (!obj.active)
-            remote
-                .get(map_id)
-                .push({
-                    obj_id: obj.obj_id,
-                    active: false,
-                    complete: !!obj.complete,
-                    pos: obj.pos,
-                    expand_data: { dynamic_obj: obj.expand_data.dynamic_obj },
-                })
+            remote.get(map_id).push({
+                obj_id: obj.obj_id,
+                active: false,
+                complete: !!obj.complete,
+                pos: obj.pos,
+                expand_data: { dynamic_obj: obj.expand_data.dynamic_obj },
+            })
     }
     return { changed: changes.resets.length > 0 || changes.updates.length > 0, messages, remote }
 }
@@ -293,7 +314,7 @@ export function refreshWorldDailyCollections(c) {
 
 export function scheduleWorldDailyCollection(tables, state, row, spawner, record, now) {
     if (state.sharedTeamRun) return
-    if (!ordinary(tables, row, spawner, record) || !progress(record)) return
+    if (!ordinary(tables, state, row, spawner, record) || !progress(record)) return
     if (hour(tables) === null) return
     const at = deadline(tables, record, now)
     if (at === null) return
