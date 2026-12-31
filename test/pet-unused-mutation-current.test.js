@@ -7,7 +7,7 @@ import { readMutationCreditState, applyMutationCreditResult } from '../src/pet-m
 import { mutationPolicy } from '../src/pet-mutation-policy.js'
 import { ErrorCode } from '../src/error-codes.js'
 
-test('one owned pet unused mutation balance drives the current goal without summing pets or enabling runtime mutation', () => {
+test('one owned pet unused mutation balance drives the current goal without summing pets', () => {
     const f = petModelFixture('pet-unused-mutation-current'),
         encode = f.protocol.encode,
         state = () => f.state(),
@@ -18,9 +18,9 @@ test('one owned pet unused mutation balance drives the current goal without summ
             rule = model.rules.get(row.id)
         assert(rule.supported, 'KiboGeneNoUse current source is supported')
         assert.equal(row.param, 50)
-        assert.equal(mutationPolicy().runtimeEnabled, false)
-        assert(!f.game.handlers.has(f.protocol.byName.get('CSProtoUseMutationTimes').id))
-        assert(!f.game.handlers.has(f.protocol.byName.get('CSProtoChoseMutation').id))
+        assert.equal(mutationPolicy().runtimeEnabled, true)
+        assert(f.game.handlers.has(f.protocol.byName.get('CSProtoUseMutationTimes').id))
+        assert(f.game.handlers.has(f.protocol.byName.get('CSProtoChoseMutation').id))
         const first = f.owned(500001)
         f.call('GMCommand', modelCommand('give', [5, first.config_id, 1]))
         const second = state().pets.find((p) => p.config_id === first.config_id && p.guid !== first.guid)
@@ -88,7 +88,7 @@ test('one owned pet unused mutation balance drives the current goal without summ
         f.call('EnterGame', { open_id: f.name }, {})
         assert.equal(state().achievements.entries[row.id].value, 50)
         assert(state().achievements.entries[row.id].claimed)
-        assert.equal(mutationPolicy().runtimeEnabled, false)
+        assert.equal(mutationPolicy().runtimeEnabled, true)
     } finally {
         f.protocol.encode = encode
         f.store.close()

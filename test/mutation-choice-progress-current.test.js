@@ -6,29 +6,18 @@ import path from 'node:path'
 import { achievementFixture } from './achievement-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { createPets } from '../src/pets.js'
-import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { mutationPolicy } from '../src/pet-mutation-policy.js'
 import { journeyModel, journeyLedger, journeyUnlocked } from '../src/journey.js'
 import { mutationChoiceValue, recordMutationChoice } from '../src/mutation-choice-progress.js'
 
 function connect(name, file) {
     const f = achievementFixture(name, file)
-    assert.equal(f.game.handlers.has(6539), false)
-    assert.equal(f.game.handlers.has(6544), false)
-    registerPetMutations(
-        (name, handler) => {
-            const entry = f.protocol.byName.get('CSProto' + name)
-            assert(!f.game.handlers.has(entry.id))
-            f.game.handlers.set(entry.id, handler)
-        },
-        f.tables,
-        { privateEnabled: true },
-    )
+    assert(f.game.handlers.has(6539) && f.game.handlers.has(6544))
     f.game.rng = () => 0
     return f
 }
 
-test('private current choices count each successful pending resolution once out of order, update journey and rollback without releasing mutation', () => {
+test('current choices count each successful pending resolution once out of order, update journey and rollback with normal mutation enabled', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mutation-choice-progress-')),
         file = path.join(dir, 'private.sqlite'),
         name = 'mutation-choice-progress-current'
@@ -43,7 +32,7 @@ test('private current choices count each successful pending resolution once out 
         count = () => mutationChoiceValue(state())
     try {
         f = connect(name, file)
-        assert.equal(mutationPolicy().runtimeEnabled, false)
+        assert.equal(mutationPolicy().runtimeEnabled, true)
         const model = journeyModel(f.tables),
             goals = model.targets.filter((r) => r.tokens[0] === 12240),
             first = goals.find((r) => r.targetParam === 1)
@@ -188,7 +177,7 @@ test('private current choices count each successful pending resolution once out 
             goals.map((r) => state().journey.targets[r.id]),
             completed,
         )
-        assert.equal(mutationPolicy().runtimeEnabled, false)
+        assert.equal(mutationPolicy().runtimeEnabled, true)
     } finally {
         f?.store.close()
         if (previousRewardLog === undefined) delete process.env.LURUKAPS_REWARD_SOURCE_LOG

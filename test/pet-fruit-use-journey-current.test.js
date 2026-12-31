@@ -62,8 +62,8 @@ test('current6523 and6533 successful fruit use commits four one-success journey 
         assert(fruits.every(Boolean))
         assert(!petFruitUseRule(tables, [16016, 3, 2]))
         assert(!petFruitUseRule(tables, [2503, 320, 0, 2]))
-        assert.equal(f.game.handlers.has(6539), false)
-        assert.equal(f.game.handlers.has(6544), false)
+        assert.equal(f.game.handlers.has(6539), true)
+        assert.equal(f.game.handlers.has(6544), true)
         f.store.transact(f.session.id, 0, (state) =>
             grantRewards(
                 tables,

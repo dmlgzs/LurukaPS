@@ -1,10 +1,16 @@
 {
     "version": 3,
-    "status": "approved-local-model-for-private-implementation-release-gates-open",
+    "status": "approved-local-normal-server-live-effects-unverified",
     "localStrategy": true,
     "officiallyVerified": false,
     "userApproved": true,
-    "runtimeEnabled": false,
+    "runtimeEnabled": true,
+    "runtimeApproval": {
+        "normalServer": true,
+        "scope": "6539/6544 and paid-source v3",
+        "decision": "LOCAL A 普通服启用已批准的突变及耗体计次规则，沿用因子替换同步，不改变灵巧之果实验开关。",
+        "todo": "实测同一在场实体的被动移除、安装和重召，确认属性与冷却不重复计算。原批准记录与发布前验证清单保留作历史对照。"
+    },
     "readyForPolicyChoice": false,
     "readyForRuntimeRelease": false,
     "privateCompleteStateMachineDevelopmentAllowed": true,

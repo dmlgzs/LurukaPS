@@ -9,12 +9,11 @@ import { petGeneProjection, isElementBackedGene } from '../src/pet-gene-projecti
 import { elementGeneSkills, effectGeneSkills } from '../src/pet-dna-skills.js'
 import { numericGeneAttributes } from '../src/pet-gene-numeric.js'
 import { mutationCatalog, mutationProofCatalog, mutationSlotDomain } from '../src/pet-mutation-catalog.js'
-import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { mutationPolicy } from '../src/pet-mutation-policy.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
 
-test('current native number genes keep their type and emit proven slot0 startup through a private mutation, while live gates stay closed', () => {
+test('current native number genes keep their type and emit proven slot0 startup through a normal mutation', () => {
     const f = petModelFixture('native-number-gene-current'),
         { tables } = f,
         use = f.protocol.byName.get('CSProtoUseMutationTimes'),
@@ -22,8 +21,8 @@ test('current native number genes keep their type and emit proven slot0 startup 
     let guid
     const pet = () => f.state().pets.find((p) => p.guid === guid)
     try {
-        assert.equal(mutationPolicy().runtimeEnabled, false)
-        assert.equal(f.game.handlers.has(use.id), false)
+        assert.equal(mutationPolicy().runtimeEnabled, true)
+        assert.equal(f.game.handlers.has(use.id), true)
         f.store.transact(f.session.id, 0, (s) => {
             qualifyCurrentCombatWorld(tables, s)
             s.player.basic_info.lv = 30
@@ -55,27 +54,20 @@ test('current native number genes keep their type and emit proven slot0 startup 
         const numericBefore = [...numericGeneAttributes(tables, pet())],
             rolls = [qualityRoll, geneRoll],
             draws = []
-        registerPetMutations(
-            (name, handler) => {
-                const entry = f.protocol.byName.get('CSProto' + name)
-                assert(!f.game.handlers.has(entry.id))
-                f.game.handlers.set(entry.id, (c, r) =>
-                    handler(
-                        {
-                            ...c,
-                            randomInt: (limit) => {
-                                const value = rolls.shift()
-                                assert(Number.isInteger(value) && value >= 0 && value < limit)
-                                draws.push({ limit, value })
-                                return value
-                            },
-                        },
-                        r,
-                    ),
-                )
-            },
-            tables,
-            { privateEnabled: true },
+        const handler = f.game.handlers.get(use.id)
+        f.game.handlers.set(use.id, (c, r) =>
+            handler(
+                {
+                    ...c,
+                    randomInt: (limit) => {
+                        const value = rolls.shift()
+                        assert(Number.isInteger(value) && value >= 0 && value < limit)
+                        draws.push({ limit, value })
+                        return value
+                    },
+                },
+                r,
+            ),
         )
         const packets = f.call('UseMutationTimes', { pet_guid: guid })
         assert.equal(draws.length, 2)
@@ -138,7 +130,7 @@ test('current native number genes keep their type and emit proven slot0 startup 
             (e) => e.code === ErrorCode.GeneConfIsNull,
             'unproven model changes reject the domain rather than trimming its candidates',
         )
-        assert.equal(mutationPolicy().runtimeEnabled, false)
+        assert.equal(mutationPolicy().runtimeEnabled, true)
     } finally {
         f.store.close()
     }

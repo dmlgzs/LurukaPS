@@ -101,9 +101,9 @@ test('known native gene cold sync survives an unrelated directory change while u
             () => petGeneProjection(badFormula, 533809),
             (e) => e.code === ErrorCode.GeneConfIsNull,
         )
-        assert.equal(mutationPolicy().runtimeEnabled, false)
-        assert.equal(game.handlers.has(f.protocol.byName.get('CSProtoUseMutationTimes').id), false)
-        assert.equal(game.handlers.has(f.protocol.byName.get('CSProtoChoseMutation').id), false)
+        assert.equal(mutationPolicy().runtimeEnabled, true)
+        assert.equal(game.handlers.has(f.protocol.byName.get('CSProtoUseMutationTimes').id), true)
+        assert.equal(game.handlers.has(f.protocol.byName.get('CSProtoChoseMutation').id), true)
     } finally {
         f.store.close()
     }

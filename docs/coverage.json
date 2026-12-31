@@ -1473,7 +1473,7 @@
     "req": "cs.CSUseMutationTimes",
     "rsp": "cs.ProtoNullRsp",
     "desc": "突变次数使用",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6540,
@@ -1513,7 +1513,7 @@
     "req": "cs.CSChoseMutationReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "突变选择",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6545,

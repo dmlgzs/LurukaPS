@@ -3,25 +3,14 @@ import assert from 'node:assert/strict'
 import { mainEntrustFixture } from './main-entrust-clear-fixture.js'
 import { mutationTemporaryDatabase, prepareMutationTestGenes } from './pet-mutation-fixture.js'
 import { fundCurrentCombatActors } from './combat-normal-current-fixture.js'
-import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { createMutationSourceRuntime } from '../src/pet-mutation-source.js'
 import { createPets } from '../src/pets.js'
 import { confirmMutation } from '../src/pet-mutation.js'
 
 function connect(name, file) {
     const f = mainEntrustFixture(name, file)
-    assert.equal(f.game.handlers.has(6539), false, 'Default Game must not enable mutation')
-    assert.equal(f.game.handlers.has(6544), false, 'Default Game must not enable mutation')
-    registerPetMutations(
-        (name, handler) => {
-            const entry = f.protocol.byName.get('CSProto' + name)
-            assert(entry && !f.game.handlers.has(entry.id))
-            f.game.handlers.set(entry.id, handler)
-        },
-        f.tables,
-        { privateEnabled: true },
-    )
-    f.game.mutationSourceRuntime = createMutationSourceRuntime()
+    assert(f.game.handlers.has(6539) && f.game.handlers.has(6544))
+    assert.equal(typeof f.game.mutationSourceRuntime?.complete, 'function')
     f.game.rng = () => 0
     return f
 }

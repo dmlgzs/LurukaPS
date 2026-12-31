@@ -15,8 +15,9 @@ ensure(
         selected.officiallyVerified === false &&
         selected.userApproved === true &&
         selected.source?.earningFailurePolicy?.humanApproval === true &&
-        selected.runtimeEnabled === false,
-    'Mutation private model lacks its approved rule binding',
+        typeof selected.runtimeEnabled === 'boolean' &&
+        (!selected.runtimeEnabled || selected.runtimeApproval?.normalServer === true),
+    'Mutation model lacks its approved rule binding',
     ErrorCode.GameConfig,
 )
 const policy = freeze(selected)

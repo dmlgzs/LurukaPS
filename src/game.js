@@ -112,6 +112,9 @@ import {
 import { registerMaterialStoryVoting } from './handlers/material-story-voting.js'
 import { registerMaterialStory } from './handlers/multiple-material-story.js'
 import { registerGeneFruit } from './handlers/pet-gene-fruit.js'
+import { registerPetMutations } from './handlers/pet-mutation.js'
+import { createMutationSourceRuntime } from './pet-mutation-source.js'
+import { mutationPolicy } from './pet-mutation-policy.js'
 import { registerPetStarSoul } from './handlers/pet-star-soul.js'
 import { registerPetPotentialTraining } from './handlers/pet-potential-training.js'
 import { registerPetBoxOrder } from './pet-box-order.js'
@@ -1238,7 +1241,8 @@ export class Game {
             productionWorkPolicy = undefined,
             homeAutomationPolicy = undefined,
             mutationTest = undefined,
-            mutationSourceRuntime = mutationTest?.createMutationSourceRuntime(),
+            mutationEnabled = !!mutationTest || mutationPolicy().runtimeEnabled,
+            mutationSourceRuntime = mutationEnabled ? createMutationSourceRuntime() : undefined,
             rebornDoorRuntime = undefined,
         } = {},
     ) {
@@ -1261,11 +1265,10 @@ export class Game {
             mutationSourceRuntime === undefined ||
                 (mutationSourceRuntime &&
                     ['prepare', 'paid', 'complete'].every((name) => typeof mutationSourceRuntime[name] === 'function')),
-            'Invalid private mutation source service',
+            'Invalid mutation source service',
             ErrorCode.GameConfig,
         )
-        // The default server has neither mutation source nor handlers.
-        // Each isolated test game, including a warm-up, has its own source.
+        // Keep paid-claim state scoped to this game and its own store.
         this.mutationSourceRuntime = mutationSourceRuntime
         // Only the newest successfully entered connection may receive an idle
         // abyss settlement. The TCP layer additionally checks the socket owner.
@@ -1301,7 +1304,7 @@ export class Game {
         registerMaterialStoryVoting(on)
         registerMaterialStory(on)
         registerGeneFruit(on)
-        if (mutationTest) mutationTest.registerPetMutations(on, this.tables, { privateEnabled: true })
+        registerPetMutations(on, this.tables, { enabled: mutationEnabled })
         registerPetStarSoul(on)
         registerPetPotentialTraining(on, this.tables)
         registerPetSkill(on)

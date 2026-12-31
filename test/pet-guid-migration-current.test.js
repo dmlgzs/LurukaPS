@@ -27,7 +27,6 @@ import {
 import { abyssPetGuid, abyssChallengeRoster } from '../src/abyss-roster.js'
 import { validateAbyssCheckpoint } from '../src/abyss-resume.js'
 import { registerRanch } from '../src/handlers/ranch.js'
-import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 const cfg = configuration(),
@@ -623,11 +622,7 @@ test('real memory Game login migration and codec rollback preserve assets before
         return game.dispatch(session, { id: row.id, seq: seq++, payload: protocol.encode(row.req, payload) })
     }
     const transact = store.transact.bind(store)
-    registerPetMutations(
-        (name, handler) => game.handlers.set(protocol.byName.get('CSProto' + name).id, handler),
-        tables,
-        { privateEnabled: true },
-    )
+    assert(game.handlers.has(6539) && game.handlers.has(6544))
     try {
         call('EnterGame', { open_id: 'private-guid-migration-game' })
         transact(session.id, 0, (state) => {

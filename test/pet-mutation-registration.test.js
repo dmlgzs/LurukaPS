@@ -69,15 +69,20 @@ test('isolated mutation server registers 6539 and 6544 with paid source and comm
     }
 })
 
-test('adding private mutation code does not register unverified public6539/6544 in the default Game', () => {
+test('default Game registers both mutation handlers and paid source, explicit opt-out disables all three', () => {
     const cfg = configuration(),
         tables = new Tables(cfg.tables),
         protocol = new Protocol(cfg.base),
         store = new Store(':memory:')
     try {
         const game = new Game(protocol, store, tables)
-        assert.equal(game.handlers.has(6539), false)
-        assert.equal(game.handlers.has(6544), false)
+        assert.equal(game.handlers.has(6539), true)
+        assert.equal(game.handlers.has(6544), true)
+        assert.equal(typeof game.mutationSourceRuntime?.complete, 'function')
+        const disabled = new Game(protocol, store, tables, { mutationEnabled: false })
+        assert.equal(disabled.handlers.has(6539), false)
+        assert.equal(disabled.handlers.has(6544), false)
+        assert.equal(disabled.mutationSourceRuntime, undefined)
         let registrations = 0
         assert.equal(
             registerPetMutations(() => registrations++, tables),

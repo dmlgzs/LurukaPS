@@ -18,7 +18,12 @@ function checkSync(f, packets, expected) {
     const { mutation_times, mutation_info, gene_infos } = f.target()
     assert.equal(pets[0].mutation_times, mutation_times)
     assert.deepEqual(pets[0].mutation_info, mutation_info)
-    assert.deepEqual(pets[0].gene_infos, gene_infos)
+    // Current 6517 encodes fixed-level DNA at zero. Combat and storage use level one.
+    assert(gene_infos.every((gene) => gene.gene_lv === 1))
+    assert.deepEqual(
+        pets[0].gene_infos,
+        gene_infos.map((gene) => ({ ...gene, gene_lv: 0 })),
+    )
     const attributes = trace.filter((p) => p.id === 10006).map((p) => decode(p).heros)
     for (const actors of attributes)
         assert.deepEqual(
@@ -110,12 +115,13 @@ test('real6544 accepts the durable fixed candidate without a second draw or debi
         const pending = structuredClone(f.state().petMutation.pets[mutationTestGuid].pending),
             draws = f.draws.length
         f.edit((s) => {
-            s.pets.find((p) => p.guid === mutationTestGuid).color = 2
+            // This species has star palettes, but no alternate specialParm unit model.
+            s.pets.find((p) => p.guid === mutationTestGuid).colorful = 1001
         })
         checkSync(f, f.choose(true), [10006, 10006, 6517, 6544])
         assert.deepEqual(f.target().gene_infos[0], pending.candidate)
         assert.equal(f.target().mutation_times, pending.counterAfter)
-        assert.equal(f.target().color, 2)
+        assert.equal(f.target().colorful, 1001)
         assert.equal(f.draws.length, draws)
         const after = f.state()
         assert.throws(

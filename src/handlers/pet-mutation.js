@@ -3,10 +3,10 @@ import { ensure } from './common.js'
 import { mutationPolicy } from '../pet-mutation-policy.js'
 import { generateMutation, confirmMutation } from '../pet-mutation.js'
 
-// Only isolated --mutation-test servers and explicit private fixtures register
-// these handlers. Live skill replacement still needs client verification.
-export function registerPetMutations(on, tables, { privateEnabled = false } = {}) {
-    if (!privateEnabled) return false
+// LOCAL: enabled for normal and isolated games. Live passive replacement
+// still needs a same-actor check before and after resummoning.
+export function registerPetMutations(on, tables, { enabled = false } = {}) {
+    if (!enabled) return false
     ensure(mutationPolicy().userApproved === true, 'Mutation local rules are not approved', ErrorCode.FunctionClosed)
     on('UseMutationTimes', (c, r) => {
         const guid = String(r.pet_guid ?? '0')

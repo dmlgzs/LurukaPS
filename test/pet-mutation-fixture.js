@@ -8,7 +8,6 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { petData, petGrade } from '../src/pets.js'
 import { permanentPetGuid } from '../src/pet-guid.js'
-import { registerPetMutations } from '../src/handlers/pet-mutation.js'
 import { ReplayWindow } from '../src/replay.js'
 import { encodeFrame } from '../src/wire.js'
 
@@ -48,15 +47,7 @@ export function mutationFixture(name, { count = 3, genes = 1, initialize = true,
             return value
         },
     })
-    registerPetMutations(
-        (name, handler) => {
-            const entry = protocol.byName.get('CSProto' + name)
-            if (!entry || game.handlers.has(entry.id)) throw Error('Unexpected private mutation registration')
-            game.handlers.set(entry.id, handler)
-        },
-        tables,
-        { privateEnabled: true },
-    )
+    if (!game.handlers.has(6539) || !game.handlers.has(6544)) throw Error('Missing mutation handlers')
     let session = {},
         lastFrame,
         replay = new ReplayWindow(),
@@ -76,13 +67,17 @@ export function mutationFixture(name, { count = 3, genes = 1, initialize = true,
         return call('EnterGame', { open_id: name })
     }
     login()
-    if (initialize)
+    if (initialize) {
         store.transact(session.id, 0, (s) => {
             const pet = petData(tables, 500001, mutationTestGuid, 2001, 1001, () => 0)
             prepareMutationTestGenes(tables, pet, genes, count)
             pet.is_lock = false
             s.pets = [...s.pets.filter((p) => p.guid !== mutationTestGuid), pet]
+            s.petRevision = (s.petRevision ?? 0) + 1
         })
+        // Establish the injected pet's ordinary login bonuses before measuring mutation-only packets.
+        login()
+    }
     draws = []
     return {
         cfg,
