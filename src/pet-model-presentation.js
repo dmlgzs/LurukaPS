@@ -16,6 +16,7 @@ import { initialPetSatiety } from './pet-initial-satiety.js'
 import { petProfileSkills } from './pet-world-skills.js'
 import { presentPetFavor } from './pet-favor.js'
 import { sharedRow } from './shared-rows.js'
+import { homeConstant } from './home-buffs.js'
 
 // Set difference of the complete historical259 and current258 pet catalogs.
 // Historical sorted-ID SHA256:974c1e5087d3c0d1942d163c342ef1a55709367c96b66f0307eed96830d92e41.
@@ -163,8 +164,10 @@ function presentProfile(tables, pet) {
         row.gene_state = presentGeneSlots(tables, pet)
         row.gene_infos = presentWireGenes(tables, pet)
     }
-    // Hunger is independent of assignment and of the pause flag.
-    if (pet.satiety_val !== undefined) row.work_hungry = pet.satiety_val === 0
+    // 6517 flags hunger below the fatigue line. The zero-food work
+    // achievement still uses the exact balance, independent of this flag.
+    if (pet.satiety_val !== undefined)
+        row.work_hungry = pet.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
     if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)
     return row
 }

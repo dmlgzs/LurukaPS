@@ -805,6 +805,26 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
         f.close()
     }
 })
+test('6517 marks hunger below ten without starting the empty-work clock', (t) => {
+    const f = fixture({ pets: { plant: { ...farmers.plant, satiety_val: 11 } } })
+    t.after(() => f.close())
+    const guid = f.guids.plant
+    f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: guid, work_type: 1001 })
+    for (const value of [10, 9]) {
+        f.wait(720)
+        const row = f
+            .tick()
+            .filter((p) => p.id === 6517)
+            .flatMap((p) => p.data.pet_infos.pets)
+            .find((p) => p.guid === guid)
+        assert.equal(row.satiety_val, value)
+        assert.equal(row.work_hungry, value === 9)
+        assert.equal(row.auto_state, 1)
+        assert(!row.work_pause)
+        assert.equal(f.state().home.automation.labor[guid].emptySince, undefined)
+        assert.equal(f.state().homeEmptyWorkProgress?.active?.[guid], undefined)
+    }
+})
 test('10785 publishes only due workers and never builds an unrelated battle snapshot during clock settlement', () => {
     const f = fixture({ pets: { plant: farmers.plant, idle: farmers.water } })
     const start = f.now(),
