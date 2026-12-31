@@ -36,12 +36,14 @@ import {
 } from './world-combat.js'
 import { ErrorCode } from '../error-codes.js'
 import { currentPlayerTransform } from '../player-transform-vitals.js'
+import { retirePlayerTransform } from '../player-transform-state.js'
 import { currentWorldPlayer } from '../current-world-player.js'
 import {
     sceneEntryPoint,
     currentDefaultTransferPoint,
     currentBigMapTransfer,
     currentStuckTransfer,
+    isStuckRequest,
     currentCampaignTaskTransferPoint,
     currentCampaignTaskRecoveryPoint,
     currentAbyssEntranceTransferPoint,
@@ -147,17 +149,29 @@ function playerStatusSync(c, cmd, forceDismount = false) {
         map_info: { creator_id: creator, map_id: w.map_id, exist: true, area_id: w.area_id, players: [player] },
     })
 }
-// Worker assignment has no 9117 leave callback. SyncMyPlayerMapStatus
-// consumes the final move with move_status=1 to leave the previous ride.
+// SyncMyPlayerMapStatus consumes move_status=1 as a forced dismount
+// when no separate 9117 leave request has completed.
+function endRideBeforeSync(c) {
+    const { mount, status } = c.state.world
+    clearSceneMount(c.state)
+    if (status !== 1) return
+    playerStatusSync({ ...c, push: c.pushBefore }, 25, true)
+    publishMountCooldowns(c, mount)
+}
 export function detachWorkerMount(c, pet) {
     pet.roulette_pos = 0
-    const w = c.state.world
-    if (w.mount !== pet.guid) return
-    const riding = w.status === 1
-    clearSceneMount(c.state)
-    if (!riding) return
-    playerStatusSync({ ...c, push: c.pushBefore }, 25, true)
-    publishMountCooldowns(c, pet.guid)
+    if (c.state.world.mount === pet.guid) endRideBeforeSync(c)
+}
+
+// SettingItem_OutStuck.TryApplyOutStuck leaves the ride and restores formation
+// control before RequestTransfer. An earlier leave request may still be in flight.
+function restoreStuckControl(c) {
+    const world = c.state.world
+    if (world.status === 1) endRideBeforeSync(c)
+    if (world.transform) {
+        retirePlayerTransform(c.state)
+        c.pushBefore('CSProtoTransformSync', { cur_tran_id: 0 })
+    }
 }
 function transientMarkGuid(state, requested) {
     if (requested > 0) return requested
@@ -667,6 +681,7 @@ export function registerWorld(on) {
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         }
         if (sameScene && !c.state.sharedTeamRun) {
+            if (isStuckRequest(r)) restoreStuckControl(c)
             // Current open-world cutscene transfers (presentation 2) publish
             // whole degrees in centidegrees. The next movement supplies the
             // real subarea; the starter area's ID is not a destination.

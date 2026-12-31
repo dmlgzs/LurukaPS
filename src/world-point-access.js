@@ -48,12 +48,15 @@ function recoveryCandidates(tables, map) {
     return index.get(map)
 }
 
+// PlayerToOutStuck uses this shape for traced, nearest and fallback points.
+// A point that was already unlocked can skip currentStuckTransfer entirely.
+export function isStuckRequest(request) {
+    return request.is_stuck === true && !request.trans_type && !request.client_trans_data && !request.is_keep_playable
+}
+
 export function currentStuckTransfer(tables, state, point, request) {
     if (
-        request.is_stuck !== true ||
-        request.trans_type ||
-        request.client_trans_data ||
-        request.is_keep_playable ||
+        !isStuckRequest(request) ||
         state.sharedTeamRun ||
         state.entrust?.run ||
         state.cultTrial ||
