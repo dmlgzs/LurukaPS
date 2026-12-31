@@ -30,6 +30,8 @@ test('current entrust maps live display slots but keeps group control until the 
             assert.equal(p.obj.obj_type, Number(uid >> 56n))
             assert.equal(p.obj.obj_id, Number(uid & 0xffffffffn))
             assert.equal(data.obj_index, Number((uid >> 32n) & 0xffffffn))
+            assert.equal(p.obj.obj_index, data.obj_index)
+            assert.deepEqual(p.obj.cli_battle_data, data.cli_battle_data)
         }
         assert.equal(control.length, 1, 'one grant refreshes the entire group, not each individual AI repeatedly')
         assert.equal(control[0].agent_uid, slots[0].agent_uid)

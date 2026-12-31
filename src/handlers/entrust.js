@@ -4,7 +4,7 @@ import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from
 import { requireCrisisOpening, crisisHistoryRow } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
-import { publishCombatSceneSnapshot } from '../combat-scene-snapshots.js'
+import { publishCombatSceneSnapshot, sceneEnemyObject } from '../combat-scene-snapshots.js'
 import { captureRepeatFormation } from '../repeat-formation.js'
 import { beginSoloStats, dungeonDetailedStats } from '../solo-dungeon-stats.js'
 import { campaignEnemySlots } from '../campaign-stage-plan.js'
@@ -380,11 +380,7 @@ export function syncEntrustEnemyBattle(c, previousEnemyObjectId, publishObjects 
                     map_id: run.map_id,
                     agent_uid: enemy.uuid,
                     agent_type: 4,
-                    obj: {
-                        obj_id: objectId,
-                        obj_type: 3,
-                        obj_data: [{ obj_index: enemy.slot, cli_battle_data: { unit_id: enemy.uuid } }],
-                    },
+                    obj: sceneEnemyObject(objectId, { unit_id: enemy.uuid }),
                     lv: enemy.level,
                 })
             // The intro needs a real loaded target, not an inactive story-temp group.

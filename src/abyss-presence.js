@@ -1,7 +1,7 @@
 import { enemyWireHp, enemyPhaseInfo, pushEnemyBattleInfo } from './combat-hp-wire.js'
 import { createHash } from 'node:crypto'
 import { abyssBattlePlan } from './abyss-battle-config.js'
-import { publishCombatSceneSnapshot } from './combat-scene-snapshots.js'
+import { publishCombatSceneSnapshot, sceneEnemyObject } from './combat-scene-snapshots.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { serverBreakSnapshot } from './combat-break.js'
@@ -167,13 +167,7 @@ export function publishAbyssEnemyPresence(c, publishObjects) {
                     map_id: run.map_id,
                     agent_uid,
                     agent_type: 4,
-                    obj: {
-                        obj_id: Number(id),
-                        obj_type: 3,
-                        obj_data: [
-                            { obj_index: Number((BigInt(agent_uid) >> 32n) & 0xffffffn), cli_battle_data: data },
-                        ],
-                    },
+                    obj: sceneEnemyObject(Number(id), data),
                     lv: monster.level,
                 })
             }

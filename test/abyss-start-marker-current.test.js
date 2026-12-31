@@ -117,6 +117,8 @@ test('current9133 SetComplete marker starts the admitted first wave and duplicat
                 actor = after.combat.entities[appearance.agent_uid]
             assert(slot >= 0, 'the native consumer must resolve a real enemy index instead of -1')
             assert.equal(data.obj_index, slot)
+            assert.equal(appearance.obj.obj_index, slot)
+            assert.deepEqual(appearance.obj.cli_battle_data, data.cli_battle_data)
             assert.equal(data.cli_battle_data.unit_id, appearance.agent_uid)
             assert.equal(data.cli_battle_data.fobj_base_data.hp, actor.hp)
             assert.equal(data.cli_battle_data.mon_base_data.enemy_pack, actor.pack_id)
