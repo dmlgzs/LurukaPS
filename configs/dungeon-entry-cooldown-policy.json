@@ -8,5 +8,6 @@
     "forceFlush": false,
     "officiallyVerified": false,
     "evidence": "User approved clearing cooldowns for fresh dungeon scenes on 2026-12-08. Official entry captures contain zero-valued SkillChg lists but do not establish the reset rule.",
-    "todo": "Verify official reset semantics and shared cooldown behavior with a nonzero pre-entry cooldown sample. Current segment maps to currentChargeCount and matches coolDownCount for all 351 sampled skill entries. Preserve energy and exclude load retries, reconnect, attribute refresh, exits and shared dungeon admission. This policy currently applies only to commission and cultivation entry producers; other scene families require their own verified admission timing. This does not repair the separate ultimate-button animation cache."
+    "storyEntryEvidence": "9500 samples 20261208022645 and 20261218212110 prime active heroes and pets on both sides of scene entry. Both have zero deadlines. Clearing a nonzero deadline remains LOCAL.",
+    "todo": "Verify official nonzero pre-entry cooldowns and shared cooldowns. Apply only on fresh commission, cultivation and 9500 story admissions. Exclude reconnect, room changes, 9501 story retries, shared entry and attribute refresh. Check teaching and abyss entry contracts separately."
 }

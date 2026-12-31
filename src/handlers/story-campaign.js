@@ -22,7 +22,7 @@ import { ensure } from './common.js'
 import { campaignStageSatisfied } from '../campaign-stage-plan.js'
 import { teachingSceneKillReady } from '../teaching-kill-conditions.js'
 import { teachingSceneVictory, teachingSceneExit } from '../teaching-scene-victory.js'
-import { syncBattle, syncDungeonReturnBattle } from '../battle.js'
+import { syncBattle, syncDungeonEntryBattle, syncDungeonReturnBattle } from '../battle.js'
 import {
     detachSceneParty,
     leaveSoloDungeonParty,
@@ -726,6 +726,9 @@ export function registerStoryCampaign(register, tables) {
                 ErrorCode.GameConfig,
             )
         }
+        // Fresh 9500 leaves the actual exterior before any internal task or
+        // roster changes. A 9501 retry already owns its dungeon lifecycle.
+        if (!c.campaignRestart) publishDungeonMapQuit({ ...c, push: c.pushBefore })
         const w = c.state.world
         const run = (c.state.storyCampaign = {
             dungeon_id: config.dungeon.id,
@@ -793,33 +796,32 @@ export function registerStoryCampaign(register, tables) {
                     }
             resetPlayableEntries(c.state, taskPlayables)
             acceptTask(graphs.get(config.taskIds[0]), c.state, c.now).client_trace = true
-            c.push('CSProtoTaskSync', { ...taskSnapshot(tables, c.state), new_task_ids: [config.taskIds[0]] })
+            const notifyTask = c.campaignRestart ? c.push : c.pushBefore
+            notifyTask('CSProtoTaskSync', { ...taskSnapshot(tables, c.state), new_task_ids: [config.taskIds[0]] })
         }
         c.state.nextStoryCampaignInstanceId = run.instance_id + 1
         Object.assign(w, tables.position(config.scenes[0].point))
         ensureStoryCampaignScene(tables, c.state, c.now)
         if (run.local_playable_condition) c.pushBefore('CSProtoPlayableSync', playableSnapshot(c.state))
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
+        // Match 9500: the campaign is known before the ACK, then the
+        // active party is primed before CutWorld and synchronized afterwards.
+        const entry = c.deferCampaignPublish ? { ...c, push: c.pushBefore } : { ...c, pushBefore: c.push }
         const publishScene = worldSync(
-            { ...c, push: c.pushBefore },
-            {
-                campaign_start: {
-                    group_id: r.group_id,
-                    difficulty: r.difficulty,
-                },
-            },
-            c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : 256,
+            entry,
+            { campaign_start: { group_id: r.group_id, difficulty: r.difficulty } },
+            c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : WORLD_MAP_CMD_ENTER,
             false,
-            { deferPublish: !!c.deferCampaignPublish, preparedDungeonInfo: true },
+            { deferPublish: true, preparedDungeonInfo: true },
         )
         if (c.deferCampaignPublish)
             return () => {
                 publishScene()
-                syncBattle({ ...c, push: c.pushBefore })
-                syncStoryCampaignEnemies(c)
+                syncBattle(entry)
+                syncStoryCampaignEnemies(entry)
             }
-        syncBattle({ ...c, push: c.pushBefore })
-        syncStoryCampaignEnemies(c)
+        syncDungeonEntryBattle(entry, publishScene)
+        syncStoryCampaignEnemies(entry)
         return {}
     })
 }
