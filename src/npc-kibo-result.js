@@ -47,11 +47,19 @@ export function npcArenaOutcome(state, now) {
     return null
 }
 
-function notifyProgress(c, wonId) {
+function notifyProgress(c, won, priorAreas) {
+    const progress = duelProgressSnapshot(c.tables, c.state)
+    // 10740 merges individual records and regions. The lock list, unlike
+    // the region dictionary, is replaced as a whole by the client.
+    if (won)
+        progress.area_infos = progress.area_infos.filter((row) => {
+            const old = priorAreas?.[row.id]
+            return c.state.kiboDuelAreas?.[row.id] && (row.exp !== old?.exp || row.lvl !== old?.lvl)
+        })
     c.pushBefore('CSProtoKiboDuelGroupInfoSync', {
-        use_slot: c.state.kiboDuelSlot ?? 1,
-        records: wonId === undefined ? [] : duelRecordSnapshot(c.state, wonId),
-        ...duelProgressSnapshot(c.tables, c.state),
+        use_slot: won?.kiboLock ? 0 : (c.state.kiboDuelSlot ?? 1),
+        records: won ? duelRecordSnapshot(c.state, won.id) : [],
+        ...progress,
     })
     const changed = refreshTaskProgress(c.tables, c.state)
     const newTasks = unlockTriggeredTasks(c.tables, c.state, c.now)
@@ -71,9 +79,37 @@ function notifyProgress(c, wonId) {
     } else notifyJourney(c, 'KiboDuel')
 }
 
-function grant(c, rewards, guids, { publishAssets = true } = {}) {
+function publishVictoryInventory(c, rewards, stacks) {
+    // Current NPC loot only touches item stacks, party XP and area XP.
+    // Keep the full projection for other reward types added by future tables.
+    if (!rewards.length) return
+    const areas = c.tables.get('kibo_duel_area_type')
+    const currencies = new Set()
+    for (const r of rewards) {
+        if (r.itemtype === 3 || (r.itemtype === 10 && r.itemid === 14)) continue
+        if (r.itemtype !== 10 || !areas.some((row) => row.currencyId === r.itemid)) {
+            syncPlayer({ ...c, push: c.pushBefore })
+            return
+        }
+        currencies.add(r.itemid)
+    }
+    if (!stacks.size && !currencies.size) return
+    c.pushBefore('CSProtoSyncPlayerData', {
+        ...(stacks.size && { sbag_infos: { items: [...stacks.values()] } }),
+        ...(currencies.size && {
+            attr_infos: { attrs: c.state.player.attr_infos.attrs.filter((r) => currencies.has(r.attr_id)) },
+        }),
+    })
+}
+
+function grant(c, rewards, guids, grantedStacks) {
     if (!rewards.length) return { rewards: [], pet_exp: [] }
-    const context = { petGuids: guids, petExpChanges: [], petExpProfiles: publishAssets ? new Map() : undefined }
+    const context = {
+        petGuids: guids,
+        petExpChanges: [],
+        grantedStacks,
+        petExpProfiles: grantedStacks ? new Map() : undefined,
+    }
     const granted = grantRewards(c.tables, c.state, rewards, 0, context)
     const changes = new Map()
     for (const info of context.petExpChanges) {
@@ -84,11 +120,10 @@ function grant(c, rewards, guids, { publishAssets = true } = {}) {
     // player and pet deltas. Trial slots do not produce inventory profiles.
     const pet_exp = [...changes.values()]
     if (pet_exp.length) c.pushBefore('CSProtoLvUpPetSync', { infos: pet_exp })
-    if (publishAssets) {
+    if (grantedStacks) {
         if (granted.some((row) => [5, 30].includes(row.itemtype))) syncPets({ ...c, push: c.pushBefore })
         else if (pet_exp.length)
             c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: [...context.petExpProfiles.values()] } })
-        syncPlayer({ ...c, push: c.pushBefore })
     }
     return { rewards: granted, pet_exp }
 }
@@ -109,11 +144,6 @@ export function settleNpcArena(c, outcome) {
     // Combat outcome and pause calculations need milliseconds. Calendar
     // conditions, task timestamps and account notifications use whole seconds.
     const account = Number.isInteger(c.now) ? c : { ...c, now: Math.floor(c.now) }
-    const conditionChanged = recordNpcDuelConditionSettlement(c, duel, outcome)
-    if (conditionChanged) recordCrisisTrigger(account, 12050)
-    if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(account)
-    if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(account, 'npc-end-alive')
-    if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(account, 'npc-single-kibo-kill')
 
     const timing = arenaOutcomeTime(c, outcome)
     const activeNow = timing.known ? timing.atMs / 1000 : arenaSimulationMillis(c) / 1000
@@ -127,7 +157,6 @@ export function settleNpcArena(c, outcome) {
     const goals = String(duel.challenge || '')
         .split('|')
         .filter(Boolean)
-    recordNoviceDuelFeverOutcome(c, duel, outcome)
     if (outcome.result === 1) {
         goals.forEach((text, index) => {
             const [kind, seconds] = text.split('#').map(Number)
@@ -138,34 +167,7 @@ export function settleNpcArena(c, outcome) {
             )
             if (remaining >= seconds) mask |= 1 << index
         })
-        if (recordNoviceDuelVictory(c, duel, mask)) notifyConditionAchievements(account, 'duel-victories')
-        recordNoviceNpcEventWin(c, duel, outcome)
-        recordNoviceNpcSpeciesWin(c, duel, outcome)
-        const previousMask = c.state.kiboDuelChallengeClaims?.[duel.id] ?? old?.star ?? 0
-        const newMask = mask & ~previousMask
-        // firstLoot is first-clear bonus; commonReward is the configured
-        // repeatable victory reward. Never award either on loss/surrender.
-        const rewards = [...parseRewards(duel.commonReward), ...(first ? parseRewards(duel.firstLoot) : [])]
-        const drops = new WorldObjectCatalog(c.tables)
-        const tiers = String(duel.challengeReward || '')
-            .split('|')
-            .filter(Boolean)
-            .map(Number)
-        ensure(tiers.length === goals.length, 'NPC challenge reward mapping unavailable', ErrorCode.GameConfig)
-        tiers.forEach((drop, index) => {
-            if (newMask & (1 << index)) rewards.push(...drops.drops(drop, c.randomInt))
-        })
-        granted = grant(
-            c,
-            rewards,
-            Object.values(run.actors)
-                .filter((actor) => actor.camp === 1)
-                .map((actor) => actor.source_guid),
-        )
-        recordDuelWin(c.state, duel, elapsed, mask)
-        ;(c.state.kiboDuelChallengeClaims ??= {})[duel.id] = previousMask | mask
-        notifyProgress(account, duel.id)
-    } else if (conditionChanged) notifyProgress(account)
+    }
     const result = {
         ...outcome,
         star: mask,
@@ -174,6 +176,48 @@ export function settleNpcArena(c, outcome) {
         is_first: first,
         is_competition: false,
     }
+    // Queue this attempt before changing the client's previous-best,
+    // reward and level caches. A failed transaction emits no frames.
+    c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', result)
+    const conditionChanged = recordNpcDuelConditionSettlement(c, duel, outcome)
+    if (conditionChanged) recordCrisisTrigger(account, 12050)
+    if (recordNpcRosterElementCompletion(c, duel, outcome)) notifyNpcRosterAchievements(account)
+    if (recordNpcEndAlive(c, duel, outcome)) notifyConditionAchievements(account, 'npc-end-alive')
+    if (recordNpcSingleKiboKill(c, duel, outcome)) notifyConditionAchievements(account, 'npc-single-kibo-kill')
+    recordNoviceDuelFeverOutcome(c, duel, outcome)
+    if (outcome.result === 1) {
+        if (recordNoviceDuelVictory(c, duel, mask)) notifyConditionAchievements(account, 'duel-victories')
+        recordNoviceNpcEventWin(c, duel, outcome)
+        recordNoviceNpcSpeciesWin(c, duel, outcome)
+        const previousMask = c.state.kiboDuelChallengeClaims?.[duel.id] ?? old?.star ?? 0
+        const newMask = mask & ~previousMask
+        // firstLoot is first-clear bonus; commonReward is the configured
+        // repeatable victory reward. Never award either on loss/surrender.
+        const rewards = [...parseRewards(duel.commonReward), ...(first ? parseRewards(duel.firstLoot) : [])]
+        const drops = newMask ? new WorldObjectCatalog(c.tables) : null
+        const tiers = String(duel.challengeReward || '')
+            .split('|')
+            .filter(Boolean)
+            .map(Number)
+        ensure(tiers.length === goals.length, 'NPC challenge reward mapping unavailable', ErrorCode.GameConfig)
+        tiers.forEach((drop, index) => {
+            if (newMask & (1 << index)) rewards.push(...drops.drops(drop, c.randomInt))
+        })
+        const priorAreas = c.state.kiboDuelAreas,
+            stacks = new Map()
+        granted = grant(
+            c,
+            rewards,
+            Object.values(run.actors)
+                .filter((actor) => actor.camp === 1)
+                .map((actor) => actor.source_guid),
+            stacks,
+        )
+        recordDuelWin(c.state, duel, elapsed, mask)
+        ;(c.state.kiboDuelChallengeClaims ??= {})[duel.id] = previousMask | mask
+        notifyProgress(account, duel, priorAreas)
+        publishVictoryInventory(c, rewards, stacks)
+    } else if (conditionChanged) notifyProgress(account)
     const settlementSeconds = Number(
         c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_SETTLEMENT_TIME')?.value,
     )
@@ -203,8 +247,6 @@ export function settleNpcArena(c, outcome) {
         start_time: Math.floor(activeNow - elapsed),
         end_time: Math.floor(activeNow),
     })
-    // Result must arrive before FINISH/EXIT: ExitStage dereferences it.
-    c.pushBefore('SCProtoKiboDuelArenaResultInfoSync', result)
     stopArenaCasts(c, Object.keys(run.in_fight))
     c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
         status: 5,
@@ -257,7 +299,6 @@ export function registerNpcArenaResults(on, tables) {
             c,
             parseRewards(row.reward),
             (group?.pet_guids ?? []).filter((pet) => !pet.is_trial).map((pet) => pet.id),
-            { publishAssets: false },
         )
         area.got_lvl_reward = [...claims, r.lvl]
         notifyProgress(c)

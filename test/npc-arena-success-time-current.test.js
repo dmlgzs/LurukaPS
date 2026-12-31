@@ -55,9 +55,19 @@ test('1003 victory projects only the four permanent formation pets after 6505 an
     const xp = f.decode(frames, 'CSProtoLvUpPetSync').flatMap((d) => d.infos)
     const pets = f.decode(frames, 'CSProtoPetInfoSync').flatMap((d) => d.pet_infos.pets)
     assert.deepEqual(
-        frames.map((p) => p.id).filter((id) => [6505, 6517].includes(id)),
-        [6505, 6517],
+        frames.map((p) => p.id).filter((id) => [11806, 6505, 6517, 10740, 5008].includes(id)),
+        [11806, 6505, 6517, 10740, 5008],
     )
+    const [progress] = f.decode(frames, 'CSProtoKiboDuelGroupInfoSync')
+    assert.equal(progress.use_slot, 0)
+    assert.deepEqual(
+        progress.area_infos.map((r) => [r.id, r.exp, r.lvl]),
+        [[1, 30, 1]],
+    )
+    const [delta] = f.decode(frames, 'CSProtoSyncPlayerData')
+    assert.deepEqual(delta.sbag_infos.items.map((item) => item.itemid).sort(), [402000, 1720001].sort())
+    assert.equal(delta.heros_info, undefined)
+    assert.ok(delta.attr_infos.attrs.some((row) => row.attr_id === 501 && row.attr_val === '30'))
     assert.deepEqual(
         xp.map((r) => [r.old_lv, r.old_exp, r.now_lv, r.now_exp]),
         [
@@ -194,6 +204,11 @@ test('10740 keeps the fastest 1003 victory while 11806 reports the current elaps
             assert.equal(attempt.result.is_first, false)
             assert.equal(attempt.record.success_time, String(best))
             const packets = f.decode(attempt.packets, 'CSProtoKiboDuelGroupInfoSync')
+            assert.deepEqual(packets[0].area_infos, [])
+            assert.ok(
+                attempt.packets.findIndex((p) => p.id === 11806) < attempt.packets.findIndex((p) => p.id === 10740),
+            )
+            assert.ok(!attempt.packets.some((p) => [6505, 6517].includes(p.id)))
             assert.equal(packets.flatMap((p) => p.records).find((r) => r.id === 1003).success_time, String(best))
             assert.deepEqual(f.state().combat.npcDuel.reward_receipt.rewards, [])
         }
