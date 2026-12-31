@@ -1,4 +1,5 @@
 import { seedPlayer } from './player.js'
+import { capturedTasks } from './capture-tasks.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
 import { capturedExchangeBoard } from './home-exchange-orders.js'
 import { capturedExchangeMarket } from './home-exchange.js'
@@ -214,7 +215,8 @@ export function captureState({ tables, game, capture, openId, now }) {
     state.characterCustomized = true
     delete state.normalStarterAvatar
 
-    state.taskRecords = rows('CSProtoTaskSync', 'task_records')
+    const { taskRecords, ...taskData } = capturedTasks(tables, messages('CSProtoTaskSync'))
+    state.taskRecords = taskRecords
     state.storyIds = [...new Set(messages('CSProtoStorySync').flatMap((data) => data.infos?.infos ?? []))]
     state.exploration = merged(messages('CSProtoWorldExplorationSync'), {
         mission_info: 'exploration_id',
@@ -241,23 +243,9 @@ export function captureState({ tables, game, capture, openId, now }) {
                 else state[key] = value
         }
     }
-    const trace = new Set(rows('CSProtoTaskSync', 'trace_list'))
     part(
         '进行中的任务',
-        () => ({
-            // World objects a task created belong to the map there.
-            tasks: rows('CSProtoTaskSync', 'tasks')
-                .filter((row) => tables.find('task', row.task_id))
-                .map(({ task_id, start_time, nodes, finish_nodes, reward_nodes }) => ({
-                    task_id,
-                    start_time,
-                    client_trace: trace.has(task_id),
-                    nodes: nodes ?? [],
-                    finish_nodes: finish_nodes ?? [],
-                    reward_nodes: reward_nodes ?? [],
-                })),
-            taskItems: rows('CSProtoTaskSync', 'task_items'),
-        }),
+        () => taskData,
         (draft) => taskSnapshot(tables, draft),
     )
     buildHome(tables, state, capture, ids, part, skipped)
