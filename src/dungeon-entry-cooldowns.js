@@ -30,13 +30,57 @@ export function dungeonEntryCooldowns(c, attributes) {
     return [...ids].map((guid) => {
         const actor = actors.get(guid)
         ensure(actor, 'Dungeon entry actor attributes are unavailable', ErrorCode.GameConfig)
-        const skills = new Set(
-            actor.modules.flatMap((module) =>
-                module.sub_modules.flatMap((sub) => (sub.skills?.skills ?? []).map((skill) => skill.skill_id)),
-            ),
-        )
-        return readySkillSnapshot(c.tables, guid, skills)
+        return readyActor(c.tables, actor)
     })
+}
+
+function readyActor(tables, actor) {
+    const skills = new Set(
+        actor.modules.flatMap((module) =>
+            module.sub_modules.flatMap((sub) => (sub.skills?.skills ?? []).map((skill) => skill.skill_id)),
+        ),
+    )
+    return readySkillSnapshot(tables, actor.hero_guid, skills)
+}
+
+// Scene trials are installed after the ordinary party entered. Only carry
+// these new actors to this connection's first load confirmation.
+const trialKey = 'scene.trialCooldowns'
+export function primeTrialCooldowns(c, attributes, ids) {
+    if (!policy.enabled) return
+    const run = c.state.storyCampaign
+    const snapshots = new Map()
+    for (const actor of attributes) {
+        const guid = actor.hero_guid
+        if (!ids.has(guid) || c.state.combat?.heroCooldowns?.actors?.[guid]) continue
+        const packet = readyActor(c.tables, actor)
+        c.push('CSProtoSkillChgNtf', packet)
+        snapshots.set(guid, packet)
+    }
+    if (snapshots.size)
+        c.stageProjection?.(trialKey, {
+            instance: run.instance_id,
+            map: run.map_id,
+            group: c.state.trialGroup.current_group_id,
+            snapshots,
+        })
+}
+
+export function takeTrialCooldowns(c) {
+    const pending = c.readProjection?.(trialKey)
+    if (!pending) return
+    c.stageProjection(trialKey, undefined)
+    const run = c.state.storyCampaign
+    if (
+        !run ||
+        run.instance_id !== pending.instance ||
+        run.map_id !== pending.map ||
+        c.state.world.map_id !== pending.map ||
+        c.state.trialGroup?.current_group_id !== pending.group ||
+        c.state.trialGroup.current_source !== 'scene'
+    )
+        return
+    return pending.snapshots
 }
 
 // Snapshot only the supplied actor. The arena trainer has its own skill

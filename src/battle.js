@@ -29,7 +29,7 @@ import { sharedRow } from './shared-rows.js'
 import { friendlyPetBattleInfo, friendlyPetSp, rebaseFriendlyPetMax } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { dungeonEntryCooldowns } from './dungeon-entry-cooldowns.js'
+import { dungeonEntryCooldowns, primeTrialCooldowns } from './dungeon-entry-cooldowns.js'
 import { heroFavorAttributes } from './hero-favor-attributes.js'
 import { specialAttributes, movementCostIds } from './battle-attribute-units.js'
 export { specialAttributes }
@@ -584,6 +584,7 @@ export function syncBattle(
         heroSyncReason = 1,
         petSyncReason = 1,
         publishDungeonScene = null,
+        newTrialActors = null,
         refreshActorIds = null,
         geneReplacement = null,
         growthPets = null,
@@ -636,6 +637,7 @@ export function syncBattle(
         ...pets,
         ...(refreshActorIds ? [] : vehicleBattleAttributes(c.tables, c.state)),
     ].filter((actor) => selected(actor.hero_guid))
+    if (newTrialActors) primeTrialCooldowns(c, attributes, newTrialActors)
     c.push('CSProtoHeroAttrInfoSync', {
         heros: attributes.map((actor) => (heros.includes(actor) && sharedAttributes(c.protocol, actor)) || actor),
     })

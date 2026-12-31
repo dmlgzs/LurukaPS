@@ -307,6 +307,7 @@ export function registerTrialGroups(on, tables) {
     const publish = (
         c,
         sceneTrial = c.state.trialGroup?.story_campaign && c.state.trialGroup.current_source !== 'battle-fsm',
+        newTrialActors = null,
     ) => {
         const output = sceneTrial ? { ...c, push: c.pushBefore } : c
         refreshTrialPetBindings(c.state)
@@ -318,7 +319,7 @@ export function registerTrialGroups(on, tables) {
             ])
         // Repeatable FSM actions still need ACK plus actor/formation readiness.
         // Unrelated reserve pets have no role in that consumer's cache.
-        syncBattle(output, { actorIds })
+        syncBattle(output, { actorIds, newTrialActors, ...(newTrialActors && { heroSyncReason: 0, petSyncReason: 0 }) })
         output.push('CSProtoTrialDatas', roster)
         output.push('CSProtoSyncPlayerData', { heros_info: c.state.player.heros_info })
         output.push('CSProtoSyncPlayerData', { group_mgrs: c.state.player.group_mgrs })
@@ -604,7 +605,12 @@ export function registerTrialGroups(on, tables) {
         m.cur_group = 0
         m.src = 0
         reconcileMedicineContext(c.state, c.now)
-        publish(c)
+        const fresh =
+            !existing && currentAdmission?.source === 'scene' && c.state.storyCampaign?.map_id === c.state.world.map_id
+        const newTrialActors = fresh
+            ? new Set([...heroes, ...c.state.trialGroup.pets].map((actor) => actor.guid))
+            : null
+        publish(c, undefined, newTrialActors)
         return {}
     })
 }

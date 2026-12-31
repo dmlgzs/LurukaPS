@@ -338,8 +338,8 @@ function projectCooldown(current, saved, nowMs) {
     }
 }
 
-export function publishHeroCooldowns(c) {
-    return publishCooldowns(c)
+export function publishHeroCooldowns(c, trialSnapshots) {
+    return publishCooldowns(c, undefined, trialSnapshots)
 }
 
 // Keep deadlines from the outgoing map only for the returning actors. A
@@ -388,10 +388,10 @@ export function pendingChargeActors(state, request) {
     return actors
 }
 
-function publishCooldowns(c, readyActors) {
+function publishCooldowns(c, readyActors, trialSnapshots) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return 0
     const saved = ledger(c)
-    if (!saved) return 0
+    if (!saved && !trialSnapshots?.size) return 0
     const nowMs = c.arena_now_ms ?? c.now * 1000
     ensure(uint(nowMs), 'Hero cooldown sync anchor is malformed', ErrorCode.GameConfig)
     const manager = readFormationManager(c.state),
@@ -400,10 +400,26 @@ function publishCooldowns(c, readyActors) {
     let count = 0
     const actors = new Set((group?.heros ?? []).flatMap((s) => [s.hero_id, s.pet_id]))
     const mount = c.state.world.status === 1 ? c.state.world.mount : undefined
-    if (mount && saved.actors[mount] && (!readyActors || saved.pending_charges?.[mount])) actors.add(mount)
+    if (mount && saved?.actors[mount] && (!readyActors || saved.pending_charges?.[mount])) actors.add(mount)
     for (const guid of actors) {
         if (readyActors && !readyActors.has(guid)) continue
-        if (!saved.actors[guid]) continue
+        const initial = trialSnapshots?.get(guid)
+        if (initial) {
+            // A live cast during loading supersedes its cold template. Never
+            // restore a consumed charge just because 9151 arrived late.
+            const skill_info = initial.skill_info.map((skill) => {
+                const current = saved?.actors[guid]?.[skill.skill_id]
+                return current ? { ...skill, ...projectCooldown(row(current), saved, nowMs) } : skill
+            })
+            c.push('CSProtoSkillChgNtf', { ...initial, skill_info })
+            if (saved?.pending_charges?.[guid]) {
+                pending ??= { ...saved.pending_charges }
+                delete pending[guid]
+            }
+            count++
+            continue
+        }
+        if (!saved?.actors[guid]) continue
         const hero = findActor(temporaryHeroes(c.state), guid) ?? findActor(heroView(c.state), guid)
         const pet = hero ? undefined : (findActor(temporaryPets(c.state), guid) ?? findActor(petView(c.state), guid))
         if (!hero && !pet) continue

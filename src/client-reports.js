@@ -6,7 +6,7 @@ import { ensure } from './handlers/common.js'
 import { caressTarget } from './pet-caress.js'
 import { pushSceneMode } from './scene-mode.js'
 import { publishWorldCampaignClock } from './world-campaign-clock.js'
-import { readySkillSnapshot } from './dungeon-entry-cooldowns.js'
+import { readySkillSnapshot, takeTrialCooldowns } from './dungeon-entry-cooldowns.js'
 import { publishHeroCooldowns } from './hero-cooldowns.js'
 import { settleCombatEnergy } from './combat-energy.js'
 import { publishCombatEnemyActivations, replayCombatEnemyTerminals } from './handlers/world-combat.js'
@@ -107,7 +107,7 @@ export function registerClientReports(on, protocol) {
                 const skills = new Set(chosenTrainerSkills(arena.trainer_skill_infos).map((skill) => skill.skill_id))
                 c.push('CSProtoSkillChgNtf', readySkillSnapshot(c.tables, arena.trainer_guid, skills))
                 c.state.combat.npcDuel = { ...arena, trainer_cooldowns_sent: true }
-            } else if (!arena) publishHeroCooldowns(c)
+            } else if (!arena) publishHeroCooldowns(c, takeTrialCooldowns(c))
             settleCombatEnergy(c)
             const ready = { ...c, pushBefore: c.push }
             publishCombatEnemyActivations(ready)
