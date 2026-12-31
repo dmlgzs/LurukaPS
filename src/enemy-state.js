@@ -30,6 +30,11 @@ const groupCamps = new WeakMap()
 export function enemyCamp(definition, pack) {
     return groupCamps.get(definition) ?? pack?.ECampType ?? 1
 }
+// GetMonsterCreateData takes the group camp, while GetKiboBossCreateData
+// uses the pack. Never turn an allied pack into a kill via a neutral group.
+export function alliedCombatUnit(definition, pack) {
+    return pack?.ECampType === 2 || enemyCamp(definition, pack) === 2
+}
 export function enemyBaseHpValue(tables, definition) {
     const pack = tables.find('enemy_pack', definition.pack_id),
         enemy =

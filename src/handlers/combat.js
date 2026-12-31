@@ -85,7 +85,7 @@ import {
     recordArenaSpElement,
     publishArenaSp,
 } from '../npc-kibo-sp.js'
-import { enemyDefinition } from '../enemy-state.js'
+import { alliedCombatUnit, enemyDefinition } from '../enemy-state.js'
 import { recordHeroDefeat } from '../hero-defeat-progress.js'
 import { recordWildDefeat } from '../wild-defeat-progress.js'
 import { recordTrackingDeath } from '../pet-tracking.js'
@@ -688,8 +688,16 @@ export function registerCombat(on) {
                     const died = (previous.hp ?? definition.max_hp) > 0 && hp === 0
                     // Arena pets have their own kill ledger and corpse timer.
                     // They have no world group root or capture relations.
-                    const enemyDied = died && !definition.npc_duel
-                    const lethalBreak = enemyDied ? observeServerBreakHurt(c, hurt, true) : undefined
+                    const unitDied = died && !definition.npc_duel
+                    const lost = Math.max(0, (previous.hp ?? definition.max_hp) - hp)
+                    const fromPlayer = lost > 0 && ownedDamageSource(source)
+                    const pack =
+                        unitDied || (fromPlayer && !definition.npc_duel)
+                            ? c.tables.find('enemy_pack', definition.pack_id)
+                            : undefined
+                    const allied = !!pack && alliedCombatUnit(definition, pack)
+                    const enemyDied = unitDied && !allied
+                    const lethalBreak = unitDied ? observeServerBreakHurt(c, hurt, true) : undefined
                     if (
                         !cultScoreDirty &&
                         hp !== (previous.hp ?? definition.max_hp) &&
@@ -699,60 +707,61 @@ export function registerCombat(on) {
                     )
                         cultScoreDirty = true
                     if (died && source && source !== '0') value.final_blow_guid = source
-                    if (enemyDied) {
+                    // Defense objectives must stay dead for 2905, but their
+                    // destruction is not a defeat, reward or damage credit.
+                    if (unitDied) {
                         deadGroups.add(id)
-                        const ownedSource = ownedDamageSource(source)
-                        if (hurt?.hp_change < 0 && ownedSource) {
-                            ;(ownedDeaths ??= new Set()).add(id)
-                            recordWildDefeat(c, value)
+                        let kill
+                        if (enemyDied) {
+                            if (hurt?.hp_change < 0 && fromPlayer) {
+                                ;(ownedDeaths ??= new Set()).add(id)
+                                recordWildDefeat(c, value)
+                            }
+                            recordTrackingDeath(c.tables, c.state, value, c.now)
+                            kill = { definition, hurt, previousHp: previous.hp ?? definition.max_hp, hp }
+                            // Break reads the live generation before the death is sealed.
+                            recordBossBreakKill(c, { ...kill, ownedSource: fromPlayer })
                         }
-                        recordTrackingDeath(c.tables, c.state, value, c.now)
-                        const kill = { definition, hurt, previousHp: previous.hp ?? definition.max_hp, hp }
-                        recordBossBreakKill(c, { ...kill, ownedSource })
                         recordCombatEnemyDeath(c.state, id, value)
-                        recordAcceptedHeroSkillKill(c, kill)
+                        if (kill) recordAcceptedHeroSkillKill(c, kill)
                     }
-                    const lost = Math.max(0, (previous.hp ?? definition.max_hp) - hp)
-                    const ownedDamage = lost > 0 && ownedDamageSource(source)
-                    if (ownedDamage && !definition.npc_duel && !c.sharedBattle) {
-                        const pack = c.tables.find('enemy_pack', definition.pack_id)
-                        if (pack && pack.ECampType !== 2) {
-                            // 9590 separates BOSS (1) from Elite (2). Only the
-                            // accepted HP loss belongs to the player's total.
-                            if (entrustRun) {
-                                const boss = isDungeonBoss(c.tables, definition, pack)
-                                if (boss)
-                                    entrustRun.boss_damage_total = String(
-                                        BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
-                                    )
-                                stats?.damage(source, lost, boss)
-                            }
-                            const overlimit = overlimitDamageElement(c, hurt)
-                            if (overlimit !== null)
-                                overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)
-                            playerDamage += BigInt(lost)
-                            const characterKind = characterDamageSource(source)
-                            if (characterKind) {
-                                characterDamageCounts ??= new Map()
-                                characterDamageCounts.set(
-                                    characterKind,
-                                    (characterDamageCounts.get(characterKind) ?? 0n) + BigInt(lost),
+                    const ownedDamage = fromPlayer && !allied
+                    if (ownedDamage && pack && !c.sharedBattle) {
+                        // 9590 separates BOSS (1) from Elite (2). Only the
+                        // accepted HP loss belongs to the player's total.
+                        if (entrustRun) {
+                            const boss = isDungeonBoss(c.tables, definition, pack)
+                            if (boss)
+                                entrustRun.boss_damage_total = String(
+                                    BigInt(entrustRun.boss_damage_total ?? '0') + BigInt(lost),
                                 )
-                            }
-                            if (hurt?.hp_change < 0) {
-                                effectiveDamagePeak = Math.max(effectiveDamagePeak, lost)
-                                // The current signed field is ExpectedHpChange
-                                // after HP locks, before truncation at zero HP.
-                                // Positive values are healing, not abs damage.
-                                const expected = hurt.real_damage
-                                if (
-                                    Number.isInteger(expected) &&
-                                    expected >= -0x80000000 &&
-                                    expected < 0 &&
-                                    -expected >= lost
-                                )
-                                    nativeDamagePeak = Math.max(nativeDamagePeak, -expected)
-                            }
+                            stats?.damage(source, lost, boss)
+                        }
+                        const overlimit = overlimitDamageElement(c, hurt)
+                        if (overlimit !== null)
+                            overlimitCounts.set(overlimit, (overlimitCounts.get(overlimit) ?? 0n) + 1n)
+                        playerDamage += BigInt(lost)
+                        const characterKind = characterDamageSource(source)
+                        if (characterKind) {
+                            characterDamageCounts ??= new Map()
+                            characterDamageCounts.set(
+                                characterKind,
+                                (characterDamageCounts.get(characterKind) ?? 0n) + BigInt(lost),
+                            )
+                        }
+                        if (hurt?.hp_change < 0) {
+                            effectiveDamagePeak = Math.max(effectiveDamagePeak, lost)
+                            // The current signed field is ExpectedHpChange
+                            // after HP locks, before truncation at zero HP.
+                            // Positive values are healing, not abs damage.
+                            const expected = hurt.real_damage
+                            if (
+                                Number.isInteger(expected) &&
+                                expected >= -0x80000000 &&
+                                expected < 0 &&
+                                -expected >= lost
+                            )
+                                nativeDamagePeak = Math.max(nativeDamagePeak, -expected)
                         }
                     }
                     if (entrustRun && ownedDamage) {

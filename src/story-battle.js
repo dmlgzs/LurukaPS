@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
 import { TaskGraphs, nodeConditions, asList } from './tasks.js'
 import { WorldObjectCatalog } from './world-objects.js'
-import { enemyDefinition } from './enemy-state.js'
+import { alliedCombatUnit, enemyDefinition } from './enemy-state.js'
 import { u64, combatState } from './combat-state.js'
 import { guidedKillRule } from './guided-conditions.js'
 import { recordGuidedKill, guidedKillMatchesTarget } from './task-kills.js'
@@ -174,7 +174,8 @@ export function registerStoryBattle(on, tables) {
             ensure(target, 'Story-kill objective is not active')
             battle.entities[uuid] = { ...existing, ...def, uuid, hp: 0, alive_state: 1, updated_at: c.now }
             recordCombatEnemyDeath(c.state, uuid, battle.entities[uuid])
-            if ((existing?.hp ?? def.max_hp) > 0) recordGuidedKill(tables, c.state, battle.entities[uuid], c.now)
+            if ((existing?.hp ?? def.max_hp) > 0 && !alliedCombatUnit(def, tables.find('enemy_pack', def.pack_id)))
+                recordGuidedKill(tables, c.state, battle.entities[uuid], c.now)
             c.state.storyKillReceipts ??= {}
             c.state.storyKillReceipts[key] = {
                 story_ids: matchedRule?.stories ?? [],
