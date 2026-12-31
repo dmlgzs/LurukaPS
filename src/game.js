@@ -4959,8 +4959,11 @@ export class Game {
         })
         const expiredStaminaItems = settleStaminaItems(this.tables, state, now, true)
         prepareStamina(this.tables, state, now)
+        const capturedAt = state.capturedDungeonQuotaAt
+        if (capturedAt !== undefined && capturedAt < now) prepareWeeklyQuota(this.tables, state, capturedAt)
         prepareWeeklyQuota(this.tables, state, now)
-        prepareCrisisKeys(this.tables, state, now)
+        prepareCrisisKeys(this.tables, state, now, capturedAt)
+        if (capturedAt !== undefined) delete state.capturedDungeonQuotaAt
         pruneItemShortcuts(state, now)
         yield
         observeJourney(this.tables, state, undefined, now)

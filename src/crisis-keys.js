@@ -36,14 +36,17 @@ export function crisisKeysDue(tables, state, now) {
 
 // Only the weekly credits are capped. Chest charges and ordinary rewards
 // continue to use the player's actual balance, including any excess.
-export function prepareCrisisKeys(tables, state, now) {
+export function prepareCrisisKeys(tables, state, now, capturedAt) {
     const week = dungeonWeek(tables, now),
         previous = state.crisisKeyWeek
     ensure(previous === undefined || Number.isSafeInteger(previous), 'Invalid crisis key week', ErrorCode.GameConfig)
     if (previous !== undefined && week <= previous) return []
     const attrs = state.player.attr_infos.attrs,
         changed = []
-    const weeks = BigInt(previous === undefined ? 1 : week - previous)
+    // Only balances present in a dated snapshot can accrue earlier weeks.
+    // A missing currency still receives just the initial weekly grant.
+    const start = previous ?? (capturedAt !== undefined && capturedAt < now ? dungeonWeek(tables, capturedAt) : week)
+    const weeks = BigInt(week - start)
     for (const { id, limit, grant } of keys(tables)) {
         const matches = attrs.filter((row) => row.attr_id === id)
         ensure(
@@ -61,12 +64,12 @@ export function prepareCrisisKeys(tables, state, now) {
                 'Invalid crisis key balance',
                 ErrorCode.GameConfig,
             )
-            if (previous === undefined || BigInt(value) >= limit) continue
+            if (!weeks || BigInt(value) >= limit) continue
         } else {
             row = { attr_id: id, attr_val: '0' }
             attrs.push(row)
         }
-        const next = BigInt(row.attr_val) + weeks * grant
+        const next = BigInt(row.attr_val) + (matches.length ? weeks : 1n) * grant
         row.attr_val = String(next > limit ? limit : next)
         changed.push(row)
     }

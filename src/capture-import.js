@@ -166,6 +166,10 @@ export function captureState({ tables, game, capture, openId, now }) {
     // An explicit zero balance overrides even a nonzero legacy wallet mirror.
     const amount = (id, fallback) => (attrs[id] ? Number(attrs[id].attr_val ?? 0) : (fallback ?? 0))
     state.player.attr_infos = { ...player.attr_infos, attrs: Object.values(attrs) }
+    // A recorded balance belongs to the week of the original 5001. Settle
+    // elapsed periods at the first login, not while previewing an import.
+    if (Number.isSafeInteger(entry.time) && entry.time > 0 && entry.time <= now)
+        state.capturedDungeonQuotaAt = entry.time
     const basic = state.player.basic_info
     for (const [key, value] of Object.entries(player.basic_info))
         if (!accountFields.has(key) && (key !== 'sign' || value)) basic[key] = value
