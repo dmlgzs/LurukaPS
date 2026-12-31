@@ -64,6 +64,107 @@ test('first victory sends 10508 before settlement without requiring chest, exit 
     assert.equal(count(1600031), items[0] + 1)
 })
 
+test('9974 closes only the current repeat chest and replays neither the victory nor its waves', (t) => {
+    const f = setup('repeat-chest-close-current')
+    t.after(() => f.close())
+    const partner = f.state().player.heros_info.heros.find((h) => h.conf_id === 107002)
+    f.edit((s) => {
+        const manager = s.player.group_mgrs.find((m) => m.type === 1)
+        const group = manager.groups.find((g) => g.id === manager.cur_group)
+        group.heros = [
+            { hero_id: group.control, pet_id: '0' },
+            { hero_id: partner.guid, pet_id: '0' },
+        ]
+    })
+    f.win(10101)
+    const box = f.chest(),
+        claim = () => f.call('StaminaBoxGet', { box_id: box.id, times: 1 })
+    const before = structuredClone(f.state()),
+        encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, ...args) {
+            if (type === this.byId.get(9002).rsp) throw Error('chest-close-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(claim, /chest-close-codec/)
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const packets = claim()
+    const read = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const ids = packets.map((p) => p.id)
+    assert.equal(ids.filter((id) => id === 5008).length, 1)
+    const actors = read(packets.find((p) => p.id === 5008)).heros_info.heros
+    const earned = actors.find((h) => h.guid === partner.guid)
+    assert.ok(earned.favorability_exp > (partner.favorability_exp ?? 0))
+    assert.equal(
+        earned.favorability_exp,
+        f.state().player.heros_info.heros.find((h) => h.guid === partner.guid).favorability_exp,
+    )
+    assert.ok(ids.indexOf(10501) >= 0 && ids.indexOf(10501) < ids.indexOf(9974))
+    assert.ok(ids.indexOf(9974) < ids.indexOf(9002))
+    assert.ok(!ids.some((id) => [9505, 9590, 10500, 10508, 11055].includes(id)))
+    assert.equal(read(packets.find((p) => p.id === 9002)).boxes[0].finish_time, 0)
+    const changes = packets.filter((p) => p.id === 9103).map(read)
+    assert.equal(changes.length, 1)
+    assert.equal(changes[0].cmd, 47)
+    assert.deepEqual(
+        changes[0].map_info.objs.map((o) => [o.obj_id, o.complete]),
+        [[box.worldmapid, true]],
+    )
+    assert.equal(f.run().scene_objects.find((o) => o.obj_id === box.worldmapid).complete, true)
+    const paid = structuredClone(f.run())
+    const again = claim()
+    assert.deepEqual(
+        again.map((p) => p.id),
+        [9974],
+    )
+    assert.deepEqual(read(again[0]).reward.rewards, [])
+    assert.deepEqual(f.run(), paid)
+    const restored = f.login()
+    assert.equal(read(restored.find((p) => p.id === 9002)).boxes[0].finish_time, 0)
+    assert.ok(!f.call('CampaignQuit').some((p) => p.id === 9002))
+})
+
+test('9133 publishes one completed chest and a later 9974 cannot charge or grant again', (t) => {
+    const f = setup('repeat-chest-interaction')
+    t.after(() => f.close())
+    f.win(10101)
+    const chest = f.chest()
+    const frames = f.interact(chest.worldmapid)
+    const read = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    assert.equal(f.run().chest_claimed, true)
+    assert.ok(!frames.some((p) => [9505, 10500, 11055].includes(p.id)))
+    const updates = frames.filter((p) => p.id === 9103).map(read)
+    assert.equal(updates.length, 1)
+    assert.deepEqual(
+        updates[0].map_info.objs.map((o) => [o.obj_id, o.complete]),
+        [[chest.worldmapid, true]],
+    )
+    assert.equal(read(frames.find((p) => p.id === 9002)).boxes[0].finish_time, 0)
+    const before = structuredClone(f.state().player)
+    const replay = f.call('StaminaBoxGet', { box_id: chest.id, times: 1 })
+    assert.deepEqual(
+        replay.map((p) => p.id),
+        [9974],
+    )
+    assert.deepEqual(read(replay[0]).reward.rewards, [])
+    assert.deepEqual(f.state().player, before)
+})
+
+test('9503 skips the old live chest after cancelling a repeat reward and keeps the first-pass receipt', (t) => {
+    const f = setup('repeat-exit-unclaimed-current')
+    t.after(() => f.close())
+    f.win(10101)
+    const record = structuredClone(f.state().repeatEvent)
+    const out = f.call('CampaignQuit')
+    assert.ok(out.some((p) => p.id === 9505))
+    assert.ok(!out.some((p) => [9002, 10500, 10508].includes(p.id)))
+    assert.deepEqual(f.state().repeatEvent, record)
+    assert.ok(!f.run())
+})
+
 test('last wave uses the current death receipt when a previously defeated enemy leaves the hot cache', (t) => {
     const f = setup('repeat-wave-terminal-current')
     t.after(() => f.close())

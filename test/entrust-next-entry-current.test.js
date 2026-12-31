@@ -96,8 +96,22 @@ test('9514 moves a paid solo commission victory to the next table entry without9
         assert.throws(() => f.call('EnterEntrust', { entrust_id: 5 }), { code: ErrorCode.InDungeon })
         assert.deepEqual(snapshot(), unpaid, 'selecting a new entry cannot silently discard an unpaid box')
         const box = f.catalog.chest(4)
-        f.call('StaminaBoxGet', { box_id: box.id, times: 1 })
+        const opened = f.call('StaminaBoxGet', { box_id: box.id, times: 1 })
         assert.equal(f.run().chest_claimed, true)
+        assert.ok(!opened.some((p) => [9505, 9516, 9590, 11055].includes(p.id)))
+        assert.equal(opened.filter((p) => p.id === 5008).length, 1)
+        const closed = opened.find((p) => p.id === 9002)
+        assert.equal(f.protocol.decode(f.protocol.byId.get(9002).rsp, closed.payload).boxes[0].finish_time, 0)
+        assert.deepEqual(
+            opened
+                .filter((p) => p.id === 9103)
+                .flatMap((p) =>
+                    f.protocol
+                        .decode(f.protocol.byId.get(9103).rsp, p.payload)
+                        .map_info.objs.map((o) => [o.obj_id, o.complete]),
+                ),
+            [[box.worldmapid, true]],
+        )
         const paid = snapshot(),
             old = structuredClone(f.run()),
             encode = f.protocol.encode,

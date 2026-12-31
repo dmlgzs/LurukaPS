@@ -105,14 +105,14 @@ function notifySoloChestOpening(c, wasClaimed) {
     c.pushBefore('SCProtoMultiCampaignRewardClaimedNtf', { player_id: c.id })
 }
 
-function syncClaimedChest(c, loadedChest) {
+function syncClaimedChest(c, loadedChest, repeatHeroes) {
     const run = c.state.entrust.run
     // The dispatcher already sends the final bag, balance and level changes.
     // Add the verified entry roster to that same 5008 for ordinary drops.
     if (!loadedChest || !run.rewards.every((r) => [3, 9, 10, 15].includes(r.itemtype)))
         syncPlayer({ ...c, push: c.pushBefore })
     else if (run.kind !== 'crisis')
-        c.chestHeroIds = new Set(run.favor_entry.members.filter((m) => m.owned).map((m) => m.hero_guid))
+        c.chestHeroIds = new Set(repeatHeroes ?? run.favor_entry.members.filter((m) => m.owned).map((m) => m.hero_guid))
     syncClosedChest(c, loadedChest)
 }
 
@@ -120,13 +120,15 @@ export function syncClosedChest(c, loadedChest, expired = false) {
     if (!loadedChest) return syncEntrustStage(c)
     refreshPersonalChest(c.tables, c.state, loadedChest, expired)
     c.push('CSProtoStaminaBoxSync', entrustChestSnapshot(c.tables, c.state, c.now))
-    // ShouldKeepMultiCampaignChest keeps a spawned crisis chest even with
-    // finish_time=0. Publish its open or hidden state without replaying waves.
+    // 9133 already publishes the completed object in its own 9103 batch.
+    if (c.interactionChestId === loadedChest.row.id) return
+    // The single scene has a real last-stage object; crisis chests also
+    // remain present after finish_time becomes zero. Never replay enemy groups.
     const run = c.state.entrust.run
-    if (run.kind === 'crisis') {
+    if (run.kind === 'crisis' || isSingleEntrust(c)) {
         const creator_id = mapCreator(c),
             map_id = run.map_id
-        c.push('CSProtoWorldMapSync', {
+        const update = {
             cmd: 47,
             creator_id,
             map_id,
@@ -135,7 +137,9 @@ export function syncClosedChest(c, loadedChest, expired = false) {
                 map_id,
                 objs: run.scene_objects.filter((obj) => obj.obj_id === loadedChest.row.id),
             },
-        })
+        }
+        if (c.pushWorldObjects) c.pushWorldObjects(update)
+        else c.push('CSProtoWorldMapSync', update)
     }
 }
 
@@ -157,10 +161,11 @@ function claimEntrustChest(c, times = 1, loadedChest) {
     // Weekly rewards are introduced by the independent 9974 continuation.
     ensure(run?.kind !== 'weekly', 'Weekly chest claim is not implemented', ErrorCode.FunctionClosed)
     if (run?.kind === 'repeat') {
+        const wasClaimed = run.chest_claimed
         const result = claimRepeatChest(c, times)
+        if (wasClaimed) return result.rewards
         c.repeatExtraRewards = result.extra
-        syncPlayer({ ...c, push: c.pushBefore })
-        syncEntrustStage(c)
+        syncClaimedChest(c, loadedChest, result.heroGuids)
         return result.rewards
     }
     ensure(run?.battle_complete, 'Entrust battle is not finished', ErrorCode.StaminaBoxNotExist)
@@ -495,7 +500,8 @@ export function completeEntrustObject(c, objectId, completing) {
         position === stages.length - 1 && entrustVictoryComplete(context.catalog, c.state, run.entrust_id),
         'Entrust battle is not finished',
     )
-    const rewards = claimEntrustChest(c)
+    c.interactionChestId = objectId
+    const rewards = claimEntrustChest(c, 1, loadedSoloChestStage(c.tables, c.state))
     return [...rewards, ...(c.repeatExtraRewards ?? [])]
 }
 
@@ -676,7 +682,9 @@ export function syncEntrust(c, run, entering = false, unlocked = false, timeChan
             ? c.sharedTeamRuns.damageSnapshot(c)
             : entrustDamageSnapshot(c.state, c.id),
     )
-    if (run.battle_complete && !soloResult) syncVictoryChest(c, run)
+    // 9505 exit clears the client's chest cache. Do not immediately
+    // repopulate it with the previous map's unclaimed box.
+    if (run.battle_complete && !soloResult && (active || c.state.sharedTeamRun)) syncVictoryChest(c, run)
     if (c.state.sharedTeamRun && run.map_id === c.state.world.map_id)
         for (const option of c.sharedTeamRuns.settlementSnapshots(c))
             c.pushBefore('CSProtoMultiCampaignSetTeamOptionSync', option)

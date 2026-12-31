@@ -194,5 +194,5 @@ export function claimRepeatChest(c, times = 1) {
     run.rewards = [...rewards, ...awardedExtra]
     run.stage_index = catalog.stages(run.entrust_id).at(-1).index + 1
     c.mutationSourceRuntime?.complete(c, mutationSource)
-    return { rewards, extra: awardedExtra }
+    return { rewards, extra: awardedExtra, heroGuids: baseFavor.heroGuids }
 }

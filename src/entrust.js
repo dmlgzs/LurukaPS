@@ -901,15 +901,26 @@ export function loadedSoloChestStage(tables, state) {
         state.sharedTeamRun ||
         !run?.battle_complete ||
         run.map_id !== state.world.map_id ||
-        !['material', 'weekly', 'crisis'].includes(run.kind) ||
+        !['entrust', 'repeat', 'material', 'weekly', 'crisis'].includes(run.kind ?? 'entrust') ||
         run.sceneObjectVersion !== 4 ||
         run.over_star_rewards?.length ||
         (run.kind === 'crisis' && crisisOverStarRewardSnapshot(state, run))
     )
         return
     const catalog = getEntrustCatalog(tables)
-    if (catalog.get(run.entrust_id, run.kind).scene.id !== run.map_id) return
+    const route = catalog.get(run.entrust_id, run.kind)
+    if (route.scene.id !== run.map_id) return
     const last = catalog.stages(run.entrust_id, run.kind).at(-1)
+    // Only a current, fully published single campaign can update just its
+    // final object. Leave migrations and unannounced victories to the builder.
+    if (
+        ['entrust', 'repeat'].includes(run.kind ?? 'entrust') &&
+        (route.city.type !== 2 ||
+            run.status !== 3 ||
+            last?.type !== 30 ||
+            run.stage_index !== last.index + (run.chest_claimed ? 1 : 0))
+    )
+        return
     if (
         worldView(state)?.[`${run.map_id}:${last.row.id}`] &&
         run.scene_objects?.some((obj) => obj.obj_id === last.row.id)
