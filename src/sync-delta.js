@@ -542,7 +542,8 @@ function optimizeSyncPacketsDraft(protocol, session, packets, requestName = '', 
     // A successful house operation supplies a full lock-list snapshot. An
     // empty repeated list has no wire presence and Lua unlocks on its ACK;
     // forget the old list so locking it again cannot be mistaken for a repeat.
-    if (requestName === 'CSProtoPetBoxLock') delta.bucket('CSProtoPetInfoSync.meta').delete('lock_box_id')
+    if (requestName === 'CSProtoPetBoxLock' || requestName === 'CSProtoSetPetBoxSetting')
+        delta.bucket('CSProtoPetInfoSync.meta').delete('lock_box_id')
     if (scene || allPlay)
         for (const key of cache.keys()) {
             if (key.startsWith('playable.') || (scene && key.startsWith('battle.') && key !== 'battle.attrs'))

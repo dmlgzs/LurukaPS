@@ -20,7 +20,7 @@ import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPets } from '../formation-pet-transfer.js'
-import { petBoxCount } from '../pet-box-locks.js'
+import { setPetBoxSetting } from '../pet-box-settings.js'
 import { validateLabelBytes } from '../player-text.js'
 
 function ownedPet(state, guid) {
@@ -343,28 +343,8 @@ export function registerCollection(on) {
         publishWheel(c, [target])
         return {}
     })
-    on('PetBoxRename', (c, r) => {
-        ensure(
-            Number.isInteger(r.box_id) && r.box_id >= 1 && r.box_id <= petBoxCount(c.tables),
-            'Pet box index is unavailable',
-            ErrorCode.PetBoxNotExist,
-        )
-        const boxes = c.state.petBoxes
-        ensure(
-            Array.isArray(boxes) && boxes.filter((box) => box.id === r.box_id).length <= 1,
-            'Saved pet box names are malformed',
-            ErrorCode.GameConfig,
-        )
-        const name = validateLabelBytes(c.tables, r.box_name)
-        // Current getInitPetBox creates every configured index, including
-        // empty boxes with no saved custom name. Naming does not grant a pet.
-        const index = boxes.findIndex((box) => box.id === r.box_id)
-        if (boxes[index]?.box_name === name) return {}
-        const changed = { ...boxes[index], id: r.box_id, box_name: name }
-        c.state.petBoxes = index < 0 ? [...boxes, changed] : boxes.with(index, changed)
-        c.pushBefore('CSProtoPetBoxInfoSync', { box_infos: [changed] })
-        return {}
-    })
+    on('PetBoxRename', (c, r) => setPetBoxSetting(c, r, true))
+    on('SetPetBoxSetting', (c, r) => setPetBoxSetting(c, r))
     on('ExchangePetBoxId', (c, r) => {
         const a = ownedPet(c.state, r.guid),
             b = ownedPet(c.state, r.target_guid)

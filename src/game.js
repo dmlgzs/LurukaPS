@@ -5191,6 +5191,9 @@ export class Game {
         )
         yield
         const petLogin = petSyncPresentation(this.tables, state, {
+            // A single full packet completes the 1.1 catalog and evolution sync.
+            full_begin: true,
+            full_end: true,
             ...releaseFields(state, 'pet', now, this.releaseResetHour),
             record_pets: state.recordPets ?? [],
             lock_box_id: lockedPetBoxes(this.tables, state),
@@ -5213,7 +5216,9 @@ export class Game {
                 ...hatchCardSyncFields(this.tables, state),
                 egg_infos: { eggs: state.petEggs || [] },
             }),
-            this.packet('CSProtoPetBoxInfoSync', { box_infos: state.petBoxes.filter((box) => box.box_name) }),
+            this.packet('CSProtoPetBoxInfoSync', {
+                box_infos: state.petBoxes.filter((box) => box.box_name || box.special_flag || box.display_pos),
+            }),
         )
         yield
         packets.push(

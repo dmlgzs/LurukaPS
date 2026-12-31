@@ -1759,7 +1759,7 @@
     "req": "cs.CSSetPetBoxSetting",
     "rsp": "cs.ProtoNullRsp",
     "desc": "设置奇波小屋(改名/锁定/特殊标记)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6559,
