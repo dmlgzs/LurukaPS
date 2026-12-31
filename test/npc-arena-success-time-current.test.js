@@ -4,6 +4,93 @@ import { sealArenaScoreOutcome } from '../src/npc-kibo-outcome-time.js'
 import { parseRewards } from '../src/rewards.js'
 import { npcArenaFixture } from './npc-arena-501-fixture.js'
 
+test('1003 victory projects only the four permanent formation pets after 6505 and preserves reserves on rollback', (t) => {
+    const f = npcArenaFixture('npc-duel-xp-sync', 1003, { layoutVersion: 5 })
+    t.after(() => f.close())
+    f.prepare()
+    f.call('GMCommands', { cmds: [{ command: Buffer.from('give 5 500001 1').toString('base64') }] })
+    // Official 20261212003155, 8280. Only the pre-match levels and
+    // experience are needed. Two participants are at the level cap.
+    f.store.transact(f.session.id, 0, (s) => {
+        const levels = [
+            [9, 36],
+            [30, 560],
+            [30, 560],
+            [5, 0],
+        ]
+        const group = s.kiboDuelGroups[0].pet_guids.filter((p) => !p.is_trial)
+        for (const [index, member] of group.entries()) {
+            const pet = s.pets.find((p) => p.guid === member.id)
+            ;[pet.lv, pet.exp] = levels[index]
+        }
+    })
+    f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    f.ready()
+    f.advance(98000)
+    f.store.transact(f.session.id, 0, (s) => {
+        const run = s.combat.npcDuel
+        run.scores[2] = 0
+        s.combat.npcDuel = sealArenaScoreOutcome(run, f.nowMs, run.scores, 'death')
+    })
+    const before = structuredClone(f.state()),
+        saved = f.sql()
+    const formation = before.combat.npcDuel.formation_snapshot.pet_guids
+    const ids = formation.filter((x) => !x.is_trial).map((x) => x.guid)
+    assert.equal(ids.length, 4)
+    const reserve = before.pets.find((p) => !ids.includes(p.guid))
+    assert.ok(reserve)
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, ...args) {
+            if (type === this.byId.get(6517).rsp) throw Error('duel-profile-rollback')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => f.tick(), /duel-profile-rollback/)
+        assert.deepEqual(f.state(), before)
+        assert.deepEqual(f.sql(), saved)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const frames = f.tick()
+    const xp = f.decode(frames, 'CSProtoLvUpPetSync').flatMap((d) => d.infos)
+    const pets = f.decode(frames, 'CSProtoPetInfoSync').flatMap((d) => d.pet_infos.pets)
+    assert.deepEqual(
+        frames.map((p) => p.id).filter((id) => [6505, 6517].includes(id)),
+        [6505, 6517],
+    )
+    assert.deepEqual(
+        xp.map((r) => [r.old_lv, r.old_exp, r.now_lv, r.now_exp]),
+        [
+            [9, 36, 14, 111],
+            [30, 560, 30, 1260],
+            [30, 560, 30, 1260],
+            [5, 0, 13, 80],
+        ],
+    )
+    assert.deepEqual(
+        xp.map((row) => row.pet_guid),
+        ids,
+    )
+    assert.deepEqual(pets.map((row) => row.guid).sort(), [...ids].sort())
+    const state = f.state()
+    for (const pet of pets) {
+        const info = xp.find((row) => row.pet_guid === pet.guid)
+        assert.deepEqual([pet.lv, pet.exp], [info.now_lv, info.now_exp])
+        assert.equal(pet.type, 0)
+        assert.equal(pet.rank, 0)
+        assert.ok(pet.talent_grade > 0)
+        assert.equal(pet.kibo_comprehension.length, 6)
+        assert.equal(state.pets.find((p) => p.guid === pet.guid).type, 1)
+    }
+    assert.deepEqual(
+        state.pets.find((p) => p.guid === reserve.guid),
+        reserve,
+    )
+    assert.equal(
+        f.tick().some((p) => p.id === 6505 || p.id === 6517),
+        false,
+    )
+})
 function enter(f) {
     f.prepare()
     f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })

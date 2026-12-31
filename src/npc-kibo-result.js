@@ -73,22 +73,24 @@ function notifyProgress(c, wonId) {
 
 function grant(c, rewards, guids, { publishAssets = true } = {}) {
     if (!rewards.length) return { rewards: [], pet_exp: [] }
-    const context = { petGuids: guids, petExpChanges: [] }
+    const context = { petGuids: guids, petExpChanges: [], petExpProfiles: publishAssets ? new Map() : undefined }
     const granted = grantRewards(c.tables, c.state, rewards, 0, context)
     const changes = new Map()
     for (const info of context.petExpChanges) {
         const first = changes.get(info.pet_guid)
         changes.set(info.pet_guid, first ? { ...info, old_lv: first.old_lv, old_exp: first.old_exp } : info)
     }
-    // Arena ticks publish their own changes. A 10752 request already has
-    // Game's ordinary player and pet deltas, ordered before the callback.
+    // The timer owns asset sync. 10752 already uses dispatch's ordinary
+    // player and pet deltas. Trial slots do not produce inventory profiles.
+    const pet_exp = [...changes.values()]
+    if (pet_exp.length) c.pushBefore('CSProtoLvUpPetSync', { infos: pet_exp })
     if (publishAssets) {
+        if (granted.some((row) => [5, 30].includes(row.itemtype))) syncPets({ ...c, push: c.pushBefore })
+        else if (pet_exp.length)
+            c.pushBefore('CSProtoPetInfoSync', { pet_infos: { pets: [...context.petExpProfiles.values()] } })
         syncPlayer({ ...c, push: c.pushBefore })
-        if (context.petExpChanges.length || granted.some((row) => [5, 30].includes(row.itemtype)))
-            syncPets({ ...c, push: c.pushBefore })
     }
-    if (changes.size) c.pushBefore('CSProtoLvUpPetSync', { infos: [...changes.values()] })
-    return { rewards: granted, pet_exp: [...changes.values()] }
+    return { rewards: granted, pet_exp }
 }
 
 export function settleNpcArena(c, outcome) {

@@ -3959,6 +3959,28 @@ export class Game {
         )
         return this.syncOptimization ? optimizeSyncPackets(this.protocol, session, packets, 'tick') : packets
     }
+    // Timer callbacks bypass dispatch's statePacket projection. Both the
+    // fine-grained arena tick and maintenance must send client pet profiles.
+    runArenaTimer(id, state, now, ms, memoryDraft, output) {
+        const push = (name, value) => {
+            if (name === 'CSProtoPetInfoSync')
+                value = petSyncPresentation(this.tables, state, value, this.protocol, {
+                    profilesOnly: !!value?.pet_infos?.pets && !value.record_pets,
+                })
+            output.push(this.packet(name, value))
+        }
+        return tickNpcArena({
+            id,
+            state,
+            tables: this.tables,
+            now,
+            arena_now_ms: ms,
+            randomInt: this.rng,
+            memoryDraft,
+            pushBefore: push,
+            push,
+        })
+    }
     tickArena(id, session) {
         const now = this.clock(),
             ms = this.arenaTime(now),
@@ -4007,17 +4029,7 @@ export class Game {
             0,
             (state) => {
                 const output = []
-                const settled = tickNpcArena({
-                    id,
-                    state,
-                    tables: this.tables,
-                    now,
-                    arena_now_ms: ms,
-                    randomInt: this.rng,
-                    memoryDraft: true,
-                    pushBefore: (name, value) => output.push(this.packet(name, value)),
-                    push: (name, value) => output.push(this.packet(name, value)),
-                })
+                const settled = this.runArenaTimer(id, state, now, ms, true, output)
                 if (settled?.result === 1)
                     this.activities.nday(state, now, (data) => output.push(this.packet('SCProtoNDayInfoSync', data)))
                 return output
@@ -4496,19 +4508,7 @@ export class Game {
                     notifyActive(calendarContext)
                     notifyBattlePassTasks(calendarContext)
                 }
-                const arenaResult =
-                    arenaDue &&
-                    tickNpcArena({
-                        id,
-                        state,
-                        tables: this.tables,
-                        now,
-                        arena_now_ms: arenaNowMs,
-                        randomInt: this.rng,
-                        memoryDraft: !durable,
-                        pushBefore: (name, data) => packets.push(this.packet(name, data)),
-                        push: (name, data) => packets.push(this.packet(name, data)),
-                    })
+                const arenaResult = arenaDue && this.runArenaTimer(id, state, now, arenaNowMs, !durable, packets)
                 if (dormDue) {
                     packets.push(this.packet('SCProtoHomeHeroStoryInfoNtf', dormTopics(this.tables, state, now)))
                     packets.push(

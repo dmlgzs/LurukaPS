@@ -1,4 +1,5 @@
-import { editPet } from './roster-draft.js'
+import { editPet, petView } from './roster-draft.js'
+import { actorSlotsFor } from './roster-index.js'
 import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -92,13 +93,22 @@ export function grantDuelAreaExperience(tables, state, currencyId, amount) {
     return creditDuelAreaExperience(tables, state, currencyId, amount)
 }
 
-export function grantDuelPetExperience(tables, state, guids, amount) {
+export function grantDuelPetExperience(tables, state, guids, amount, profiles) {
     const rows = tables.get('pet_level'),
         cap = maximumLevel(rows, state.player.basic_info.lv),
-        infos = []
-    for (const guid of new Set(guids.map(String))) {
-        const pet = editPet(state, guid)
-        if (!pet) continue // Trial pets are not permanent inventory pets.
+        infos = [],
+        roster = petView(state),
+        targets = new Set(guids.map(String)),
+        slots = new Map()
+    for (const i of actorSlotsFor(roster, targets)) {
+        const guid = roster[i].guid
+        if (!slots.has(guid)) slots.set(guid, i)
+    }
+    for (const guid of targets) {
+        const slot = slots.get(guid)
+        if (slot === undefined) continue // Trial pets are not permanent inventory pets.
+        const pet = editPet(state, guid, slot)
+        profiles?.set(guid, pet)
         const before = { pet_guid: pet.guid, old_lv: pet.lv, old_exp: pet.exp ?? 0 }
         if (pet.lv < cap) {
             const result = advanceLevel(rows, pet.lv, pet.exp ?? 0, amount, cap)

@@ -247,7 +247,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
                 for (const text of grantHomeExperience(tables, state, itemnum))
                     granted.push(...grantRewards(tables, state, parseRewards(text), depth + 1, context))
             } else if (itemid === 14 && Array.isArray(context.petGuids)) {
-                const changes = grantDuelPetExperience(tables, state, context.petGuids, itemnum)
+                const changes = grantDuelPetExperience(tables, state, context.petGuids, itemnum, context.petExpProfiles)
                 context.petExpChanges?.push(...changes)
             } else if (grantDuelAreaExperience(tables, state, itemid, itemnum)) {
                 // Region currency is experience; its mirror stores the remainder.
