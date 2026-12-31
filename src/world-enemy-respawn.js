@@ -43,6 +43,61 @@ function retireRuntime(battle, members) {
     // Keep process-wide hurt receipts and unrelated actors. A new generation
     // supplies the existing activation-time barrier, not a fresh damage log.
 }
+export function retireWorldEnemyLife(c, battle, source) {
+    const state = c.state
+    deleteWorldObjectAoi(c, { u64s: source.members })
+    retireRuntime(battle, source.members)
+    // A viewed specimen that later died can remain cached in the
+    // guaranteed-success mode. Expire only this proven old life;
+    // permanent caught pets and exact result receipts are separate.
+    if (source.members.some((id) => Object.hasOwn(state.petCatchPreviews ?? {}, id))) {
+        const previews = { ...state.petCatchPreviews }
+        for (const id of source.members) delete previews[id]
+        state.petCatchPreviews = previews
+    }
+}
+
+export function activateFixedWorldLife(c, source, key, fresh, scopeKey) {
+    const state = c.state
+    putWorld(state, key, wildBirthBatch(c)?.(source.row, fresh, true) ?? fresh)
+    activateCombatGroup(state, {
+        root: source.root,
+        scopeKey,
+        packIds: source.packIds,
+        active: true,
+        activatedAtMs: c.arena_now_ms ?? BigInt(c.now) * 1000n,
+        adoptExisting: false,
+        sourceKind: 'explicit',
+    })
+}
+
+export function publishWorldRebirth(c, updates, born) {
+    const { state } = c
+    const map = state.world.map_id
+    const value = {
+        // ServerMap.ParseObjectServerData (06028a42) only clears the previous life/cache on a
+        // refresh38/42, not an interaction2. Alive replay follows this edge.
+        cmd: 38,
+        map_id: map,
+        creator_id: c.id,
+        player_id: c.id,
+        notify_id: c.id,
+        map_info: {
+            creator_id: c.id,
+            map_id: map,
+            area_id: state.world.area_id,
+            exist: true,
+            objs: updates.map(({ claims, ...row }) => row),
+        },
+    }
+    if (c.pushWorldObjects) c.pushWorldObjects(value)
+    else c.push('CSProtoWorldMapSync', value)
+    // The inactive edge already destroyed the old map unit. Do not send
+    // default_objs for a random group, which could expose GenDefault's
+    // missing random declaration between reset and fresh data parsing.
+    if (born) publishCombatEnemyActivations({ ...c, pushBefore: c.push })
+}
+
 export function refreshWorldEnemyRespawns(c, { force = false, publish = true, checkBlocked = false, onBorn } = {}) {
     const state = c.state,
         map = state.world.map_id
@@ -112,18 +167,7 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
             mutation = true
             continue
         }
-        const retire = () => {
-            deleteWorldObjectAoi(c, { u64s: source.members })
-            retireRuntime(battle, source.members)
-            // A viewed specimen that later died can remain cached in the
-            // guaranteed-success mode. Expire only this proven old life;
-            // permanent caught pets and exact result receipts are separate.
-            if (source.members.some((id) => Object.hasOwn(state.petCatchPreviews ?? {}, id))) {
-                const previews = { ...state.petCatchPreviews }
-                for (const id of source.members) delete previews[id]
-                state.petCatchPreviews = previews
-            }
-        }
+        const retire = () => retireWorldEnemyLife(c, battle, source)
         if (entry.object_type === 51) {
             const projected = refreshRandomHabitats(c, {
                 rebirthIds: new Set([entry.object_id]),
@@ -148,46 +192,15 @@ export function refreshWorldEnemyRespawns(c, { force = false, publish = true, ch
                 state_data: { step: 0, complete: false, children: [] },
                 expand_data: expand,
             }
-            putWorld(state, key, wildBirthBatch(c)?.(source.row, fresh, true) ?? fresh)
-            activateCombatGroup(state, {
-                root: source.root,
-                scopeKey: 'world-life:' + entry.death_key,
-                packIds: source.packIds,
-                active: true,
-                activatedAtMs: c.arena_now_ms ?? BigInt(c.now) * 1000n,
-                adoptExisting: false,
-                sourceKind: 'explicit',
-            })
+            activateFixedWorldLife(c, source, key, fresh, 'world-life:' + entry.death_key)
         }
         updates.push(worldView(state)[key])
         retireClock(key, objectId)
         mutation = true
         born = true
     }
-    if (updates.length && publish) {
-        const value = {
-            // ServerMap0602896c only clears the previous life/cache on a
-            // refresh38/42, not an interaction2. Alive replay follows this edge.
-            cmd: 38,
-            map_id: map,
-            creator_id: c.id,
-            player_id: c.id,
-            notify_id: c.id,
-            map_info: {
-                creator_id: c.id,
-                map_id: map,
-                area_id: state.world.area_id,
-                exist: true,
-                objs: updates.map(({ claims, ...row }) => row),
-            },
-        }
-        if (c.pushWorldObjects) c.pushWorldObjects(value)
-        else c.push('CSProtoWorldMapSync', value)
-        // The inactive edge already destroyed the old map unit. Do not send
-        // default_objs for a random group, which could expose GenDefault's
-        // missing random declaration between reset and fresh data parsing.
-        if (born) publishCombatEnemyActivations({ ...c, pushBefore: c.push })
-    } else if (born && !publish) onBorn?.()
+    if (updates.length && publish) publishWorldRebirth(c, updates, born)
+    else if (born && !publish) onBorn?.()
     pending.delete(map)
     if (
         mutation ||

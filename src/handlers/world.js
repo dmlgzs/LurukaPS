@@ -346,7 +346,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             ErrorCode.GameConfig,
         )
         const creator = shared?.creator_id ?? c.id
-        prepareWeeklyRareKibo(c)
+        if (prepareWeeklyRareKibo(c, { publish: false })) normalBorn = true
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) {
             prepareStaticWildBirths(c)
             if (!shared) ensureMapEggs(c)

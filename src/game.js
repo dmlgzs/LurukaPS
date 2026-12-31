@@ -14,7 +14,7 @@ import { trySceneCommand } from './scene-command.js'
 import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
-import { prepareWeeklyRareKibo } from './world-weekly-rare-kibo.js'
+import { prepareWeeklyRareKibo, weeklyRareDue } from './world-weekly-rare-kibo.js'
 import { worldEnemyRespawnDue } from './world-enemy-respawn-state.js'
 import { deserialize, serialize } from 'node:v8'
 import { syncClientMenuAvailability } from './client-menu-availability.js'
@@ -4062,7 +4062,8 @@ export class Game {
                     presentedWorld.time >=
                         (currentTransition?.to_map_id === current.world.map_id ? currentTransition.started_at : 0)),
             bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now),
-            normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now)
+            normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now),
+            rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 !sleeping &&
@@ -4101,6 +4102,7 @@ export class Game {
                 dnaReady ||
                 bossRespawnReady ||
                 normalRespawnReady ||
+                rareReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -4145,6 +4147,7 @@ export class Game {
             rebornDoorReady,
             bossRespawnReady,
             normalRespawnReady,
+            rareReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4229,6 +4232,7 @@ export class Game {
             rebornDoorReady,
             bossRespawnReady,
             normalRespawnReady,
+            rareReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4372,15 +4376,17 @@ export class Game {
                         combatSessionId: session.token,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })
-                prepareWeeklyRareKibo({
-                    id,
-                    state,
-                    tables: this.tables,
-                    now,
-                    randomInt: this.rng,
-                    combatSessionId: session.token,
-                    push: (name, value) => packets.push(this.packet(name, value)),
-                })
+                if (rareReady)
+                    prepareWeeklyRareKibo({
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        arena_now_ms: arenaNowMs,
+                        randomInt: this.rng,
+                        combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
                 if (foodReady)
                     settleHeroFood({
                         state,

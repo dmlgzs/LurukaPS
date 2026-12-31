@@ -7,11 +7,14 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { grantRewards } from '../src/rewards.js'
+import { currentCaptureResult } from '../src/pet-capture-scope.js'
+import { enemyDefinition } from '../src/enemy-state.js'
 import {
     currentWeeklyRareCycle,
     prepareWeeklyRareKibo,
     recordWeeklyRareRetirement,
     weeklyRareKiboRows,
+    weeklyRareDue,
     worldGameWeekday,
 } from '../src/world-weekly-rare-kibo.js'
 import { PetTrackingCatalog } from '../src/pet-tracking.js'
@@ -62,7 +65,7 @@ test('weekly rare kibo calendar uses Monday/Thursday 04:00 UTC+8 cycles', () => 
     )
 })
 
-test('weekly capture publishes the retired group only once after 11224', (t) => {
+function catchBeforeReset(t) {
     let now = thursdayNoon - 8 * 3600 - 5
     const store = new Store(':memory:')
     const game = new Game(protocol, store, tables, {
@@ -110,6 +113,50 @@ test('weekly capture publishes the retired group only once after 11224', (t) => 
     assert.equal(read(caught, 10714).success, true)
     assert.deepEqual(mapupdates(caught), [])
     assert.equal(rec().active, false)
+    return {
+        call,
+        state,
+        game,
+        session,
+        pet,
+        rec,
+        read,
+        mapupdates,
+        move,
+        hero,
+        get now() {
+            return now
+        },
+        advance(seconds) {
+            now += seconds
+        },
+    }
+}
+
+test('weekly rollover waits for the live capture animation and then publishes the next life after its ACK', (t) => {
+    const f = catchBeforeReset(t)
+    const prior = f.state().combat.enemyActivations[f.pet].generation
+    f.advance(5)
+    const tick = () => f.game.tick(f.session.id, f.session)
+    assert.deepEqual(f.mapupdates(tick()), [])
+    assert.equal(f.state().combat.enemyActivations[f.pet].generation, prior)
+    const finish = () => f.call('CatchPetPlayOver', { tar_id: f.pet })
+    const packets = finish()
+    assert.deepEqual(
+        f.mapupdates(packets).map((row) => row.cmd),
+        [4, 38],
+    )
+    const ids = packets.map((p) => p.id)
+    assert(ids.indexOf(9103) < ids.indexOf(11224) && ids.indexOf(11224) < ids.lastIndexOf(9103))
+    assert.equal(f.rec().active, true)
+    assert.equal(currentCaptureResult(f.state(), f.pet), null)
+    assert.deepEqual(f.mapupdates(finish()), [])
+    assert.deepEqual(f.mapupdates(tick()), [])
+})
+
+test('weekly capture publishes the retired group only once after 11224', (t) => {
+    const f = catchBeforeReset(t)
+    const { call, state, game, session, pet, rec, mapupdates, move, hero } = f
     const finish = () => call('CatchPetPlayOver', { tar_id: pet })
     const frames = finish()
     const updates = mapupdates(frames)
@@ -123,6 +170,67 @@ test('weekly capture publishes the retired group only once after 11224', (t) => 
     assert.equal(removed.expand_data.battle_group.monsters[0].hp, 0)
     assert(frames.findIndex((p) => p.id === 9103) < frames.findIndex((p) => p.id === 11224))
     assert.deepEqual(mapupdates(finish()), [])
+    const oldGeneration = state().combat.enemyActivations[pet].generation
+    const acquired = state().petCaptureResults[pet].guid
+    assert(currentCaptureResult(state(), pet))
+    f.advance(5)
+    const tick = () => game.tick(session.id, session)
+    const encode = protocol.encode
+    try {
+        protocol.encode = function (type, v, ...args) {
+            if (
+                type === protocol.byId.get(9103).rsp &&
+                v.cmd === 38 &&
+                v.map_info?.objs?.some((o) => o.obj_id === 200940)
+            )
+                throw Error('weekly-refresh-encode')
+            return encode.call(this, type, v, ...args)
+        }
+        assert.throws(tick, /weekly-refresh-encode/)
+        assert.equal(rec().active, false)
+        assert.equal(state().combat.enemyActivations[pet].generation, oldGeneration)
+    } finally {
+        protocol.encode = encode
+    }
+    const refreshed = tick()
+    assert.deepEqual(
+        mapupdates(refreshed).map((p) => p.cmd),
+        [38],
+    )
+    assert.equal(rec().active, true)
+    assert(state().combat.enemyActivations[pet].generation > oldGeneration)
+    assert.equal(currentCaptureResult(state(), pet), null)
+    assert(state().pets.some((p) => p.guid === acquired))
+    assert.equal(state().petCaptureResults[pet].guid, acquired)
+    assert.deepEqual(
+        new PetTrackingCatalog(tables, world).targets(state(), 500220, f.now).find((o) => o.obj_id === 200940)?.pos,
+        rec().pos,
+    )
+    assert.deepEqual(mapupdates(tick()), [])
+    move()
+    call('TryCreateWorldObj', { objs: [pet] })
+    const target = enemyDefinition(tables, state(), pet)
+    f.advance(1)
+    const defeat = call('BattleInfoReduce', {
+        base_time: String(f.now * 1000),
+        uint64_dic: [hero, pet],
+        battle_info: [
+            {
+                hurt_info: {
+                    from_id: '1',
+                    tar_id: '2',
+                    hp_change: -target.max_hp,
+                    dmg_inc_id: 1,
+                    verify_info: { op_time: '0' },
+                },
+            },
+        ],
+    })
+    assert.deepEqual(
+        mapupdates(defeat).map((p) => p.cmd),
+        [4],
+    )
+    assert.equal(rec().active, false)
 })
 
 test('map sync hides locked rare kibo, then keeps one random Monday spawn until catch or Thursday', () => {
@@ -205,4 +313,18 @@ test('prepareWeeklyRareKibo writes the Frillian rare spawn on map 101 after unlo
     const record = state.worldObjects['101:200281']
     assert.equal(record.active, true)
     assert.deepEqual(record.pos, pathPositions(101031)[1])
+    const root = weeklyRareKiboRows(tables, 101)[0].root
+    const battle = (state.combat = {
+        map_id: 101,
+        entities: {},
+        hatred: { objects: {}, players: { 1: { target_obj_ids: [root] } } },
+    })
+    const context = { tables, state, now: thursdayNoon, randomInt: () => assert.fail('busy spawn rerolled') }
+    assert.equal(weeklyRareDue(tables, state, thursdayNoon), false)
+    assert.equal(prepareWeeklyRareKibo(context), false)
+    battle.hatred.players = {}
+    battle.entities[root] = { catch_finish_pending: true }
+    assert.equal(weeklyRareDue(tables, state, thursdayNoon), false)
+    assert.equal(prepareWeeklyRareKibo(context), false)
+    assert.equal(state.worldObjects['101:200281'], record)
 })

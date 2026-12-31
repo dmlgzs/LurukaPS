@@ -1,37 +1,35 @@
 import { randomInt as defaultRandom } from 'node:crypto'
+import policy from '../configs/world-weekly-rare-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { worldView, putWorld } from './world-object-draft.js'
-import { deleteWorldObjectAoi } from './world-object-aoi.js'
+import { nextWorldDailyBoundary } from './world-daily-collections.js'
+import { activateFixedWorldLife, retireWorldEnemyLife, publishWorldRebirth } from './world-enemy-respawn.js'
+import { readDraftField } from './dirty-rows.js'
 
 const catalogs = new WeakMap()
 const day = 86400
 const zone = 8 * 3600
 const claimKey = 'weekly_rare_kibo'
-const unlockTask = 106002
-const unlockNode = 64
+// LOCAL: the current beginner guide describes this encounter and carries
+// its task gate. Cache the parsed reference, never a player's completion.
+const guideGates = new WeakMap()
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 
-function dailyHour(tables) {
-    const value = Number(tables.get('game').find((row) => row.title === 'DAILY_REFRESH_TIME')?.value)
-    ensure(
-        Number.isInteger(value) && value >= 0 && value < 24,
-        'Daily refresh hour is unavailable',
-        ErrorCode.GameConfig,
-    )
-    return value
-}
 export function worldGameDayStart(tables, now) {
     ensure(Number.isFinite(now) && now >= 0, 'Weekly rare kibo clock is invalid', ErrorCode.GameConfig)
-    const offset = zone - dailyHour(tables) * 3600
-    return Math.floor((now + offset) / day) * day - offset
+    const next = nextWorldDailyBoundary(tables, now)
+    ensure(next !== null, 'Daily refresh hour is unavailable', ErrorCode.GameConfig)
+    return next - day
+}
+function weekday(start) {
+    // Unix day zero is Thursday. The game day starts after local midnight.
+    return ((Math.floor((start + zone) / day) + 3) % 7) + 1
 }
 export function worldGameWeekday(tables, now) {
-    const start = worldGameDayStart(tables, now)
-    const weekday = new Date((start + zone) * 1000).getUTCDay()
-    return weekday === 0 ? 7 : weekday
+    return weekday(worldGameDayStart(tables, now))
 }
 export function weeklyRareRebirth(spawner) {
     const raw = String(spawner?.spawnerReborn ?? '').trim()
@@ -130,15 +128,29 @@ export function weeklyRareKiboRows(tables, map) {
     return catalog(tables).get(map) ?? []
 }
 export function currentWeeklyRareCycle(tables, now, weekdays) {
-    let start = worldGameDayStart(tables, now)
-    for (let i = 0; i < 7; i++) {
-        if (weekdays.includes(worldGameWeekday(tables, start))) return start
-        start -= day
-    }
+    const start = worldGameDayStart(tables, now)
+    const today = weekday(start)
+    let elapsed = 7
+    for (const scheduled of weekdays) elapsed = Math.min(elapsed, (today - scheduled + 7) % 7)
+    if (elapsed < 7) return start - elapsed * day
     ensure(false, 'Weekly rare kibo refresh cycle is unavailable', ErrorCode.GameConfig)
 }
-function unlocked(state) {
-    return taskNodeCompleted(state, unlockTask, unlockNode)
+function unlocked(tables, state) {
+    let gate = guideGates.get(tables)
+    if (!gate) {
+        const row = tables.find('journey_guides_subCategory', policy.guideId)
+        const [kind, task, node, ...extra] = String(row?.condition ?? '')
+            .split('#')
+            .map(Number)
+        ensure(
+            kind === 12045 && uint(task) && task > 0 && uint(node) && node > 0 && !extra.length,
+            'Weekly rare kibo task gate is unavailable',
+            ErrorCode.GameConfig,
+        )
+        gate = { task, node }
+        guideGates.set(tables, gate)
+    }
+    return taskNodeCompleted(state, gate.task, gate.node)
 }
 function claimOf(record) {
     const claim = record?.claims?.[claimKey]
@@ -176,21 +188,32 @@ function liveRecord(row, previous, now, cycle, point, pos) {
         },
     }
 }
-function retireRuntime(c, objectId) {
-    if (c.state.combat?.map_id !== c.state.world.map_id) return
-    const guid = ((3n << 56n) | BigInt(objectId)).toString()
-    deleteWorldObjectAoi(c, { u64s: [guid] })
-    const battle = c.state.combat
-    if (battle.entities?.[guid]) {
-        const { [guid]: _, ...entities } = battle.entities
-        battle.entities = entities
-    }
-    if (battle.enemyActivations?.[guid]) {
-        const { [guid]: _, ...activations } = battle.enemyActivations
-        battle.enemyActivations = activations
-    }
+function busy(state, rare) {
+    const battle = state.combat
+    if (battle?.map_id !== rare.map) return false
+    if (policy.deferDuringCatchAnimation && readDraftField(battle, 'entities')?.[rare.root]?.catch_finish_pending)
+        return true
+    if (!policy.deferWhileInCombat) return false
+    const graph = readDraftField(battle, 'hatred')
+    const self = graph?.objects?.[rare.root]
+    if (self?.target_obj_ids?.length || self?.player_obj_ids?.length) return true
+    return [graph?.players, graph?.objects].some(
+        (nodes) => nodes && Object.values(nodes).some((row) => row.target_obj_ids?.includes(rare.root)),
+    )
 }
-export function prepareWeeklyRareKibo(c) {
+
+// Read-only timer probe. A busy encounter must not start a write transaction on every tick.
+export function weeklyRareDue(tables, state, now) {
+    const map = state.world.map_id
+    if (state.sharedTeamRun || tables.find('world_city', map)?.type !== 1) return false
+    for (const rare of weeklyRareKiboRows(tables, map)) {
+        const claim = claimOf(worldView(state)?.[map + ':' + rare.row.id])
+        if (claim && currentWeeklyRareCycle(tables, now, rare.rule.weekdays) > claim.cycle && !busy(state, rare))
+            return true
+    }
+    return false
+}
+export function prepareWeeklyRareKibo(c, { publish = true } = {}) {
     const { tables, state, now } = c
     const map = state.world?.map_id
     if (state.sharedTeamRun || tables.find('world_city', map)?.type !== 1) return false
@@ -198,12 +221,15 @@ export function prepareWeeklyRareKibo(c) {
     if (!rows.length) return false
     const roll = c.randomInt ?? defaultRandom
     let changed = false
+    let updates
     for (const rare of rows) {
         const key = map + ':' + rare.row.id
         const previous = worldView(state)?.[key]
         const cycle = currentWeeklyRareCycle(tables, now, rare.rule.weekdays)
         const claim = claimOf(previous)
-        if (!unlocked(state)) {
+        if (claim?.cycle > cycle) continue
+        if (claim?.cycle < cycle && busy(state, rare)) continue
+        if (!unlocked(tables, state)) {
             if (previous?.active !== false || claim?.cycle !== cycle || claim?.retired) {
                 putWorld(state, key, hiddenRecord(rare.row, previous, now, cycle, false))
                 changed = true
@@ -224,10 +250,17 @@ export function prepareWeeklyRareKibo(c) {
             'Weekly rare kibo point roll is invalid',
             ErrorCode.GameConfig,
         )
-        if (previous && previous.active !== false) retireRuntime(c, rare.row.id)
-        putWorld(state, key, liveRecord(rare.row, previous, now, cycle, point, rare.points[point]))
+        const fresh = liveRecord(rare.row, previous, now, cycle, point, rare.points[point])
+        // A full scene entry already carries all objects. During a running scene
+        // a replacement also needs a fresh life for this reused static UUID.
+        if (previous && state.combat?.map_id === map) {
+            retireWorldEnemyLife(c, state.combat, rare)
+            activateFixedWorldLife(c, rare, key, fresh, 'weekly:' + map + ':' + rare.row.id + ':' + cycle)
+            if (publish) (updates ??= []).push(worldView(state)[key])
+        } else putWorld(state, key, fresh)
         changed = true
     }
+    if (updates) publishWorldRebirth(c, updates, true)
     return changed
 }
 export function weeklyRareSource(tables, map, objectId) {

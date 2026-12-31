@@ -1,0 +1,8 @@
+{
+    "origin": "LOCAL",
+    "userApproved": true,
+    "guideId": 3002,
+    "deferWhileInCombat": true,
+    "deferDuringCatchAnimation": true,
+    "todo": "跨期交接采用本地规则。真实战斗关系解除且捕捉演出结束后再刷新，待官服跨期样本核对。引导解锁条件用于出生资格，保留现有时序。"
+}
