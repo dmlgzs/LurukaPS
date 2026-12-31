@@ -1,26 +1,29 @@
 import { arenaContext } from './npc-kibo-time.js'
 import { recordArenaKillEvent } from './npc-kibo-kill-events.js'
-//10756 is an absolute per-entity snapshot, not a damage-event stream.
-// KiBoDuelStore uses owner_id == myPlayerId to identify the player's records
-// in an arena, then resolves the battle UUID to source_pet_guid for the UI.
-export function npcArenaStatistics(state) {
+// KiBoDuelStore merges 10756 by battle UUID. Live updates contain absolute
+// totals only for changed actors. A roster slot alone is not a battle record.
+export function npcArenaStatistics(state, since = null) {
     const run = state.combat.npcDuel
-    return {
-        damage_record: Object.values(run.actors).map((actor) => ({
-            uuid: actor.uuid,
+    const damage_record = []
+    for (const [uuid, row] of Object.entries(run.statistics ?? {})) {
+        const actor = run.actors[uuid]
+        if (!actor || (since !== null && (row.revision ?? 0) <= since)) continue
+        damage_record.push({
+            uuid,
             owner_id: String(actor.camp === 1 ? state.player.basic_info.id : run.npc_id),
             conf_id: actor.config_id,
-            // Arena player_camp1 maps to client SelfCamp6/EnemyCamp5.
-            camp: actor.camp === 1 ? 6 : 5,
-            damage: 0,
-            take_damage: 0,
-            heal: 0,
-            kill: 0,
-            destroy_tower: 0,
-            destroy_clam: 0,
-            ...run.statistics?.[actor.uuid],
-        })),
+            // Live arena uses owner_id. Full replay may run before the arena
+            // exists, when the client still branches on SelfCamp/EnemyCamp.
+            camp: since === null ? (actor.camp === 1 ? 6 : 5) : 0,
+            damage: row.damage ?? 0,
+            take_damage: row.take_damage ?? 0,
+            heal: row.heal ?? 0,
+            kill: row.kill ?? 0,
+            destroy_tower: row.destroy_tower ?? 0,
+            destroy_clam: row.destroy_clam ?? 0,
+        })
     }
+    return { damage_record }
 }
 
 function sourceActor(state, source) {
@@ -54,9 +57,11 @@ export function recordArenaHpStatistics(c, target, source, before, after, eviden
     // inflate these server statistics. Shield-only damage is not inferred.
     if (after < before && attacker?.uuid === target) return
     const statistics = { ...run.statistics }
+    const revision = (run.statistics_revision ?? 0) + 1
     const add = (uuid, key, amount) => {
         const old = statistics[uuid] ?? {}
-        statistics[uuid] = { ...old, [key]: Math.min(0xffffffff, (old[key] ?? 0) + amount) }
+        const value = Math.min(0xffffffff, (old[key] ?? 0) + amount)
+        if (old[key] !== value) statistics[uuid] = { ...old, [key]: value, revision }
     }
     if (after < before) {
         add(target, 'take_damage', before - after)
@@ -66,7 +71,7 @@ export function recordArenaHpStatistics(c, target, source, before, after, eviden
         }
     } else if (attacker) add(attacker.uuid, 'heal', after - before)
     else return
-    c.state.combat.npcDuel = { ...run, statistics, statistics_revision: (run.statistics_revision ?? 0) + 1 }
+    c.state.combat.npcDuel = { ...run, statistics, statistics_revision: revision }
     if (before > 0 && after === 0 && attacker && attacker.camp !== victim.camp) {
         recordArenaKillEvent(c, victim, attacker, evidence)
         const detail = (actor) => ({
@@ -89,6 +94,8 @@ export function publishArenaStatistics(c, force = false) {
     const revision = run.statistics_revision ?? 0
     const second = Math.floor(c.now)
     if (!force && (revision === (run.statistics_synced_revision ?? 0) || run.statistics_sync_at === second)) return
-    ;(c.pushBefore ?? c.push)('CSProtoKiboDuelStatsSync', npcArenaStatistics(c.state))
+    const packet = npcArenaStatistics(c.state, force ? null : (run.statistics_synced_revision ?? 0))
+    if (packet.damage_record.length) (c.pushBefore ?? c.push)('CSProtoKiboDuelStatsSync', packet)
+    else if (force) return
     c.state.combat.npcDuel = { ...run, statistics_synced_revision: revision, statistics_sync_at: second }
 }

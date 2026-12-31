@@ -2169,7 +2169,9 @@ export class Game {
                     }
                 }
                 if (activeState.combat?.npcDuel?.result) {
-                    packets.push(this.packet('CSProtoKiboDuelStatsSync', npcArenaStatistics(activeState)))
+                    const statistics = npcArenaStatistics(activeState)
+                    if (statistics.damage_record.length)
+                        packets.push(this.packet('CSProtoKiboDuelStatsSync', statistics))
                     packets.push(
                         this.packet('SCProtoKiboDuelArenaScoreInfoSync', {
                             score_infos: [1, 2].map((camp) => ({

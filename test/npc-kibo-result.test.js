@@ -7,6 +7,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { TaskGraphs, makeNode } from '../src/tasks.js'
 import { npcArenaStatistics } from '../src/npc-kibo-statistics.js'
+import { npcArenaFixture } from './npc-arena-501-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
@@ -146,17 +147,24 @@ test('11850 NPC retries reject a stale world scene without retiring actors or ch
 })
 
 test('arena damage/healing/kill statistics sync absolute totals, coalesce live updates, and survive result reconnect', () => {
-    const f = fixture()
+    const f = npcArenaFixture('arena-current-stats', 1003)
+    const stats = (frames) => f.decode(frames, 'CSProtoKiboDuelStatsSync').flatMap((packet) => packet.damage_record)
     try {
-        f.enter(1001)
+        f.prepare()
+        f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+        f.call('ControlMapAI', { control_type: 1, status: 1 })
+        const opening = f.ready()
+        assert.ok(!opening.some((p) => p.id === 10756))
+        let index = 0
         const run = f.state().combat.npcDuel,
             self = Object.values(run.actors).find((actor) => actor.camp === 1 && run.in_fight[actor.uuid]),
             enemy = Object.values(run.actors).find((actor) => actor.camp === 2 && run.in_fight[actor.uuid])
         const hit = (from, target, delta, invalid = false) =>
             f.call('BattleInfoReduce', {
+                base_time: String(f.nowMs),
                 uint64_dic: [from, target],
                 battle_info: [
-                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: delta } },
+                    { hurt_info: { from_id: '1', tar_id: '2', hp_change: delta, dmg_inc_id: ++index } },
                     ...(invalid ? [{ element_info: { op: 1, tar_id: '2' } }] : []),
                 ],
             })
@@ -164,26 +172,52 @@ test('arena damage/healing/kill statistics sync absolute totals, coalesce live u
         const writes = f.store.db.prepare('SELECT total_changes() AS n').get().n
         const first = hit(self.uuid, enemy.uuid, -12).find((packet) => packet.id === 10756)
         assert.ok(first)
-        assert.equal(first.data.damage_record.find((row) => row.uuid === self.uuid).damage, 12)
+        assert.equal(stats([first]).find((row) => row.uuid === self.uuid).damage, 12)
         assert.equal(record(enemy.uuid).take_damage, 12)
         assert.equal(record(self.uuid).owner_id, String(f.state().player.basic_info.id))
         assert.equal(record(enemy.uuid).owner_id, String(run.npc_id))
         assert.equal(record(self.uuid).camp, 6)
         assert.equal(record(enemy.uuid).camp, 5)
-        assert.equal(first.data.damage_record.length, 16)
+        assert.equal(Object.keys(run.actors).length, 16)
+        assert.deepEqual(
+            stats([first])
+                .map((r) => r.uuid)
+                .sort(),
+            [self.uuid, enemy.uuid].sort(),
+        )
+        assert.ok(stats([first]).every((r) => r.camp === 0))
         assert.equal(hit(self.uuid, enemy.uuid, -8).filter((packet) => packet.id === 10756).length, 0)
         assert.equal(record(self.uuid).damage, 20)
         hit(enemy.uuid, self.uuid, -17)
-        hit(self.uuid, self.uuid, 100000)
         assert.equal(record(enemy.uuid).damage, 17)
         assert.equal(record(self.uuid).take_damage, 17)
-        assert.equal(record(self.uuid).heal, 17, 'overheal counts only restored HP')
         const saved = structuredClone(f.state().combat.npcDuel)
         assert.throws(() => hit(self.uuid, enemy.uuid, -9, true), /Missing element data/)
         assert.deepEqual(f.state().combat.npcDuel, saved, 'malformed batch cannot leak a partial stat increment')
-        f.advance(1)
+        f.advance(1000)
         const live = f.tick().find((packet) => packet.id === 10756)
-        assert.equal(live.data.damage_record.find((row) => row.uuid === self.uuid).damage, 20)
+        assert.equal(stats([live]).find((row) => row.uuid === self.uuid).damage, 20)
+        f.advance(1000)
+        const beforeHeal = structuredClone(f.state().combat.npcDuel)
+        const encode = f.protocol.encode
+        try {
+            f.protocol.encode = function (type, ...args) {
+                if (type === this.byId.get(10756).rsp) throw Error('arena-stats-encode')
+                return encode.call(this, type, ...args)
+            }
+            assert.throws(() => hit(self.uuid, self.uuid, 100000), /arena-stats-encode/)
+        } finally {
+            f.protocol.encode = encode
+        }
+        assert.deepEqual(f.state().combat.npcDuel, beforeHeal)
+        const healed = stats(hit(self.uuid, self.uuid, 100000))
+        assert.deepEqual(
+            healed.map((r) => [r.uuid, r.damage, r.take_damage, r.heal]),
+            [[self.uuid, 20, 17, 17]],
+        )
+        assert.equal(record(self.uuid).heal, 17, 'overheal counts only restored HP')
+        const single = stats(hit(self.uuid, self.uuid, 100000))
+        assert.deepEqual(single, [], 'overheal without any HP change cannot create a new record')
         const left = f.state().combat.entities[enemy.uuid].hp
         hit(self.uuid, enemy.uuid, -100000)
         const total = 20 + left
@@ -194,20 +228,16 @@ test('arena damage/healing/kill statistics sync absolute totals, coalesce live u
         assert.equal(record(self.uuid).kill, 1, 'corpse reports cannot count another kill')
         assert.equal(f.store.db.prepare('SELECT total_changes() AS n').get().n, writes)
         const finish = f.call('KiboDuelSurrender')
+        assert.equal(stats(finish).length, 2)
         assert.ok(finish.findIndex((packet) => packet.id === 10756) < finish.findIndex((packet) => packet.id === 11806))
         const expected = npcArenaStatistics(f.state())
-        const login = f.relogin()
-        assert.deepEqual(
-            login.find((packet) => packet.id === 10756).data.damage_record,
-            p.decode('cs.KiboDuelStats', p.encode('cs.KiboDuelStats', expected)).damage_record,
-        )
+        const login = f.coldLogin()
+        assert.deepEqual(stats(login), stats([f.game.packet('CSProtoKiboDuelStatsSync', expected)]))
         f.call('StartDungeonClientOk')
         const restored = f.call('MultiCampaignPlayerLoadFinish')
-        assert.deepEqual(
-            restored.find((packet) => packet.id === 10756).data.damage_record,
-            login.find((packet) => packet.id === 10756).data.damage_record,
-        )
+        assert.deepEqual(stats(restored), stats(login))
         f.call('MultiCampaignRestart')
+        assert.deepEqual(npcArenaStatistics(f.state()).damage_record, [])
         assert.ok(
             npcArenaStatistics(f.state()).damage_record.every(
                 (row) => row.damage === 0 && row.kill === 0 && row.heal === 0,
