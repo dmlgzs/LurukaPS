@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { endingRewardFixture } from './growup-ending-reward-fixture.js'
+import { currentTeachingFsmFixture } from './teaching-current-fsm-fixture.js'
 import { preparePetHandbook, takePetHandbookSync } from '../src/pet-handbook.js'
 
 test('11100 cultivation partner advances 13081 on an existing discovery without granting a specimen', (t) => {
@@ -105,4 +106,60 @@ test('11100 cultivation partner advances 13081 on an existing discovery without 
     assert.equal(owned.had, true)
     assert.equal(owned.obtain_count, 1)
     assert.equal(owned.tasks.find((row) => row.task_id === 1334).count, 4)
+})
+
+test('11100 teaching trial increments only active discovered partner casts once', (t) => {
+    const f = currentTeachingFsmFixture(205),
+        { tables } = f
+    t.after(() => f.store.close())
+    const pet = f.state().trialGroup.pets[0],
+        id = pet.config_id
+    f.edit((s) => {
+        s.petHandbook = {
+            ...s.petHandbook,
+            [id]: {
+                pet_id: id,
+                had: false,
+                source: 5,
+                lv: 1,
+                rewarded_lv: 1,
+                obtain_count: 0,
+                survey_count: 0,
+                report_reward_times: 0,
+            },
+        }
+        preparePetHandbook(tables, s, { force: true })
+        takePetHandbookSync(s, tables)
+    })
+    const time = '1800000000001'
+    const start = () =>
+        f.call('SkillStart', {
+            unit_id: pet.guid,
+            skill: {
+                skill_id: pet.inherent_skills.find((s) => s.skill_slot === 206).skill_id,
+                slot: 0,
+                begin_time: time,
+                cd_time_p: '1800000018001',
+            },
+            op_time: time,
+            verify_info: {
+                op_time: time,
+                battle_index: ((BigInt(f.state().player.basic_info.id) << 32n) + 1n).toString(),
+            },
+        })
+    const packet = start().find((p) => p.id === 11020)
+    assert.ok(packet)
+    const row = f.protocol.decode(f.protocol.byId.get(11020).rsp, packet.payload).infos.find((r) => r.pet_id === id)
+    assert.equal(row.had, false)
+    assert.equal(row.obtain_count, 0)
+    assert.equal(row.survey_count, 0)
+    assert.ok(
+        row.tasks.some(
+            (task) =>
+                task.count === 1 &&
+                tables.find('iconography_task', task.task_id).taskcondition.startsWith('13081|' + id + '|'),
+        ),
+    )
+    assert.ok(!start().some((p) => p.id === 11020))
+    assert.equal(f.state().petHandbookCasts[id], 1)
 })

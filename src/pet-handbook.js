@@ -5,6 +5,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { observeHandbookAppearance } from './pet-handbook-appearance.js'
 import { isPetSignatureSkill } from './skills.js'
+import { effectiveFormationManager } from './formation-scope.js'
 import trialPolicy from '../configs/trial-handbook-policy.json' with { type: 'json' }
 import { handbookObtainCount, handbookObtainSource } from './pet-handbook-obtains.js'
 
@@ -400,15 +401,25 @@ export function petHandbookAttributes(tables, state, pet, bonuses = readDraftFie
 // Only used after the active formation, actor, signature slot and native
 // start counter have been accepted. A borrowed template is never a specimen.
 function inActiveTrial(state, pet) {
-    const run = state.cultTrial
-    return (
-        run?.map_id === state.world.map_id &&
-        trialPolicy.cultivationActivities.includes(run.activity_id) &&
-        run.current_wave > 0 &&
-        run.status === 2 &&
-        !run.battle_complete &&
-        run.pets.some((p) => p.guid === pet.guid && p.config_id === pet.config_id)
-    )
+    if (trialPolicy.scope !== 'active-solo-trials' || state.multiCampaign?.duel_id) return false
+    const manager = effectiveFormationManager(state, true)
+    const group = manager?.groups.find((g) => g.id === manager.cur_group)
+    if (!group?.heros.some((h) => h.pet_id === pet.guid && h.hero_id === pet.hero_id)) return false
+    let roster
+    if (manager.type === 8) {
+        const run = state.cultTrial
+        if (!(run.current_wave > 0) || run.status !== 2 || run.battle_complete) return false
+        roster = run.pets
+    } else {
+        const trial = state.trialGroup
+        if (manager.type !== 1 || manager.cur_group !== 0 || !trial) return false
+        if (trial.story_campaign) {
+            const run = state.storyCampaign
+            if (run?.map_id !== state.world.map_id || run.status !== 2 || !run.loading_complete_at) return false
+        }
+        roster = trial.pets
+    }
+    return roster?.some((p) => p.guid === pet.guid && p.config_id === pet.config_id)
 }
 
 // On a current roster, a skill can only change the cast metric. Reuse the
