@@ -123,6 +123,42 @@ export function toolCollectionSource(tables, state, row, spawner, input) {
     }
     return { action: type.action }
 }
+// LOCAL: apply the verified tool's yield to each distinct material once.
+// Keep reward rows immutable: direct drops may borrow the catalogue's ordinary reward.
+export function toolCollectionYield(tables, toolId, rewards, randomInt) {
+    const rate = tables.find('collection_tool', toolId)?.dropRate
+    if (!rate || !policy.materialBonus.enabled) return rewards
+    const scale = policy.materialBonus.scale
+    ensure(uint(rate) && positive(scale), 'Invalid collection tool yield', ErrorCode.GameConfig)
+    const byItem = new Map(),
+        result = []
+    for (const row of rewards) {
+        if (row.itemtype !== 3) {
+            result.push(row)
+            continue
+        }
+        const previous = byItem.get(row.itemid)
+        if (previous) previous.itemnum += row.itemnum
+        else {
+            const material = { ...row }
+            byItem.set(row.itemid, material)
+            result.push(material)
+        }
+    }
+    for (const item of byItem.values()) {
+        const scaled = item.itemnum * rate
+        ensure(
+            positive(item.itemnum) && Number.isSafeInteger(scaled),
+            'Invalid collection tool quantity',
+            ErrorCode.GameConfig,
+        )
+        const remainder = scaled % scale
+        item.itemnum += Math.floor(scaled / scale) + (remainder && randomInt(scale) < remainder ? 1 : 0)
+        ensure(positive(item.itemnum), 'Collection tool reward overflow', ErrorCode.GameConfig)
+    }
+    return result
+}
+
 function read(state) {
     const saved = state.toolCollectionProgress
     if (saved === undefined) return { version: 1, units: {} }

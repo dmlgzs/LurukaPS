@@ -3,9 +3,38 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { achievementCatalogue, achievementSnapshot } from '../src/achievements.js'
-import { toolCollectionSource } from '../src/tool-collection-progress.js'
+import { toolCollectionSource, toolCollectionYield } from '../src/tool-collection-progress.js'
 import { savedRow } from './helpers/committed-player.js'
 
+test('tool yield groups each material and rolls only its fractional part', () => {
+    const f = petModelFixture('tool-yield-fraction')
+    try {
+        const drops = [
+            { itemtype: 3, itemid: 1, itemnum: 2 },
+            { itemtype: 3, itemid: 1, itemnum: 3 },
+            { itemtype: 3, itemid: 2, itemnum: 2 },
+            { itemtype: 10, itemid: 1, itemnum: 1 },
+        ]
+        const draw = (roll) => {
+            let calls = 0
+            const result = toolCollectionYield(f.tables, 3, drops, (max) => {
+                calls++
+                assert.equal(max, 10000)
+                return roll
+            })
+            assert.equal(calls, 1)
+            return result.map((r) => r.itemnum)
+        }
+        assert.deepEqual(draw(3999), [6, 3, 1])
+        assert.deepEqual(draw(4000), [6, 2, 1])
+        assert.deepEqual(
+            drops.map((r) => r.itemnum),
+            [2, 3, 2, 1],
+        )
+    } finally {
+        f.store.close()
+    }
+})
 test('current tools credit actual logging and mining reward units once without treating normal collection or unknown statistics as harvest history', () => {
     const f = petModelFixture('tool-collection-progress-current'),
         targets = [2040008, 2040009, 2040010, 2040011, 2040012, 2040013],
@@ -104,12 +133,28 @@ test('current tools credit actual logging and mining reward units once without t
         call('EnterGame', { open_id: f.name })
         assert.deepEqual(f.state().achievements.entries[targets[0]], claimed)
         assert.deepEqual(JSON.parse(disk().state).toolCollectionProgress, f.state().toolCollectionProgress)
+        // The fixture always rolls zero. The same spawner now gets mirror-iron yield.
+        f.store.transact(f.session.id, 0, (s) => {
+            for (const tech of f.tables.get('home_technology').filter((x) => x.buffId === '5027'))
+                s.home.technology.levels[tech.type] = { level: tech.level, lastTime: 0, isOpened: true }
+        })
+        approach(wood[2])
+        const stock = () => f.state().player.sbag_infos.items.reduce((sum, r) => sum + r.itemnum, 0)
+        const oldStock = stock()
+        const bonus = units(call('WorldObjInteract', request(wood[2], 1, 5)))
+        assert.equal(stock() - oldStock, bonus)
+        assert(bonus > amount)
+        assert.equal(f.state().toolCollectionProgress.units[1], String(Number(first.units[1]) + bonus))
+        const credited = f.state().toolCollectionProgress
+        call('WorldObjInteract', request(wood[2], 1, 5))
+        assert.deepEqual(f.state().toolCollectionProgress, credited)
+        assert.equal(stock() - oldStock, bonus)
         f.store.transact(f.session.id, 0, (s) => {
             s.toolCollectionProgress.version = 999
         })
         const future = structuredClone(f.state().toolCollectionProgress)
         approach(ore[1])
-        assert(units(call('WorldObjInteract', request(ore[1], 2, 2))) > 0)
+        assert(units(call('WorldObjInteract', request(ore[1], 2, 6))) > 0)
         assert.deepEqual(f.state().toolCollectionProgress, future)
         assert.deepEqual(f.state().achievements.entries[targets[0]], claimed)
     } finally {

@@ -9,7 +9,14 @@
     "systemId": 1506,
     "rarityBuffId": 5027,
     "legacyBackfill": false,
+    "materialBonus": {
+        "enabled": true,
+        "scale": 10000,
+        "source": "collection_tool.dropRate",
+        "rounding": "per-material-floor-plus-remainder"
+    },
     "TODO": [
+        "LOCAL 拓荒良具按当次每种实际材料数量计算，整数部分必给，余数按概率进一件。待核对官服非整数量与多材料样本。",
         "Current achievement wording counts material units from logging/mining. The private official CollectNum backend is not recovered; map selectors1/2 to the current tool type action1/2 as a LOCAL interpretation.",
         "Current tools are chosen by system unlock and base rarity1 plus current technology5027 bonuses, not legacy tool inventory or endurance.",
         "Credit only newly granted type3 material quantities from a matching current static ordinary resource and the native best-tool quote. Do not credit GM, chests, non-tool rewards, old claims or inventory balances.",

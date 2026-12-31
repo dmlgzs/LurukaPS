@@ -28,7 +28,7 @@ import { startAbyssBattle } from '../abyss-battle.js'
 import { currentWorldHour } from '../world-time.js'
 import { scheduleWorldDailyCollection, sendDynamicMapSnapshot } from '../world-daily-collections.js'
 import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
-import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
+import { toolCollectionSource, toolCollectionYield, recordToolCollection } from '../tool-collection-progress.js'
 import { recordWorldMaterialCollection } from '../world-material-count.js'
 import { collectingSpawners } from '../world-collecting-catalogue.js'
 import harvest from '../../configs/world-collection-harvest.json' with { type: 'json' }
@@ -433,6 +433,8 @@ export function registerWorldObjects(on, tables) {
                     astraxiomPresentation = true
                 }
                 if (rewards.length) {
+                    const tool = collectionMode && toolCollectionSource(c.tables, c.state, row, spawner, input)
+                    if (tool) rewards = toolCollectionYield(c.tables, input.tool_cfg_id, rewards, c.randomInt)
                     rewards = grantRewards(c.tables, c.state, rewards)
                     // MapStore keys its collection dictionary by world_collecting.id.
                     // A shared spawner can yield different materials; only mark
@@ -459,12 +461,7 @@ export function registerWorldObjects(on, tables) {
                             rewards,
                             dropIds.length > 0 || !!alias,
                         )
-                    if (collectionMode)
-                        recordToolCollection(
-                            c.state,
-                            toolCollectionSource(c.tables, c.state, row, spawner, input),
-                            rewards,
-                        )
+                    if (tool) recordToolCollection(c.state, tool, rewards)
                     if (wildEggPlan) {
                         ensure(
                             rewards.length === 1 &&
