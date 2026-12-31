@@ -532,7 +532,7 @@ export function registerKiboDuel(on, tables, protocol) {
         })
         // 9510 and 11850 both install a new SceneProxy before 11801. Keep
         // the rematch ACK last and leave entity creation to 9596.
-        worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, false)
+        worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, false, { freshAttempt: !active })
         c.pushBefore('SCProtoServerDamageModeSync', { is_server_damage: false })
         publishNpcArenaClock(c)
         c.resetSoloArenaLobby?.()

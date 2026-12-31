@@ -2,6 +2,8 @@ import { readDraftField } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { sceneModePayload } from './scene-mode.js'
+import { acceptHeroFoodPause } from './hero-food.js'
+import { reconcileHeroCooldownPause } from './hero-cooldowns.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0
 function mode(tables, state) {
@@ -68,6 +70,19 @@ export function worldCampaignClockSnapshot(tables, state, now, nowMs = now * 100
         total_paused_ms: String(total),
     }
 }
+// A 10786 belongs to the scene/attempt that accepted it. The destination
+// owns its own clock, including intro and settlement holds independent of 10786.
+export function retireScenePause(c) {
+    const { state } = c
+    if (!state.world.pause && !state.heroFoodPause?.paused) return
+    delete state.world.pause
+    if (state.heroFoodPause?.paused) {
+        if (state.heroFood) acceptHeroFoodPause(c)
+        delete state.heroFoodPause
+    }
+    if (state.combat?.heroCooldowns?.paused_at_ms !== undefined) reconcileHeroCooldownPause(c)
+}
+
 export function publishWorldCampaignClock(c) {
     const nowMs = c.arena_now_ms ?? c.now * 1000,
         snapshot = worldCampaignClockSnapshot(c.tables, c.state, c.now, nowMs)
@@ -78,7 +93,7 @@ export function publishWorldCampaignClock(c) {
         return false
     }
     const next = savedClock(c.state, nowMs)
-    if (c.state.worldCampaignClock?.story_instance !== next.story_instance) delete c.state.world.pause
+    if (c.state.worldCampaignClock?.story_instance !== next.story_instance) retireScenePause(c)
     c.state.worldCampaignClock = { ...next }
     c.push('SCProtoPausableClockSync', snapshot)
     return true

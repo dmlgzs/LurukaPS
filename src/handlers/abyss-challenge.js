@@ -55,7 +55,7 @@ export function publishAbyssEntry(c, { fresh = false } = {}) {
             ? dungeonEntryCooldowns(c, [...Object.values(run.heroAttrs), ...Object.values(run.petAttrs)])
             : []
     for (const row of cooldowns) c.pushBefore('CSProtoSkillChgNtf', row)
-    worldSync({ ...c, push: c.pushBefore })
+    worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, true, { freshAttempt: fresh })
     for (const row of cooldowns) c.pushBefore('CSProtoSkillChgNtf', row)
 }
 export function enterAbyssScene(c, r = {}) {

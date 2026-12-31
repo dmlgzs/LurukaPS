@@ -87,6 +87,8 @@ test('9503 cultivation return replaces its frozen clock only in the ordinary wor
             returned = lastClock(f, f.call('CampaignQuit'))
         assert(returned)
         assert.equal(returned.paused, false)
+        assert.ok(!f.state().world.pause?.operate)
+        assert.ok(!f.state().heroFoodPause?.paused)
         assert.equal(returned.total_paused_ms, '0', 'a new world epoch does not import closed-trial pause totals')
         assert.equal(advance(returned, Number(returned.sync_time_ms) + 1000), Number(returned.now_ms) + 1000)
         assert.deepEqual(f.state().activities[60001].growup, run)

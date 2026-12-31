@@ -55,6 +55,8 @@ test('11457 encoding failure preserves the actual ongoing room damage, time and 
             battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -1 } }],
         })
         f.time.now += 20
+        f.call('GamePause', { operate: true, game_time: String(f.time.now * 1000) })
+        assert.equal(f.state().world.pause.operate, true)
         const before = f.state(),
             encode = f.p.encode.bind(f.p)
         f.p.encode = (type, value) => {
@@ -67,6 +69,9 @@ test('11457 encoding failure preserves the actual ongoing room damage, time and 
         f.call('AbyssChallengeRetry')
         assert.equal(f.state().abyssRun.phase, 'ready')
         assert.equal(f.state().abyssRun.total_battle_time, 0)
+        assert.ok(!f.state().world.pause?.operate)
+        f.call('AbyssChallengeRealStart')
+        assert.equal(f.state().abyssRun.clock_paused_at, undefined)
     } finally {
         f.store.close()
     }

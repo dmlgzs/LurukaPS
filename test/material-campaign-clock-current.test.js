@@ -3,6 +3,67 @@ import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { sceneModePayload } from '../src/scene-mode.js'
 import { soloTimeFields } from '../src/solo-dungeon-history.js'
+import { addItems } from '../src/inventory.js'
+
+test('11850 retires the old pause before 9205, while reload and retry preserve the current attempt', (t) => {
+    const f = materialServerFixture('paused-attempt-restart', { layoutVersion: 5 })
+    t.after(() => f.close())
+    const clock = (packets) =>
+        f.protocol.decode(f.protocol.byId.get(9205).rsp, packets.find((p) => p.id === 9205).payload)
+    const pause = () => f.call('GamePause', { operate: true, game_time: String(f.game.arenaTime(0)) })
+    f.store.transact(f.state().player.basic_info.id, 0, (s) => addItems(s, [{ itemid: 306000, itemnum: 1 }]))
+    f.call('UseItem', { itemid: 306000, num: 1, args: ['0', '0'] })
+    const remaining = () => Object.values(f.state().heroFood.issued)[0].remaining
+    f.begin(30101)
+    f.advance()
+    f.advanceMs(2100)
+    const frozen = clock(pause())
+    assert.equal(frozen.paused, true)
+    const stopped = remaining()
+    f.advanceMs(5500)
+    const old = structuredClone(f.state())
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, ...args) {
+            if (type === this.byId.get(9205).rsp) throw Error('fresh-clock-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(() => f.call('MultiCampaignRestart'), /fresh-clock-codec/)
+        assert.deepEqual(f.state(), old)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const fresh = clock(f.call('MultiCampaignRestart'))
+    assert.equal(fresh.paused, false)
+    assert.equal(fresh.total_paused_ms, '0')
+    assert.equal(fresh.now_ms, fresh.sync_time_ms)
+    assert.ok(!f.state().world.pause?.operate)
+    assert.ok(!f.state().heroFoodPause?.paused)
+    assert.equal(f.state().heroFood.clock.paused, false)
+    assert.equal(remaining(), stopped)
+    const attempt = f.run().instance_id
+    f.advanceMs(2000)
+    f.call('MultiCampaignPlayerLoadFinish')
+    assert.equal(remaining(), stopped - 2)
+    assert.equal(clock(pause()).paused, true)
+    f.call('MultiCampaignRestart')
+    assert.equal(f.run().instance_id, attempt)
+    assert.equal(f.state().world.pause.operate, true)
+    f.advanceMs(1000)
+    assert.equal(clock(f.login()).paused, true)
+    f.call('GamePause', { operate: false, game_time: String(f.game.arenaTime(0)) })
+    f.advance()
+    f.advanceMs(360000)
+    const failed = f.tick()
+    assert.equal(f.run().status, 4)
+    assert.equal(f.reply('CurMultiCampaignInfoSync', failed).status, 5)
+    assert.equal(f.run().battle_complete, undefined)
+    pause()
+    const returned = clock(f.call('MultiCampaignQuit'))
+    assert.equal(returned.paused, false)
+    assert.ok(!f.state().world.pause?.operate)
+    assert.ok(!f.state().heroFoodPause?.paused)
+})
 
 test('solo history compares one victory at a time, then effective milliseconds and never recovery', () => {
     const start = 1800000000000

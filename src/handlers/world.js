@@ -13,7 +13,7 @@ import { refreshWorldBossRespawns } from '../world-boss-respawn.js'
 import { observeAcceptedHeroVitals, invalidateTrackedHeroes, invalidateMedicineContext } from '../medicine-state.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { soloDungeonMember } from '../current-map-attributes.js'
-import { publishWorldCampaignClock } from '../world-campaign-clock.js'
+import { publishWorldCampaignClock, retireScenePause } from '../world-campaign-clock.js'
 import { pendingChargeActors, publishMountCooldowns, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
 import { worldPositionPayload } from '../world-position-payload.js'
@@ -263,6 +263,18 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     }
     const s = c.state,
         w = s.world
+    if (!s.sharedTeamRun && !options.replay && (cmd === WORLD_MAP_CMD_ENTER || cmd === 49)) {
+        const story = s.storyCampaign
+        const sameStory =
+            story?.map_id === w.map_id &&
+            s.worldCampaignClock?.story_instance === (story.instance_id ?? story.start_time)
+        if (
+            options.freshAttempt ||
+            (options.preparedDungeonInfo && r.campaign_start) ||
+            (!sameStory && c.previousMapId !== undefined && c.previousMapId !== w.map_id)
+        )
+            retireScenePause(c)
+    }
     if ([WORLD_MAP_CMD_ENTER, 49, 19].includes(cmd)) {
         repairWorldVirtualStates(c.tables, s, w.map_id, c.now)
         // A full rebuild invalidates scene-local playable reset admissions.

@@ -1,4 +1,5 @@
 import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-campaign-clock.js'
+import { retireScenePause } from '../world-campaign-clock.js'
 import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
 import { requireCrisisOpening, crisisHistoryRow } from '../crisis-surprise.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
@@ -846,6 +847,9 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         delete c.state.combat
         clearMapObjects(c.state, run.map_id)
     }
+    // Entrust sends the new clock before worldSync. A fresh run can reuse
+    // the same map, so the previous map ID alone is not a restart signal.
+    if (!c.state.sharedTeamRun && (!deferPublish || config.city.type === 2)) retireScenePause(c)
     ensureEntrustSceneObjects(tables, c.state, c.now)
     const publishDungeon = () => {
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', {
