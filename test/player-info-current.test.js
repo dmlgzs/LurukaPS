@@ -10,6 +10,8 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { queryPlayerInfo } from '../src/query-player-info.js'
+import { mergeCapturedBasic } from '../src/capture-profile.js'
+import { publicProfile } from '../src/public-profile.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
@@ -87,6 +89,42 @@ function unlockCardFeatures(f, ids) {
         basic.lock_system = basic.lock_system.filter((id) => !ids.includes(id))
     })
 }
+
+test('6147 only publishes a birthday with explicit consent and does not reopen 6140', () => {
+    const f = fixture(':memory:', 5)
+    try {
+        const date = { month: 2, day: 29 }
+        const view = (who, types = [14]) => f.query(who, { types, player_ids: [f.id(0)] }).player_infos[0].birthday
+        const show = (visible) => f.call(0, 'ChangeBirthdayShow', { show: visible })
+        assert.throws(() => show(true), { code: ErrorCode.SystemLock })
+        unlockCardFeatures(f, [194])
+        assert.throws(() => show(true), { code: ErrorCode.BirthdayDateInvald })
+        f.call(0, 'ChangeBirthday', { ...date, show: true })
+        assert.deepEqual(view(0), { ...date, show: false })
+        assert.deepEqual(view(1), { show: false })
+        const packets = show(true)
+        assert.deepEqual(
+            packets.map((p) => p.id),
+            [5008, 6147],
+        )
+        assert.deepEqual(view(1, [0]), { ...date, show: true })
+        assert.equal(view(1, [1]), undefined)
+        assert.equal(publicProfile(f.state(0).player.basic_info).birthday, undefined)
+        assert.deepEqual(
+            show(true).map((p) => p.id),
+            [6147],
+        )
+        show(false)
+        assert.deepEqual(view(1), { show: false })
+        assert.deepEqual(view(0), { ...date, show: false })
+        assert.throws(() => f.call(0, 'ChangeBirthday', { month: 1, day: 1 }), { code: ErrorCode.BirthdayNotChange })
+        const imported = {}
+        mergeCapturedBasic(imported, { birthday: { ...date, show: true } })
+        assert.deepEqual(imported.birthday, date)
+    } finally {
+        f.close()
+    }
+})
 
 test('6148 saves pet and hero tabs and publishes the existing 5008 delta before ACK', () => {
     const f = fixture(':memory:', 5)

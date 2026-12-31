@@ -14,6 +14,26 @@ const validDate = (date) =>
     date.day >= 1 &&
     date.day <= days[date.month - 1]
 
+// LOCAL: keep 1.0 dates private until the owner explicitly opts in.
+// 1.1 defaults an absent "show" to true. Do not change old saves on login.
+export function ownerCard(basic) {
+    const date = basic?.birthday
+    if (!date?.month || !date.day || typeof date.show === 'boolean') return basic
+    return { ...basic, birthday: { ...date, show: false } }
+}
+
+export function cardBirthday(date) {
+    if (!validDate(date)) return undefined
+    return date.show === true ? { month: date.month, day: date.day, show: true } : { show: false }
+}
+
+export function setBirthdayVisibility(state, show) {
+    const basic = state.player.basic_info
+    const date = basic.birthday
+    ensure(validDate(date), 'Birthday has not been selected', ErrorCode.BirthdayDateInvald)
+    if (date.show !== show) basic.birthday = { month: date.month, day: date.day, show }
+}
+
 export function setPlayerBirthday(state, request) {
     ensure(validDate(request), 'Invalid birthday date', ErrorCode.BirthdayDateInvald)
     const basic = state.player.basic_info,

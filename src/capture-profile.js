@@ -45,7 +45,13 @@ export function mergeCapturedBasic(basic, update) {
     ]) {
         if (update[field] !== undefined) basic[field] = update[field]
     }
-    for (const field of ['birthday', 'wardrobe', 'clothes_info', 'info', 'stand_plates', 'apparel_info']) {
+    // A serialized default show=true in an imported capture is not consent
+    // to publish the date to players on this server.
+    if (update.birthday) {
+        const { show, ...date } = update.birthday
+        basic.birthday = { ...basic.birthday, ...date }
+    }
+    for (const field of ['wardrobe', 'clothes_info', 'info', 'stand_plates', 'apparel_info']) {
         if (update[field]) basic[field] = { ...basic[field], ...update[field] }
     }
     for (const field of ['lock_system', 'scene_showcase', 'dungeon_unlock_list']) {

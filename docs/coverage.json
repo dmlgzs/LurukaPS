@@ -1021,7 +1021,7 @@
     "req": "cs.CSChangeBirthdayShow",
     "rsp": "cs.ProtoNullRsp",
     "desc": "设置名片生日显隐",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6148,

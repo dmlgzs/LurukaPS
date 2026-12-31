@@ -1,5 +1,6 @@
 import { teamV2QueryContexts, projectTeamV2QueryContexts } from './team-v2-eligibility.js'
 import { ErrorCode } from './error-codes.js'
+import { ownerCard, cardBirthday } from './player-birthday.js'
 import { ensure } from './handlers/common.js'
 import { publicProfile } from './public-profile.js'
 
@@ -46,6 +47,7 @@ export function queryPlayerInfo(c, request, store) {
     const contexts = dungeonQueries.length ? teamV2QueryContexts(c.tables, dungeonQueries) : []
     const ids = [...new Set(playerIds.length ? playerIds : [c.id])],
         playerInfos = []
+    const birthdayRequested = !types.length || types.includes(0) || types.includes(14)
     let deactivated = false
     const append = (value, id, state) => {
         const basic = basicInfo(value, id)
@@ -53,7 +55,13 @@ export function queryPlayerInfo(c, request, store) {
             deactivated = true
             return
         }
-        const profile = structuredClone(id === c.id ? basic : publicProfile(basic))
+        const profile = structuredClone(id === c.id ? ownerCard(basic) : publicProfile(basic))
+        // Scope disclosure to the card request. Chat and other public
+        // snapshots never store a copy of a previously visible birthday.
+        if (id !== c.id && birthdayRequested) {
+            const birthday = cardBirthday(basic.birthday)
+            if (birthday) profile.birthday = birthday
+        }
         playerInfos.push(projectTeamV2QueryContexts(c, profile, state, id, contexts))
     }
     if (c.basicsOnly && !contexts.length) store.readBasics(ids, append)

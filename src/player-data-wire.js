@@ -3,6 +3,7 @@ import { projectCurrentBag } from './current-bag-presentation.js'
 import { cultivationTrialLevels, heroSystemSkillLevels } from './hero-equipment.js'
 import { ornamentPresentation } from './ornament-presentation.js'
 import { trialPetPresentation } from './pet-model-presentation.js'
+import { ownerCard } from './player-birthday.js'
 
 function heroSkillPresentation(tables, value) {
     const info = value?.heros_info,
@@ -44,6 +45,10 @@ function playerData(value, context) {
     if (context) {
         value = projectCurrentBag(context.tables, value, context.protocol)
         value = heroSkillPresentation(context.tables, value)
+    }
+    if (value?.basic_info?.birthday) {
+        const basic = ownerCard(value.basic_info)
+        if (basic !== value.basic_info) value = { ...value, basic_info: basic }
     }
     const attrs = value?.attr_infos?.attrs
     if (!Array.isArray(attrs) || !attrs.some((row) => row?.attr_id === 205)) return value

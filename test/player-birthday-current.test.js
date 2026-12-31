@@ -86,7 +86,7 @@ test('normal birthday starts unset, accepts February29 once and preserves select
             syncIndex = packets.findIndex((p) => p.id === sync.id),
             ack = packets.findIndex((p) => p.id === 6140)
         assert(syncIndex >= 0 && syncIndex < ack)
-        assert.deepEqual(decode(packets[syncIndex]).basic_info.birthday, selected)
+        assert.deepEqual(decode(packets[syncIndex]).basic_info.birthday, { ...selected, show: false })
         assert.deepEqual(state().player.basic_info.birthday, selected)
         assert.equal(state().player.basic_info.gold, before.player.basic_info.gold)
         assert.deepEqual(state().player.sbag_infos, before.player.sbag_infos)
@@ -101,7 +101,10 @@ test('normal birthday starts unset, accepts February29 once and preserves select
         session = {}
         build()
         const reloaded = call('EnterGame', { open_id: account })
-        assert.deepEqual(decode(reloaded.find((p) => p.id === 5001)).data.basic_info.birthday, selected)
+        assert.deepEqual(decode(reloaded.find((p) => p.id === 5001)).data.basic_info.birthday, {
+            ...selected,
+            show: false,
+        })
         assert.deepEqual(state().player.basic_info.birthday, selected)
         assert.deepEqual(JSON.parse(disk().state).player.basic_info.birthday, selected)
         const legacy = structuredClone(state())

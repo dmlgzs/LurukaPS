@@ -11,7 +11,7 @@ import { recordDifferentEyesSave } from '../appearance-save-progress.js'
 import { selectNormalStarterAvatar } from '../normal-starter-avatar.js'
 import { recordGuideStep, setGuideSkipChoice } from '../guide-progress.js'
 import { planPlayerRename, validatePlayerSignBytes, validatePlayerNameBytes } from '../player-text.js'
-import { setPlayerBirthday } from '../player-birthday.js'
+import { setPlayerBirthday, setBirthdayVisibility } from '../player-birthday.js'
 import { preparedSystemAccess } from '../system-access.js'
 import { ErrorCode } from '../error-codes.js'
 import { setRedPoint } from '../red-point-state.js'
@@ -128,6 +128,15 @@ export function registerCore(on) {
             ErrorCode.SystemLock,
         )
         if (c.state.player.basic_info.default_tab !== tab) c.state.player.basic_info.default_tab = tab
+        return {}
+    })
+    on('ChangeBirthdayShow', (c, r) => {
+        ensure(
+            preparedSystemAccess(c.tables, c.state, 194) === true,
+            'Birthday selection system is locked',
+            ErrorCode.SystemLock,
+        )
+        setBirthdayVisibility(c.state, r.show ?? false)
         return {}
     })
     on('ChangeBirthday', (c, r) => {
