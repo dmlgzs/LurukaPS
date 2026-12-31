@@ -105,14 +105,30 @@ test('11810 emits S1/KEY movies, reserves the card once, accepts visual echoes a
         )
         endMovie(f)
         assert.equal(f.state().combat.npcDuel.summon_presentation.normal_count, 1)
-        const third = Object.values(f.state().combat.npcDuel.actors).find(
-            (a) => a.camp === 1 && !f.state().combat.npcDuel.in_fight[a.uuid],
-        )
+        const beforeSwap = f.state().combat.npcDuel
+        const hand = Object.values(beforeSwap.actors).filter((a) => a.camp === 1 && !beforeSwap.in_fight[a.uuid])
+        const third = hand.at(-1)
         const first = Object.keys(run.in_fight).find((id) => run.actors[id].camp === 1)
-        assert.equal(f.decode(summon(f, third, first), 'SCProtoSummonTimelinePlaySync')[0].play, true)
-        endMovie(f)
+        const expected = hand.map((a) => (a === third ? run.actors[first].source_guid : a.source_guid))
+        const cards = (frames) => f.decode(frames, 'SCProtoKiboDuelArenaCardInfoSync').map((p) => p.pet_guids)
+        const reserve = summon(f, third, first)
+        assert.equal(f.decode(reserve, 'SCProtoSummonTimelinePlaySync')[0].play, true)
+        assert.deepEqual(cards(reserve), [expected])
+        assert.ok(f.state().combat.npcDuel.in_fight[first])
+        const release = endMovie(f)
+        assert.ok(f.state().combat.npcDuel.in_fight[third.uuid])
+        assert.equal(f.state().combat.npcDuel.in_fight[first], undefined)
+        for (const row of cards(release)) assert.deepEqual(row, expected)
         assert.equal(f.state().combat.npcDuel.summon_presentation.normal_count, 2)
+        f.call('GamePause', { operate: true, game_time: String(f.nowMs) })
+        f.advance(250)
+        assert.deepEqual(cards(f.call('GamePause', { operate: false, game_time: String(f.nowMs) })), [expected])
         f.call('KiboDuelSurrender')
+        // Only a settled match is restored by a cold login. An unfinished
+        // duel intentionally returns to the NPC preparation scene.
+        assert.deepEqual(cards(f.coldLogin()), [expected])
+        f.call('MultiCampaignPlayerLoaded')
+        assert.deepEqual(cards(f.call('MultiCampaignPlayerLoadFinish')), [])
     } finally {
         f.close()
     }

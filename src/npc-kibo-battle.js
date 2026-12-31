@@ -50,6 +50,7 @@ import {
     advanceArenaEnergy,
     publishArenaEnergy,
     publishArenaCostStage,
+    arenaCardOrder,
     arenaHand,
     advanceArenaScores,
 } from './npc-kibo-clock.js'
@@ -367,6 +368,10 @@ export function deployArenaPet(c, actor, move, replacement = '0') {
         changes.push(
             setArenaInFight(c, previous.actors[replacement], previous.in_fight[replacement].move, false, false, false),
         )
+    if (actor.camp === 1 && replacement !== '0') {
+        const run = c.state.combat.npcDuel
+        c.state.combat.npcDuel = { ...run, card_order: arenaCardOrder(run, actor.uuid, replacement) }
+    }
     // Current client consumes the new card and return target in one batch.
     c.pushBefore('SCProtoKiboInFightChange', { changes })
 }

@@ -204,6 +204,7 @@ import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
 import { arenaWallDeadline, npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaHand } from './npc-kibo-clock.js'
 import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
 import { npcArenaStatistics } from './npc-kibo-statistics.js'
 import { npcArenaOutcome } from './npc-kibo-result.js'
@@ -2158,7 +2159,11 @@ export class Game {
                             }),
                         )
                         packets.push(this.packet('CSProtoKiboDuelAttrInfoSync', selfAttributes))
-                        packets.push(this.packet('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: guids }))
+                        const hand =
+                            activeState.combat?.npcDuel?.regular_started_at !== undefined
+                                ? arenaHand(activeState)
+                                : { pet_guids: guids }
+                        packets.push(this.packet('SCProtoKiboDuelArenaCardInfoSync', hand))
                         if (activeState.kiboDuelFirstGuid)
                             packets.push(
                                 this.packet('SCProtoKiboDuelArenaFirstInfoSync', {

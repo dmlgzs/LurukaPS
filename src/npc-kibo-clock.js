@@ -171,20 +171,31 @@ export function publishArenaCostStage(c) {
     publishArenaEnergy(c)
 }
 
+// The server returns the outgoing partner to the slot that was played.
+// Keep battle identities here: owned cards and trial cards use different
+// source GUIDs on the wire, and neither formation nor entity order changes.
+export function arenaCardOrder(run, incoming, outgoing) {
+    const order =
+        run.card_order ??
+        Object.values(run.actors)
+            .filter((actor) => actor.camp === 1)
+            .map((actor) => actor.uuid)
+    if (!outgoing || outgoing === '0') return order
+    return order.map((id) => (id === incoming ? outgoing : id === outgoing ? incoming : id))
+}
+
 export function arenaHand(state) {
     const run = state.combat.npcDuel
-    return {
-        pet_guids: Object.values(run.actors)
-            .filter(
-                (actor) =>
-                    actor.camp === 1 &&
-                    !run.in_fight[actor.uuid] &&
-                    run.summon_perform?.actor_uuid !== actor.uuid &&
-                    state.combat.entities[actor.uuid]?.hp > 0,
-            )
-            .map((actor) => actor.source_guid),
-        global_cd_endtime: String(run.gcd_until?.[1] ?? 0),
+    // 11804 precedes the movie's delayed 11811. Preview the swap without
+    // committing a roster change if the deployment is cancelled.
+    const pending = run.summon_perform
+    const order = arenaCardOrder(run, pending?.actor_uuid, pending?.replacement)
+    const pet_guids = []
+    for (const id of order) {
+        if (id === pending?.actor_uuid || (run.in_fight[id] && id !== pending?.replacement)) continue
+        if (state.combat.entities[id]?.hp > 0) pet_guids.push(run.actors[id].source_guid)
     }
+    return { pet_guids, global_cd_endtime: String(run.gcd_until?.[1] ?? 0) }
 }
 
 export function publishArenaEnergy(c, force = true, nextRecoverMs = 0) {
