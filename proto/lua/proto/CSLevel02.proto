@@ -1,0 +1,1234 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package cs;
+import "CSLevel01.proto";
+import "Core.proto";
+option go_package = "GmServer/bridge/csproto;csproto";
+message AbyssChallengeNode {
+  optional uint32 dungeon_id = 1 [json_name = "dungeonId"];
+  optional uint64 control = 2 [json_name = "control"];
+  repeated .cs.AbyssHeroUnit heros = 3 [json_name = "heros"];
+  optional uint32 buff_id = 4 [json_name = "buffId"];
+  optional bool win = 5 [json_name = "win"];
+  optional uint32 battle_time = 6 [json_name = "battleTime"];
+  optional uint32 dead_hero_num = 7 [json_name = "deadHeroNum"];
+  repeated .cs.ProtectEnemyNode protect_enemy_list = 8 [json_name = "protectEnemyLists"];
+}
+message ActivityCreditCardBase {
+  optional uint32 cur_money = 1 [json_name = "curMoney"];
+  repeated .cs.CardBase card_base = 2 [json_name = "cardBases"];
+  optional uint32 cur_liability = 3 [json_name = "curLiability"];
+  repeated .cs.ActivityCreditCardUseHistory history = 4 [json_name = "histories"];
+  optional uint32 total_loan_money = 5 [json_name = "totalLoanMoney"];
+  optional uint32 type = 6 [json_name = "type"];
+}
+message ActivityGrowUpAttrChangeSync {
+  optional uint32 activity_id = 1 [json_name = "activityId"];
+  optional .cs.GROWUP_ATTR_CHANGE_TYPE change_type = 2 [json_name = "changeType", default = GROWUP_ATTR_CHANGE_NONE];
+  repeated .cs.GrowUpAttrChange growup_attr_change = 3 [json_name = "growupAttrChanges"];
+  optional uint32 money = 4 [json_name = "money"];
+}
+message AllSnackBagInfo {
+  repeated .cs.SnackBag bags = 1 [json_name = "bags"];
+}
+message AttributeUpdateList {
+  repeated .cs.AttributeUpdate infos = 1 [json_name = "infos"];
+}
+message BagInfo {
+  repeated .cs.CommonItem items = 1 [json_name = "items"];
+}
+message BattleLinkNode {
+  optional uint32 node_id = 1 [json_name = "nodeId"];
+  optional .cs.BattleLinkNodeData data = 2 [json_name = "data"];
+}
+message BlackboardUpdate {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.BlackboardValue values = 2 [json_name = "values"];
+}
+message BTTreeMsg {
+  repeated .cs.DispatchEventMsg dispatch_event_msg = 1 [json_name = "dispatchEventMsgs"];
+  repeated .cs.MediaPackPlayMsg media_pack_play_msg = 2 [json_name = "mediaPackPlayMsgs"];
+  repeated .cs.CustomMediaPackPlayMsg custom_media_pack_play_msg = 3 [json_name = "customMediaPackPlayMsgs"];
+  repeated .cs.DissolveEntityMsg dissolve_entity_msg = 4 [json_name = "dissolveEntityMsgs"];
+  repeated .cs.SetPrefabEffectActiveMsg set_prefab_effect_active_msg = 5 [json_name = "setPrefabEffectActiveMsgs"];
+  repeated .cs.PlayVoiceMsg play_voice_msg = 6 [json_name = "playVoiceMsgs"];
+  repeated .cs.SetPerformActionMsg set_perform_action_msg = 7 [json_name = "setPerformActionMsgs"];
+  repeated .cs.StopPerformActionMsg stop_perform_action_msg = 8 [json_name = "stopPerformActionMsgs"];
+}
+message BulletActionInfo {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  optional uint64 bullet_id = 2 [json_name = "bulletId"];
+  optional uint32 action_type = 3 [json_name = "actionType"];
+  optional uint32 action_id = 4 [json_name = "actionId"];
+  optional uint64 target_id = 5 [json_name = "targetId"];
+  optional .cs.Position dir = 6 [json_name = "dir"];
+  optional .cs.Position pos = 7 [json_name = "pos"];
+  optional .cs.BattleVerifyInfo verify_info = 8 [json_name = "verifyInfo"];
+}
+message BulletInfo {
+  optional uint32 skill_id = 1 [json_name = "skillId"];
+  optional uint64 bullet_id = 2 [json_name = "bulletId"];
+  optional uint32 config_id = 3 [json_name = "configId"];
+  optional sint32 pos_x = 4 [json_name = "posX"];
+  optional sint32 pos_y = 5 [json_name = "posY"];
+  optional sint32 pos_z = 6 [json_name = "posZ"];
+  optional sint32 dir_x = 7 [json_name = "dirX"];
+  optional sint32 dir_y = 8 [json_name = "dirY"];
+  optional sint32 dir_z = 9 [json_name = "dirZ"];
+  optional uint64 target_id = 10 [json_name = "targetId"];
+  optional .cs.Position shoot_pos = 11 [json_name = "shootPos"];
+  optional .cs.Position shoot_dir = 12 [json_name = "shootDir"];
+  optional .cs.Position owner_pos = 13 [json_name = "ownerPos"];
+  optional .cs.Position owner_dir = 14 [json_name = "ownerDir"];
+  optional .cs.Position skill_target_pos = 15 [json_name = "skillTargetPos"];
+  optional .cs.Position skill_target_dir = 16 [json_name = "skillTargetDir"];
+  optional .cs.Position rotation = 17 [json_name = "rotation"];
+  optional uint64 creator_id = 18 [json_name = "creatorId"];
+  optional int32 rebound_bullet_config_id = 19 [json_name = "reboundBulletConfigId"];
+  optional .cs.BattleVerifyInfo verify_info = 20 [json_name = "verifyInfo"];
+  optional uint32 link_target_count = 21 [json_name = "linkTargetCount"];
+  optional int32 damage_effect_id = 22 [json_name = "damageEffectId"];
+}
+message ClothesInfo {
+  repeated .cs.PartInfo parts = 1 [json_name = "parts"];
+  optional uint32 sex = 2 [json_name = "sex"];
+  optional uint32 present = 3 [json_name = "present"];
+  optional uint32 clothesid = 4 [json_name = "clothesid"];
+  optional bool wear = 5 [json_name = "wear"];
+}
+message CSAddPetFood {
+  repeated .cs.CommonItem items = 1 [json_name = "items"];
+  optional uint32 build_guid = 2 [json_name = "buildGuid"];
+  optional uint32 operate_type = 3 [json_name = "operateType"];
+}
+message CSAnimatorSyncInfo {
+  repeated .cs.FsmParamChange paramChanges = 1 [json_name = "paramChanges"];
+  repeated .cs.AnimatorInfo animator_info = 2 [json_name = "animatorInfoes"];
+}
+message CSAnnivStatReport {
+  repeated .cs.AnnivClientEvent events = 1 [json_name = "events"];
+}
+message CSBatchDecorationLocateItem {
+  optional uint32 build_id = 1 [json_name = "buildId"];
+  optional .cs.HomeBuildLocate locate = 2 [json_name = "locate"];
+}
+message CSBatchFenceLocateItem {
+  optional uint32 build_id = 1 [json_name = "buildId"];
+  optional .cs.HomeBuildLocate locate = 2 [json_name = "locate"];
+  optional uint32 connections = 3 [json_name = "connections"];
+}
+message CSBattleAttrbuteChange {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.BattleAttrbuteChangeInfo attrButeInfos = 2 [json_name = "attrButeInfos"];
+}
+message CSBoneShake {
+  repeated .cs.BoneShake boneShakes = 1 [json_name = "boneShakes"];
+}
+message CSBuildCreate {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional uint32 build_id = 2 [json_name = "buildId"];
+  optional .cs.HomeBuildLocate locate = 3 [json_name = "locate"];
+  optional bool from_hub = 4 [json_name = "fromHub"];
+}
+message CSBuildLocate {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional uint32 build_id = 2 [json_name = "buildId"];
+  optional .cs.HomeBuildLocate locate = 3 [json_name = "locate"];
+  optional uint32 build_level = 4 [json_name = "buildLevel"];
+  optional .cs.CameraDistance view_info = 5 [json_name = "viewInfo"];
+  optional uint32 connections = 6 [json_name = "connections"];
+}
+message CSBuildTargetLocate {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional .cs.HomeBuildLocate locate = 2 [json_name = "locate"];
+}
+message CSChangeGroupIndex {
+  optional uint32 type = 1 [json_name = "type"];
+  optional .cs.Group group = 2 [json_name = "group"];
+}
+message CSChangeKiboDuelGroupInfo {
+  optional uint32 type = 1 [json_name = "type"];
+  optional .cs.PetDuelGroupInfo group = 4 [json_name = "group"];
+}
+message CSDamageText {
+  repeated .cs.DamageTextInfo damageTextInfos = 1 [json_name = "damageTextInfos"];
+  optional uint64 attack_uid = 2 [json_name = "attackUid"];
+}
+message CSFenceLocate {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional uint32 build_id = 2 [json_name = "buildId"];
+  optional .cs.HomeBuildLocate locate = 3 [json_name = "locate"];
+  optional uint32 connections = 4 [json_name = "connections"];
+  optional .cs.CameraDistance view_info = 5 [json_name = "viewInfo"];
+}
+message CSFieldOperate {
+  optional .cs.HomeBuildLocate locate = 1 [json_name = "locate"];
+  optional uint32 field_type = 2 [json_name = "fieldType"];
+  optional .cs.CameraDistance view_info = 3 [json_name = "viewInfo"];
+}
+message CSFightBreak {
+  repeated .cs.BreakInfo infos = 1 [json_name = "infos"];
+}
+message CSFlashInfo {
+  repeated .cs.FlashInfo flashInfos = 1 [json_name = "flashInfos"];
+}
+message CSFsmInfo {
+  repeated .cs.FsmParamChange paramChanges = 1 [json_name = "paramChanges"];
+  repeated .cs.FsmStateChange stateChanges = 2 [json_name = "stateChanges"];
+  repeated string stringMap = 3 [json_name = "stringMaps"];
+  repeated .cs.FsmChange changes = 4 [json_name = "changes"];
+}
+message CSHomeHallOperate {
+  optional .cs.HomeHallOperateType operate_type = 1 [json_name = "operateType", default = HHOT_NONE];
+  repeated .cs.HomeHallObject objects = 2 [json_name = "objects"];
+  optional uint32 custom_no = 3 [json_name = "customNo"];
+}
+message CSHomePetMoveStopReport {
+  enum HomePetActionStopType {
+    HomePetActionStopType_Move = 0;
+  }
+  optional uint64 pet_guid = 1 [json_name = "petGuid"];
+  optional .cs.CSHomePetMoveStopReport.HomePetActionStopType type = 2 [json_name = "type", default = HomePetActionStopType_Move];
+  optional .cs.MoveInfo move_info = 3 [json_name = "moveInfo"];
+}
+message CSHomePositionRsp {
+  message HomePositionRspItem {
+    optional .cs.HomePositionType type = 1 [json_name = "type", default = HomePosition_DropInit];
+    optional uint64 srcGuid = 2 [json_name = "srcGuid"];
+    optional .cs.MoveInfo moveInfo = 3 [json_name = "moveInfo"];
+    optional uint32 buildGuid = 4 [json_name = "buildGuid"];
+  }
+  repeated .cs.CSHomePositionRsp.HomePositionRspItem items = 1 [json_name = "items"];
+}
+message CSKiboDuelFinish {
+  optional uint32 status = 1 [json_name = "status"];
+  optional uint32 time = 2 [json_name = "time"];
+  optional .cs.KiboDuelStat stat = 3 [json_name = "stat"];
+  optional .cs.KiboDuelStat ai_stat = 4 [json_name = "aiStat"];
+}
+message CSKiboDuelQuit {
+  optional uint32 time = 1 [json_name = "time"];
+  optional .cs.KiboDuelStat stat = 2 [json_name = "stat"];
+  optional .cs.KiboDuelStat ai_stat = 3 [json_name = "aiStat"];
+}
+message CSMonsterScene {
+  repeated .cs.MonsterSceneInfo infos = 1 [json_name = "infos"];
+}
+message CSOperateSeedStorehouse {
+  optional uint32 operate_type = 1 [json_name = "operateType"];
+  optional .cs.CommonItem seed = 2 [json_name = "seed"];
+  optional uint32 build_guid = 3 [json_name = "buildGuid"];
+}
+message CSQuickAddSeed {
+  repeated .cs.CommonItem items = 1 [json_name = "items"];
+  optional uint32 build_guid = 2 [json_name = "buildGuid"];
+}
+message CSQuickChangeGroup {
+  optional uint32 type = 1 [json_name = "type"];
+  optional uint32 id = 2 [json_name = "id"];
+  repeated .cs.CSWearPet infos = 3 [json_name = "infos"];
+  optional .cs.Group group = 4 [json_name = "group"];
+  optional uint32 customed_id = 5 [json_name = "customedId"];
+}
+message CSRemoveSummon {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  optional uint32 op = 2 [json_name = "op"];
+  optional uint64 op_time = 3 [json_name = "opTime"];
+  optional .cs.BattleVerifyInfo verify_info = 4 [json_name = "verifyInfo"];
+}
+message CSReportSKillVector3 {
+  repeated .cs.SkillMovePoint skill_move_points = 1 [json_name = "skillMovePoints"];
+  optional uint64 tar_id = 2 [json_name = "tarId"];
+  optional bool clear = 3 [json_name = "clear"];
+}
+message CSShortcutBarChange {
+  repeated .cs.ShortcutBar shortcut_bar = 1 [json_name = "shortcutBars"];
+}
+message CSShortcutKeySet {
+  optional .cs.ShortcutKeyType type = 1 [json_name = "type", default = SKT_Item];
+  optional .cs.ExchangeShortcutItem item = 2 [json_name = "item"];
+}
+message CSSkillStart {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  optional .cs.SkillInfo skill = 2 [json_name = "skill"];
+  optional uint64 op_time = 3 [json_name = "opTime"];
+  optional .cs.BattleVerifyInfo verify_info = 4 [json_name = "verifyInfo"];
+  optional .cs.AceAntiData4 ace_data_4 = 5 [json_name = "aceData4"];
+}
+message CSSkillStop {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  optional uint64 skill_id = 2 [json_name = "skillId"];
+  optional uint64 op_time = 3 [json_name = "opTime"];
+  optional .cs.BattleVerifyInfo verify_info = 4 [json_name = "verifyInfo"];
+}
+message CSTrialDatas {
+  repeated .cs.HeroItemInfo trial_heros = 1 [json_name = "trialHeros"];
+  repeated .cs.PetbaseInfo trial_pets = 2 [json_name = "trialPets"];
+}
+message CSWorldFireworksLaunch {
+  optional .cs.FireworksLaunchData data = 1 [json_name = "data"];
+}
+message CSWorldMapMark {
+  repeated .cs.MapMarkInfo marks = 1 [json_name = "marks"];
+  optional uint32 trace = 2 [json_name = "trace"];
+  repeated .cs.WorldObjDiscoveryMark objs = 3 [json_name = "objs"];
+  repeated .cs.WorldSpecialMonster special_monsters = 4 [json_name = "specialMonsters"];
+  repeated uint32 collect_ids = 5 [json_name = "collectIds"];
+  repeated .cs.WorldMapArea map_area = 6 [json_name = "mapAreas"];
+  repeated uint32 del_mark_list = 7 [json_name = "delMarkLists"];
+  repeated .cs.ActiveDoorScene active_door_scene = 8 [json_name = "activeDoorScenes"];
+  repeated uint32 del_active_door_scene_list = 9 [json_name = "delActiveDoorSceneLists"];
+}
+message CultivateContext {
+  optional .cs.CultivateCharacter character = 1 [json_name = "character"];
+  optional uint32 attr_type = 2 [json_name = "attrType"];
+  optional int32 train_count_all_attr_add_per = 3 [json_name = "trainCountAllAttrAddPer"];
+  optional int32 work_count_all_attr_add_per = 4 [json_name = "workCountAllAttrAddPer"];
+  optional int32 bounty_count_all_attr_add_per = 5 [json_name = "bountyCountAllAttrAddPer"];
+}
+message CultTrialArchive {
+  optional uint32 archive_id = 1 [json_name = "archiveId"];
+  optional .cs.GrowUpSkillTreeData skill_tree_data = 2 [json_name = "skillTreeData"];
+  repeated .cs.GrowUpTrainAttr growup_train_attr = 3 [json_name = "growupTrainAttrs"];
+  optional uint64 final_score = 4 [json_name = "finalScore"];
+  optional uint32 starting_id = 5 [json_name = "startingId"];
+  optional uint64 archive_time = 6 [json_name = "archiveTime"];
+  repeated .cs.GrowUpTrainAssistCharData assist_chars = 7 [json_name = "assistChars"];
+  optional uint32 ending_id = 8 [json_name = "endingId"];
+  optional string guid = 9 [json_name = "guid", default = ""];
+}
+message DGTInvisibleMailResult {
+  optional bool reset = 1 [json_name = "reset"];
+  repeated .cs.DGTInvisibleMailEntry entries = 2 [json_name = "entries"];
+  optional bool complete = 3 [json_name = "complete"];
+  optional bytes error = 4 [json_name = "error"];
+}
+message DungeonSaveData {
+  optional uint32 dungeon_id = 1 [json_name = "dungeonId"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional uint32 timestamp = 3 [json_name = "timestamp"];
+  optional .cs.DungeonStatus status = 4 [json_name = "status", default = DUNGEON_STATUS_INIT];
+  optional .cs.Position player_pos = 5 [json_name = "playerPos"];
+  repeated .cs.EntityState entity_states = 6 [json_name = "entityStates"];
+  repeated .cs.EventState event_states = 7 [json_name = "eventStates"];
+  repeated .cs.ItemState item_states = 8 [json_name = "itemStates"];
+}
+message ElementDataInfo {
+  optional .cs.ShieldElementData shield_data = 1 [json_name = "shieldData"];
+  optional .cs.ChangePropertyElementData change_property_data = 2 [json_name = "changePropertyData"];
+}
+message ExchangeObjInfo {
+  optional uint32 id = 1 [json_name = "id"];
+  optional uint32 num = 2 [json_name = "num"];
+  optional .cs.Ornament orname = 3 [json_name = "orname"];
+}
+message ExtraProduct {
+  optional uint32 guid = 1 [json_name = "guid"];
+  repeated .cs.CommonItem item = 2 [json_name = "items"];
+}
+message FightObjBaseData {
+  repeated .cs.ShieldInfo shield = 1 [json_name = "shields"];
+  optional uint32 hp = 2 [json_name = "hp"];
+  optional uint32 sp = 3 [json_name = "sp"];
+  optional .cs.MoveInfo move_info = 4 [json_name = "moveInfo"];
+}
+message FightOrnamentInfo {
+  optional uint32 id = 1 [json_name = "id"];
+  optional .cs.FightAttr attrs = 2 [json_name = "attrs"];
+  optional .cs.FightAttr main_attrs = 3 [json_name = "mainAttrs"];
+}
+message FightOrnamentSuitInfo {
+  optional .cs.FightAttr attrs = 1 [json_name = "attrs"];
+  optional .cs.HeroSkillInfos skills = 2 [json_name = "skills"];
+}
+message FightPetInfo {
+  optional bytes pet_name = 1 [json_name = "petName"];
+  optional uint32 lv = 2 [json_name = "lv"];
+  optional uint32 config_id = 3 [json_name = "configId"];
+  optional uint32 rank = 4 [json_name = "rank"];
+  repeated .cs.PetSkillInfo inherent_skills = 5 [json_name = "inherentSkills"];
+  repeated .cs.HeroSkillInfo gene_skills = 6 [json_name = "geneSkills"];
+  optional .cs.FightAttr attrs = 7 [json_name = "attrs"];
+  optional uint32 guid = 8 [json_name = "guid"];
+}
+message FightSoulEssenceInfo {
+  optional uint32 wid = 1 [json_name = "wid"];
+  optional .cs.FightAttr attrs = 2 [json_name = "attrs"];
+  optional uint32 pos = 3 [json_name = "pos"];
+  optional uint32 wguid = 4 [json_name = "wguid"];
+  optional uint32 level = 5 [json_name = "level"];
+  optional uint32 advance = 6 [json_name = "advance"];
+  optional uint32 rank = 7 [json_name = "rank"];
+  optional .cs.HeroSkillInfos skills = 8 [json_name = "skills"];
+}
+message GetRankDetailReq {
+  optional .cs.RankKey rank_key = 1 [json_name = "rankKey"];
+}
+message GetRankDetailRsp {
+  optional .cs.RankKey rank_key = 1 [json_name = "rankKey"];
+  optional int64 rank = 2 [json_name = "rank"];
+  optional int64 rank_size = 3 [json_name = "rankSize"];
+  optional int64 permyriad = 4 [json_name = "permyriad"];
+}
+message GetRankListReq {
+  optional .cs.RankKey rank_key = 1 [json_name = "rankKey"];
+  optional int64 from = 2 [json_name = "from"];
+  optional int64 to = 3 [json_name = "to"];
+}
+message GetRankListRsp {
+  optional .cs.RankKey rank_key = 1 [json_name = "rankKey"];
+  repeated .cs.RankMember member_list = 2 [json_name = "memberLists"];
+}
+message GroupManager {
+  repeated .cs.Group groups = 1 [json_name = "groups"];
+  optional uint32 cur_group = 3 [json_name = "curGroup"];
+  optional uint32 type = 4 [json_name = "type"];
+  optional uint32 last_group = 5 [json_name = "lastGroup"];
+  optional .cs.GroupManagerChangeSrc src = 6 [json_name = "src", default = GMS_DEAULFT];
+}
+message GrowUpAssistChar {
+  optional uint32 activity_id = 1 [json_name = "activityId"];
+  optional .cs.GrowUpExcultivationAssistChar excultivation_data = 2 [json_name = "excultivationData"];
+  optional .cs.GrowUpTrainAssistChar train_data = 3 [json_name = "trainData"];
+}
+message GrowUpDayStartSnapshot {
+  repeated .cs.GrowUpTrainAttr train_attrs = 1 [json_name = "trainAttrs"];
+  repeated .cs.GrowUpStatus statuses = 2 [json_name = "statuses"];
+}
+message GrowUpEndlessInfo {
+  optional uint32 rank_id = 1 [json_name = "rankId"];
+  optional uint32 best_time = 2 [json_name = "bestTime"];
+  optional uint64 best_score = 3 [json_name = "bestScore"];
+  optional .cs.GrowUpTrainAttr attr = 4 [json_name = "attr"];
+}
+message GrowUpShopAllGoodData {
+  optional uint32 type = 1 [json_name = "type"];
+  repeated .cs.GrowUpShopGoodData data = 2 [json_name = "datas"];
+  optional uint32 max_good_num = 3 [json_name = "maxGoodNum"];
+}
+message HateListInfoChange {
+  repeated .cs.HateListInfo info = 1 [json_name = "infoes"];
+}
+message HeroAttrSubModuleInfo {
+  optional uint32 sub_module_id = 1 [json_name = "subModuleId"];
+  optional .cs.FightAttr attrs = 2 [json_name = "attrs"];
+  optional .cs.FightSkillInfo skills = 3 [json_name = "skills"];
+}
+message HeroCharDataInfos {
+  optional uint64 hero_id = 1 [json_name = "heroId"];
+  repeated .cs.CharDataInfos char_data = 2 [json_name = "charDatas"];
+}
+message HomeAchievementInfo {
+  repeated .cs.HomeAchievementCategoryInfo categories = 1 [json_name = "categories"];
+}
+message HomeBuildPetCanteen {
+  repeated .cs.PetEatInfo pets = 1 [json_name = "pets"];
+  optional uint32 food_value = 2 [json_name = "foodValue"];
+  repeated .cs.CommonItem foods = 3 [json_name = "foods"];
+  repeated uint32 food_extra_ids = 5 [json_name = "foodExtraIds"];
+  repeated uint32 food_extra_values = 6 [json_name = "foodExtraValues"];
+  optional bool legacy_food_extras_repaired = 7 [json_name = "legacyFoodExtrasRepaired"];
+}
+message HomeBuildsCheck {
+  optional .cs.HomeBuildsCheckCallbackData callback_data = 1 [json_name = "callbackData"];
+  repeated .cs.HomeBuildsCheckBuildData build_data = 2 [json_name = "buildDatas"];
+}
+message HomeFloorInfo {
+  optional uint32 id = 1 [json_name = "id"];
+  optional uint32 scene_type = 2 [json_name = "sceneType"];
+  repeated .cs.PlayerHomeInfoBase infos = 3 [json_name = "infos"];
+  optional uint32 lv = 4 [json_name = "lv"];
+}
+message HomeHallSpaceInfo {
+  optional uint32 space_id = 1 [json_name = "spaceId"];
+  repeated uint64 del_home_hall_objects = 2 [json_name = "delHomeHallObjects"];
+  repeated uint32 home_hall_custom_nos = 3 [json_name = "homeHallCustomNos"];
+  repeated .cs.HomeHallObject home_hall_objects = 4 [json_name = "homeHallObjects"];
+}
+message HomeHub {
+  repeated .cs.buildsInfo pos_infos = 1 [json_name = "posInfos"];
+  repeated uint64 station_pets = 2 [json_name = "stationPets"];
+  repeated .cs.FruitTreeExp fruit_tree_exp = 3 [json_name = "fruitTreeExps"];
+  repeated .cs.FruitTreeExp fruit_dna_tree_drop_exp = 4 [json_name = "fruitDnaTreeDropExps"];
+  repeated .cs.SatietyZeroWorkPet satiety_zero_work_pets = 5 [json_name = "satietyZeroWorkPets"];
+}
+message HomeKiboPetStateSync {
+  message BuildPosition {
+    optional uint32 build_guid = 1 [json_name = "buildGuid"];
+    optional .cs.Position3f position = 2 [json_name = "position"];
+  }
+  message FarmCandidates {
+    optional uint32 work_build_guid = 1 [json_name = "workBuildGuid"];
+    optional uint32 capacity_id = 2 [json_name = "capacityId"];
+    repeated uint32 field_guids = 3 [json_name = "fieldGuids", packed = true];
+  }
+  message PetState {
+    optional uint64 src_pet_guid = 1 [json_name = "srcPetGuid"];
+    optional uint64 home_pet_guid = 2 [json_name = "homePetGuid"];
+    optional uint32 config_id = 3 [json_name = "configId"];
+    optional uint32 pet_kind = 4 [json_name = "petKind"];
+    optional uint32 work_build_guid = 5 [json_name = "workBuildGuid"];
+    optional uint32 capacity_id = 6 [json_name = "capacityId"];
+    optional uint32 canteen_guid = 7 [json_name = "canteenGuid"];
+    optional uint32 status = 8 [json_name = "status"];
+    optional int32 action_type = 9 [json_name = "actionType"];
+    optional bool b_init = 10 [json_name = "bInit"];
+    optional .cs.MoveInfo move = 11 [json_name = "move"];
+    optional .cs.WorldMapHomePetInfo info = 12 [json_name = "info"];
+    optional uint32 work_status = 13 [json_name = "workStatus"];
+    optional uint32 target_build_guid = 14 [json_name = "targetBuildGuid"];
+    optional uint64 bb_version = 15 [json_name = "bbVersion"];
+  }
+  optional uint32 owner_id = 1 [json_name = "ownerId"];
+  optional bool full = 2 [json_name = "full"];
+  repeated .cs.HomeKiboPetStateSync.PetState pets = 3 [json_name = "pets"];
+  optional uint64 authority_generation = 4 [json_name = "authorityGeneration"];
+  repeated .cs.HomeRanchDropInfo ranch_drops = 5 [json_name = "ranchDrops"];
+  optional bool has_ranch_drops = 6 [json_name = "hasRanchDrops"];
+  repeated uint64 removed_home_pet_guids = 7 [json_name = "removedHomePetGuids"];
+  optional uint64 build_layout_version = 8 [json_name = "buildLayoutVersion"];
+  repeated .cs.HomeKiboPetStateSync.BuildPosition build_positions = 9 [json_name = "buildPositions"];
+  optional bool has_build_positions = 10 [json_name = "hasBuildPositions"];
+  repeated uint64 removed_src_pet_guids = 11 [json_name = "removedSrcPetGuids"];
+  optional uint64 state_revision = 12 [json_name = "stateRevision"];
+  repeated .cs.HomeKiboPetStateSync.FarmCandidates farm_candidates = 13 [json_name = "farm_candidates"];
+  optional bool has_farm_candidates = 14 [json_name = "hasFarmCandidates"];
+}
+message HomePetAutoWorkInfo {
+  optional uint64 plant_pet = 1 [json_name = "plantPet"];
+  optional uint64 water_pet = 2 [json_name = "waterPet"];
+  optional uint64 harvest_pet = 3 [json_name = "harvestPet"];
+  repeated .cs.CommonItem seeds = 4 [json_name = "seeds"];
+  repeated .cs.CommonItem crops = 5 [json_name = "crops"];
+  optional uint32 block_id = 6 [json_name = "blockId"];
+  optional uint32 water_target = 7 [json_name = "waterTarget"];
+  repeated .cs.CommonItem got_crops = 8 [json_name = "gotCrops"];
+  repeated .cs.SlotSatietyReduceInfo slot_satiety_reduce = 14 [json_name = "slotSatietyReduces"];
+}
+message HomePetDebugInfo {
+  optional .cs.WorldMapHomePetInfo info = 1 [json_name = "info"];
+  optional .cs.HomePetData data = 2 [json_name = "data"];
+  optional bool has_agent = 3 [json_name = "hasAgent"];
+}
+message HomeRanchDropPosList {
+  repeated .cs.HomeRanchDropInfo drop_pos_list = 1 [json_name = "dropPosLists"];
+}
+message HomeRanchDropReward {
+  optional uint32 guid = 1 [json_name = "guid"];
+  optional .cs.CommonItem item = 2 [json_name = "item"];
+  optional uint64 pet_guid = 3 [json_name = "petGuid"];
+  optional uint32 drop_id = 4 [json_name = "dropId"];
+}
+message HomeScienceInfos {
+  repeated .cs.UnlockScience unlock_science = 1 [json_name = "unlockSciences"];
+  optional uint32 research_id = 2 [json_name = "researchId"];
+  optional uint32 finish_time = 3 [json_name = "finishTime"];
+}
+message HomeVisitorLeaveNtf {
+  optional uint32 owner_id = 1 [json_name = "ownerId"];
+  optional uint32 visitor_id = 2 [json_name = "visitorId"];
+  optional bytes stage_node = 3 [json_name = "stageNode"];
+  optional uint64 stage_epoch = 4 [json_name = "stageEpoch"];
+  optional .cs.SCHomeVisitorKickCompleted kick_completed = 5 [json_name = "kickCompleted"];
+  optional uint64 removed_away_slot_id = 6 [json_name = "removedAwaySlotId"];
+}
+message HomeVisitorOpForward {
+  optional uint32 owner_id = 1 [json_name = "ownerId"];
+  optional uint32 visitor_id = 2 [json_name = "visitorId"];
+  optional uint32 seq_no = 3 [json_name = "seqNo"];
+  optional .cs.CSHomeVisitorOp op = 4 [json_name = "op"];
+  optional uint64 attempt_id = 5 [json_name = "attemptId"];
+  optional uint64 deadline_ms = 6 [json_name = "deadlineMs"];
+  optional bytes stage_node = 7 [json_name = "stageNode"];
+  optional uint64 stage_epoch = 8 [json_name = "stageEpoch"];
+}
+message HurtInfo {
+  optional uint64 from_id = 1 [json_name = "fromId"];
+  optional uint64 tar_id = 2 [json_name = "tarId"];
+  optional uint32 skill_id = 3 [json_name = "skillId"];
+  optional sint32 hp_change = 4 [json_name = "hpChange"];
+  optional uint32 cur_hp = 5 [json_name = "curHp"];
+  optional bool hpLocked = 7 [json_name = "hpLocked"];
+  repeated .cs.ShieldInfo shield_chg = 8 [json_name = "shieldChgs"];
+  repeated .cs.ShieldInfo shield_cur = 9 [json_name = "shieldCurs"];
+  optional uint32 element_tempId = 10 [json_name = "elementtempId"];
+  optional uint32 cur_phase = 11 [json_name = "curPhase"];
+  optional int32 from_sp = 12 [json_name = "fromSp"];
+  optional int32 tar_sp = 13 [json_name = "tarSp"];
+  optional uint64 element_uniqueId = 14 [json_name = "elementuniqueId"];
+  optional int32 from_hp = 15 [json_name = "fromHp"];
+  optional .cs.BattleVerifyInfo verify_info = 16 [json_name = "verifyInfo"];
+  optional int32 delta_sp = 17 [json_name = "deltaSp"];
+  optional uint32 dmg_inc_id = 18 [json_name = "dmgIncId"];
+  optional int32 change_break_val = 19 [json_name = "changeBreakVal"];
+  optional string dps_debug_info = 20 [json_name = "dpsDebugInfo", default = ""];
+  optional sint32 real_damage = 21 [json_name = "realDamage"];
+  optional bool is_break = 22 [json_name = "isBreak"];
+}
+message JiyiPavillionExploreEntry {
+  optional uint32 explore_id = 1 [json_name = "exploreId"];
+  optional uint32 level = 2 [json_name = "level"];
+  optional bool is_passed = 3 [json_name = "isPassed"];
+  optional int64 last_afk_settle_ts = 4 [json_name = "lastAfkSettleTs"];
+  repeated .cs.CommonItem afk_storage = 5 [json_name = "afkStorages"];
+}
+message JiyiPavillionSlotList {
+  repeated .cs.JiyiPavillionSlot slots = 1 [json_name = "slots"];
+}
+message JYSkillCastData {
+  optional uint32 skill_id = 1 [json_name = "skillId"];
+  optional uint32 caster_type = 2 [json_name = "casterType"];
+  optional uint32 caster_id = 3 [json_name = "casterId"];
+  repeated uint32 params = 4 [json_name = "params"];
+  optional .cs.JiyiPavillionBuffList buffs = 5 [json_name = "buffs"];
+  repeated .cs.JYSkillEffectParam effect_params = 6 [json_name = "effectParams"];
+}
+message KiboDuelHeroAttrInfo {
+  optional uint64 hero_guid = 1 [json_name = "heroGuid"];
+  optional .cs.FightAttr attrs = 2 [json_name = "attrs"];
+  repeated .cs.UnitSkillInfo skills = 3 [json_name = "skills"];
+  optional uint32 hero_conf_id = 4 [json_name = "heroConfId"];
+  optional uint32 hero_lv = 5 [json_name = "heroLv"];
+  optional uint32 hero_star = 6 [json_name = "heroStar"];
+  optional uint32 hero_grade = 7 [json_name = "heroGrade"];
+}
+message KiboDuelPlayerInfo {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.PetDuelGroupNormalInfo data = 2 [json_name = "data"];
+}
+message KiboEntityInfo {
+  optional uint64 entity_id = 1 [json_name = "entityId"];
+  optional int32 conf_id = 2 [json_name = "confId"];
+  optional .cs.EntityTransform transform = 3 [json_name = "transform"];
+}
+message KiboSurvey {
+  repeated .cs.KiboSurveyInfo data = 1 [json_name = "datas"];
+  optional uint32 refresh_time = 2 [json_name = "refreshTime"];
+  optional uint32 day_count = 3 [json_name = "dayCount"];
+}
+message KiboTourGroup {
+  optional uint32 total_times = 1 [json_name = "totalTimes"];
+  repeated .cs.TourGroup tour_data = 2 [json_name = "tourDatas"];
+}
+message LastMoveInfo {
+  optional uint32 last_map_id = 1 [json_name = "lastMapId"];
+  optional .cs.MoveInfo last_move_id = 2 [json_name = "lastMoveId"];
+  optional uint32 last_type = 3 [json_name = "lastType"];
+  optional uint32 area_id = 4 [json_name = "areaId"];
+  optional uint32 area_line = 5 [json_name = "areaLine"];
+  optional uint32 creator = 6 [json_name = "creator"];
+}
+message LockWorldObjDatas {
+  repeated .cs.LockWorldObjInfo data = 1 [json_name = "datas"];
+}
+message LockWorldObjSync {
+  optional .cs.LockWorldObjInfo datas = 1 [json_name = "datas"];
+}
+message MapPlayerWorldBuffSync {
+  repeated .cs.MapPlayerWorldBuffUpdate update_list = 1 [json_name = "updateLists"];
+}
+message MapViewSync {
+  repeated .cs.MapViewEnterInfo enter_infos = 1 [json_name = "enterInfos"];
+  repeated uint32 leave_ids = 2 [json_name = "leaveIds"];
+}
+message MassKiboSync {
+  repeated .cs.MassKiboRecord records = 1 [json_name = "records"];
+}
+message MonsterBaseData {
+  optional .cs.ObjBattlePhaseInfo info = 1 [json_name = "info"];
+  optional uint64 break_time = 2 [json_name = "breakTime"];
+  optional uint32 break_val = 3 [json_name = "breakVal"];
+  optional uint32 enemy_pack = 4 [json_name = "enemyPack"];
+  optional uint32 mob_cfg_id = 5 [json_name = "mobCfgId"];
+  optional .cs.MonsterDungeonAttrInfo dungeon_attr_info = 6 [json_name = "dungeonAttrInfo"];
+  repeated uint32 randPropSkills = 7 [json_name = "randPropSkills"];
+  optional .cs.MonsterCombineAttackState combine_attack_state = 8 [json_name = "combineAttackState"];
+  repeated uint32 syn_client_elements = 9 [json_name = "synClientElements"];
+  optional .cs.MonsterBreakCombineAttackState break_combine_attack_state = 10 [json_name = "breakCombineAttackState"];
+  optional .cs.BreakVal break_info = 11 [json_name = "breakInfo"];
+  optional uint32 special_type = 12 [json_name = "specialType"];
+  optional uint32 color = 13 [json_name = "color"];
+  optional uint32 colorful = 14 [json_name = "colorful"];
+  optional uint32 enemy_group_id = 15 [json_name = "enemyGroupId"];
+}
+message MoveItem {
+  optional .cs.MoveInfo info = 1 [json_name = "info"];
+  optional uint64 uuid = 2 [json_name = "uuid"];
+}
+message NestCoopNpcInfo {
+  optional uint32 npc_id = 1 [json_name = "npcId"];
+  optional uint64 npc_guid = 2 [json_name = "npcGuid"];
+  optional .cs.PetbaseInfo catch_pet_info = 3 [json_name = "catchPetInfo"];
+}
+message NestCoopStarlinkResult {
+  optional int32 player_id = 1 [json_name = "playerId"];
+  optional .cs.NestCoopStarlinkStatus result = 2 [json_name = "result", default = NCSLS_NONE];
+  optional .cs.PetbaseInfo pet_info = 3 [json_name = "petInfo"];
+  optional uint32 pet_catch_item = 4 [json_name = "petCatchItem"];
+}
+message NodeData {
+  optional uint32 node_uid = 1 [json_name = "nodeUid"];
+  optional uint32 node_id = 2 [json_name = "nodeId"];
+  optional uint32 dungeon_id = 3 [json_name = "dungeonId"];
+  repeated uint32 pre_nodes = 4 [json_name = "preNodes"];
+  repeated uint32 next_nodes = 5 [json_name = "nextNodes"];
+  optional uint32 state = 6 [json_name = "state"];
+  optional .cs.RogueDungeonState dungeon_state = 7 [json_name = "dungeonState", default = RDS_NONE];
+  optional uint32 floor_duration = 8 [json_name = "floorDuration"];
+  optional uint32 bi_sign = 9 [json_name = "biSign"];
+  optional uint32 route_id = 10 [json_name = "routeId"];
+  optional uint32 node_key = 11 [json_name = "nodeKey"];
+  optional uint32 runtime_level = 12 [json_name = "runtimeLevel"];
+  repeated .cs.RefreshData refresh_data = 13 [json_name = "refreshDatas"];
+  optional .cs.RogueNodeType node_type = 14 [json_name = "nodeType", default = RGT_SHOP];
+  optional uint32 runtime_stage = 15 [json_name = "runtimeStage"];
+  optional uint32 runtime_stage_level = 16 [json_name = "runtimeStageLevel"];
+}
+message PamiMailTab {
+  optional uint32 mail_type = 1 [json_name = "mailType"];
+  repeated .cs.PamiMailLetterContent contents = 2 [json_name = "contents"];
+}
+message PetDuelInfo {
+  optional uint32 use_slot = 1 [json_name = "useSlot"];
+  repeated .cs.PetDuelGroupInfo groups = 2 [json_name = "groups"];
+}
+message PetSimpleInfo {
+  optional bytes pet_name = 1 [json_name = "petName"];
+  optional uint32 config_id = 2 [json_name = "configId"];
+  optional uint32 lv = 3 [json_name = "lv"];
+  optional .cs.FightAttr comprehension = 5 [json_name = "comprehension"];
+  optional uint32 rank = 6 [json_name = "rank"];
+  optional uint64 guid = 7 [json_name = "guid"];
+  repeated .cs.NewGeneInfo gene_infos = 8 [json_name = "geneInfos"];
+  optional uint32 gene_state = 9 [json_name = "geneState"];
+  optional uint32 ur_pos = 10 [json_name = "urPos"];
+  optional uint32 feature = 11 [json_name = "feature"];
+  optional uint64 soul_link_level = 12 [json_name = "soulLinkLevel"];
+}
+message PlayerActiveInfo {
+  repeated .cs.ActiveGroupInfo group_infos = 1 [json_name = "groupInfos"];
+}
+message PlayerAttrInfo {
+  repeated .cs.AttrInfo attrs = 1 [json_name = "attrs"];
+  repeated .cs.ActivityAttrInfo act_attrs = 2 [json_name = "actAttrs"];
+}
+message PlayerDetailedStatsInfo {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional string player_name = 2 [json_name = "playerName", default = ""];
+  optional uint64 player_level = 3 [json_name = "playerLevel"];
+  repeated .cs.HeroDetailedStatsInfo heros = 4 [json_name = "heros"];
+}
+message PlayerKiboDuelBase {
+  optional uint32 use_slot = 1 [json_name = "useSlot"];
+  repeated .cs.PetDuelGroupInfo groups = 2 [json_name = "groups"];
+  repeated .cs.PetDuelRecordInfo records = 3 [json_name = "records"];
+  optional .cs.MoveInfo last_position = 4 [json_name = "lastPosition"];
+  repeated .cs.PetDuelAreaInfo area_infos = 5 [json_name = "areaInfos"];
+  repeated uint32 unlock_skills = 6 [json_name = "unlockSkills"];
+  optional uint32 last_slot = 7 [json_name = "lastSlot"];
+  repeated uint32 locked_kibo_duel = 8 [json_name = "lockedKiboDuels"];
+}
+message PopperPartyPlayerPlayStateSync {
+  repeated .cs.PopperPartyPlayerPlayStateInfo update_list = 1 [json_name = "updateLists"];
+}
+message PresentationMsgs {
+  repeated .cs.DispatchEventMsg dispatch_event_msg = 1 [json_name = "dispatchEventMsgs"];
+  repeated .cs.MediaPackPlayMsg media_pack_play_msg = 2 [json_name = "mediaPackPlayMsgs"];
+  repeated .cs.CustomMediaPackPlayMsg custom_media_pack_play_msg = 3 [json_name = "customMediaPackPlayMsgs"];
+  repeated .cs.DissolveEntityMsg dissolve_entity_msg = 4 [json_name = "dissolveEntityMsgs"];
+  repeated .cs.SetPrefabEffectActiveMsg set_prefab_effect_active_msg = 5 [json_name = "setPrefabEffectActiveMsgs"];
+  repeated .cs.PlayVoiceMsg play_voice_msg = 6 [json_name = "playVoiceMsgs"];
+  repeated .cs.SetPerformActionMsg set_perform_action_msg = 7 [json_name = "setPerformActionMsgs"];
+  repeated .cs.StopPerformActionMsg stop_perform_action_ms = 8 [json_name = "stopPerformActionMs"];
+}
+message ProductInfo {
+  repeated .cs.ProductQueue queues = 1 [json_name = "queues"];
+  repeated .cs.ProductRecord records = 3 [json_name = "records"];
+}
+message QuestGroupInfos {
+  repeated .cs.QuestGroupInfo groups = 1 [json_name = "groups"];
+}
+message RepeatEventData {
+  repeated .cs.RepeatEventLevelFinishedData finished_level_data = 1 [json_name = "finishedLevelDatas"];
+}
+message ReturnCampaignTaskData {
+  repeated .cs.ReturnTaskData tasks = 1 [json_name = "tasks"];
+  optional uint32 point_value = 2 [json_name = "pointValue"];
+  optional uint32 claimed_point_rewards = 3 [json_name = "claimedPointRewards"];
+}
+message Rewards {
+  repeated .cs.CommonItem rewards = 1 [json_name = "rewards"];
+  optional uint32 src = 2 [json_name = "src"];
+  optional uint32 seq = 3 [json_name = "seq"];
+}
+message RogueDungeonStorageDataSync {
+  repeated .cs.RogueDungeonStorageSingleDataSync dungeon_summary = 1 [json_name = "dungeonSummaries"];
+}
+message RogueEventRoomData {
+  repeated .cs.RogueEventRoomInfo rooms = 1 [json_name = "rooms"];
+}
+message RogueLikeCarpDragonData {
+  repeated uint32 carp_ids = 1 [json_name = "carpIds"];
+  repeated .cs.RogueLikeDragonInfo dragons = 2 [json_name = "dragons"];
+  repeated .cs.RogueLikeCurrency currencys = 3 [json_name = "currencys"];
+  optional .cs.RogueLikeSelectRewardCache select_cache = 4 [json_name = "selectCache"];
+}
+message RogueLikeEvent {
+  optional uint32 cur_gatherid = 1 [json_name = "curGatherid"];
+  optional uint32 cur_event_id = 2 [json_name = "curEventId"];
+  optional uint32 cur_event_efct_idx = 3 [json_name = "curEventEfctIdx"];
+  repeated uint32 cur_finished_eventefctid_list = 4 [json_name = "curFinishedEventefctidLists"];
+  optional uint32 cur_emergencies_gather_id = 5 [json_name = "curEmergenciesGatherId"];
+  repeated uint32 finished_gatherids = 9 [json_name = "finishedGatherids"];
+  optional .cs.RogueLikeEventEffects effects = 10 [json_name = "effects"];
+  optional float discount = 11 [json_name = "discount"];
+}
+message RogueStatusResultData {
+  repeated .cs.RogueStatusResultInfo events = 1 [json_name = "events"];
+}
+message SCAbyssDungeonEndSync {
+  optional uint32 type = 1 [json_name = "type"];
+  optional .cs.CampaignStatusType state = 2 [json_name = "state", default = CST_NONE];
+  optional uint32 star = 3 [json_name = "star"];
+  optional uint32 cost_time = 4 [json_name = "costTime"];
+  optional uint32 total_cost_time = 5 [json_name = "totalCostTime"];
+  repeated .cs.AbyssHeroUnitHP heros = 6 [json_name = "heros"];
+  optional bool last_dungeon = 7 [json_name = "lastDungeon"];
+  repeated .cs.ChallengeTaskNode task_tags_list = 8 [json_name = "taskTagsLists"];
+}
+message SCAbyssDungeonInfoSync {
+  optional uint32 dungeon_id = 1 [json_name = "dungeonId"];
+  repeated .cs.ChallengeTaskNode task_tags_list = 2 [json_name = "taskTagsLists"];
+  optional uint32 abyss_level = 3 [json_name = "abyssLevel"];
+  optional uint32 total_battle_time = 4 [json_name = "totalBattleTime"];
+  repeated .cs.ProtectEnemyNode protect_enemy_list = 5 [json_name = "protectEnemyLists"];
+  optional bool is_retry = 6 [json_name = "isRetry"];
+}
+message SCAbyssGetStarReward {
+  optional .cs.AbyssModeType mode = 1 [json_name = "mode", default = ABYSS_MODE_NULL];
+  optional .cs.AbyssStarRewardInfo reward_info = 2 [json_name = "rewardInfo"];
+}
+message SCAbyssHeroInfoSync {
+  repeated .cs.HeroItemInfo heros = 1 [json_name = "heros"];
+  repeated .cs.PetbaseInfo pets = 2 [json_name = "pets"];
+}
+message SCAchievementSync {
+  repeated .cs.AchievementGroup groups = 1 [json_name = "groups"];
+  repeated .cs.Achievement achievements = 2 [json_name = "achievements"];
+  optional uint32 last_achievement_award_point = 3 [json_name = "lastAchievementAwardPoint"];
+  repeated .cs.AchievementMedal achievement_medals = 4 [json_name = "achievementMedals"];
+}
+message SCActivityGrowUpEventInfoRsp {
+  optional uint32 activity_id = 1 [json_name = "activityId"];
+  optional uint32 event_id = 2 [json_name = "eventId"];
+  optional uint32 cur_step = 3 [json_name = "curStep"];
+  repeated .cs.GrowUpEventInfo event_option_infos = 4 [json_name = "eventOptionInfos"];
+}
+message SCAnnounceSync {
+  repeated .cs.AnnounceNotice notics = 1 [json_name = "notics"];
+  repeated .cs.AnnounceNoticeScrolling scrolling = 2 [json_name = "scrollings"];
+}
+message SCBattleAttrbute {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.BattleAttrbuteChangeInfo attrButeInfos = 2 [json_name = "attrButeInfos"];
+}
+message SCBattlePassSync {
+  optional .cs.BattlePassInfo info = 1 [json_name = "info"];
+  optional uint64 week_end_time = 2 [json_name = "weekEndTime"];
+  optional uint64 battlepass_end_time = 3 [json_name = "battlepassEndTime"];
+}
+message SCCharDataAll {
+  repeated .cs.SCCharDataRsp heros_char_data = 1 [json_name = "herosCharDatas"];
+}
+message SCClientQueryObjInfo {
+  repeated .cs.ClientQueryData data_list = 1 [json_name = "dataLists"];
+}
+message SCDoGachaRsp {
+  repeated .cs.GachaResult gacha_results = 1 [json_name = "gachaResults"];
+  optional .cs.GachaPoolInfo pool_info = 2 [json_name = "poolInfo"];
+  repeated .cs.GachaPoolInfo other_pool_infos = 3 [json_name = "otherPoolInfos"];
+}
+message SCElementSync {
+  repeated .cs.SCElementInfo add_elements = 1 [json_name = "addElements"];
+  repeated .cs.SCElementInfo del_elements = 2 [json_name = "delElements"];
+  optional uint64 force_flush_agent = 3 [json_name = "forceFlushAgent"];
+  optional .cs.ElementSyncReason reason = 4 [json_name = "reason", default = ESR_None];
+}
+message SCFightBreak {
+  repeated .cs.BreakInfo infos = 1 [json_name = "infos"];
+}
+message SCFriendIdList {
+  optional .cs.FriendAllId info = 1 [json_name = "info"];
+}
+message SCFriendIncChange {
+  repeated .cs.FriendChangeOne datalist = 1 [json_name = "datalists"];
+}
+message SCGachaHistoryNtf {
+  repeated .cs.GachaHistoryItem items = 1 [json_name = "items"];
+  optional uint64 total_count = 2 [json_name = "totalCount"];
+  optional uint64 next_cursor = 3 [json_name = "nextCursor"];
+  optional bool has_more = 4 [json_name = "hasMore"];
+}
+message SCGetAllEquipOrnament {
+  repeated .cs.Ornament ornaments = 1 [json_name = "ornaments"];
+  optional uint32 smelt_num = 2 [json_name = "smeltNum"];
+}
+message SCGetCatchPetInfo {
+  repeated .cs.CatchPetInfo pets = 1 [json_name = "pets"];
+  optional uint32 reason = 2 [json_name = "reason"];
+}
+message SCGetGachaInfo {
+  repeated .cs.GachaPoolInfo gacha_pools = 1 [json_name = "gachaPools"];
+}
+message SCGetSavePoints {
+  optional .cs.SavePointList save_points = 1 [json_name = "savePoints"];
+}
+message SCHatchOutPetEggRsp {
+  optional .cs.PetbaseInfo pet = 1 [json_name = "pet"];
+}
+message SCHomePetInfoSync {
+  repeated .cs.WorldMapHomePetInfo infos = 1 [json_name = "infos"];
+}
+message SCIncubationInfoSync {
+  optional .cs.IncubationInfo incubation_infos = 1 [json_name = "incubationInfos"];
+}
+message SCJourneySync {
+  repeated .cs.JourneyGroup journey_group = 1 [json_name = "journeyGroups"];
+  repeated .cs.JourneyTask journey_task = 2 [json_name = "journeyTasks"];
+  repeated .cs.JourneyTarget journey_target = 3 [json_name = "journeyTargets"];
+  optional uint32 trace_id = 4 [json_name = "traceId"];
+  optional uint32 reward_index = 5 [json_name = "rewardIndex"];
+  optional bool proposal_page = 6 [json_name = "proposalPage"];
+  optional uint32 point_val = 7 [json_name = "pointVal"];
+  repeated .cs.ProgressVal proposal_progress = 8 [json_name = "proposalProgresses"];
+  optional .cs.CommonItem special_item = 9 [json_name = "specialItem"];
+  optional uint32 window_show = 10 [json_name = "windowShow"];
+}
+message SCKiboInFightChange {
+  repeated .cs.KiboInFight changes = 1 [json_name = "changes"];
+}
+message SCListShopItemsArray {
+  repeated .cs.ShopInfo infos = 1 [json_name = "infos"];
+}
+message SCMiniGameSync {
+  optional uint32 id = 1 [json_name = "id"];
+  optional .cs.MiniGameData data = 2 [json_name = "data"];
+}
+message SCMonsterGroupWallActives {
+  repeated .cs.MonsterGrorpWallActive wall = 1 [json_name = "walls"];
+}
+message SCMultiCampaignInfoSync {
+  repeated .cs.MultiCampaignInfo camp = 1 [json_name = "camps"];
+}
+message SCPaomaLightSync {
+  repeated .cs.PaomaLightNotice notics = 1 [json_name = "notics"];
+}
+message SCPetHandbookInfoSync {
+  repeated .cs.PetHandbookInfo infos = 1 [json_name = "infos"];
+}
+message SCPlayerMallBatchGetDiamondGoodsList {
+  repeated .cs.SCPlayerMallGetDiamondGoodsList diamond_shop_list = 1 [json_name = "diamondShopLists"];
+}
+message SCPlayerMallBatchGetPayGoodsList {
+  repeated .cs.SCPlayerMallGetPayGoodsList pay_shop_list = 1 [json_name = "payShopLists"];
+}
+message SCQuestSync {
+  repeated .cs.QuestGroupInfo groups = 1 [json_name = "groups"];
+}
+message SCRedPointSync {
+  optional .cs.RedPointInfos infos = 1 [json_name = "infos"];
+}
+message SCRepeatEventLevelModify {
+  optional .cs.RepeatEventLevelFinishedData level_data = 1 [json_name = "levelData"];
+  optional .cs.RepeatEventExtraRewardData extra_reward_data = 2 [json_name = "extraRewardData"];
+}
+message SCRepeatEventSync {
+  repeated .cs.RepeatEventLevelFinishedData finished_level_data = 1 [json_name = "finishedLevelDatas"];
+  optional .cs.RepeatEventExtraRewardData extra_reward_data = 2 [json_name = "extraRewardData"];
+}
+message SCRogueGraphExtraInfoSync {
+  optional uint32 rogue_id = 1 [json_name = "rogueId"];
+  optional uint32 graph_id = 2 [json_name = "graphId"];
+  optional uint32 max_difficulty_static = 3 [json_name = "maxDifficultyStatic"];
+  repeated uint32 rogue_ids = 4 [json_name = "rogueIds"];
+  optional uint32 state = 5 [json_name = "state"];
+  repeated uint32 skills = 6 [json_name = "skills"];
+  optional uint32 max_difficulty_rotate = 7 [json_name = "maxDifficultyRotate"];
+  optional uint32 turn_id = 8 [json_name = "turnId"];
+  optional uint32 end_time = 9 [json_name = "endTime"];
+  repeated .cs.RogueEndlessRecord endless_records = 10 [json_name = "endlessRecords"];
+  optional bool specified_level_path = 11 [json_name = "specifiedLevelPath"];
+  repeated .cs.RogueEndlessHistory endless_history = 12 [json_name = "endlessHistories"];
+}
+message SCRogueLikeHeroInfoSync {
+  repeated .cs.HeroItemInfo heros = 2 [json_name = "heros"];
+  repeated .cs.PetbaseInfo pets = 3 [json_name = "pets"];
+}
+message SCShopInfoSync {
+  optional uint32 shop_id = 1 [json_name = "shopId"];
+  optional .cs.ShopInfo shop_info = 2 [json_name = "shopInfo"];
+}
+message SCSkillMovePointSync {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  repeated .cs.SkillMovePoint skill_move_points = 2 [json_name = "skillMovePoints"];
+  optional bool clear = 3 [json_name = "clear"];
+}
+message SCTechnologyTypeInfo {
+  optional .cs.TechnologyTypeInfo info = 1 [json_name = "info"];
+}
+message SCUpdateOrnament {
+  repeated .cs.Ornament ornaments = 1 [json_name = "ornaments"];
+  repeated uint32 guid = 2 [json_name = "guids"];
+  optional uint32 smelt_num = 3 [json_name = "smeltNum"];
+}
+message SCValentineSync {
+  repeated .cs.ValentineHeroData heros = 1 [json_name = "heros"];
+  optional uint32 remaining_invites = 2 [json_name = "remainingInvites"];
+  optional bool comm_reward_claimed = 3 [json_name = "commRewardClaimed"];
+  optional bool extra_reward_claimed = 4 [json_name = "extraRewardClaimed"];
+  optional uint32 invitation_stamina = 5 [json_name = "invitationStamina"];
+  repeated .cs.ValentineTaskInfo target_tasks = 6 [json_name = "targetTasks"];
+  repeated .cs.ValentineRewardState target_reward_states = 7 [json_name = "targetRewardStates"];
+  optional uint32 target_point = 8 [json_name = "targetPoint"];
+}
+message SCWorldDifficultyInfoSync {
+  repeated .cs.WorldDifficultyInfo infos = 1 [json_name = "infos"];
+  optional uint32 send_type = 2 [json_name = "sendType"];
+}
+message SCWorldFireworksLaunch {
+  optional .cs.FireworksLaunchData data = 1 [json_name = "data"];
+}
+message SCWorldObjEnemyInfo {
+  optional .cs.PuzzleBattleInfo monster_info = 1 [json_name = "monsterInfo"];
+  optional uint32 play_id = 2 [json_name = "playId"];
+}
+message SCWorldObjSearchRsp {
+  repeated .cs.WorldObjSearchResult results = 1 [json_name = "results"];
+  optional uint32 search_type = 2 [json_name = "searchType"];
+  optional uint32 duration = 3 [json_name = "duration"];
+}
+message SCWorldVotingSync {
+  optional uint32 id = 1 [json_name = "id"];
+  optional .cs.WorldVotingType type = 2 [json_name = "type", default = WorldVotingType_None];
+  optional uint64 voting_val = 3 [json_name = "votingVal"];
+  optional uint32 voting_num = 4 [json_name = "votingNum"];
+  optional uint64 start_sec = 5 [json_name = "startSec"];
+  optional uint32 duration = 6 [json_name = "duration"];
+  optional uint32 curr_voting = 7 [json_name = "currVoting"];
+  optional .cs.TeamV2Target change_target = 8 [json_name = "changeTarget"];
+}
+message ServerBTTreeState {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.BlackboardValue blackboard = 2 [json_name = "blackboards"];
+  repeated .cs.BTTreeNodeState node_state = 3 [json_name = "nodeStates"];
+}
+message ShopRefreshTimeNtf {
+  repeated .cs.ShopInfo data = 1 [json_name = "datas"];
+}
+message SnowFightPlayerMoveInfo {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional uint64 cur_time_ms = 2 [json_name = "curTimeMs"];
+  optional .cs.MoveInfo move = 3 [json_name = "move"];
+  optional .cs.SnowFightMoveType move_type = 4 [json_name = "moveType", default = SNOWFIGHT_MOVE_TYPE_NONE];
+  optional .cs.Position end_pos = 5 [json_name = "endPos"];
+  optional uint64 end_time_ms = 6 [json_name = "endTimeMs"];
+  optional uint32 curve_elapsed_ms = 7 [json_name = "curveElapsedMs"];
+  optional uint32 speed_ratio = 8 [json_name = "speedRatio", default = 10000];
+  optional uint64 buff_end_time_ms = 9 [json_name = "buffEndTimeMs"];
+}
+message SnowFightPlayerRevive {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.MoveInfo move = 2 [json_name = "move"];
+  optional uint32 alive_end_time = 3 [json_name = "aliveEndTime"];
+}
+message SnowFightPlayerStateSync {
+  repeated .cs.SnowFightPlayerStateInfo player_state_infos = 1 [json_name = "playerStateInfos"];
+}
+message SpecialProductInfos {
+  optional uint32 product_guid = 1 [json_name = "productGuid"];
+  optional uint32 extra_guid = 2 [json_name = "extraGuid"];
+  repeated .cs.CommonItem items = 3 [json_name = "items"];
+  optional uint32 extra_type = 4 [json_name = "extraType"];
+  optional uint32 designate_item_id = 5 [json_name = "designateItemId"];
+  repeated .cs.CommonItem designate_cost = 6 [json_name = "designateCosts"];
+  repeated .cs.cook_product product_infos = 7 [json_name = "productInfos"];
+  optional uint32 designate_item_type = 8 [json_name = "designateItemType"];
+}
+message SubmitItemTask {
+  optional uint32 cur_order = 1 [json_name = "curOrder"];
+  optional bool finish = 2 [json_name = "finish"];
+  repeated .cs.SubmitItemData data_list = 3 [json_name = "dataLists"];
+}
+message SummonControlData {
+  optional .cs.CliSummonControlData cli_data = 1 [json_name = "cliData"];
+  optional .cs.BattleVerifyInfo verify_info = 2 [json_name = "verifyInfo"];
+  optional uint64 op_time = 3 [json_name = "opTime"];
+  optional uint64 alive_duration_time = 4 [json_name = "aliveDurationTime"];
+}
+message SummonInfo {
+  optional uint64 unit_id = 1 [json_name = "unitId"];
+  optional uint32 config_id = 2 [json_name = "configId"];
+  optional .cs.SummonType summon_type = 3 [json_name = "summonType", default = monster];
+  optional uint32 skill_id = 4 [json_name = "skillId"];
+  optional sint64 skill_track_id = 5 [json_name = "skillTrackId"];
+  optional uint32 element_id = 6 [json_name = "elementId"];
+  optional uint64 op_time = 7 [json_name = "opTime"];
+  optional sint32 pos_x = 8 [json_name = "posX"];
+  optional sint32 pos_y = 9 [json_name = "posY"];
+  optional sint32 pos_z = 10 [json_name = "posZ"];
+  optional sint32 dir_x = 11 [json_name = "dirX"];
+  optional sint32 dir_y = 12 [json_name = "dirY"];
+  optional sint32 dir_z = 13 [json_name = "dirZ"];
+  repeated .cs.BattleAttrbuteChangeInfo attrButeInfos = 14 [json_name = "attrButeInfos"];
+  optional uint32 skill_start_frame = 15 [json_name = "skillStartFrame"];
+  optional uint32 lv = 16 [json_name = "lv"];
+  optional sint32 hp_offset_y = 17 [json_name = "hpOffsetY"];
+  optional bool use_hp_bar = 18 [json_name = "useHpBar"];
+  optional uint32 index = 19 [json_name = "index"];
+}
+message SyncBattleAttrbuteChange {
+  optional uint64 uuid = 1 [json_name = "uuid"];
+  repeated .cs.BattleAttrbuteChangeInfo attrButeInfos = 2 [json_name = "attrButeInfos"];
+}
+message SyncBoneShake {
+  repeated .cs.BoneShake boneShakes = 1 [json_name = "boneShakes"];
+}
+message SyncDamageText {
+  repeated .cs.DamageTextInfo damageTextInfos = 1 [json_name = "damageTextInfos"];
+}
+message SyncFlashInfo {
+  repeated .cs.FlashInfo flashInfos = 1 [json_name = "flashInfos"];
+}
+message SyncGrowupExcultivationData {
+  repeated .cs.GrowUpExcultivation data = 1 [json_name = "datas"];
+}
+message TeamV2ApplyEnterTeamReq {
+  optional int64 team_id = 1 [json_name = "teamId"];
+  optional .cs.TeamV2Target target = 3 [json_name = "target"];
+  optional int64 invite_id = 4 [json_name = "inviteId"];
+  optional uint32 inviter_id = 5 [json_name = "inviterId"];
+}
+message TeamV2CancelMatchReq {
+  optional .cs.CampaignType typ = 1 [json_name = "typ", default = CT_NONE];
+  optional uint32 dungeon_system_id = 2 [json_name = "dungeonSystemId"];
+  optional .cs.TeamV2MatchTarget target = 3 [json_name = "target"];
+  optional bool force = 4 [json_name = "force"];
+}
+message TeamV2CreateTeamReq {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional .cs.TeamType typ = 3 [json_name = "typ", default = TT_INVALID];
+  optional .cs.TeamV2Limit limit = 4 [json_name = "limit"];
+  optional .cs.TeamV2Target target = 5 [json_name = "target"];
+}
+message TeamV2Invite {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional string player_name = 2 [json_name = "playerName", default = ""];
+  optional uint32 target_player = 3 [json_name = "targetPlayer"];
+  optional string target_player_name = 4 [json_name = "targetPlayerName", default = ""];
+  optional int64 expired_time = 5 [json_name = "expiredTime"];
+  optional int64 team_id = 6 [json_name = "teamId"];
+  optional .cs.CampaignType team_typ = 7 [json_name = "teamTyp", default = CT_NONE];
+  optional .cs.TeamV2Target target = 8 [json_name = "target"];
+  optional string platform_account_id = 9 [json_name = "platformAccountId", default = ""];
+  optional string platform_online_id = 10 [json_name = "platformOnlineId", default = ""];
+  optional uint32 platform_type = 11 [json_name = "platformType"];
+  optional uint32 sex = 13 [json_name = "sex"];
+  repeated .cs.AvatarPair avatars = 14 [json_name = "avatars"];
+  optional uint32 profile = 15 [json_name = "profile"];
+  optional uint32 profile_frame = 16 [json_name = "profileFrame"];
+  optional uint32 profile_frame_num = 17 [json_name = "profileFrameNum"];
+  optional uint32 profile_frame_limittime = 18 [json_name = "profileFrameLimittime"];
+}
+message TeamV2InviteJoinTeam {
+  optional uint32 player_id = 1 [json_name = "playerId"];
+  optional string player_name = 2 [json_name = "playerName", default = ""];
+  optional uint32 target_player = 3 [json_name = "targetPlayer"];
+  optional int64 expired_time = 4 [json_name = "expiredTime"];
+  optional int64 team_id = 5 [json_name = "teamId"];
+  optional .cs.CampaignType team_typ = 6 [json_name = "teamTyp", default = CT_NONE];
+  optional .cs.TeamV2Target target = 7 [json_name = "target"];
+  optional int32 site = 8 [json_name = "site"];
+  optional string target_player_name = 9 [json_name = "targetPlayerName", default = ""];
+  optional string platform_account_id = 10 [json_name = "platformAccountId", default = ""];
+  optional string platform_online_id = 11 [json_name = "platformOnlineId", default = ""];
+  optional uint32 platform_type = 12 [json_name = "platformType"];
+  optional uint32 sex = 14 [json_name = "sex"];
+  repeated .cs.AvatarPair avatars = 15 [json_name = "avatars"];
+  optional uint32 profile = 16 [json_name = "profile"];
+  optional uint32 profile_frame = 17 [json_name = "profileFrame"];
+  optional uint32 profile_frame_num = 18 [json_name = "profileFrameNum"];
+  optional uint32 profile_frame_limittime = 19 [json_name = "profileFrameLimittime"];
+}
+message TeamV2InviteReq {
+  optional uint32 target_player = 1 [json_name = "targetPlayer"];
+  optional int32 team_typ = 3 [json_name = "teamTyp"];
+  optional .cs.TeamV2Target target = 4 [json_name = "target"];
+}
+message TeamV2Match {
+  optional .cs.TeamV2MatchState state = 1 [json_name = "state", default = T2MS_NONE];
+  optional .cs.TeamV2MatchTarget target = 2 [json_name = "target"];
+  optional int64 timestamp = 3 [json_name = "timestamp"];
+}
+message TeamV2MemberGroup {
+  optional uint32 control_hero = 1 [json_name = "controlHero"];
+  repeated .cs.TeamV2Hero hero_list = 2 [json_name = "heroLists"];
+}
+message TeamV2StartChangeTargetReq {
+  optional int64 team_id = 1 [json_name = "teamId"];
+  optional .cs.TeamV2Target target = 2 [json_name = "target"];
+}
+message TeamV2StartMatchReq {
+  optional .cs.CampaignType typ = 1 [json_name = "typ", default = CT_NONE];
+  optional uint32 dungeon_system_id = 2 [json_name = "dungeonSystemId"];
+  optional .cs.TeamV2MatchTarget target = 3 [json_name = "target"];
+}
+message TechnologyTypeList {
+  repeated .cs.TechnologyTypeInfo list = 1 [json_name = "lists"];
+  optional uint32 point = 2 [json_name = "point"];
+  optional uint32 totalPoint = 3 [json_name = "totalPoint"];
+  optional uint32 level = 4 [json_name = "level"];
+}
+message TurnOpInfo {
+  optional uint32 turn = 1 [json_name = "turn"];
+  repeated .cs.PlayerOp ops = 2 [json_name = "ops"];
+}
+message UpdateBulletBattleLinkNode {
+  optional uint64 uid = 1 [json_name = "uid"];
+  optional uint64 bullet_uid = 2 [json_name = "bulletUid"];
+  optional uint32 node_id = 3 [json_name = "nodeId"];
+  optional .cs.BattleLinkNodeData data = 4 [json_name = "data"];
+}
+message UpdateElementBattleLinkNode {
+  optional uint64 uid = 1 [json_name = "uid"];
+  optional uint64 elem_uid = 2 [json_name = "elemUid"];
+  optional uint32 node_id = 3 [json_name = "nodeId"];
+  optional .cs.BattleLinkNodeData data = 4 [json_name = "data"];
+}
+message WardrobeInfo {
+  repeated .cs.PartInfo parts = 1 [json_name = "parts"];
+  optional uint32 sex = 2 [json_name = "sex"];
+  optional uint32 height = 3 [json_name = "height"];
+  repeated .cs.AvatarPair avatars = 4 [json_name = "avatars"];
+  optional uint32 complexion = 5 [json_name = "complexion"];
+  optional uint32 present = 6 [json_name = "present"];
+}
+message WorldMapExtra {
+  optional .cs.FightAttr activity_attr = 1 [json_name = "activityAttr"];
+}
+message WorldMapPetItem {
+  optional uint32 item_id = 1 [json_name = "itemId"];
+  optional uint32 pet_id = 2 [json_name = "petId"];
+  optional uint32 start_time = 3 [json_name = "startTime"];
+  optional bool finish = 4 [json_name = "finish"];
+  optional .cs.MoveInfo move = 5 [json_name = "move"];
+  optional uint32 like = 6 [json_name = "like"];
+  optional uint32 hate = 7 [json_name = "hate"];
+  optional bool init = 8 [json_name = "init"];
+  optional uint32 fast = 9 [json_name = "fast"];
+  optional uint32 hate_value = 10 [json_name = "hateValue"];
+  optional uint32 like_value = 11 [json_name = "likeValue"];
+  optional uint32 key_node = 12 [json_name = "keyNode"];
+}
+message WorldObjCommonValueListSync {
+  repeated .cs.WorldObjCommonValueSync objs = 1 [json_name = "objs"];
+}

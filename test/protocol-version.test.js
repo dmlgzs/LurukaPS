@@ -32,11 +32,15 @@ function fixture(
     return directory
 }
 
-test('active 1.0.0 IDs expose only evidenced retirement and native request uncertainty', () => {
-    assert.equal(protocol.clientVersion, '1.0.0')
-    assert.equal(protocol.entries.length, 1021)
-    assert.equal(protocol.retiredNames.size, 130)
-    assert.deepEqual([...protocol.unknownRequests], [10760])
+test('active 1.1.0 IDs expose only evidenced retirement and native request uncertainty', () => {
+    assert.equal(protocol.clientVersion, '1.1.0')
+    assert.equal(protocol.entries.length, 1187)
+    assert.equal(protocol.retiredNames.size, 128)
+    assert.equal(protocol.unknownRequests.size, 482)
+    assert.ok(protocol.unknownRequests.has(10760))
+    assert.equal(protocol.byId.get(9871).name, 'CSProtoDGTSystemCloseSync')
+    assert.equal(protocol.byId.get(11234).req, 'cs.CSTryCreateWorldObj')
+    assert.equal(protocol.byId.get(11234).rsp, 'cs.SCTryCreateWorldObj')
     assert.equal(protocol.byName.get('CSProtoStaminaBoxGiveUp').id, 9979)
     assert.equal(protocol.byName.get('CSProtoActivityGrowUpEventInfoReq').id, 10433)
     assert.equal(protocol.byName.get('CSProtoSetClientCustomOptions').id, 18060)
@@ -55,7 +59,7 @@ test('active 1.0.0 IDs expose only evidenced retirement and native request uncer
     assert.equal(protocol.byId.get(11143).req, 'cs.CSReboundBullet')
     assert.equal(protocol.byId.get(11145).req, 'cs.SCReboundBulletNtf')
     for (const id of [9593, 11141, 11142, 11144, 11146, 11147]) {
-        assert.equal(protocol.byId.get(id).reqUnknown, undefined)
+        assert.equal(protocol.byId.get(id).reqUnknown, id < 11146 ? true : undefined)
         assert.equal(Object.hasOwn(protocol.byId.get(id), 'req'), false)
         assert.ok(protocol.byId.get(id).rsp)
     }
@@ -68,12 +72,12 @@ test('active 1.0.0 IDs expose only evidenced retirement and native request uncer
 
 test('generated IDL matches its file and schema fingerprints without raw descriptors', () => {
     const names = fs.readdirSync(schemaDirectory)
-    assert.equal(names.filter((name) => name.endsWith('.proto')).length, 35)
+    assert.equal(names.filter((name) => name.endsWith('.proto')).length, 20)
     assert.equal(
         names.some((name) => name.endsWith('.pb')),
         false,
     )
-    assert.equal(protocol.source.idlFiles.length, 35)
+    assert.equal(protocol.source.idlFiles.length, 20)
     for (const file of protocol.source.idlFiles) {
         const raw = fs.readFileSync(path.join(schemaDirectory, file.name))
         const bytes =
@@ -86,23 +90,50 @@ test('generated IDL matches its file and schema fingerprints without raw descrip
     const shape = protocolSchemaShape(protocol.root)
     assert.equal(Object.keys(shape).length, protocol.source.schemaDefinitions)
     assert.equal(hash(JSON.stringify(shape)), protocol.source.schemaSha256)
-    assert.equal(protocol.source.descriptors.length, 35)
-    assert.deepEqual(protocol.source.duplicateDescriptorSymbols, [
-        { name: 'cs.CampaignHero', owner: 'PopperParty.proto', duplicate: 'PoppingParty.proto', identical: true },
-    ])
+    assert.equal(protocol.source.schemaDefinitions, 2463)
+    assert.equal(protocol.source.source.platform, 'android')
+    assert.equal(protocol.source.source.resourceVersion, '3689332')
+    assert.equal(hash(JSON.stringify(protocol.source.serverCompatibility)), protocol.source.compatibilitySha256)
     assert.equal(protocol.type('scene.InitMapMember').name, 'InitMapMember')
 })
 
-test('custom options retain their generated schema fingerprint and 131 declarations', () => {
+test('Android field options retain their fingerprint and do not invent descriptor extensions', () => {
     const options = protocolSchemaOptions(protocol.root)
     const count = Object.values(options).reduce(
         (sum, object) => sum + Object.keys(object).filter((name) => name.startsWith('(')).length,
         0,
     )
-    assert.equal(count, 131)
-    assert.equal(count, protocol.source.customOptionCount)
+    assert.equal(count, 0)
     assert.equal(hash(JSON.stringify(options)), protocol.source.schemaOptionsSha256)
-    assert.equal(protocol.type('cs.ShieldElementData').options['(msg_to_server)'], true)
+    assert.equal(protocol.type('cs.TeamV2').fields.typ.options.default, 'TT_INVALID')
+    assert.equal(protocol.type('cs.CSDailySignReward').fields.activity_id.options.json_name, 'activityId')
+})
+
+test('one registry accepts 1.0 request bytes and preserves new 1.1 fields', () => {
+    const read = (id, hex) => protocol.decode(protocol.byId.get(id).req, Buffer.from(hex, 'hex'))
+    assert.deepEqual(read(6101, ''), {})
+    assert.deepEqual(read(6101, '082a'), { creator_id: 42 })
+    for (const id of [10403, 10428]) {
+        assert.deepEqual(read(id, '082a'), { activity_id: 42 })
+        assert.deepEqual(read(id, '082a1004'), { activity_id: 42, reward_bit: 4 })
+        assert.equal(protocol.encode(protocol.byId.get(id).req, { u32: 42 }).toString('hex'), '082a')
+    }
+    assert.deepEqual(read(6558, '08031202414218012002'), {
+        box_id: 3,
+        box_name: 'QUI=',
+        lock_operate: 1,
+        special_flag: 2,
+    })
+    for (const [typ, bytes] of [
+        [101, '65'],
+        [500, 'f403'],
+        [2, '02'],
+    ]) {
+        assert.equal(read(11820, '18' + bytes).typ, typ)
+        assert.equal(protocol.encode('cs.TeamV2', { typ }).toString('hex'), '10' + bytes)
+    }
+    assert.equal(protocol.byId.get(9510).pushOnly, true)
+    assert.equal(protocol.byId.get(6558).pushOnly, undefined)
 })
 
 test('new field shapes encode correctly and strict encoding rejects removed or unknown fields', () => {
@@ -145,9 +176,14 @@ test('Windows CRLF checkout preserves protocol and IDL fingerprints without weak
     fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), JSON.stringify(protocol.source))
     assert.equal(protocol.source.textFingerprint, 'utf8-lf')
     const checked = new Protocol(directory)
-    assert.equal(checked.entries.length, 1021)
+    assert.equal(checked.entries.length, 1187)
     assert.deepEqual(checked.missing, [])
-    fs.appendFileSync(path.join(directory, 'proto/lua/proto/Activity.proto'), '\r\n// changed content\r\n')
+    const modified = structuredClone(protocol.source)
+    modified.serverCompatibility.requests[0].req = 'cs.CSUint32'
+    fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), JSON.stringify(modified))
+    assert.throws(() => new Protocol(directory), /compatibility fingerprint/)
+    fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), JSON.stringify(protocol.source))
+    fs.appendFileSync(path.join(directory, 'proto/lua/proto/Core.proto'), '\r\n// changed content\r\n')
     assert.throws(() => new Protocol(directory), /fingerprint/i)
 })
 

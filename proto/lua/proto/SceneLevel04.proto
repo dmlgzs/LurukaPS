@@ -1,0 +1,8 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package scene;
+import "CSLevel03.proto";
+message InitMapMember {
+  optional uint32 pid = 1 [json_name = "pid"];
+  optional .cs.TeamV2MemberData data = 2 [json_name = "data"];
+}

@@ -1,0 +1,25 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package scene;
+import "Core.proto";
+import "SceneLevel04.proto";
+import "SceneSvr.proto";
+message InitMapParam {
+  optional uint32 captain_id = 1 [json_name = "captainId"];
+  repeated uint32 player_ids = 2 [json_name = "playerIds"];
+  repeated uint32 npc_ids = 3 [json_name = "npcIds"];
+  optional uint32 site_id = 4 [json_name = "siteId"];
+  optional uint32 site_lv = 5 [json_name = "siteLv"];
+  optional uint32 dungeon_id = 6 [json_name = "dungeonId"];
+  repeated .scene.InitMapMember member_list = 7 [json_name = "memberLists"];
+  optional uint32 dungeon_scene_id = 8 [json_name = "dungeonSceneId"];
+  optional uint32 area_id = 9 [json_name = "areaId"];
+  optional uint32 area_line = 10 [json_name = "areaLine"];
+  optional uint32 stage_id = 11 [json_name = "stageId"];
+  optional int64 team_id = 13 [json_name = "teamId"];
+  optional .cs.KIBO_DUEL_ARENA_PVP_ENTER_TYPE enter_type = 14 [json_name = "enterType", default = NORMAL];
+  optional uint32 robot_id = 15 [json_name = "robotId"];
+  optional bool isMultiPlay = 16 [json_name = "isMultiPlay"];
+  repeated .scene.InitMapTeam party_teams = 17 [json_name = "partyTeams"];
+  repeated uint32 test_formation = 18 [json_name = "testFormations"];
+}

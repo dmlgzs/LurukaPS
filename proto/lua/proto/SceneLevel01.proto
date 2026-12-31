@@ -1,0 +1,35 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package scene;
+import "Core.proto";
+import "SceneSvr.proto";
+message EvalLuaReq {
+  optional .scene.EvalLuaType evId = 1 [json_name = "evId", default = ELT_Scene_Init];
+  repeated int32 param1 = 2 [json_name = "param1s"];
+}
+message EvalLuaRsp {
+  optional .scene.EvalLuaType evId = 1 [json_name = "evId", default = ELT_Scene_Init];
+  optional int32 param = 2 [json_name = "param"];
+}
+message GetGSSvrInfoReq {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint32 creator_id = 2 [json_name = "creatorId"];
+  optional int32 line_id = 4 [json_name = "lineId"];
+  optional string now_gsId = 5 [json_name = "nowgsId", default = ""];
+  optional uint32 roleId = 6 [json_name = "roleId"];
+  optional .scene.PointInfo point_info = 7 [json_name = "pointInfo"];
+}
+message GetGSSvrInfoRsp {
+  optional uint32 errCode = 1 [json_name = "errCode"];
+  optional string gsId = 2 [json_name = "gsId", default = ""];
+  optional uint32 zoneId = 3 [json_name = "zoneId"];
+  optional uint32 map_id = 4 [json_name = "mapId"];
+  optional uint32 creator_id = 5 [json_name = "creatorId"];
+  optional string realSvrId = 8 [json_name = "realSvrId", default = ""];
+  optional .scene.PointInfo point_info = 9 [json_name = "pointInfo"];
+}
+message PlayerSwitchSvrReq {
+  optional string oldGs = 1 [json_name = "oldGs", default = ""];
+  optional string gsId = 2 [json_name = "gsId", default = ""];
+  optional .cs.SwitchSvrInfo switch_info = 3 [json_name = "switchInfo"];
+}

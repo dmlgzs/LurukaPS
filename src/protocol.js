@@ -3,6 +3,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import protobuf from 'protobufjs'
 import { protocolSchemaShape, protocolSchemaOptions } from './protocol-schema.js'
+import { applyProtocolCompatibility } from './protocol-compatibility.js'
 import compiledCodecs from './protocol-codecs.js'
 import { bindProtocolCodecs } from './protocol-static.js'
 import { DirectEncoder, EncodedMessage } from './protocol-encoder.js'
@@ -135,6 +136,14 @@ export class Protocol {
             const parsed = protobuf.parse(text, { keepCase: true }).root.toJSON()
             merge(merged.nested, parsed.nested)
         }
+        const compatibility = this.source?.serverCompatibility
+        if (compatibility) {
+            const binding = JSON.stringify(compatibility)
+            if (crypto.createHash('sha256').update(binding).digest('hex') !== this.source.compatibilitySha256)
+                throw Error('Invalid protocol compatibility fingerprint')
+            applyProtocolCompatibility(compatibility, this.byId, this.unknownRequests, merged.nested)
+            signature.update(binding)
+        }
         this.codecSignature = signature.digest('hex')
         // Root.fromJSON resolves eagerly and generates constructors. Bind the
         // static constructors first so resolution populates their defaults.
@@ -203,6 +212,13 @@ export class Protocol {
     encode(name, value, prepare) {
         if (!name) return Buffer.alloc(0)
         const type = this.type(name)
+        // Older local callers use CSUint32 for field 1 of both sign-ins.
+        if (
+            value?.u32 !== undefined &&
+            (type.fullName === '.cs.CSDailySignReward' || type.fullName === '.cs.CSVersionSignReward') &&
+            Object.keys(value).length === 1
+        )
+            value = { activity_id: value.u32 }
         const direct = typeof prepare === 'function' ? null : this.#direct.encode(type, value)
         if (direct) return direct
         value = this.#expand(type, value)

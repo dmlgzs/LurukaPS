@@ -13,8 +13,9 @@ const entry = (id) => {
 const empty = new Set()
 
 test('current10760 retains explicit body uncertainty even if a registration were added, rather than appearing push-only or implemented', () => {
-    assert.equal(source.clientVersion, '1.0.0')
-    assert.deepEqual(source.unknownRequestIds, [10760])
+    assert.equal(source.clientVersion, '1.1.0')
+    assert.equal(source.unknownRequestIds.length, 499)
+    assert.ok(source.unknownRequestIds.includes(10760))
     assert.equal(entry(10760).reqUnknown, true)
     assert.equal(entry(10760).req, undefined)
     assert.equal(protocolCoverageStatus(entry(10760), empty, empty), 'request-schema-unknown')
@@ -24,10 +25,11 @@ test('current10760 retains explicit body uncertainty even if a registration were
 test('an evidenced empty request body differs from an absent request schema regardless of protocol name prefix', () => {
     assert.equal(entry(9529).req, '')
     assert.equal(protocolCoverageStatus(entry(9529), empty, empty), 'request-schema-unregistered')
+    assert.equal(protocolCoverageStatus(entry(11146), empty, empty), 'no-request-schema')
     assert.equal(entry(11055).name, 'CSProtoSceneModeChange')
     assert.equal(entry(11055).req, undefined)
-    assert.equal(protocolCoverageStatus(entry(11055), empty, empty), 'no-request-schema')
-    assert.equal(protocolCoverageStatus(entry(9593), empty, empty), 'no-request-schema')
+    assert.equal(protocolCoverageStatus(entry(11055), empty, empty), 'request-schema-unknown')
+    assert.equal(protocolCoverageStatus(entry(9593), empty, empty), 'request-schema-unknown')
 })
 
 test('a local handler, a declared transport core and a known but unregistered request are separate evidence categories', () => {

@@ -3636,7 +3636,7 @@ export class Game {
                         true,
                     )
                 }
-                const packets = e.rsp ? [reply(response || {})] : []
+                const packets = e.rsp && !e.pushOnly ? [reply(response || {})] : []
                 if (context.simpleProductUpdate)
                     packets.unshift(
                         this.packet(

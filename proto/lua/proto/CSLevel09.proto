@@ -1,0 +1,15 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package cs;
+import "CSLevel07.proto";
+import "CSLevel08.proto";
+option go_package = "GmServer/bridge/csproto;csproto";
+message SCObjAppear {
+  optional uint32 map_id = 1 [json_name = "mapId"];
+  optional uint64 agent_uid = 4 [json_name = "agentUid"];
+  optional uint32 agent_type = 5 [json_name = "agentType"];
+  optional .cs.ObjAppearData obj = 6 [json_name = "obj"];
+  optional .cs.MapViewOtherPlayerInfo player = 7 [json_name = "player"];
+  optional uint32 lv = 8 [json_name = "lv"];
+  optional bool is_client_create = 9 [json_name = "isClientCreate"];
+}

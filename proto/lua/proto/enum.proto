@@ -1,0 +1,36 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package enum;
+enum GameLoginDef {
+  GLD_WAIT_RECONNECT_TIME = 40;
+}
+enum GameServerPaymentShippingStatus {
+  GSPSS_NOT_PAID = 0;
+  GSPSS_UNSHIPPED = 1;
+  GSPSS_SHIPPED = 2;
+}
+enum PlatformNotifyStatus {
+  PNS_UNSHIPPED = 1;
+  PNS_SHIPPED = 2;
+  PNS_SHIPPING_ERROR = 4;
+}
+enum PlatformPayStatus {
+  PPS_UNPAID = 1;
+  PPS_PAYMENT_SUCCESSFUL = 2;
+  PPS_PAYMENT_CLOSED = 3;
+  PPS_REFUND_SUCCESSFUL = 4;
+}
+enum ServerType {
+  SvrTypeBegin = 0;
+  SvrTypeCenterServer = 1;
+  SvrTypeLoginServer = 2;
+  SvrTypeGameServer = 3;
+  SvrTypeSceMgrServer = 4;
+  SvrTypeDBServer = 5;
+  SvrTypeRouter = 6;
+  SvrTypeGateServer = 7;
+  SvrTypePlatformServer = 8;
+  SvrTypeMatchServer = 9;
+  SvrTypeBiLogServer = 10;
+  SvrTypeMax = 11;
+}

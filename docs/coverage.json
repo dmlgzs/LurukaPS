@@ -26,8 +26,8 @@
   {
     "id": 1002,
     "name": "CSProtoLogout",
-    "req": "",
     "desc": "登出游戏，目前只在机器人上使用",
+    "req": "",
     "status": "transport-core-declared"
   },
   {
@@ -41,9 +41,10 @@
   {
     "id": 5003,
     "name": "CSProtoRetrun2Login",
+    "reqUnknown": true,
     "rsp": "cs.Kickout",
     "desc": " 返回登录界面(只有推送 无请求 下同)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5004,
@@ -55,9 +56,10 @@
   {
     "id": 5005,
     "name": "CSProtoKickOffline",
+    "reqUnknown": true,
     "rsp": "cs.Kickout",
     "desc": "踢玩家下线",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5006,
@@ -70,9 +72,10 @@
   {
     "id": 5008,
     "name": "CSProtoSyncPlayerData",
+    "reqUnknown": true,
     "rsp": "cs.PlayerData",
     "desc": "服务器主动下发玩家发生变化的数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5010,
@@ -85,51 +88,58 @@
   {
     "id": 5011,
     "name": "CSProtoEnterGameCallbackStart",
+    "reqUnknown": true,
     "rsp": "cs.SCEnterGameCallbackStart",
     "desc": "进入游戏回调开始 只有玩家id和时间相关",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5012,
     "name": "CSProtoInQueue",
+    "reqUnknown": true,
     "rsp": "cs.SCInQueue",
     "desc": "排队信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5013,
     "name": "CSProtoDesKeyNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCDesKeyNtf",
     "desc": "des 加密 key 通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5014,
     "name": "CSProtoEnterGameToken",
+    "reqUnknown": true,
     "rsp": "cs.SCEnterGameToken",
     "desc": "des 加密 key 通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5015,
     "name": "CSProtoEnterGameType",
+    "reqUnknown": true,
     "rsp": "cs.SCEnterGameType",
     "desc": "重连通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5020,
     "name": "CSProtoCommonNoticeNtf",
+    "reqUnknown": true,
     "rsp": "cs.CommonNotice",
     "desc": "Debug信息打印",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5022,
     "name": "CSProtoLoginInQueue",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "排队中",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5023,
@@ -142,18 +152,18 @@
   {
     "id": 5024,
     "name": "CSProtoPlatformBlacklistSync",
-    "req": "cs.CSPlatformBlacklistSync",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "平台(PS5)黑名单账号列表上报",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5025,
     "name": "CSProtoPlatformFriendQuery",
-    "req": "cs.CSPlatformFriendQueryReq",
+    "reqUnknown": true,
     "rsp": "cs.CSPlatformFriendQueryRsp",
     "desc": "平台账号(PS5等)好友/黑名单AccountId批量反查PlayerId",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5100,
@@ -166,37 +176,42 @@
   {
     "id": 5101,
     "name": "CSProtoDayChanged",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "服务器主动通知跨天通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5104,
     "name": "CSProtoStandPlatesBagInfo",
+    "reqUnknown": true,
     "rsp": "cs.AllStandPlatesBagInfo",
     "desc": "玩家立牌组件背包信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5105,
     "name": "CSProtoPlayerCardDressInfo",
+    "reqUnknown": true,
     "rsp": "cs.CardDressListInfo",
     "desc": "玩家名片装扮页签表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5106,
     "name": "CSProtoItemExpireChangeNtf",
+    "reqUnknown": true,
     "rsp": "cs.ExpireChange",
     "desc": "物品过期 自动兑换 (纯展示用)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5200,
     "name": "CSProtoSyncCommonTimeConf",
+    "reqUnknown": true,
     "rsp": "cs.CommonTimeConf",
     "desc": "时间Id化列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5900,
@@ -311,16 +326,18 @@
   {
     "id": 5985,
     "name": "CSProtoChargeSync",
+    "reqUnknown": true,
     "rsp": "cs.GroupCharge",
     "desc": "星愈力主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5986,
     "name": "CSProtoChargeHpSync",
+    "reqUnknown": true,
     "rsp": "cs.ChargeHp",
     "desc": "星愈力回血主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5987,
@@ -333,9 +350,10 @@
   {
     "id": 5988,
     "name": "CSProtoTrialDatas",
+    "reqUnknown": true,
     "rsp": "cs.CSTrialDatas",
     "desc": "试用数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 5989,
@@ -396,17 +414,18 @@
   {
     "id": 6014,
     "name": "CSProtoCharDataGetAll",
-    "req": "",
     "rsp": "cs.SCCharDataAll",
     "desc": "获得英雄已读资料数据",
+    "req": "",
     "status": "registered-local"
   },
   {
     "id": 6015,
     "name": "CSProtoCharDataSync",
+    "reqUnknown": true,
     "rsp": "cs.SCCharDataSync",
     "desc": "更新解锁的英雄资料数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6016,
@@ -451,7 +470,7 @@
   {
     "id": 6021,
     "name": "CSProtoUpgradeOrnament",
-    "req": "cs.CSUint32",
+    "req": "cs.Uint32",
     "rsp": "cs.ProtoNullRsp",
     "desc": "升级饰品 guid",
     "status": "registered-local"
@@ -483,9 +502,10 @@
   {
     "id": 6029,
     "name": "CSProtoUpdateOrnament",
+    "reqUnknown": true,
     "rsp": "cs.SCUpdateOrnament",
     "desc": "增量更新饰品背包数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6030,
@@ -498,9 +518,10 @@
   {
     "id": 6031,
     "name": "CSProtoAllEquipOrnamentSync",
+    "reqUnknown": true,
     "rsp": "cs.SCGetAllEquipOrnament",
     "desc": "主推所有饰品数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6032,
@@ -537,9 +558,10 @@
   {
     "id": 6037,
     "name": "CSProtoOrnamentRecommendListSync",
+    "reqUnknown": true,
     "rsp": "cs.SCOrnamentRecommendListSync",
     "desc": "装备推荐",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6038,
@@ -598,6 +620,22 @@
     "status": "registered-local"
   },
   {
+    "id": 6056,
+    "name": "CSProtoSwitchMainHeroForm",
+    "req": "cs.CSUint64",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "切换主角形态",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 6057,
+    "name": "SCProtoMainHeroFormSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCMainHeroFormList",
+    "desc": "主角形态列表同步",
+    "status": "request-schema-unknown"
+  },
+  {
     "id": 6060,
     "name": "CSProtoSetStoryId",
     "req": "cs.CSSetStory",
@@ -608,16 +646,17 @@
   {
     "id": 6061,
     "name": "CSProtoStorySync",
+    "reqUnknown": true,
     "rsp": "cs.SCStorySync",
     "desc": "剧情数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6070,
     "name": "CSProtoShopInfoReq",
-    "req": "cs.CSShopInfoReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "获取商店数据",
+    "req": "cs.CSShopInfoReq",
     "status": "registered-local"
   },
   {
@@ -631,9 +670,10 @@
   {
     "id": 6072,
     "name": "SCProtoShopInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCShopInfoSync",
     "desc": "商店数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6073,
@@ -654,9 +694,10 @@
   {
     "id": 6075,
     "name": "SCProtoShopGoodsTipSync",
+    "reqUnknown": true,
     "rsp": "cs.SCShopGoodsTipSync",
     "desc": "商店红点信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6076,
@@ -664,6 +705,14 @@
     "rsp": "cs.ShopRefreshTimeNtf",
     "desc": "商店下次刷新时间通知",
     "status": "no-request-schema"
+  },
+  {
+    "id": 6077,
+    "name": "SCProtoShopSwitchSync",
+    "reqUnknown": true,
+    "rsp": "cs.CSRepeatedUint32",
+    "desc": "商店线上开关关闭列表同步",
+    "status": "request-schema-unknown"
   },
   {
     "id": 6078,
@@ -699,9 +748,10 @@
   {
     "id": 6100,
     "name": "CSProtoHomeUnlockSync",
+    "reqUnknown": true,
     "rsp": "cs.SCHomeUnlockSync",
     "desc": "家园解锁功能推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6101,
@@ -719,6 +769,14 @@
     "status": "no-request-schema"
   },
   {
+    "id": 6104,
+    "name": "CSProtoBatchBuildUnlocate",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "家园批量收纳建筑",
+    "status": "request-schema-unknown"
+  },
+  {
     "id": 6105,
     "name": "CSProtoBuildLocate",
     "req": "cs.CSBuildLocate",
@@ -733,6 +791,30 @@
     "rsp": "cs.ProtoNullRsp",
     "desc": "家园收纳建筑",
     "status": "registered-local"
+  },
+  {
+    "id": 6107,
+    "name": "CSProtoFenceLocate",
+    "req": "cs.CSFenceLocate",
+    "rsp": "cs.WorldMapHomeBuild",
+    "desc": "家园放置/移动栅栏",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 6108,
+    "name": "CSProtoBatchFenceLocate",
+    "req": "cs.CSBatchFenceLocate",
+    "rsp": "cs.SCBatchFenceLocateRsp",
+    "desc": "家园批量放置栅栏",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 6109,
+    "name": "CSProtoBatchDecorationLocate",
+    "reqUnknown": true,
+    "rsp": "cs.SCBatchDecorationLocateRsp",
+    "desc": "家园批量放置装饰物",
+    "status": "request-schema-unknown"
   },
   {
     "id": 6110,
@@ -815,6 +897,14 @@
     "status": "registered-local"
   },
   {
+    "id": 6125,
+    "name": "CSProtoBatchFenceUnlocate",
+    "req": "cs.CSBatchFenceUnlocate",
+    "rsp": "cs.SCBatchFenceUnlocateRsp",
+    "desc": "家园批量收纳栅栏",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 6131,
     "name": "CSProtoExchangeGiftCode",
     "req": "cs.CSExchangeGiftCode",
@@ -832,9 +922,10 @@
   {
     "id": 6134,
     "name": "CSProtoExchangeGiftCodeNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCExchangeGiftCode",
     "desc": "兑换码",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6135,
@@ -925,6 +1016,22 @@
     "status": "registered-local"
   },
   {
+    "id": 6147,
+    "name": "CSProtoChangeBirthdayShow",
+    "req": "cs.CSChangeBirthdayShow",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "设置名片生日显隐",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 6148,
+    "name": "CSProtoChangePlayerCardTab",
+    "req": "cs.CSChangePlayerCardTab",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "设置名片默认展示页签",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 6154,
     "name": "CSProtoOperateSeedStorehouse",
     "req": "cs.CSOperateSeedStorehouse",
@@ -967,17 +1074,17 @@
   {
     "id": 6160,
     "name": "CSProtoRanchPlayerGetReward",
-    "req": "cs.CSHomeRanchPlayerGetReward",
     "rsp": "cs.ProtoNullRsp",
     "desc": "玩家主动收取宠物牧场生产掉落",
+    "req": "cs.CSHomeRanchPlayerGetReward",
     "status": "registered-local"
   },
   {
     "id": 6161,
     "name": "CSProtoRanchPetAutoGetReward",
-    "req": "cs.CSHomeRanchPetAutoGetReward",
     "rsp": "cs.ProtoNullRsp",
     "desc": "派驻宠物自动拾取宠物牧场生产掉落",
+    "req": "cs.CSHomeRanchPetAutoGetReward",
     "status": "registered-local"
   },
   {
@@ -1015,9 +1122,10 @@
   {
     "id": 6182,
     "name": "CSProtoHomeOrderSync",
+    "reqUnknown": true,
     "rsp": "cs.SCHomeOrderSync",
     "desc": "家园订单数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6185,
@@ -1058,6 +1166,14 @@
     "rsp": "cs.ProtoNullRsp",
     "desc": "图腾柱升级",
     "status": "registered-local"
+  },
+  {
+    "id": 6196,
+    "name": "CSProtoHomeBuildAchievementUpgrade",
+    "req": "cs.CSHomeBuildAchievementUpgrade",
+    "rsp": "cs.SCHomeBuildAchievementUpgradeRsp",
+    "desc": "成就纪念碑升级",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 6198,
@@ -1157,9 +1273,10 @@
   {
     "id": 6215,
     "name": "SCProtoHomeHeroStoryInfoNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCHomeHeroStoryInfo",
     "desc": "家园角色话题列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6216,
@@ -1172,9 +1289,10 @@
   {
     "id": 6217,
     "name": "SCProtoHomeDormReEnterNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCDormHeroInfo",
     "desc": "重连进入宿舍",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6218,
@@ -1263,9 +1381,10 @@
   {
     "id": 6230,
     "name": "CSProtoFriendSync",
+    "reqUnknown": true,
     "rsp": "cs.SCFriendIdList",
     "desc": "好友相关ID列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6231,
@@ -1286,9 +1405,10 @@
   {
     "id": 6233,
     "name": "CSProtoFriendIncChange",
+    "reqUnknown": true,
     "rsp": "cs.SCFriendIncChange",
     "desc": "好友增量更新列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6234,
@@ -1309,9 +1429,18 @@
   {
     "id": 6237,
     "name": "CSProtoFriendShieldNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCFriendShieldNtf",
     "desc": "屏蔽通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 6238,
+    "name": "CSProtoPlayerRecommend",
+    "req": "cs.CSPlayerRecommend",
+    "rsp": "cs.SCPlayerRecommend",
+    "desc": "副本邀请推荐",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 6505,
@@ -1371,23 +1500,26 @@
   {
     "id": 6517,
     "name": "CSProtoPetInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPetInfoSync",
     "desc": "宠物信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6518,
     "name": "CSProtoPetEggInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPetEggInfoSync",
     "desc": "宠物蛋信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6519,
     "name": "CSProtoIncubationInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCIncubationInfoSync",
     "desc": "孵化池信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6521,
@@ -1456,16 +1588,18 @@
   {
     "id": 6537,
     "name": "CSProtoPetSatietyInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPetSatietyInfoSync",
     "desc": "宠物饱腹值信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6538,
     "name": "CSProtoHomeBuildLoginSync",
+    "reqUnknown": true,
     "rsp": "cs.SCHomeBuildInfo",
     "desc": "家园建筑同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6539,
@@ -1534,9 +1668,10 @@
   {
     "id": 6547,
     "name": "CSProtoPetBoxInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.CSPetBoxInfoSync",
     "desc": "奇波小屋信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6548,
@@ -1549,23 +1684,26 @@
   {
     "id": 6549,
     "name": "CSProtoPetSkinInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPetSkinInfoSync",
     "desc": "宠物装饰信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6550,
     "name": "CSProtoPetHandingProductSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPetHandingProduct",
     "desc": "奇波搬运主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6551,
     "name": "CSProtoPetEatingFinishNotify",
+    "reqUnknown": true,
     "rsp": "cs.SCPetEatFinish",
     "desc": "奇波进食完毕主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6552,
@@ -1600,6 +1738,38 @@
     "status": "registered-local"
   },
   {
+    "id": 6556,
+    "name": "CSProtoMultiBuildMove",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeBuildInfo",
+    "desc": "家园批量移动建筑",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 6557,
+    "name": "CSProtoMultiFenceLocate",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeBuildInfo",
+    "desc": "家园批量移动栅栏",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 6558,
+    "name": "CSProtoSetPetBoxSetting",
+    "req": "cs.CSSetPetBoxSetting",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "设置奇波小屋(改名/锁定/特殊标记)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 6559,
+    "name": "CSProtoSetPetBoxOrder",
+    "req": "cs.CSSetPetBoxOrder",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "设置奇波小屋完整展示顺序",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 6560,
     "name": "CSProtoPetSetRoulettePos",
     "req": "cs.CSSetRoulettePos",
@@ -1626,9 +1796,10 @@
   {
     "id": 6563,
     "name": "CSProtoAllRouletteInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.AllRouletteInfo",
     "desc": "所有轮盘数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6564,
@@ -1641,9 +1812,10 @@
   {
     "id": 6565,
     "name": "CSProtoRideMountInfo",
+    "reqUnknown": true,
     "rsp": "cs.PlayerMountInfo",
     "desc": "坐骑信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6566,
@@ -1656,16 +1828,18 @@
   {
     "id": 6567,
     "name": "CSProtoAllSnackBagInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.AllSnackBagInfo",
     "desc": "零食袋数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6568,
     "name": "CSProtoShortcutDataSync",
+    "reqUnknown": true,
     "rsp": "cs.SCShortcutBaseSync",
     "desc": "快捷键数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6569,
@@ -1682,6 +1856,22 @@
     "status": "no-request-schema"
   },
   {
+    "id": 6571,
+    "name": "CSProtoUnlockPetBox",
+    "req": "cs.CSUnlockPetBox",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "解锁奇波小屋",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 6572,
+    "name": "CSProtoPetBoxPositionSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCPetBoxPositionSync",
+    "desc": "奇波整理位置增量同步",
+    "status": "request-schema-unknown"
+  },
+  {
     "id": 6574,
     "name": "CSProtoSetEggCatchCard",
     "req": "cs.CSSetEggCatchCard",
@@ -1692,9 +1882,10 @@
   {
     "id": 6575,
     "name": "SCProtoBatchHatchSlotFinish",
+    "reqUnknown": true,
     "rsp": "cs.SCHatchSlotFinish",
     "desc": "批量孵化槽位完成推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6576,
@@ -1707,9 +1898,10 @@
   {
     "id": 6580,
     "name": "SCProtoSocialEmoticonsSyncInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCPlayerSocialEmoticonsSync",
     "desc": "社交表情背包",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6581,
@@ -1753,9 +1945,18 @@
   {
     "id": 6592,
     "name": "SCProtoVehicleDataSync",
+    "reqUnknown": true,
     "rsp": "cs.SCVehicleDataSync",
     "desc": "载具全量同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 6593,
+    "name": "CSProtoSetVehiclePassengerRole",
+    "req": "cs.CSSetVehiclePassengerRole",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "载具设置同乘角色",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 6600,
@@ -1768,16 +1969,18 @@
   {
     "id": 6601,
     "name": "CSProtoDailyActiveInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.PlayerActiveInfo",
     "desc": "每日活跃信息主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6602,
     "name": "CSProtoActiveTaskComplete",
+    "reqUnknown": true,
     "rsp": "cs.SCActiveTaskComplete",
     "desc": "完成活跃任务(首次主推)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6603,
@@ -1821,44 +2024,403 @@
   {
     "id": 6800,
     "name": "CSProtoTowerSync",
+    "reqUnknown": true,
     "rsp": "cs.Tower",
     "desc": "爬塔推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 6801,
     "name": "CSProtoTowerScoreSync",
+    "reqUnknown": true,
     "rsp": "cs.TowerScore",
     "desc": "爬塔积分推送",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7600,
+    "name": "CSProtoEnterHomeVisit",
+    "req": "cs.CSEnterHome",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "访客进入家园",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7601,
+    "name": "CSProtoLeaveHomeVisit",
+    "req": "cs.CSLeaveHomeVisit",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "访客离开家园",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7602,
+    "name": "SCProtoHomeVisitorBuildSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeVisitorBuildSync",
+    "desc": "给访客增量同步建筑信息，也会被用于初始的全量同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7603,
+    "name": "SCProtoHomeVisitorKicked",
+    "rsp": "cs.SCHomeVisitorKicked",
+    "desc": "访客被踢出通知",
     "status": "no-request-schema"
+  },
+  {
+    "id": 7604,
+    "name": "SCProtoHomeVisitorInfoSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeVisitorInfoSync",
+    "desc": "给访客同步非建筑外观信息(等级/名称/景观树)，支持全量与增量",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7605,
+    "name": "CSProtoHomeAddVisitBlack",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "拉黑玩家(加入家园拜访黑名单)",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7606,
+    "name": "CSProtoHomeDelVisitBlack",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "移除拉黑(移出家园拜访黑名单)",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7607,
+    "name": "CSProtoHomeVisitApplyReply",
+    "req": "cs.CSHomeVisitApplyReply",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "房主审批访客进入申请",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7608,
+    "name": "SCProtoHomeVisitApplyNtf",
+    "rsp": "cs.SCHomeVisitApplyNtf",
+    "desc": "通知房主有好友申请进入家园",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7609,
+    "name": "SCProtoHomeVisitApplyResult",
+    "rsp": "cs.SCHomeVisitApplyResult",
+    "desc": "通知申请人审批结果",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7610,
+    "name": "CSProtoQueryHomeVisitorCount",
+    "req": "cs.CSQueryHomeVisitorCount",
+    "rsp": "cs.SCHomeVisitorCount",
+    "desc": "查询家园内拜访玩家数量",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7611,
+    "name": "SCProtoHomeVisitorCount",
+    "rsp": "cs.SCHomeVisitorCount",
+    "desc": "家园内拜访玩家数量下发",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7612,
+    "name": "CSProtoQueryHomeVisitRecord",
+    "req": "cs.CSQueryHomeVisitRecord",
+    "rsp": "cs.SCHomeVisitRecordList",
+    "desc": "拉取自己家园的访客记录列表",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7613,
+    "name": "SCProtoHomeVisitRecordList",
+    "rsp": "cs.SCHomeVisitRecordList",
+    "desc": "家园访客记录列表下发",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7614,
+    "name": "CSProtoQueryHomeVisitorList",
+    "req": "cs.CSQueryHomeVisitorList",
+    "rsp": "cs.SCHomeVisitorList",
+    "desc": "查询家园当前在场访客列表",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7615,
+    "name": "SCProtoHomeVisitorList",
+    "rsp": "cs.SCHomeVisitorList",
+    "desc": "家园当前在场访客列表下发",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7616,
+    "name": "CSProtoKickHomeVisitor",
+    "req": "cs.CSUint32",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "房主主动踢出某个在场访客",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7617,
+    "name": "CSProtoHomeVisitorOp",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeVisitorOp",
+    "desc": "访客帮房主打理家园(帮收产物/帮浇水/帮领采集/帮领牧场),奖励归房主",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7618,
+    "name": "CSProtoHomeExprBroadcast",
+    "req": "cs.CSHomeExprBroadcast",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "家园通用表现广播上行(浇水/收获等表现,服务器透传广播,不落任何数据)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7619,
+    "name": "SCProtoHomeExprBroadcast",
+    "rsp": "cs.SCHomeExprBroadcast",
+    "desc": "家园通用表现广播下发(广播给家园内所有人,含发起者)",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7620,
+    "name": "CSProtoHomeSetTime",
+    "req": "cs.CSHomeSetTime",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "房主设置自己家园的时间(A);基准B由服务端盖戳,随后随家园同步通道下发房主与全部在场访客",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7623,
+    "name": "CSProtoHomeRanchPickUp",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "牧场开始拾取",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7624,
+    "name": "SCProtoHomeRanchPickUpList",
+    "reqUnknown": true,
+    "rsp": "cs.RanchPickUpList",
+    "desc": "牧场拾取动作同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7625,
+    "name": "SCProtoHomeRanchDropPosCalcReq",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeRanchDropPosCalcReq",
+    "desc": "指定家园客户端计算牧场掉落位置",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7626,
+    "name": "CSProtoHomeRanchDropPosList",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "客户端上报牧场掉落位置信息",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7627,
+    "name": "SCProtoHomeRanchDropPosList",
+    "reqUnknown": true,
+    "rsp": "cs.HomeRanchDropPosList",
+    "desc": "向家园访客广播牧场掉落位置信息",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7632,
+    "name": "SCProtoHomeVisitorKickCompleted",
+    "rsp": "cs.SCHomeVisitorKickCompleted",
+    "desc": "通知房主访客已被移出，可刷新自己家园访客列表",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 7701,
+    "name": "CSProtoHomeHallOperate",
+    "req": "cs.CSHomeHallOperate",
+    "rsp": "cs.SCHomeHallOperateRsp",
+    "desc": "主宅建筑批量操作(新增/移动/删除)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7702,
+    "name": "CSProtoHomeHallClear",
+    "req": "cs.CSHomeHallClear",
+    "rsp": "cs.SCHomeHallClearRsp",
+    "desc": "清空主宅建筑(默认建筑也不要)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7703,
+    "name": "CSProtoHomeHallReset",
+    "req": "cs.CSHomeHallReset",
+    "rsp": "cs.SCHomeHallResetRsp",
+    "desc": "重置主宅建筑(默认建筑摆放回来)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 7704,
+    "name": "SCProtoHomeHallSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomeHallSync",
+    "desc": "主宅建筑同步(全量/增量,独立于SCHomeSync)",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 7705,
+    "name": "CSProtoHomeHallEditMode",
+    "req": "cs.CSHomeHallEditMode",
+    "rsp": "cs.SCHomeHallEditModeRsp",
+    "desc": "申请进入/退出主宅编辑模式",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 8500,
+    "name": "SCProtoWorldMapHomePetInfos",
+    "rsp": "cs.SCHomePetInfoSync",
+    "desc": "家园多人奇波下发",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8501,
+    "name": "SCProtoWorldMapHomePetDelNtf",
+    "reqUnknown": true,
+    "rsp": "cs.CSUint64",
+    "desc": "家园多人奇波删除",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 8502,
+    "name": "SCProtoWorldMapHomePosionInfosReq",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomePositionReq",
+    "desc": "多人家园位置信息委托生成请求",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 8503,
+    "name": "CSProtoWorldMapHomePosionInfosRsp",
+    "req": "cs.CSHomePositionRsp",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "多人家园位置信息委托生成回复",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 8504,
+    "name": "SCProtoWorldMapHomePetMoveNtf",
+    "rsp": "cs.SCHomePetMoveNtf",
+    "desc": "多人家园奇波移动通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8505,
+    "name": "SCProtoWorldMapHomePetRotationNtf",
+    "rsp": "cs.SCHomePetRotationNtf",
+    "desc": "多人家园奇波旋转通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8506,
+    "name": "SCProtoWorldMapHomePetSkillNtf",
+    "rsp": "cs.SCHomePetSkillNtf",
+    "desc": "多人家园奇波释放技能通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8507,
+    "name": "SCProtoWorldMapHomePetIdleNtf",
+    "rsp": "cs.SCHomePetIdleNtf",
+    "desc": "多人家园奇波播放动画通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8508,
+    "name": "SCProtoWorldMapHomePetStopNtf",
+    "rsp": "cs.SCHomePetStopNtf",
+    "desc": "多人家园奇波停止行为通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8509,
+    "name": "CSHomePetSkillEventNtf",
+    "req": "cs.CSHomePetSkillEventNtf",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "多人家园技能事件通知",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 8510,
+    "name": "CSHomePetCaressState",
+    "req": "cs.SCHomePetCaressNtf",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "多人家园奇波抚摸状态上报",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 8511,
+    "name": "SCProtoWorldMapHomePetCaressNtf",
+    "rsp": "cs.SCHomePetCaressNtf",
+    "desc": "多人家园奇波抚摸通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 8512,
+    "name": "CSHomePetMoveStopReport",
+    "req": "cs.CSHomePetMoveStopReport",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "多人家园奇波移动停止上报",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 8513,
+    "name": "CSProtoHomePetDebugQuery",
+    "reqUnknown": true,
+    "rsp": "cs.SCHomePetDebugQuery",
+    "desc": "客户端GM查询当前多人家园全部工作奇波信息",
+    "status": "request-schema-unknown"
   },
   {
     "id": 9001,
     "name": "CSProtoInstanceInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCInstanceInfoSync",
     "desc": "副本信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9002,
     "name": "CSProtoStaminaBoxSync",
+    "reqUnknown": true,
     "rsp": "cs.SCStaminaBoxSync",
     "desc": "体力宝箱信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9003,
     "name": "CSProtoRogueBoxSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeBoxSync",
     "desc": "肉鸽宝箱信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9004,
     "name": "CSProtoAutoFKSync",
+    "reqUnknown": true,
     "rsp": "cs.CSRepeatedUint32",
     "desc": "副本开启自动信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9100,
@@ -1879,28 +2441,31 @@
   {
     "id": 9103,
     "name": "CSProtoWorldMapSync",
+    "reqUnknown": true,
     "rsp": "cs.WorldMapNotify",
     "desc": "大世界数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9104,
     "name": "CSProtoWorldMapInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.WorldMap",
     "desc": "大世界主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9105,
     "name": "CSProtoWorldMapPointSync",
+    "reqUnknown": true,
     "rsp": "cs.CSRepeatedUint32",
     "desc": "大世界解锁主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9108,
     "name": "CSProtoWorldMapReturnLast",
-    "req": "cs.ProtoNullRsp",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "回到上次地图场景",
     "status": "registered-local"
@@ -1916,9 +2481,10 @@
   {
     "id": 9115,
     "name": "CSProtoWorldMapLevelSync",
+    "reqUnknown": true,
     "rsp": "cs.SCLevelSync",
     "desc": "星脉活跃度等级数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9116,
@@ -1963,9 +2529,10 @@
   {
     "id": 9121,
     "name": "CSProtoWorldBossChestInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldBossChestInfoNtf",
     "desc": "世界boss首通宝箱信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9122,
@@ -1974,6 +2541,14 @@
     "rsp": "cs.Rewards",
     "desc": "世界boss首通宝箱领取",
     "status": "registered-local"
+  },
+  {
+    "id": 9123,
+    "name": "CSProtoWorldMapUnlockSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCWorldMapUnlockSync",
+    "desc": "玩家地图解锁状态同步",
+    "status": "request-schema-unknown"
   },
   {
     "id": 9124,
@@ -1986,9 +2561,10 @@
   {
     "id": 9125,
     "name": "CSProtoWorldExplorationSync",
+    "reqUnknown": true,
     "rsp": "cs.SCExplorationSync",
     "desc": "大世界探索数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9126,
@@ -2016,9 +2592,9 @@
   {
     "id": 9129,
     "name": "CSProtoWorldMapTracePointSet",
-    "req": "cs.CSUint32",
     "rsp": "cs.ProtoNullRsp",
     "desc": "地图追踪信息设置设置",
+    "req": "cs.CSUint32",
     "status": "registered-local"
   },
   {
@@ -2032,9 +2608,10 @@
   {
     "id": 9131,
     "name": "CSProtoWorldBuffSync",
+    "reqUnknown": true,
     "rsp": "cs.CSWordBuffSync",
     "desc": "大世界buff数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9132,
@@ -2071,9 +2648,9 @@
   {
     "id": 9136,
     "name": "CSProtoWorldObjEnemyInfo",
-    "req": "cs.CSWorldObjEnemyInfo",
     "rsp": "cs.SCWorldObjEnemyInfo",
     "desc": "大世界 worldobj 请求怪物数据",
+    "req": "cs.CSWorldObjEnemyInfo",
     "status": "registered-local"
   },
   {
@@ -2111,16 +2688,18 @@
   {
     "id": 9141,
     "name": "CSWorldObjAIHeroInfo",
-    "req": "cs.CSWorldObjAIHeroInfoReq",
     "rsp": "cs.SCWorldObjAIHeroInfoRsp",
+    "desc": "大世界 worldObj 请求AIHero数据",
+    "req": "cs.CSWorldObjAIHeroInfoReq",
     "status": "registered-local"
   },
   {
     "id": 9142,
     "name": "SCProtoServerDamageModeSync",
+    "reqUnknown": true,
     "rsp": "cs.SCServerDamageModeSync",
     "desc": "场景伤害模式同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9143,
@@ -2132,9 +2711,10 @@
   {
     "id": 9144,
     "name": "CSProtoMaxArealineSync",
+    "reqUnknown": true,
     "rsp": "cs.CSWorldMaxArealineSync",
     "desc": "大世界 地图区域信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9145,
@@ -2147,23 +2727,26 @@
   {
     "id": 9146,
     "name": "CSProtoEnterAreaLineResult",
+    "reqUnknown": true,
     "rsp": "cs.SCEnterWorldAreaLineResult",
     "desc": "进入多人主城失败",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9147,
     "name": "CSProtoWorldCheckpointSync",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldCheckpointSync",
     "desc": "大世界 已激活检查点同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9148,
     "name": "SCProtoOculusSync",
+    "reqUnknown": true,
     "rsp": "cs.SCOculusSync",
     "desc": "神瞳数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9149,
@@ -2176,8 +2759,8 @@
   {
     "id": 9150,
     "name": "CSProtoWorldPointAck",
-    "req": "",
     "desc": "大世界同场景传送ack",
+    "req": "",
     "status": "registered-local"
   },
   {
@@ -2188,6 +2771,74 @@
     "status": "registered-local"
   },
   {
+    "id": 9152,
+    "name": "CSProtoFireworksPlace",
+    "req": "cs.CSFireworksPlace",
+    "rsp": "cs.SCFireworksPlace",
+    "desc": "玩家在家园摆放烟花道具(位置往返,烟花专用)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9153,
+    "name": "CSProtoWorldFireworksLaunch",
+    "req": "cs.CSWorldFireworksLaunch",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "燃放烟花上行(服务端盖开始时间后全图广播)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9154,
+    "name": "SCProtoWorldFireworksLaunch",
+    "rsp": "cs.SCWorldFireworksLaunch",
+    "desc": "烟花燃放数据全图广播(含 obj_id 与 start_time)",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 9155,
+    "name": "SCProtoFireworksDestroyedNtf",
+    "rsp": "cs.SCFireworksDestroyedNtf",
+    "desc": "烟花筒被销毁定向通知归属者",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 9156,
+    "name": "SCProtoSoloFireworksActivityEnd",
+    "rsp": "cs.SCSoloFireworksActivityEnd",
+    "desc": "单人大世界烟花活动到期，通知客户端删除对应活动的本地烟花筒",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 9160,
+    "name": "CSProtoClientCreateMonster",
+    "req": "cs.CSClientCreateMonster",
+    "rsp": "cs.SCClientCreateMonster",
+    "desc": "前端请求创建怪物",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9161,
+    "name": "CSProtoClientCreateWorldItem",
+    "req": "cs.CSClientCreateWorldItem",
+    "rsp": "cs.SCClientCreateWorldItem",
+    "desc": "前端请求创建场景物件",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9164,
+    "name": "CSProtoMapItemDataSync",
+    "reqUnknown": true,
+    "desc": "修改mapitem同步数据",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 9165,
+    "name": "SCProtoMapItemDataSync",
+    "reqUnknown": true,
+    "rsp": "cs.CSMapItemDataSync",
+    "desc": "广播mapitem同步数据",
+    "status": "request-schema-unknown"
+  },
+  {
     "id": 9170,
     "name": "CSProtoClientQueryObjInfo",
     "req": "cs.CSClientQueryObjInfo",
@@ -2196,25 +2847,44 @@
     "status": "registered-local"
   },
   {
+    "id": 9171,
+    "name": "CSProtoClientQueryGridObjs",
+    "req": "cs.CSClientQueryGridObjs",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "前端请求格子内物件",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9179,
+    "name": "CSProtoClientDeleteAgent",
+    "req": "cs.CSClientDeleteAgent",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "前端请求删除agent",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 9180,
     "name": "SCProtoMassKiboSync",
+    "reqUnknown": true,
     "rsp": "cs.MassKiboSync",
     "desc": "大量奇波主推全部Records",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9181,
     "name": "SCProtoMassKiboModify",
+    "reqUnknown": true,
     "rsp": "cs.MassKiboSync",
     "desc": "大量奇波变更新增和修改Records",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9182,
     "name": "SCProtoMassKiboDelete",
+    "reqUnknown": true,
     "rsp": "cs.MassKiboSync",
     "desc": "大量奇波变更删除Records",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9183,
@@ -2227,9 +2897,9 @@
   {
     "id": 9184,
     "name": "SCProtoMassKiboUsedPosReq",
-    "req": "cs.MassKiboUsedPosReq",
+    "rsp": "cs.MassKiboUsedPosReq",
     "desc": "服务器请求已使用点位集合",
-    "status": "request-schema-unregistered"
+    "status": "no-request-schema"
   },
   {
     "id": 9185,
@@ -2242,9 +2912,10 @@
   {
     "id": 9190,
     "name": "CSProtoWorldEcologySync",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldEcologySync",
     "desc": "生态数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9191,
@@ -2265,10 +2936,18 @@
   {
     "id": 9193,
     "name": "CSProtoWorldEcologyReset",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "生态刷新推送",
     "status": "registered-local"
+  },
+  {
+    "id": 9194,
+    "name": "CSProtoWorldEcologyLockSync",
+    "req": "cs.CSWorldEcologyLockSync",
+    "rsp": "cs.SCWorldEcologyLockSync",
+    "desc": "生态锁点增量",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 9198,
@@ -2295,44 +2974,89 @@
   {
     "id": 9201,
     "name": "CSProtoServerElementSync",
+    "reqUnknown": true,
     "rsp": "cs.SCServerElementSync",
     "desc": "服务器添加的Element同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9202,
     "name": "CSProtoRandomSeedSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRandomSeedSync",
     "desc": "同步随机数种子",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9204,
     "name": "CSProtoElementSync",
+    "reqUnknown": true,
     "rsp": "cs.SCElementSync",
     "desc": "服务器添加的Element同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9205,
     "name": "SCProtoPausableClockSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPausableClockSync",
     "desc": "可暂停时钟状态同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 9206,
+    "name": "CSProtoServerRunElementSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCServerRunElementSync",
+    "desc": "服务器运行Element的同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 9300,
+    "name": "SCProtoMassKiBoSpecialEnd",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "大量奇波不在刷新特殊特定奇波",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 9301,
+    "name": "CSProtoLockWorldObjReq",
+    "req": "cs.LockWorldObjReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "大世界物件请求锁obj",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9302,
+    "name": "CSProtoUnLockWorldObjReq",
+    "req": "cs.UnLockWorldObjReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "大世界物件请求解锁obj",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9303,
+    "name": "SCProtoLockWorldObjSync",
+    "rsp": "cs.LockWorldObjSync",
+    "desc": "大世界物件下发锁obj信息",
     "status": "no-request-schema"
   },
   {
     "id": 9400,
     "name": "CSProtoPlayableSync",
+    "reqUnknown": true,
     "rsp": "cs.PlayableSync",
     "desc": "玩法主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9402,
     "name": "CSProtoPlayableGMSync",
+    "reqUnknown": true,
     "rsp": "cs.PlayableSync",
     "desc": "玩法主推GM",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9403,
@@ -2399,6 +3123,13 @@
     "status": "registered-local"
   },
   {
+    "id": 9412,
+    "name": "CSProtoPlayableRewardNotify",
+    "rsp": "cs.SCPlayableRewardNotify",
+    "desc": "玩法奖励推送",
+    "status": "no-request-schema"
+  },
+  {
     "id": 9500,
     "name": "CSProtoCampaignCreate",
     "req": "cs.CSCampaignStart",
@@ -2409,7 +3140,7 @@
   {
     "id": 9501,
     "name": "CSProtoCampaignRestart",
-    "req": "cs.ProtoNullRsp",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "单人副本重开",
     "status": "registered-local"
@@ -2417,9 +3148,10 @@
   {
     "id": 9502,
     "name": "SCProtoCampaignExtraInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCProtoCampaignExtraInfo",
     "desc": "单人副本扩展信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9503,
@@ -2432,9 +3164,10 @@
   {
     "id": 9505,
     "name": "CSProtoCampaignInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.CampaignInfo",
     "desc": "副本同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9506,
@@ -2472,7 +3205,9 @@
     "id": 9510,
     "name": "CSProtoMultiCampaignCreate",
     "req": "cs.CSMultiCampaignStart",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "进入多人副本",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
@@ -2486,16 +3221,18 @@
   {
     "id": 9512,
     "name": "CSProtoMultiCampaignInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCMultiCampaignInfoSync",
     "desc": "多人副本同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9513,
     "name": "CSProtoCurMultiCampaignInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignInfo",
     "desc": "当前多人副本同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9514,
@@ -2537,23 +3274,26 @@
   {
     "id": 9519,
     "name": "CSProtoEntrustKiboInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCEntrustKiboInfoSync",
     "desc": "委托奇波数据下发",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9520,
     "name": "CSProtoMatchTeamDataSync",
+    "reqUnknown": true,
     "rsp": "cs.CSSyncMatchTeamData",
     "desc": "同步组队信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9521,
     "name": "CSProtoInviteDataSync",
+    "reqUnknown": true,
     "rsp": "cs.CSSyncInviteData",
     "desc": "同步组队邀请信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9522,
@@ -2607,16 +3347,17 @@
   {
     "id": 9530,
     "name": "CSProtoMatchedReady",
-    "req": "",
+    "req": "cs.CSMatchedReady",
     "desc": "队长开始准备确认",
     "status": "request-schema-unregistered"
   },
   {
     "id": 9531,
     "name": "CSProtoMatchReadySync",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "队长准备确认下发",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9532,
@@ -2628,9 +3369,10 @@
   {
     "id": 9533,
     "name": "CSProtoSendErrCode",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "发送错误码",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9534,
@@ -2642,9 +3384,10 @@
   {
     "id": 9535,
     "name": "CSProtoReplyMatchedReadySync",
+    "reqUnknown": true,
     "rsp": "cs.ReplyMatchedReady",
     "desc": "回复确认准备同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9536,
@@ -2670,30 +3413,33 @@
   {
     "id": 9539,
     "name": "CSProtoMatchTeamUIStatusReq",
-    "req": "cs.CSUint32",
+    "reqUnknown": true,
     "desc": "队员UI状态上报",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9543,
     "name": "CSProtoLeaveTeamSync",
+    "reqUnknown": true,
     "rsp": "cs.LeaveTeamSync",
     "desc": "有人离队",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9544,
     "name": "CSProtoKickTeamSync",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "有人被踢出队 被踢人的id",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9545,
     "name": "CSProtoTeamMemberDataSync",
+    "reqUnknown": true,
     "rsp": "cs.MatchTeamMemberData",
     "desc": "玩家状态变更同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9546,
@@ -2754,9 +3500,10 @@
   {
     "id": 9554,
     "name": "CSProtoApplyEnterTeamNtf",
+    "reqUnknown": true,
     "rsp": "cs.ApplyEnterTeamNtf",
     "desc": "申请入队",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9555,
@@ -2768,16 +3515,18 @@
   {
     "id": 9557,
     "name": "CSProtoTeamUrgeSync",
+    "reqUnknown": true,
     "rsp": "cs.S2CTeamUrgeSync",
     "desc": "催催信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9558,
     "name": "CSProtoInviteSuccessNtf",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "邀请成功通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9560,
@@ -2796,9 +3545,10 @@
   {
     "id": 9563,
     "name": "CSProtoLeaveRoomNtf",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "退出房间同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9564,
@@ -2817,51 +3567,57 @@
   {
     "id": 9566,
     "name": "CSProtoCampaignPingSync",
+    "reqUnknown": true,
     "rsp": "cs.CampaignPingSync",
     "desc": "多人副本ping 同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9567,
     "name": "CSProtoMultiCampaignBaseInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignBaseInfo",
     "desc": "多人副本基础信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9568,
     "name": "CSProtoSendErrCodeV2",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "发送错误码，版本V2",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9569,
     "name": "CSProtoMultiCampaignSetTeamOptionReq",
+    "desc": "多人副本队伍设置队伍状态(废弃)",
     "req": "cs.CSSetMultiCampaignTeamOption",
-    "desc": "多人副本队伍设置队伍状态",
     "status": "registered-local"
   },
   {
     "id": 9571,
     "name": "SCProtoTeamPlatformTeamListNtf",
+    "reqUnknown": true,
     "rsp": "cs.S2CPlatformTeamList",
     "desc": "组队平台 返回队伍列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9573,
     "name": "SCProtoTeamPlatformFilterListNtf",
+    "reqUnknown": true,
     "rsp": "cs.S2CPlatformTeamCountSync",
     "desc": "组队平台 返回当前队伍数量",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9574,
     "name": "CSProtoTeamPlatformApplyHubNtf",
+    "reqUnknown": true,
     "rsp": "cs.S2CPlatformApplyHubNtf",
     "desc": "组队平台 加入队伍失败返回hub信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9575,
@@ -2873,23 +3629,26 @@
   {
     "id": 9576,
     "name": "CSProtoMultiCampaignSetTeamOptionSync",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignPlayerTeamOption",
-    "desc": "多人副本队伍设置队伍状态",
-    "status": "no-request-schema"
+    "desc": "多人副本队伍设置队伍状态(废弃)",
+    "status": "request-schema-unknown"
   },
   {
     "id": 9577,
     "name": "CSProtoMultiCampaignMemberAttrSync",
+    "reqUnknown": true,
     "rsp": "cs.TeamMemberAttr",
     "desc": "多人副本成员hp sp 属性变更同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9590,
     "name": "SCProtoMultiCampaignPlayerDmgInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPlayerDmgInfoSync",
     "desc": "多人副本同步伤害数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9591,
@@ -2908,22 +3667,25 @@
   {
     "id": 9593,
     "name": "SCTeamPlayerSettlementInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCTeamPlayerSettlementInfo",
-    "status": "no-request-schema"
+    "desc": "多人副本结算组队信息",
+    "status": "request-schema-unknown"
   },
   {
     "id": 9594,
     "name": "SCProtoMultiCampaignComboStart",
-    "req": "cs.ProtoNullRsp",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "多人副本Combo开始",
-    "status": "request-schema-unregistered"
+    "status": "no-request-schema"
   },
   {
     "id": 9595,
     "name": "SCProtoMultiCampaignComboStop",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "多人副本Combo结束",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9596,
@@ -2942,23 +3704,26 @@
   {
     "id": 9598,
     "name": "CSProtoMultiCampaignDelayKickOutNtf",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignDelayKickOut",
     "desc": "延迟踢出副本",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9599,
     "name": "SCProtoMultiCampaignStartFailed",
+    "reqUnknown": true,
     "rsp": "cs.SCMultiCampaignStartFailed",
     "desc": "副本创建失败",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9600,
     "name": "CSProtoRedPointSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRedPointSync",
     "desc": "红点状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9601,
@@ -2992,9 +3757,10 @@
   {
     "id": 9605,
     "name": "CSProtoMultiCampaignPlayerStatusSync",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignPlayerStatus",
     "desc": "多人副本玩家状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9606,
@@ -3006,10 +3772,10 @@
   {
     "id": 9607,
     "name": "SCProtoMultiCampaignStatusInfo",
-    "req": "",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignStatusInfo",
     "desc": "多人副本阶段时间",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9608,
@@ -3022,10 +3788,10 @@
   {
     "id": 9609,
     "name": "SCProtoMultiCampaignFinishInfoSync",
-    "req": "",
+    "reqUnknown": true,
     "rsp": "cs.MultiCampaignFinishInfo",
     "desc": "多人副本结算后信息",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9610,
@@ -3070,9 +3836,10 @@
   {
     "id": 9616,
     "name": "CSProtoSyncArchiveGrowupData",
+    "reqUnknown": true,
     "rsp": "cs.SyncArchiveGrowupData",
     "desc": "同步活动存档数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9617,
@@ -3081,6 +3848,60 @@
     "rsp": "cs.ProtoNullRsp",
     "desc": "试炼关卡打完切入下个阶段",
     "status": "registered-local"
+  },
+  {
+    "id": 9622,
+    "name": "CSProtoResetStakeTrainingDmg",
+    "req": "",
+    "rsp": "cs.SCResetStakeTrainingDmgRsp",
+    "desc": "木桩训练重置伤害",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9623,
+    "name": "CSProtoResetStakeTrainingTime",
+    "req": "",
+    "rsp": "cs.SCResetStakeTrainingTimeRsp",
+    "desc": "木桩训练��置计时",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9624,
+    "name": "SCProtoStakeTrainingBaselineSync",
+    "rsp": "cs.SCGetStakeTrainingBaselineRsp",
+    "desc": "木桩训练重置基线推送(断线重连)",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 9625,
+    "name": "CSProtoResetStakeTrainingLevel",
+    "req": "",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "木桩训练重置关卡",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9626,
+    "name": "CSProtoGetStakeTrainingBattleStats",
+    "req": "",
+    "rsp": "cs.SCStakeTrainingBattleStatsRsp",
+    "desc": "木桩训练拉取战斗信息统计",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9627,
+    "name": "CSProtoStakeTrainingBattleCustomize",
+    "req": "cs.CSStakeTrainingBattleCustomize",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "木桩训练战斗定制设置",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 9628,
+    "name": "SCProtoStakeTrainingBattleCustomizeSync",
+    "rsp": "cs.SCStakeTrainingBattleCustomizeSync",
+    "desc": "木桩训练战斗定制广播/重连同步",
+    "status": "no-request-schema"
   },
   {
     "id": 9700,
@@ -3101,17 +3922,17 @@
   {
     "id": 9702,
     "name": "CSProtoGachaStep",
-    "req": "cs.CSUint32",
     "rsp": "cs.SCGachaRewardRsp",
     "desc": "领取step奖励",
+    "req": "cs.CSUint32",
     "status": "registered-local"
   },
   {
     "id": 9703,
     "name": "CSProtoGachaUp",
-    "req": "cs.CSUint32",
     "rsp": "cs.SCGachaRewardRsp",
     "desc": "领取upReward奖励",
+    "req": "cs.CSUint32",
     "status": "registered-local"
   },
   {
@@ -3187,9 +4008,10 @@
   {
     "id": 9810,
     "name": "CSProtoPhotoGraphTempletSync",
+    "reqUnknown": true,
     "rsp": "cs.AllPhotoGraphTempletInfo",
     "desc": "自定义拍照模板信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9811,
@@ -3246,6 +4068,14 @@
     "status": "registered-local"
   },
   {
+    "id": 9851,
+    "name": "CSProtoTaskAbandon",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "放弃任务",
+    "status": "request-schema-unknown"
+  },
+  {
     "id": 9852,
     "name": "CSProtoTaskFinish",
     "req": "cs.CSUint32",
@@ -3256,9 +4086,10 @@
   {
     "id": 9853,
     "name": "CSProtoTaskSync",
+    "reqUnknown": true,
     "rsp": "cs.SCTaskSync",
     "desc": "同步任务数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9854,
@@ -3291,6 +4122,14 @@
     "rsp": "cs.ProtoNullRsp",
     "desc": "任务提交道具",
     "status": "registered-local"
+  },
+  {
+    "id": 9860,
+    "name": "CSProtoTaskFail",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "任务节点失败",
+    "status": "request-schema-unknown"
   },
   {
     "id": 9861,
@@ -3341,9 +4180,10 @@
   {
     "id": 9868,
     "name": "CSProtoNotifyTaskEndNode",
+    "reqUnknown": true,
     "rsp": "cs.CSNotifyTaskEndNode",
     "desc": "任务完成到最后节点通知【等于任务完成】",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9869,
@@ -3355,10 +4195,11 @@
   },
   {
     "id": 9871,
-    "name": "CSProtoGMSystemCloseSync",
-    "rsp": "cs.SCProtoGMSystemCloseSync",
+    "name": "CSProtoDGTSystemCloseSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCProtoDGTSystemCloseSync",
     "desc": "平台功能开关同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9881,
@@ -3410,9 +4251,10 @@
   {
     "id": 9900,
     "name": "CSProtoAchievementSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAchievementSync",
     "desc": "成就数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9901,
@@ -3448,16 +4290,18 @@
   {
     "id": 9907,
     "name": "CSProtoOpenPageSync",
+    "reqUnknown": true,
     "rsp": "cs.CSRepeatedUint32",
     "desc": "打开界面主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9908,
     "name": "CSProtoOpenPageResult",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "打开界面反馈",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9909,
@@ -3469,69 +4313,82 @@
   {
     "id": 9910,
     "name": "CSProtoFishSync",
+    "reqUnknown": true,
     "rsp": "cs.SCFishSync",
     "desc": "钓鱼图鉴主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9911,
     "name": "CSProtoFishPondSync",
+    "reqUnknown": true,
     "rsp": "cs.SCFishPondSync",
     "desc": "钓鱼浴池主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9912,
     "name": "CSProtoFishRead",
-    "req": "cs.CSUint32",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "钓鱼图鉴阅读 参数是fishid",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9913,
     "name": "CSProtoFishSetRod",
-    "req": "cs.CSFishSet",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "钓鱼鱼竿鱼饵设置",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9914,
     "name": "CSProtoFishFinish",
-    "req": "cs.CSFishFinish",
+    "reqUnknown": true,
     "rsp": "cs.SCFishFinish",
     "desc": "钓鱼完成",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9915,
     "name": "CSProtoFishStart",
-    "req": "cs.CSUint32",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "钓鱼开始 参数是池塘id",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 9917,
+    "name": "CSProtoVerifyClientCondition",
+    "req": "cs.CSClientBehaviourRecord",
+    "rsp": "cs.SCClientConditionVerifyRsp",
+    "desc": "校验客户端条件记录",
     "status": "request-schema-unregistered"
   },
   {
     "id": 9929,
     "name": "CSProtoChatMsgCntSync",
+    "reqUnknown": true,
     "rsp": "cs.SCChatMsgCnt",
     "desc": "未读消息个数",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9930,
     "name": "CSProtoChatListSync",
+    "reqUnknown": true,
     "rsp": "cs.SCChatListInfo",
     "desc": "聊天列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9932,
     "name": "CSProtoChatInfoChange",
+    "reqUnknown": true,
     "rsp": "cs.SCChatInfoChange",
     "desc": "聊天内容增量更改",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9933,
@@ -3560,16 +4417,18 @@
   {
     "id": 9937,
     "name": "CSProtoChatShieldSync",
+    "reqUnknown": true,
     "rsp": "cs.SCChatShieldInfo",
     "desc": "屏蔽列表",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9938,
     "name": "CSProtoDelShieldSync",
+    "reqUnknown": true,
     "rsp": "cs.SCDelChatShield",
     "desc": "主推解除聊天屏蔽",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9941,
@@ -3666,7 +4525,7 @@
   {
     "id": 9953,
     "name": "CSProtoChatGetIsolateList",
-    "req": "cs.CSChatGetIsolateList",
+    "req": "",
     "rsp": "cs.SCChatGetIsolateList",
     "desc": "获取聊天语言隔离列表",
     "status": "registered-local"
@@ -3681,7 +4540,7 @@
   {
     "id": 9960,
     "name": "CSProtoBuyStamina",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "购买体力",
     "status": "registered-local"
@@ -3689,7 +4548,7 @@
   {
     "id": 9962,
     "name": "CSProtoStaminaSync",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.ProtoNullRsp",
     "desc": "体力同步",
     "status": "registered-local"
@@ -3697,9 +4556,10 @@
   {
     "id": 9970,
     "name": "CSProtoPamiMailSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPamiMailSync",
     "desc": "帕米通信主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9971,
@@ -3736,10 +4596,10 @@
   {
     "id": 9975,
     "name": "CSProtoRogueBoxGet",
-    "req": "cs.CSUint32",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "肉鸽宝箱领取",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9976,
@@ -3752,17 +4612,18 @@
   {
     "id": 9977,
     "name": "CSProtoAnnivStatQuery",
-    "req": "cs.CSAnnivStatQuery",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "周年统计查询",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9978,
     "name": "CSProtoAnnivStatResultNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCAnnivStatResult",
     "desc": "周年统计查询结果推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 9979,
@@ -3775,60 +4636,66 @@
   {
     "id": 9980,
     "name": "CSProtoAnnivTestInject",
-    "req": "cs.CSAnnivTestInject",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "周年统计测试注入",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10000,
     "name": "CSProtoBattleCreate",
-    "req": "cs.CSBattleCreate",
+    "reqUnknown": true,
     "rsp": "cs.SCBattleCreate",
     "desc": "创建战斗",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10005,
     "name": "CSProtoBattleHeroInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCFightHeroInfoSync",
     "desc": "英雄战斗数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10006,
     "name": "CSProtoHeroAttrInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCHeroAttrInfoSync",
     "desc": "英雄属性数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10007,
     "name": "CSProtoKiboDuelAttrInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelAllPetAttrInfo",
     "desc": "特殊对战属性数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10008,
     "name": "CSProtoHeroBattleInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCHeroBattleInfoSync",
     "desc": "英雄血量等战斗数据同步 不要再用这个了 换成10009",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10009,
     "name": "CSProtoObjBattleInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCObjBattleInfoSync",
     "desc": "对象血量等战斗数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10010,
     "name": "CSProtoObjBattlePhaseInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCObjBattlePhaseInfoSync",
     "desc": "对象血量等转阶段战斗数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10201,
@@ -3857,7 +4724,7 @@
   {
     "id": 10300,
     "name": "CSProtoTitleGetList",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.TitleList",
     "desc": "获取称号列表",
     "status": "registered-local"
@@ -3871,18 +4738,27 @@
     "status": "registered-local"
   },
   {
+    "id": 10302,
+    "name": "CSProtoTitleGroupChange",
+    "req": "cs.CSChangeTitleGroup",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "修改称号组装备称号",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 10400,
     "name": "CSProtoActivitySync",
+    "reqUnknown": true,
     "rsp": "cs.ActivitySync",
     "desc": "活动数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10403,
     "name": "CSProtoActivityDailySign",
-    "req": "cs.CSUint32",
+    "req": "cs.CSDailySignReward",
     "rsp": "cs.Rewards",
-    "desc": "签到完成显示 参数是活动id game_events.csv",
+    "desc": "签到完成显示 参数是活动id game_events.csv 按位领取",
     "status": "registered-local"
   },
   {
@@ -3976,9 +4852,10 @@
   {
     "id": 10417,
     "name": "CSProtoActivityGrowUpAttrChangeSync",
+    "reqUnknown": true,
     "rsp": "cs.ActivityGrowUpAttrChangeSync",
     "desc": "养成玩法属性变更主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10419,
@@ -3999,23 +4876,26 @@
   {
     "id": 10421,
     "name": "CSProtoSyncGrowupExcultivationData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowupExcultivationData",
     "desc": "同步养成活动局外数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10422,
     "name": "CSProtoSyncGrowupTrainAssistCharData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowupTrainAssistCharData",
     "desc": "同步养成活动局内协助角色数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10423,
     "name": "CSProtoSyncGrowUpTrainOptionData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowUpTrainOptionData",
     "desc": "同步养成活动训练数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10424,
@@ -4034,9 +4914,10 @@
   {
     "id": 10426,
     "name": "CSProtoSyncGrowupExcultivationAssistCharData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowupExcultivationAssistCharData",
     "desc": "同步养成活动局外协助角色数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10427,
@@ -4049,17 +4930,18 @@
   {
     "id": 10428,
     "name": "CSProtoActivityVersionSign",
-    "req": "cs.CSUint32",
+    "req": "cs.CSVersionSignReward",
     "rsp": "cs.Rewards",
-    "desc": "版本签到完成显示 参数是活动id game_events.csv",
+    "desc": "版本签到完成显示 参数是活动id game_events.csv 按位领取",
     "status": "registered-local"
   },
   {
     "id": 10429,
     "name": "CSProtoSyncGrowupCreditCardData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowupCreditCardData",
     "desc": "同步信用卡数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10430,
@@ -4096,9 +4978,10 @@
   {
     "id": 10434,
     "name": "CSProtoSyncGrowupShopData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowupShopData",
     "desc": "同步养成商店数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10435,
@@ -4111,9 +4994,10 @@
   {
     "id": 10436,
     "name": "CSProtoSyncGrowupShopEventData",
+    "reqUnknown": true,
     "rsp": "cs.SyncGrowupShopEventData",
     "desc": "通缉令主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10437,
@@ -4132,6 +5016,22 @@
     "status": "registered-local"
   },
   {
+    "id": 10439,
+    "name": "CSProtoActivitySpringFestTicketClaim",
+    "req": "cs.CSActivitySpringFestTicket",
+    "rsp": "cs.Rewards",
+    "desc": "春节活动门票领取",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 10440,
+    "name": "CSProtoActivitySpringFestFireReward",
+    "req": "cs.CSActivitySpringFestFireReward",
+    "rsp": "cs.Rewards",
+    "desc": "烟花收集度节点奖励领取",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 10441,
     "name": "CSProtoShareFirstReward",
     "req": "cs.CSUint32",
@@ -4142,23 +5042,26 @@
   {
     "id": 10442,
     "name": "CSProtoShareFirstRewardSync",
+    "reqUnknown": true,
     "rsp": "cs.SCShareFirstRewardSync",
     "desc": "首次分享奖励领取状态主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10500,
     "name": "CSProtoRepeatEventSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRepeatEventSync",
     "desc": "复刷活动关卡数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10501,
     "name": "CSProtoRepeatEventLevelModify",
+    "reqUnknown": true,
     "rsp": "cs.SCRepeatEventLevelModify",
     "desc": "复刷活动数据变更，以level为单位",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10502,
@@ -4179,16 +5082,18 @@
   {
     "id": 10504,
     "name": "CSProtoRepeatEventTaskModify",
+    "reqUnknown": true,
     "rsp": "cs.SCRepeatEventTaskSync",
     "desc": "复刷活动任务变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10505,
     "name": "CSProtoRepeatEventTaskSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRepeatEventTaskSync",
     "desc": "复刷活动任务数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10507,
@@ -4201,9 +5106,10 @@
   {
     "id": 10508,
     "name": "CSProtoRepeatEventFirstPassReward",
+    "reqUnknown": true,
     "rsp": "cs.RepeatEventFirstPassReward",
     "desc": "复刷首通奖励",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10600,
@@ -4215,252 +5121,272 @@
   {
     "id": 10610,
     "name": "CSProtoRogueLikeCreateRogue",
-    "req": "cs.CSRogueLikeCreateRogue",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "创建肉鸽",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10611,
     "name": "CSProtoRogueLikeEnterRoom",
-    "req": "cs.CSRogueLikeEnterRoom",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "进入下一房间",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10612,
     "name": "CSProtoRogueLikeHeroInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeHeroInfoSync",
     "desc": "肉鸽编队数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10613,
     "name": "CSProtoRogueLikeGraphInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueGraphInfoSync",
     "desc": "肉鸽地图数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10614,
     "name": "CSProtoRogueLikeGraphExtraInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueGraphExtraInfoSync",
     "desc": "肉鸽外围数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10615,
     "name": "CSProtoRogueLikeDungeonEndSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeDungeonEndSync",
     "desc": "肉鸽副本结算数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10616,
     "name": "CSProtoRogueLikeRogueQuit",
-    "req": "",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "肉鸽系统强制退出并结算",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10617,
     "name": "CSProtoRogueLikeCarpDragonSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeCarpDragonSync",
     "desc": "肉鸽圣器圣物数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10618,
     "name": "CSProtoRogueLikeCarpDragonReward",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeCarpDragonReward",
     "desc": "圣物圣器奖励数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10619,
     "name": "CSProtoRogueLikeCarpDragonRwdSelectReq",
-    "req": "cs.CSRogueLikeCarpDragonRwdSelectReq",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "请求选择圣物圣器奖励",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10620,
     "name": "CSProtoRogueLikeCarpDragonRwdSelectRsp",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeCarpDragonRwdSelectRsp",
     "desc": "请求选择圣物圣器奖励返回",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10621,
     "name": "CSProtoRogueLikeShopInfo",
-    "req": "cs.CSRogueLikeShopInfo",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "请求局内商店信息",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10622,
     "name": "CSProtoRogueLikeShopBuy",
-    "req": "cs.CSRogueLikeBuy",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeBuy",
     "desc": "局内商店购买请求",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10623,
     "name": "CSProtoRogueLikeEventSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeEventSync",
     "desc": "肉鸽事件数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10624,
     "name": "CSProtoRogueLikeEventSelectReq",
-    "req": "cs.CSRogueLikeEventSelectReq",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "肉鸽事件选择请求",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10625,
     "name": "CSProtoRogueLikeEventSelectRsp",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeEventSelectRsp",
     "desc": "肉鸽事件选择返回",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10626,
     "name": "CSProtoRogueLikeEventTriggerNextReq",
-    "req": "cs.CSRogueLikeEventTriggerNextReq",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "肉鸽事件触发下个效果",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10628,
     "name": "CSProtoRogueLikePlayableTimerStartRsp",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikePlayableTimerStartRsp",
     "desc": "肉鸽局内玩法定时器开始计时��回",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10629,
     "name": "CSProtoRogueLikeGraphInfoUpdate",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueGraphInfoUpdate",
     "desc": "肉鸽地图动态数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10630,
     "name": "CSProtoRogueLikeTeamSync",
+    "reqUnknown": true,
     "rsp": "cs.CSRogueTeam",
     "desc": "肉鸽阵容数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10631,
     "name": "CSProtoRogueLikeItemSync",
+    "reqUnknown": true,
     "rsp": "cs.RogueItemSync",
     "desc": "肉鸽圣物圣器同步数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10632,
     "name": "CSProtoRogueLikeItemAdd",
+    "reqUnknown": true,
     "rsp": "cs.RogueItemSync",
     "desc": "肉鸽圣物圣器添加数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10633,
     "name": "CSProtoRogueLikeRewardRecordSync",
+    "reqUnknown": true,
     "rsp": "cs.RogueRewardRecordSync",
     "desc": "肉鸽圣物圣器剧情等，奖励数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10634,
     "name": "CSProtoRogueLikeRewardReq",
-    "req": "cs.CSRogueLikeRewardReq",
+    "reqUnknown": true,
     "desc": "客户端申请按类型领奖",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10635,
     "name": "CSProtoRogueLikeGatherSync",
+    "reqUnknown": true,
     "rsp": "cs.RogueGatherSync",
     "desc": "肉鸽剧情同步数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10636,
     "name": "CSProtoRogueLikeGatherAdd",
+    "reqUnknown": true,
     "rsp": "cs.RogueGatherSync",
     "desc": "肉鸽剧情添加数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10637,
     "name": "CSProtoRogueLikeScoreSync",
+    "reqUnknown": true,
     "rsp": "cs.RogueLikeScoreSync",
     "desc": "肉鸽积分同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10638,
     "name": "CSProtoRogueLikeScoreRewardRefreshNtf",
+    "reqUnknown": true,
     "rsp": "cs.RogueLikeScoreRewardRefreshNtf",
     "desc": "肉鸽积分领奖周期刷新通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10639,
     "name": "CSProtoRogueLikeRewardSingleReq",
-    "req": "cs.CSRogueLikeRewardSingleReq",
+    "reqUnknown": true,
     "desc": "客户端申请按id领奖",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10640,
     "name": "CSProtoRogueLikeRewardRecordModify",
+    "reqUnknown": true,
     "rsp": "cs.RogueRewardRecordSync",
     "desc": "肉鸽圣物圣器剧情等，奖励数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10641,
     "name": "CSProtoRogueLikeActivitySkill",
-    "req": "cs.CSUint32",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "激活肉鸽技能树节点",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10642,
     "name": "CSProtoRogueLikeResetSkillTree",
-    "req": "",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "重置肉鸽技能树",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10643,
     "name": "CSProtoRogueLikeTeamReq",
-    "req": "",
+    "reqUnknown": true,
     "rsp": "cs.CSRogueTeam",
     "desc": "请求肉鸽阵容数据",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10644,
     "name": "CSProtoRogueLikeTeamSaveReq",
-    "req": "cs.CSRogueTeam",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "请求肉鸽阵容数据存档",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10645,
@@ -4473,68 +5399,74 @@
   {
     "id": 10646,
     "name": "CSProtoRogueLikeRefreshSelection",
-    "req": "cs.RogueRefreshhSelection",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "重置肉鸽道具选择列表",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10647,
     "name": "CSProtoRogueLikeShopInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCRogueLikeShopInfo",
     "desc": "肉鸽局内商店信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10648,
     "name": "CSProtoRogueLikeDungeonPauseReq",
-    "req": "",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "肉鸽副本请求继续（暂离）",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10649,
     "name": "CSProtoRogueLikeDungeonResumeReq",
-    "req": "cs.RogueDungeonResumeData",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "肉鸽副本请求恢复",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10650,
     "name": "CSProtoRogueLikeDungeonResumeSync",
+    "reqUnknown": true,
     "rsp": "cs.RogueDungeonStorageDataSync",
     "desc": "肉鸽副本存档摘要信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10651,
     "name": "CSProtoRogueLikeRealTimeCarpWeight",
+    "reqUnknown": true,
     "rsp": "cs.RogueRealTimeCarpWeight",
     "desc": "同步实时carp权重",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10652,
     "name": "CSProtoRogueLikeCommonRewardRedpoint",
+    "reqUnknown": true,
     "rsp": "cs.RogueCommonRewardRedpoint",
     "desc": "同步实时奖励红点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10700,
     "name": "CSProtoPaomaLightNotify",
+    "reqUnknown": true,
     "rsp": "cs.SCPaomaLightSync",
     "desc": "跑马灯数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10701,
     "name": "CSProtoAnnouncementNotify",
+    "reqUnknown": true,
     "rsp": "cs.SCAnnounceSync",
     "desc": "公告系统同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10705,
@@ -4546,16 +5478,18 @@
   {
     "id": 10706,
     "name": "SCProtoBattleInfoReduceNtf",
+    "reqUnknown": true,
     "rsp": "cs.BattleInfoReduce",
     "desc": "客户端战斗信息同步广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10707,
     "name": "CSProtoBattleInfo",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "客户端战斗信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10709,
@@ -4568,16 +5502,18 @@
   {
     "id": 10712,
     "name": "CSProtoFightEscape",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "战斗逃跑",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10713,
     "name": "CSProtoFightFinish",
+    "reqUnknown": true,
     "rsp": "cs.SCFightFinish",
     "desc": "战斗结束推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10714,
@@ -4643,30 +5579,33 @@
   {
     "id": 10726,
     "name": "CSProtoFightBreak",
-    "req": "cs.CSFightBreak",
     "desc": "客户端上报break条",
+    "req": "cs.CSFightBreak",
     "status": "registered-local"
   },
   {
     "id": 10727,
     "name": "CSProtoFightSkillNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCFightSkillNtf",
     "desc": "战斗技能cd和技能产生的buf通知  现在还有个大世界buf，另外的消息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10729,
     "name": "CSProtoFightReward",
+    "reqUnknown": true,
     "rsp": "cs.SCFightReward",
     "desc": "杀怪奖励 ",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10730,
     "name": "CSProtoFightBeginTime",
+    "reqUnknown": true,
     "rsp": "cs.SCFightBeginTime",
     "desc": "战���开始时间",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10731,
@@ -4678,23 +5617,26 @@
   {
     "id": 10732,
     "name": "CSProtoShieldInfoNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCShieldInfo",
     "desc": "服务器护盾信息通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10733,
     "name": "CSProtoAIOwnerNtf",
+    "reqUnknown": true,
     "rsp": "cs.AIOwnerInfo",
     "desc": "ai改变",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10735,
     "name": "CSProtoAITreeInfoNtf",
+    "reqUnknown": true,
     "rsp": "cs.AITreeInfo",
     "desc": "广播ai等信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10737,
@@ -4713,30 +5655,34 @@
   {
     "id": 10739,
     "name": "CSProtoRescueObjNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCRescueObjNtf",
     "desc": "救助同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10740,
     "name": "CSProtoKiboDuelGroupInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.PlayerKiboDuelBase",
     "desc": "奇波外围对战数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10747,
     "name": "CSProtoKiboDuelFightingInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelFightingInfo",
     "desc": "奇波对战战中数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10749,
     "name": "CSProtoKiboSummonSync",
+    "reqUnknown": true,
     "rsp": "cs.CSKiboSummonSyncInfo",
     "desc": "召唤奇波",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10751,
@@ -4771,23 +5717,26 @@
   {
     "id": 10755,
     "name": "SCProtoShieldInfoDelNtf",
+    "reqUnknown": true,
     "rsp": "cs.CSShieldInfoDel",
     "desc": "客户删除端护盾信息广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10756,
     "name": "CSProtoKiboDuelStatsSync",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelStats",
     "desc": "奇波对战战斗统计同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10757,
     "name": "CSProtoKiboDuelKillEvent",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelKillEvent",
     "desc": "奇波对战击杀事件",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10760,
@@ -4814,23 +5763,26 @@
   {
     "id": 10772,
     "name": "SCProtoNDayInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCNDayInfoSync",
     "desc": "NDay活动信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10781,
     "name": "CSProtoCollectToolsSync",
+    "reqUnknown": true,
     "rsp": "cs.AllCollectToolInfo",
     "desc": "采集工具背包数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10783,
     "name": "CSProtoMultiPlayerSync",
+    "reqUnknown": true,
     "rsp": "cs.MapViewPlayerInfoList",
     "desc": "同步其他玩家状态消息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10784,
@@ -4859,9 +5811,10 @@
   {
     "id": 10790,
     "name": "CSProtoTransformSync",
+    "reqUnknown": true,
     "rsp": "cs.CSTransformSync",
     "desc": "变身数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10791,
@@ -4882,30 +5835,34 @@
   {
     "id": 10793,
     "name": "CSProtoWorldMapMoveNtf",
+    "reqUnknown": true,
     "rsp": "cs.MoveMsg",
     "desc": "移动ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10795,
     "name": "CSProtoBufChangeNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCBufChange",
     "desc": "buf改变ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10796,
     "name": "CSProtoSkillReleaseNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCSkillRelease",
     "desc": "技能释放ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10797,
     "name": "CSProtoFightBreakNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCFightBreak",
     "desc": "客户端上报break条ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10798,
@@ -4925,9 +5882,17 @@
   {
     "id": 10800,
     "name": "CSProtoSkillChgNtf",
+    "reqUnknown": true,
     "rsp": "cs.SkillChg",
     "desc": "技能改变通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 10801,
+    "name": "CSProtoWeakStateConfirm",
+    "req": "cs.CSWeakStateConfirm",
+    "desc": "击破状态确认",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 10802,
@@ -4940,9 +5905,10 @@
   {
     "id": 10803,
     "name": "CSProtoPetTransformNtf",
+    "reqUnknown": true,
     "rsp": "cs.CSPetTransformRsq",
     "desc": "变身宠物数据变化同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10804,
@@ -4979,9 +5945,10 @@
   {
     "id": 10808,
     "name": "SCProtoWorldHatredSync",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldHatredSync",
     "desc": "场景仇恨数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10809,
@@ -5002,9 +5969,10 @@
   {
     "id": 10851,
     "name": "SCProtoWorldVotingSync",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldVotingSync",
     "desc": "投票状态数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10852,
@@ -5017,9 +5985,18 @@
   {
     "id": 10853,
     "name": "SCProtoWorldVotingCloseSync",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldVotingCloseSync",
     "desc": "投票关闭",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 10854,
+    "name": "CSProtoWorldVotingCancelReq",
+    "req": "cs.CSWorldVotingCancelReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "取消场景投票(仅更改目标)",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 10872,
@@ -5032,37 +6009,40 @@
   {
     "id": 10900,
     "name": "CSProtoAceUpload",
-    "req": "cs.AceData",
+    "reqUnknown": true,
     "desc": "反作弊上行透传数据",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10901,
     "name": "CSProtoAceDownLoad",
+    "reqUnknown": true,
     "rsp": "cs.AceData",
     "desc": "反作弊下行透传数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10902,
     "name": "CSProtoAceServerTicket",
+    "reqUnknown": true,
     "rsp": "cs.AceData",
     "desc": "反作弊登录票据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10903,
     "name": "CSProtoHomeBuildsCheck",
+    "reqUnknown": true,
     "rsp": "cs.CSHomeBuildsCheck",
     "desc": "家园内容审核结果",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10904,
     "name": "CSProtoAceTicketAck",
-    "req": "cs.CSUint32",
+    "reqUnknown": true,
     "desc": "客户端收到反作弊登录票据的回执 u32=0成功 非0失败",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10911,
@@ -5081,30 +6061,33 @@
   {
     "id": 10913,
     "name": "CSProtoAceUploadData4",
-    "req": "cs.AceAntiData4",
+    "reqUnknown": true,
     "desc": "反作弊上行透传数据4",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10914,
     "name": "SCProtoAceDownLoadData",
+    "reqUnknown": true,
     "rsp": "cs.AceLightFeature",
     "desc": "反作弊下行透传特征数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 10915,
     "name": "SCProtoAceDataReq",
+    "reqUnknown": true,
     "rsp": "cs.ReqAceAntiData",
     "desc": "要求客户端上传ACE数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11001,
     "name": "CSProtoTeachInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.CSRepeatedUint32",
     "desc": "教学关卡记录数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11002,
@@ -5113,6 +6096,14 @@
     "rsp": "cs.ProtoNullRsp",
     "desc": "开始教学关卡",
     "status": "registered-local"
+  },
+  {
+    "id": 11003,
+    "name": "CSProtoHeroTrialStandardSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCHeroTrialStandardSync",
+    "desc": "常驻角色试玩数据同步",
+    "status": "request-schema-unknown"
   },
   {
     "id": 11010,
@@ -5133,16 +6124,18 @@
   {
     "id": 11014,
     "name": "CSProtoSimpleProductFinish",
+    "reqUnknown": true,
     "rsp": "cs.SCSimpleProductInfo",
     "desc": "快捷生产结束",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11020,
     "name": "CSProtoPetHandbookInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCPetHandbookInfoSync",
     "desc": "奇波图鉴数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11021,
@@ -5155,16 +6148,18 @@
   {
     "id": 11023,
     "name": "SCProtoPetHandbookReportReward",
+    "reqUnknown": true,
     "rsp": "cs.SCPetHandbookReportRewardSync",
     "desc": "奇波图鉴调查报告奖励领取",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11025,
     "name": "CSProtoReadHandbookInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCReadHandbookInfoSync",
     "desc": "阅读物图鉴数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11027,
@@ -5173,6 +6168,14 @@
     "rsp": "cs.ReadHandbookId",
     "desc": "阅读物图鉴阅读",
     "status": "registered-local"
+  },
+  {
+    "id": 11028,
+    "name": "CSProtoValentineLetterCollect",
+    "req": "cs.CSValentineLetterCollect",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "情人节信件收藏",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 11030,
@@ -5185,9 +6188,10 @@
   {
     "id": 11031,
     "name": "CSProtoSyncCatchPetInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCGetCatchPetInfo",
     "desc": "同步抓宠信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11032,
@@ -5200,9 +6204,10 @@
   {
     "id": 11035,
     "name": "CSProtoSpawnerInteractSync",
+    "reqUnknown": true,
     "rsp": "cs.CSSpawnerInteractSync",
     "desc": "spawner交互数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11036,
@@ -5214,14 +6219,15 @@
   {
     "id": 11045,
     "name": "CSProtoMapViewSync",
+    "reqUnknown": true,
     "rsp": "cs.MapViewSync",
     "desc": "aoi同步玩家视野",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11046,
     "name": "CSProtoMapViewGetPlayerInfo",
-    "req": "cs.MapViewPlayerIdList",
+    "req": "cs.MapViewPlayerInfoList",
     "rsp": "cs.MapViewPlayerInfoList",
     "desc": "获取玩家具体信息",
     "status": "request-schema-unregistered"
@@ -5229,23 +6235,25 @@
   {
     "id": 11048,
     "name": "CSProtoMapViewStatusChangeBc",
+    "reqUnknown": true,
     "rsp": "cs.MapViewStatusChange",
     "desc": "玩家实体(坐骑 pet hero)状态变化广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11049,
     "name": "CSProtoFsmChange",
-    "req": "cs.CSFsmInfo",
+    "reqUnknown": true,
     "desc": "客户端状态变化",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11050,
     "name": "CSProtoFsmChangeBc",
+    "reqUnknown": true,
     "rsp": "cs.CSFsmInfo",
     "desc": "客户端状态变化广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11052,
@@ -5271,23 +6279,25 @@
   {
     "id": 11055,
     "name": "CSProtoSceneModeChange",
+    "reqUnknown": true,
     "rsp": "cs.SceneModeChange",
     "desc": "场景模式切换",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11056,
     "name": "CSProtoAttributeUpdate",
-    "req": "cs.AttributeUpdateList",
+    "reqUnknown": true,
     "desc": "属性变更上传",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11057,
     "name": "CSProtoAttributeUpdateBC",
+    "reqUnknown": true,
     "rsp": "cs.AttributeUpdateList",
     "desc": "广播属性变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11058,
@@ -5320,58 +6330,66 @@
   {
     "id": 11062,
     "name": "CSProtoSwitchPetActionBC",
+    "reqUnknown": true,
     "rsp": "cs.SwitchPetAction",
     "desc": "宠物进出场表现相关没什么服务器逻辑",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11063,
     "name": "SCProtoObjAppearNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCObjAppear",
     "desc": "对象进入视野",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11064,
     "name": "SCProtoBatchObjAppearNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCBatchObjAppear",
     "desc": "批量对象进入视野",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11065,
     "name": "SCProtoBatchObjDisappearNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCBatchObjDisappear",
     "desc": "批量对象离开视野",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11066,
     "name": "SCProtoObjDisappearNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCObjDisappear",
     "desc": "对象离开视野",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11067,
     "name": "SCProtoControlChangeByAddNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCControlChangeByAdd",
     "desc": "对象控制权限添加",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11068,
     "name": "SCProtoControlChangeByDelNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCControlChangeByDel",
     "desc": "对象控制权限删除",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11069,
     "name": "SCProtoBatchControlOwnerChangeNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCBatchControlOwnerChange",
     "desc": "批量对象控制权限改变",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11070,
@@ -5390,9 +6408,10 @@
   {
     "id": 11072,
     "name": "CSProtoAnimatorSyncInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.CSAnimatorSyncInfo",
     "desc": "客户端动画状态变化广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11073,
@@ -5404,9 +6423,10 @@
   {
     "id": 11074,
     "name": "CSProtoStateUpdateBC",
+    "reqUnknown": true,
     "rsp": "cs.StateUpdate",
     "desc": "玩家状态推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11075,
@@ -5419,9 +6439,10 @@
   {
     "id": 11076,
     "name": "CSProtoSwitchAppearBC",
+    "reqUnknown": true,
     "rsp": "cs.SwitchAppearBC",
     "desc": "玩家外观信息变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11077,
@@ -5449,9 +6470,10 @@
   {
     "id": 11101,
     "name": "SCProtoSkillStartSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncSSkillStart",
     "desc": "技能释放同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11102,
@@ -5463,9 +6485,10 @@
   {
     "id": 11103,
     "name": "CSProtoSkillStopSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncSkillStop",
     "desc": "技能停止同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11104,
@@ -5484,9 +6507,10 @@
   {
     "id": 11107,
     "name": "CSProtoRemoveSummonSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncRemoveSummon",
     "desc": "创建召唤物同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11108,
@@ -5498,9 +6522,10 @@
   {
     "id": 11109,
     "name": "CSProtoCreateBulletSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncBulletCreate",
     "desc": "创建子弹同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11110,
@@ -5512,30 +6537,34 @@
   {
     "id": 11111,
     "name": "CSProtoBulletActionChangeSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncCBulletActionChange",
     "desc": "子弹状态改变同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11113,
     "name": "SCProtoElementInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncElementInfo",
     "desc": "元素同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11115,
     "name": "SCProtoDamageInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCDamageInfo",
     "desc": "伤害同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11117,
     "name": "SCProtoDamageTextSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncDamageText",
     "desc": "伤害飘字效果同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11118,
@@ -5547,9 +6576,10 @@
   {
     "id": 11119,
     "name": "SCProtoDamageDogeSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncDamageDoge",
     "desc": "闪避成功同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11120,
@@ -5576,65 +6606,73 @@
   {
     "id": 11123,
     "name": "SCProtoSkillTimelinePosInfo",
+    "reqUnknown": true,
     "rsp": "cs.SkillTimelinePosInfo",
     "desc": "技能镜头坐标同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11124,
     "name": "SCProtoElementDataSync",
+    "reqUnknown": true,
     "rsp": "cs.SCElementDataSync",
     "desc": "元素数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11125,
     "name": "SCProtoAddElementSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAddElementInfo",
     "desc": "添加元素同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11126,
     "name": "SCProtoDelElementSync",
+    "reqUnknown": true,
     "rsp": "cs.SCDelElementInfo",
     "desc": "删除元素同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11127,
     "name": "SCProtoServerAttrbuteChangeSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncBattleAttrbuteChange",
     "desc": "属性变更同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11129,
     "name": "SCProtoHealTextInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncHealTextInfo",
     "desc": "伤害飘字效果同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11131,
     "name": "SCProtoAddBuffInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAddBuffInfo",
     "desc": "buff添加同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11132,
     "name": "CSProtoBattleAttrbuteChange",
-    "req": "cs.CSBattleAttrbuteChange",
+    "reqUnknown": true,
     "desc": "属性变更上报",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11133,
     "name": "SCProtoBattleAttrbuteChangeSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncBattleAttrbuteChange",
     "desc": "属性变更广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11134,
@@ -5646,16 +6684,18 @@
   {
     "id": 11135,
     "name": "SCProtoBattleEntitySyncInfoNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCBattleEntitySyncInfo",
     "desc": "实体全量信息下发",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11137,
     "name": "SCProtoStackEffectSync",
+    "reqUnknown": true,
     "rsp": "cs.SyncStackEffect",
     "desc": "共鸣残响效果同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11138,
@@ -5674,65 +6714,78 @@
   {
     "id": 11140,
     "name": "SCProtoBattleHateListSync",
+    "reqUnknown": true,
     "rsp": "cs.HateListInfoChange",
     "desc": "",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11141,
     "name": "SCMonsterGroupWallActivesSync",
+    "reqUnknown": true,
     "rsp": "cs.SCMonsterGroupWallActives",
-    "status": "no-request-schema"
+    "desc": "怪物组生效空气墙同步",
+    "status": "request-schema-unknown"
   },
   {
     "id": 11142,
     "name": "SCMonsterGroupWallInactivesSync",
+    "reqUnknown": true,
     "rsp": "cs.SCMonsterGroupWallInactives",
-    "status": "no-request-schema"
+    "desc": "怪物组未生效空气墙同步",
+    "status": "request-schema-unknown"
   },
   {
     "id": 11143,
     "name": "CSReboundBulletReq",
     "req": "cs.CSReboundBullet",
+    "desc": "请求弹反子弹",
     "status": "registered-local"
   },
   {
     "id": 11144,
     "name": "SCReboundBulletRsp",
+    "reqUnknown": true,
     "rsp": "cs.CSReboundBullet",
-    "status": "no-request-schema"
+    "desc": "返回弹反子弹",
+    "status": "request-schema-unknown"
   },
   {
     "id": 11145,
     "name": "CSReboundBulletNtfReq",
     "req": "cs.SCReboundBulletNtf",
+    "desc": "通知释放者子弹弹反结果",
     "status": "registered-local"
   },
   {
     "id": 11146,
     "name": "SCReboundBulletNtfRsp",
     "rsp": "cs.SCReboundBulletNtf",
+    "desc": "返回通知释放者子弹弹反结果",
     "status": "no-request-schema"
   },
   {
     "id": 11147,
     "name": "SCServerRemoveSummonNtfRsp",
     "rsp": "cs.SCServerRemoveSummon",
+    "desc": "通知召唤物需要删除",
     "status": "no-request-schema"
   },
   {
     "id": 11148,
     "name": "SCProtoCreateSummon",
+    "reqUnknown": true,
     "rsp": "cs.SCCreateSummon",
     "desc": "创建召唤物",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11149,
     "name": "SCProtoNormalWorldBatchObjAppearSync",
+    "reqUnknown": true,
     "rsp": "cs.SCBatchObjAppear",
     "desc": "单人场景服务器物件批量进入",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11150,
@@ -5744,51 +6797,55 @@
   {
     "id": 11151,
     "name": "SCProtoSkillFailVec",
+    "reqUnknown": true,
     "rsp": "cs.SCSkillGetFailVec",
     "desc": "宠物技能Q失败查询",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11152,
     "name": "CSProtoAddElementBattleLinkNode",
-    "req": "cs.AddElementBattleLinkNode",
+    "reqUnknown": true,
     "desc": "增加元素链节点",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11153,
     "name": "SCProtoAddElementBattleLinkNodeSync",
+    "reqUnknown": true,
     "rsp": "cs.AddElementBattleLinkNode",
     "desc": "同步增加元素链节点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11154,
     "name": "CSProtoDelElementBattleLinkNode",
-    "req": "cs.DelElementBattleLinkNode",
+    "reqUnknown": true,
     "desc": "删除元素链节点",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11155,
     "name": "SCProtoDelElementBattleLinkNodeSync",
+    "reqUnknown": true,
     "rsp": "cs.DelElementBattleLinkNode",
     "desc": "同步删除元素链节点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11156,
     "name": "CSProtoUpdateElementBattleLinkNode",
-    "req": "cs.UpdateElementBattleLinkNode",
+    "reqUnknown": true,
     "desc": "更新元素链节点",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11157,
     "name": "SCProtoUpdateElementBattleLinkNodeSync",
+    "reqUnknown": true,
     "rsp": "cs.UpdateElementBattleLinkNode",
     "desc": "同步更新元素链节点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11158,
@@ -5800,9 +6857,10 @@
   {
     "id": 11159,
     "name": "SCProtoAddBulletBattleLinkNodeSync",
+    "reqUnknown": true,
     "rsp": "cs.AddBulletBattleLinkNode",
     "desc": "同步增加子弹链节点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11160,
@@ -5814,9 +6872,10 @@
   {
     "id": 11161,
     "name": "SCProtoDelBulletBattleLinkNodeSync",
+    "reqUnknown": true,
     "rsp": "cs.DelBulletBattleLinkNode",
     "desc": "同步删除子弹链节点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11162,
@@ -5828,79 +6887,89 @@
   {
     "id": 11163,
     "name": "SCProtoUpdateBulletBattleLinkNodeSync",
+    "reqUnknown": true,
     "rsp": "cs.UpdateBulletBattleLinkNode",
     "desc": "同步更新子弹链节点",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11164,
     "name": "SCProtoEntityDebugBattleAttrbuteSync",
+    "reqUnknown": true,
     "rsp": "cs.SCBattleAttrbute",
     "desc": "EntityDebug GM属性编辑全量同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11201,
     "name": "SCProtoDispatchEvent",
+    "reqUnknown": true,
     "rsp": "cs.DispatchEventMsg",
     "desc": "DispatchEvent同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11203,
     "name": "SCProtoMediaPackPlay",
+    "reqUnknown": true,
     "rsp": "cs.MediaPackPlayMsg",
     "desc": "MediaPackPlay同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11205,
     "name": "SCProtoCustomMediaPackPlay",
+    "reqUnknown": true,
     "rsp": "cs.CustomMediaPackPlayMsg",
     "desc": "CustomMediaPackPlay同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11207,
     "name": "SCProtoDissolveEntity",
+    "reqUnknown": true,
     "rsp": "cs.DissolveEntityMsg",
     "desc": "DissolveEntity同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11208,
     "name": "CSProtoSetPrefabEffectActive",
-    "req": "cs.SetPrefabEffectActiveMsg",
+    "reqUnknown": true,
     "desc": "SetPrefabEffectActive",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11209,
     "name": "SCProtoSetPrefabEffectActive",
+    "reqUnknown": true,
     "rsp": "cs.SetPrefabEffectActiveMsg",
     "desc": "SetPrefabEffectActive同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11211,
     "name": "SCProtoPlayVoice",
+    "reqUnknown": true,
     "rsp": "cs.PlayVoiceMsg",
     "desc": "PlayVoice同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11213,
     "name": "SCProtoSetPerformAction",
+    "reqUnknown": true,
     "rsp": "cs.SetPerformActionMsg",
     "desc": "SetPerformAction同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11215,
     "name": "SCProtoStopPerformAction",
+    "reqUnknown": true,
     "rsp": "cs.StopPerformActionMsg",
     "desc": "StopPerformAction同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11216,
@@ -5913,9 +6982,10 @@
   {
     "id": 11217,
     "name": "SCProtoCombineAttackBeginNtf",
+    "reqUnknown": true,
     "rsp": "cs.CSCombineAttack",
     "desc": "合击开始广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11218,
@@ -5927,9 +6997,10 @@
   {
     "id": 11219,
     "name": "SCProtoCombineAttackEndNtf",
+    "reqUnknown": true,
     "rsp": "cs.CSCombineAttack",
     "desc": "合击结束广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11220,
@@ -5948,9 +7019,10 @@
   {
     "id": 11222,
     "name": "SCProtoPresentationMsgsNtf",
+    "reqUnknown": true,
     "rsp": "cs.PresentationMsgs",
     "desc": "行为树纯表现相关广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11223,
@@ -5985,16 +7057,18 @@
   {
     "id": 11227,
     "name": "SCProtoTeamCombineAttackTimerBegin",
+    "reqUnknown": true,
     "rsp": "cs.TeamCombineAttackTimerBegin",
     "desc": "团队合击倒计时开始",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11228,
     "name": "SCProtoTeamCombineAttackTimerEnd",
+    "reqUnknown": true,
     "rsp": "cs.TeamCombineAttackTimerEnd",
     "desc": "团队合击倒计时结束",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11229,
@@ -6035,46 +7109,49 @@
   {
     "id": 11234,
     "name": "CSProtoTryCreateWorldObj",
-    "req": "cs.CSTryCreateWorldObj",
     "rsp": "cs.SCTryCreateWorldObj",
     "desc": "单人世界请求尝试创建obj",
+    "req": "cs.CSTryCreateWorldObj",
     "status": "registered-local"
   },
   {
     "id": 11235,
     "name": "CSProtoCoopSkillReq",
-    "req": "cs.CSCoopSkillReq",
+    "reqUnknown": true,
     "desc": "协同技能请求",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11236,
     "name": "SCProtoCoopSkillNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCCoopSkillRsp",
     "desc": "协同技能结果广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11237,
     "name": "CSProtoTryDeleteWorldObj",
-    "req": "cs.CSRepeatedUint64",
     "rsp": "cs.ProtoNullRsp",
     "desc": "单人世界请求尝试删除obj",
+    "req": "cs.CSRepeatedUint64",
     "status": "registered-local"
   },
   {
     "id": 11238,
     "name": "SCProtoBreakCombineAttackTimerBegin",
+    "reqUnknown": true,
     "rsp": "cs.BreakCombineAttackTimerBegin",
     "desc": "break合击倒计时开始",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11239,
     "name": "SCProtoBreakCombineAttackTimerEnd",
+    "reqUnknown": true,
     "rsp": "cs.BreakCombineAttackTimerEnd",
     "desc": "break合击倒计时结束",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11240,
@@ -6100,9 +7177,10 @@
   {
     "id": 11243,
     "name": "SCProtoBreakCombineSkillAttackStartSync",
+    "reqUnknown": true,
     "rsp": "cs.RspBreakCombineSkillAttackStart",
     "desc": "break合击技能开始",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11244,
@@ -6110,6 +7188,14 @@
     "req": "cs.ReqBreakCombineAttackPlayerEnd",
     "desc": "玩家break合击技能上报结束",
     "status": "registered-local"
+  },
+  {
+    "id": 11245,
+    "name": "CSProtoServerBulletHit",
+    "req": "cs.ReqServerBulletHit",
+    "rsp": "cs.RspServerBulletHit",
+    "desc": "服务器子弹命中上报",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 11246,
@@ -6122,37 +7208,50 @@
   {
     "id": 11247,
     "name": "SCProtoSkillMovePointSync",
+    "reqUnknown": true,
     "rsp": "cs.SCSkillMovePointSync",
     "desc": "技能移动点同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 11248,
+    "name": "SCProtoBattleStateKVChange",
+    "req": "cs.CSBattleStateKVChange",
+    "rsp": "cs.CSBattleStateKVChange",
+    "desc": "战斗状态keyvalue同步",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 11250,
     "name": "CSProtoReputationInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCReputationInfoSync",
     "desc": "声望列表同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11255,
     "name": "SCProtoMedicineInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCMedicineInfoSync",
     "desc": "药剂信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11260,
     "name": "SCProtoHomeGlobalBonus",
+    "reqUnknown": true,
     "rsp": "cs.SCHomeGlobalBonusInfo",
     "desc": "信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11270,
     "name": "SCProtoPlayerStoryStart",
+    "reqUnknown": true,
     "rsp": "cs.SCPlayerStoryStart",
     "desc": "副本流程开始剧情",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11271,
@@ -6164,16 +7263,18 @@
   {
     "id": 11272,
     "name": "SCProtoPlayerStoryStop",
+    "reqUnknown": true,
     "rsp": "cs.SCPlayerStoryStop",
     "desc": "副本流程剧情结束同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11400,
     "name": "SCProtoWorldDifficultyInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCWorldDifficultyInfoSync",
     "desc": "地图难度信息同步 ",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11401,
@@ -6192,11 +7293,20 @@
     "status": "registered-local"
   },
   {
+    "id": 11403,
+    "name": "CSProtoWorldDifficultySwitchAll",
+    "req": "cs.CSUint32",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "设置所有地图难度，u32为目标难度，各地图按最低难度和已解锁难度调整",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 11412,
     "name": "CSProtoTimelinePlayNtf",
+    "reqUnknown": true,
     "rsp": "cs.TimelinePlayNtf",
     "desc": "timeline播放信息广播",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11449,
@@ -6255,14 +7365,15 @@
   {
     "id": 11456,
     "name": "SCProtoAbyssLevelInfoUpdate",
+    "reqUnknown": true,
     "rsp": "cs.SCAbyssLevelInfoUpdate",
     "desc": "深渊某一关卡数据更新 ",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11457,
     "name": "CSProtoAbyssChallengeRetry",
-    "req": "cs.CSAbyssChallengeRetry",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "重新挑战当前关卡 ",
     "status": "registered-local"
@@ -6270,7 +7381,7 @@
   {
     "id": 11458,
     "name": "CSProtoAbyssChallengeNext",
-    "req": "cs.CSAbyssChallengeNext",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "继续挑战深渊某关卡 ",
     "status": "registered-local"
@@ -6286,29 +7397,31 @@
   {
     "id": 11460,
     "name": "CSProtoAbyssHeroInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAbyssHeroInfoSync",
     "desc": "深渊编队数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11461,
     "name": "CSProtoAbyssDungeonEndSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAbyssDungeonEndSync",
     "desc": "深渊副本结算数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11462,
     "name": "CSProtoAbyssChallengeRealStart",
-    "req": "cs.CSAbyssChallengeRealStart",
     "rsp": "cs.ProtoNullRsp",
     "desc": "到达任务点触发深渊副本真正开始 ",
+    "req": "cs.CSAbyssChallengeRealStart",
     "status": "registered-local"
   },
   {
     "id": 11463,
     "name": "CSProtoAbyssChallengeQuit",
-    "req": "cs.CSAbyssChallengeQuit",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "退出挑战深渊某副本 ",
     "status": "registered-local"
@@ -6316,23 +7429,26 @@
   {
     "id": 11464,
     "name": "SCProtoAbyssDungeonInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAbyssDungeonInfoSync",
     "desc": "深渊副本数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11465,
     "name": "SCProtoAbyssDungeonMonsterBuffSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAbyssDungeonMonsterBuffSync",
     "desc": "深渊副本怪buff数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11466,
     "name": "SCProtoAbyssDungeonEnemyHpSync",
+    "reqUnknown": true,
     "rsp": "cs.SCAbyssDungeonEnemyHpSync",
     "desc": "深渊副本守护生物血量数据主推",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11467,
@@ -6352,114 +7468,130 @@
   {
     "id": 11500,
     "name": "SCProtoNestCoopSiteData",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopSiteData",
     "desc": "巢穴外围数据推送 ",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11502,
     "name": "CSProtoNestCoopKiboSummonSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopSummonInfo",
     "desc": "巢穴召唤奇波同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11503,
     "name": "SCProtoNestCoopInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopInfo",
     "desc": "巢穴副本状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11505,
     "name": "SCProtoNestCoopCampaignSync",
+    "reqUnknown": true,
     "rsp": "cs.SCNestCoopCampaign",
     "desc": "巢穴副本初始化信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11507,
     "name": "SCProtoNestCoopCostSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopCostInfo",
     "desc": "巢穴 npc + 自己的 cost 信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11508,
     "name": "SCProtoNestCoopCardsSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopCards",
     "desc": "巢穴 npc + 自己的卡牌信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11509,
     "name": "SCProtoNestCoopGroupSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopGroup",
     "desc": "新玩家加入时向其他玩家同步奇波属性",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11511,
     "name": "SCProtoNestCoopPlayerStateSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopPlayerStateInfo",
     "desc": "巢穴玩家状态变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11520,
     "name": "SCProtoNestCoopFightStatsSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopStat",
     "desc": "巢穴战斗统计信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11521,
     "name": "SCProtoNestCoopStarlinkSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopStarlinkResult",
     "desc": "巢穴星结信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11522,
     "name": "SCProtoMapWorldBuffSync",
+    "reqUnknown": true,
     "rsp": "cs.MapPlayerWorldBuffSync",
     "desc": "副本玩法玩家世界 buff 信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11523,
     "name": "SCProtoNestNeutralAreaSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopNeutralAreaSync",
     "desc": "巢穴中立区域状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11524,
     "name": "SCProtoNestCoopStarCountSync",
+    "reqUnknown": true,
     "rsp": "cs.NestCoopStarCount",
     "desc": "巢穴通关星级同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11525,
     "name": "SCProtoPopperPartyCampaignSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyCampaignInfo",
     "desc": "炸弹水花副本信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11526,
     "name": "SCProtoPopperPartyStateSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyStateInfo",
     "desc": "炸弹水花副本状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11527,
     "name": "SCProtoPopperPartyPlayerStateSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyPlayerStateInfo",
     "desc": "炸弹水花副本玩家状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11528,
@@ -6472,23 +7604,26 @@
   {
     "id": 11529,
     "name": "SCProtoPopperPartyBompSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyBompInfo",
     "desc": "炸弹水花副本炸弹信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11530,
     "name": "SCProtoPopperPartySkillSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartySkill",
     "desc": "炸弹水花副本技能同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11531,
     "name": "CSProtoDungeonItemSync",
+    "reqUnknown": true,
     "rsp": "cs.BattleEntitySyncInfo",
     "desc": "副本物件状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11532,
@@ -6501,45 +7636,57 @@
   {
     "id": 11533,
     "name": "SCProtoPopperPartyOutsideDataSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyOutsideData",
     "desc": "炸弹水花玩家数据同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11534,
     "name": "SCProtoToastNotify",
+    "reqUnknown": true,
     "rsp": "cs.ToastNotify",
     "desc": "服务器提示信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11535,
     "name": "CSProtoPopperPartyGetSettlement",
     "req": "",
-    "rsp": "",
     "desc": "炸弹水花玩家玩法状态同步",
     "status": "request-schema-unregistered"
   },
   {
     "id": 11536,
     "name": "SCProtoPopperPartySettlementSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartySettlementSync",
     "desc": "炸弹水花结算信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 11538,
+    "name": "SCProtoDungeonItemTakeSync",
+    "reqUnknown": true,
+    "rsp": "cs.BattleEntitySyncInfo",
+    "desc": "副本物件获取成功同步",
+    "status": "request-schema-unknown"
   },
   {
     "id": 11539,
     "name": "SCProtoPopperPartyMatchSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyMatchSync",
     "desc": "炸弹水花匹配信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11540,
     "name": "SCProtoPopperPartyPlayStateSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyPlayerPlayStateSync",
     "desc": "炸弹水花玩家玩法状态同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11541,
@@ -6552,37 +7699,41 @@
   {
     "id": 11542,
     "name": "CSProtoPopperPartyKeepalive",
-    "req": "",
+    "reqUnknown": true,
     "desc": "炸弹水花副本保持活跃",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11543,
     "name": "CSProtoPopperPartyMonitorSync",
+    "reqUnknown": true,
     "rsp": "cs.PopperPartyMonitorSync",
     "desc": "炸弹水花玩家挂机同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11544,
     "name": "CSProtoPopperPartyKickNotify",
+    "reqUnknown": true,
     "rsp": "cs.ProtoNullRsp",
     "desc": "炸弹水花玩家被禁通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11600,
     "name": "SCProtoDungeonMaterialInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCDungeonMaterialInfoSync",
     "desc": "材料副本关卡列表信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11700,
     "name": "SCProtoKiboDuelPVPAllInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelPVPAllInfo",
     "desc": "奇波对决PVP全量同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11701,
@@ -6603,56 +7754,63 @@
   {
     "id": 11703,
     "name": "SCProtoKiboDuelPVPFightInfo",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelPVPFightInfo",
     "desc": "奇波对战PVP战斗状态信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11704,
     "name": "SCProtoEntityStartMove",
+    "reqUnknown": true,
     "rsp": "cs.SCEntityMove",
     "desc": "Entity开始移动",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11705,
     "name": "SCProtoEntityStopMove",
+    "reqUnknown": true,
     "rsp": "cs.SCEntityMove",
     "desc": "Entity结束移动",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11706,
     "name": "SCProtoKiboStartMove",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboMove",
     "desc": "奇波行进开始",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11707,
     "name": "SCProtoKiboStopMove",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboMove",
     "desc": "奇波行进结束",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11708,
     "name": "SCProtoServerBTTreeDebugSync",
+    "reqUnknown": true,
     "rsp": "cs.ServerBTTreeDebugSync",
     "desc": "行为树debug信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11709,
     "name": "CSProtoKiboDuelGroupInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelGroup",
     "desc": "奇波对决编队",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11710,
     "name": "CSProtoKiboDuelSurrender",
-    "req": "cs.ProtoNullRsp",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "奇波类战斗投降协议",
     "status": "registered-local"
@@ -6660,58 +7818,66 @@
   {
     "id": 11800,
     "name": "SCProtoKiboDuelArenaInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaInfo",
     "desc": "奇波擂台玩法信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11801,
     "name": "SCProtoKiboDuelSingleInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelPVPPlayerInfo",
     "desc": "玩家奇波擂台属性同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11802,
     "name": "SCProtoKiboDuelArenaFirstInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaFirstInfo",
     "desc": "奇波擂台首发阶段选牌信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11803,
     "name": "SCProtoKiboDuelArenaFirstConfirmInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaFirstConfirmInfo",
     "desc": "奇波擂台首发阶段确认信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11804,
     "name": "SCProtoKiboDuelArenaCardInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaCardInfo",
     "desc": "奇波擂台手牌信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11805,
     "name": "SCProtoKiboDuelArenaScoreInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaScoreInfo",
     "desc": "奇波擂台积分信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11806,
     "name": "SCProtoKiboDuelArenaResultInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaResultInfo",
     "desc": "奇波擂台结算信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11807,
     "name": "SCProtoKiboDuelArenaStingerInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaStingerInfo",
     "desc": "奇波擂台演出信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11810,
@@ -6724,9 +7890,10 @@
   {
     "id": 11811,
     "name": "SCProtoKiboInFightChange",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboInFightChange",
     "desc": "奇波擂台出场状态切换",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11812,
@@ -6747,16 +7914,18 @@
   {
     "id": 11814,
     "name": "SCProtoKiboDuelArenaActionPointSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaActionPointSync",
     "desc": "奇波擂台行动值同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11815,
     "name": "SCProtoKiboDuelPlaySummonActionStart",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelPlaySummonAction",
     "desc": "开始播放奇波召唤动作",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11816,
@@ -6768,15 +7937,18 @@
   {
     "id": 11818,
     "name": "CSProtoMiniGameChangeModeNtf",
+    "reqUnknown": true,
     "rsp": "cs.MiniGameChangeModeNtf",
     "desc": "通知切换模式",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11820,
     "name": "CSProtoTeamV2CreateTeam",
     "req": "cs.TeamV2CreateTeamReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "创建队伍",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
@@ -6789,23 +7961,26 @@
   {
     "id": 11823,
     "name": "CSProtoTeamV2TeamUpdateNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2TeamUpdateNotify",
     "desc": "队伍信息变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11825,
     "name": "CSProtoTeamV2MemberUpdateNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2MemberUpdateNotify",
     "desc": "成员信息变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11826,
     "name": "CSProtoTeamV2MemberLeaveNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2MemberLeaveNotify",
     "desc": "成员离开队伍",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11827,
@@ -6817,15 +7992,18 @@
   {
     "id": 11828,
     "name": "CSProtoTeamV2InviteJoinTeamNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2InviteJoinTeamNotify",
     "desc": "邀请入队(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11829,
     "name": "CSProtoTeamV2ReplyInviteJoin",
     "req": "cs.TeamV2ReplyInviteJoinReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "回复邀请入队",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
@@ -6845,15 +8023,18 @@
   {
     "id": 11832,
     "name": "CSProtoTeamV2ApplyEnterTeamNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2ApplyEnterTeamNotify",
     "desc": "申请入队(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11833,
     "name": "CSProtoTeamV2LeaveTeam",
     "req": "cs.TeamV2LeaveTeamReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "离开队伍",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
@@ -6867,22 +8048,27 @@
     "id": 11835,
     "name": "CSProtoTeamV2StartMatch",
     "req": "cs.TeamV2StartMatchReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "开始匹配",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
     "id": 11836,
     "name": "CSProtoTeamV2CancelMatch",
     "req": "cs.TeamV2CancelMatchReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "取消匹配",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
     "id": 11837,
     "name": "CSProtoTeamV2MatchNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2MatchNotify",
     "desc": "匹配同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11839,
@@ -6894,9 +8080,10 @@
   {
     "id": 11840,
     "name": "CSProtoTeamV2StartChangeTargetNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2StartChangeTargetNotify",
     "desc": "开始切换目标(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11841,
@@ -6908,22 +8095,24 @@
   {
     "id": 11842,
     "name": "CSProtoTeamV2VoteChangeTargetNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2VoteChangeTargetNotify",
     "desc": "投票切换目标(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11843,
     "name": "CSProtoTeamV2ChangeTargetNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2ChangeTargetNotify",
     "desc": "切换目标(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11844,
     "name": "CSProtoTeamV2StartPrepare",
+    "desc": "开始准备(废弃)",
     "req": "cs.TeamV2StartPrepareReq",
-    "desc": "开始准备",
     "status": "registered-local"
   },
   {
@@ -6941,26 +8130,43 @@
     "status": "registered-local"
   },
   {
+    "id": 11847,
+    "name": "CSProtoTeamV2Start",
+    "req": "cs.TeamV2StartReq",
+    "desc": "开始行动",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 11848,
     "name": "CSProtoTeamV2StartNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2StartNotify",
     "desc": "开始通知(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11849,
     "name": "CSProtoTeamV2RejectInviteJoinNotify",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2RejectInviteJoinNotify",
     "desc": "拒绝邀请入队(废弃)",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11850,
     "name": "CSProtoMultiCampaignRestart",
-    "req": "cs.ProtoNullRsp",
+    "req": "",
     "rsp": "cs.ProtoNullRsp",
     "desc": "不切场景重新开始多人副本",
     "status": "registered-local"
+  },
+  {
+    "id": 11851,
+    "name": "CSProtoMultiCampaignSettlementReady",
+    "req": "",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "多人副本结算后上报重开就绪",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 11852,
@@ -6973,23 +8179,27 @@
   {
     "id": 11853,
     "name": "SCProtoArenaRestartConfirm",
+    "reqUnknown": true,
     "rsp": "cs.CSKiboDuelArenaRestartConfirm",
     "desc": "奇波擂台重开回复",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11854,
     "name": "CSProtoTeamV2WorldInvite",
     "req": "cs.TeamV2WorldInviteReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "世界邀请",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
     "id": 11855,
     "name": "SCProtoKiboDuelArenaPlayerQuit",
+    "reqUnknown": true,
     "rsp": "cs.CSUint32",
     "desc": "玩家退出擂台",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11856,
@@ -7015,9 +8225,10 @@
   {
     "id": 11859,
     "name": "CSProtoTeamV2InviteSync",
+    "reqUnknown": true,
     "rsp": "cs.TeamV2InviteSync",
     "desc": "邀请信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11860,
@@ -7029,16 +8240,18 @@
   {
     "id": 11861,
     "name": "CSProtoGetRankDetailNtf",
+    "reqUnknown": true,
     "rsp": "cs.GetRankDetailRsp",
     "desc": "获取排名详情",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11862,
     "name": "SCProtoMatchedRankSync",
+    "reqUnknown": true,
     "rsp": "cs.SCMatchRankSync",
     "desc": "同步段位信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11863,
@@ -7050,9 +8263,10 @@
   {
     "id": 11864,
     "name": "SCProtoKiboDuelArenaCompetitionSeasonSync",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaCompetitionSeasonSync",
     "desc": "奇波擂台同步赛季信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11865,
@@ -7086,7 +8300,9 @@
     "id": 11870,
     "name": "CSProtoTeamV2ApplyEnterTeam",
     "req": "cs.TeamV2ApplyEnterTeamReq",
+    "rsp": "cs.ProtoNullRsp",
     "desc": "申请入队",
+    "pushOnly": true,
     "status": "registered-local"
   },
   {
@@ -7107,9 +8323,10 @@
   {
     "id": 11874,
     "name": "CSProtoKiboDuelArenaPlayerBaseInfo",
+    "reqUnknown": true,
     "rsp": "cs.SCKiboDuelArenaPlayerBaseInfo",
     "desc": "奇波擂台玩家信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11875,
@@ -7121,23 +8338,26 @@
   {
     "id": 11876,
     "name": "SCProtoSummonTimelinePlaySync",
+    "reqUnknown": true,
     "rsp": "cs.SummonTimelinePlaySync",
     "desc": "召唤演出同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11877,
     "name": "SCProtoKiboDuelSkillPauseSync",
+    "reqUnknown": true,
     "rsp": "cs.KiboDuelSkillPauseSync",
     "desc": "技能暂停同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11880,
     "name": "SCProtoJourneySync",
+    "reqUnknown": true,
     "rsp": "cs.SCJourneySync",
     "desc": "同步旅途数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11881,
@@ -7166,9 +8386,10 @@
   {
     "id": 11901,
     "name": "SCProtoHeroSkinMessageSync",
+    "reqUnknown": true,
     "rsp": "cs.SCHeroSkinMessageSync",
     "desc": "英雄皮肤数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11902,
@@ -7226,9 +8447,10 @@
   {
     "id": 11922,
     "name": "CSProtoGetRankListNtf",
+    "reqUnknown": true,
     "rsp": "cs.GetRankListRsp",
     "desc": "获取排名详情",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 11931,
@@ -7239,11 +8461,402 @@
     "status": "registered-local"
   },
   {
+    "id": 11932,
+    "name": "SCProtoHomeBuildUnlocateRewardNtf",
+    "rsp": "cs.Rewards",
+    "desc": "家园建筑单个或批量收纳时自动领取的奖励推送",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 12001,
+    "name": "SCProtoSnowFightCampaignSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightCampaignInfo",
+    "desc": "雪球派对副本信息同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12002,
+    "name": "SCProtoSnowFightStateSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightStateInfo",
+    "desc": "雪球派对阶段同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12003,
+    "name": "SCProtoSnowFightIceFloorSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightIceFloorModify",
+    "desc": "雪球派对地板消除同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12004,
+    "name": "SCProtoSnowFightPlayerStateSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightPlayerStateSync",
+    "desc": "雪球派对玩家状态同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12010,
+    "name": "SCProtoSnowFightFrostStarSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightFrostStarSync",
+    "desc": "雪球派对冰纷星刷新同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12011,
+    "name": "SCProtoSnowFightFrostStarCollectSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightFrostStarCollectSync",
+    "desc": "雪球派对冰纷星收取同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12012,
+    "name": "SCProtoSnowFightFrostStarRemoveSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightFrostStarRemoveSync",
+    "desc": "雪球派对冰纷星移除同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12013,
+    "name": "CSProtoSnowFightCollectFrostStar",
+    "req": "cs.SnowFightCollectFrostStarReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "雪球派对收取冰纷星",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 12014,
+    "name": "CSProtoSnowFightEnergy",
+    "req": "",
+    "rsp": "cs.CSUint32",
+    "desc": "雪球派对查询自身能量",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 12016,
+    "name": "SCProtoSnowFightPlayerEnergySync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightPlayerEnergy",
+    "desc": "雪球派对能量同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12031,
+    "name": "CSProtoSnowFightTakeSkillCard",
+    "req": "cs.SnowFightTakeSkillCardReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "雪球派对拾取技能卡",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 12040,
+    "name": "SCProtoSnowFightPlayerOutSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightPlayerOutSync",
+    "desc": "雪球派对淘汰播报",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12041,
+    "name": "SCProtoSnowFightPlayerDeadSync",
+    "rsp": "cs.SnowFightPlayerDead",
+    "desc": "雪球派对玩家死亡通知",
+    "status": "no-request-schema"
+  },
+  {
+    "id": 12042,
+    "name": "SCProtoSnowFightPlayerReviveSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightPlayerRevive",
+    "desc": "雪球派对玩家复活通知",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12043,
+    "name": "SCProtoSnowFightPlayerMoveSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightPlayerMoveInfo",
+    "desc": "雪球派对玩家移动托管同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12044,
+    "name": "SCProtoSnowFightPlayerMoveCancelSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightPlayerMoveCancelInfo",
+    "desc": "雪球派取消玩家移动托管同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 12050,
+    "name": "SCProtoSnowFightSettlementSync",
+    "reqUnknown": true,
+    "rsp": "cs.SnowFightSettlementSync",
+    "desc": "雪球派对结算同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 15931,
+    "name": "SCProtoJiyiPavillionSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCJiyiPavillionSync",
+    "desc": "吉逸楼总数据同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 15932,
+    "name": "CSProtoJiyiPavillionUpgrade",
+    "req": "cs.CSJiyiPavillionOpReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "吉逸楼实体升级(主楼/菜品/员工/客人)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15933,
+    "name": "CSProtoJiyiPavillionActivate",
+    "req": "cs.CSJiyiPavillionOpReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "吉逸楼实体激活(研发/招募)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15934,
+    "name": "CSProtoJiyiPavillionSoltUpdate",
+    "req": "cs.CSJiyiPavillionSolt",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "槽位变更",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15935,
+    "name": "CSProtoJiyiPavillionStoryRecord",
+    "req": "cs.CSJiyiPavillionStoryRecordReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "记录活动剧情播放id",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15937,
+    "name": "CSProtoJiyiPavillionIdleInfo",
+    "req": "cs.CSJiyiPavillionIdleInfoReq",
+    "rsp": "cs.SCJiyiPavillionIdleInfoRsp",
+    "desc": "吉逸楼挂机收益信息查询",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15938,
+    "name": "CSProtoJiyiPavillionIdleClaim",
+    "req": "cs.CSJiyiPavillionIdleClaimReq",
+    "rsp": "cs.SCJiyiPavillionIdleClaimRsp",
+    "desc": "吉逸楼挂机收益领取",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15940,
+    "name": "CSProtoJiyiPavillionEnterReq",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "吉逸楼进入请求",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 15941,
+    "name": "CSProtoJiyiPavillionOperateFinish",
+    "req": "cs.CSJiyiPavillionOperateFinishReq",
+    "rsp": "cs.SCJiyiPavillionOperateFinishRsp",
+    "desc": "吉逸楼经营阶段订单完成结算",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15942,
+    "name": "CSProtoJiyiPavillionSettleFinish",
+    "req": "cs.CSJiyiPavillionSettleFinishReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "吉逸楼结算阶段完成, 进入下一回合",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15943,
+    "name": "CSProtoJiyiPavillionDishTrack",
+    "req": "cs.CSJiyiPavillionDishTrackReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "设置追踪的菜品id,0为取消",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15944,
+    "name": "CSProtoJiyiPavillionOperateState",
+    "req": "cs.CSUint32",
+    "rsp": "cs.CSUint32",
+    "desc": "吉逸楼经营状态上报",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15985,
+    "name": "CSProtoJiyiPavillionExploreChallenge",
+    "req": "cs.CSJiyiPavillionExploreChallengeReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "云游关卡挑战(PVE进入)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15986,
+    "name": "CSProtoJiyiPavillionExploreHarvest",
+    "req": "cs.CSJiyiPavillionExploreHarvestReq",
+    "rsp": "cs.SCJiyiPavillionExploreHarvestRsp",
+    "desc": "云游关卡挂机收菜(收取积攒产出)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15987,
+    "name": "CSProtoJiyiPavillionExploreUpgrade",
+    "req": "cs.CSJiyiPavillionExploreUpgradeReq",
+    "rsp": "cs.SCJiyiPavillionExploreUpgradeRsp",
+    "desc": "云游关卡升级(逐关卡)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15988,
+    "name": "SCProtoJiyiPavillionExploreChallengeResultNtf",
+    "reqUnknown": true,
+    "rsp": "cs.SCJiyiPavillionExploreChallengeResultNtf",
+    "desc": "云游关卡挑战结束ntf",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 15989,
+    "name": "CSProtoJiyiPavillionExploreSweep",
+    "req": "cs.CSJiyiPavillionExploreSweepReq",
+    "rsp": "cs.SCJiyiPavillionExploreSweepRsp",
+    "desc": "云游关卡扫荡(按当前等级领取单次扫荡奖励)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15990,
+    "name": "CSProtoJiyiPavillionExploreInvite",
+    "req": "cs.CSJiyiPavillionExploreInviteReq",
+    "rsp": "cs.SCJiyiPavillionExploreInviteRsp",
+    "desc": "云游邀客(提交单个客人邀请结果)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15991,
+    "name": "CSProtoJiyiPavillionExploreInviteAll",
+    "req": "cs.CSJiyiPavillionExploreInviteAllReq",
+    "rsp": "cs.SCJiyiPavillionExploreInviteAllRsp",
+    "desc": "云游一键邀客(全部必然成功, 消耗2个时段)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15992,
+    "name": "CSProtoJiyiPavillionExploreEventFinish",
+    "req": "cs.CSJiyiPavillionExploreEventFinishReq",
+    "rsp": "cs.SCJiyiPavillionExploreEventFinishRsp",
+    "desc": "云游特殊事件完成(客户端上报)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 15993,
+    "name": "CSProtoJiyiPavillionExploreHarvestInfo",
+    "req": "cs.CSJiyiPavillionExploreHarvestInfoReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "云游挂机收益信息查询(整点刷新展示, 触发补算走sync, 不消耗时段)",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16010,
+    "name": "CSProtoValentineDataReq",
+    "req": "cs.CSValentineDataReq",
+    "rsp": "cs.SCValentineSync",
+    "desc": "请求情人节数据",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16011,
+    "name": "SCProtoValentineSync",
+    "reqUnknown": true,
+    "rsp": "cs.SCValentineSync",
+    "desc": "情人节数据同步",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 16012,
+    "name": "CSProtoValentineInvite",
+    "req": "cs.CSValentineInviteReq",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "情人节邀约角色",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16013,
+    "name": "CSProtoValentineClaimCommReward",
+    "req": "cs.CSValentineClaimCommRewardReq",
+    "rsp": "cs.Rewards",
+    "desc": "情人节领取一次性奖励",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16014,
+    "name": "CSProtoValentineClaimExtraReward",
+    "req": "cs.CSValentineClaimExtraRewardReq",
+    "rsp": "cs.Rewards",
+    "desc": "情人节领取定时额外奖励",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16015,
+    "name": "CSProtoValentineStartJourney",
+    "req": "cs.CSValentineStartJourney",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "开启邀约里程",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16016,
+    "name": "CSProtoValentineClaimTaskReward",
+    "req": "cs.CSValentineClaimTaskReward",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "一键领取邀约任务奖励",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16017,
+    "name": "CSProtoValentineClaimJourneyReward",
+    "req": "cs.CSValentineClaimJourneyReward",
+    "rsp": "cs.Rewards",
+    "desc": "一键领取邀约里程奖励",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16018,
+    "name": "CSProtoValentineClaimTargetTaskReward",
+    "req": "",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "一键领取限时任务积分",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 16019,
+    "name": "CSProtoValentineClaimTargetReward",
+    "req": "",
+    "rsp": "cs.Rewards",
+    "desc": "一键领取限时任务阶段奖励",
+    "status": "request-schema-unregistered"
+  },
+  {
     "id": 18000,
     "name": "SCProtoBattlePassSync",
+    "reqUnknown": true,
     "rsp": "cs.SCBattlePassSync",
     "desc": "battlepass全量数据",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18001,
@@ -7264,7 +8877,7 @@
   {
     "id": 18003,
     "name": "CSProtoBattlePassGetAllTaskReward",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.Rewards",
     "desc": "一键领取所有任务经验",
     "status": "registered-local"
@@ -7272,7 +8885,7 @@
   {
     "id": 18004,
     "name": "CSProtoBattlePassGetAllLevelReward",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.Rewards",
     "desc": "一键领取所有等级奖励",
     "status": "registered-local"
@@ -7280,23 +8893,26 @@
   {
     "id": 18005,
     "name": "SCProtoBattlePassLevelExpPaySync",
+    "reqUnknown": true,
     "rsp": "cs.SCBattlePassLevelExpPaySync",
     "desc": "经验等信息",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18006,
     "name": "SCProtoBattlePassBatchTaskSync",
+    "reqUnknown": true,
     "rsp": "cs.SCBattlePassBatchTaskSync",
     "desc": "任务变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18007,
     "name": "SCProtoBattlePassLevelRewardSync",
+    "reqUnknown": true,
     "rsp": "cs.SCBattlePassLevelRewardSync",
     "desc": "等级奖励变更",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18008,
@@ -7316,17 +8932,18 @@
   {
     "id": 18011,
     "name": "CSProtoBattlePassSelectSoulEssence",
-    "req": "cs.CSRepeatedUint32",
     "rsp": "cs.Rewards",
     "desc": "选择灵子",
+    "req": "cs.CSRepeatedUint32",
     "status": "registered-local"
   },
   {
     "id": 18020,
     "name": "SCProtoMonthlyCardInfoSync",
+    "reqUnknown": true,
     "rsp": "cs.SCMonthlyCardInfoSync",
     "desc": "月卡信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18021,
@@ -7339,9 +8956,9 @@
   {
     "id": 18030,
     "name": "CSProtoPlayerMallGetDiamondGoodsList",
-    "req": "cs.CSPlayerMallGetDiamondGoodsList",
     "rsp": "cs.SCPlayerMallGetDiamondGoodsList",
     "desc": "拉取钻石商城的商品列表",
+    "req": "cs.CSPlayerMallGetDiamondGoodsList",
     "status": "registered-local"
   },
   {
@@ -7355,9 +8972,9 @@
   {
     "id": 18032,
     "name": "CSProtoPlayerMallGetPayGoodsList",
-    "req": "cs.CSPlayerMallGetPayGoodsList",
     "rsp": "cs.SCPlayerMallGetPayGoodsList",
     "desc": "拉取付费商城的商品列表",
+    "req": "cs.CSPlayerMallGetPayGoodsList",
     "status": "registered-local"
   },
   {
@@ -7379,16 +8996,18 @@
   {
     "id": 18035,
     "name": "SCProtoPlayerMallCreatePayOrderNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCPlayerMallCreatePayOrderNtf",
     "desc": "异步返回商城付费订单",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18036,
     "name": "SCProtoPlayerMallPaySuccessNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCPlayerMallPaySuccessNtf",
     "desc": "付费商城发货ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18037,
@@ -7401,9 +9020,10 @@
   {
     "id": 18038,
     "name": "SCProtoNonMallCreatePayOrderNtf",
+    "reqUnknown": true,
     "rsp": "cs.SCNonMallCreatePayOrderNtf",
     "desc": "创建非商城途径订单异步返回",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18039,
@@ -7415,9 +9035,10 @@
   {
     "id": 18040,
     "name": "SCProtoMallNovicePackSync",
+    "reqUnknown": true,
     "rsp": "cs.NovicePackInfo",
     "desc": "��手礼包信息同步",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18041,
@@ -7430,7 +9051,7 @@
   {
     "id": 18042,
     "name": "CSProtoPlayerMallGetRechargeDiamond",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.SCPlayerMallGetRechargeDiamond",
     "desc": "直购钻石包协议拉取商品列表",
     "status": "registered-local"
@@ -7445,9 +9066,10 @@
   {
     "id": 18045,
     "name": "SCProtoMallReddotSync",
+    "reqUnknown": true,
     "rsp": "cs.MallReddotInfo",
     "desc": "红点信息ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18046,
@@ -7462,13 +9084,13 @@
     "name": "CSProtoMallExchangeDiamond",
     "req": "cs.CSUint32",
     "rsp": "cs.Rewards",
-    "desc": "付费钻石与免费钻石转换",
+    "desc": "付费钻石与free diamond转换",
     "status": "registered-local"
   },
   {
     "id": 18048,
     "name": "CSProtoGetRechargePopupData",
-    "req": "",
+    "req": "cs.ProtoNullRsp",
     "rsp": "cs.RechargePopupData",
     "desc": "获取发货弹窗信息",
     "status": "registered-local"
@@ -7476,24 +9098,26 @@
   {
     "id": 18049,
     "name": "SCProtoTodoNoSense4",
+    "reqUnknown": true,
     "rsp": "cs.TodoNoSense3",
     "desc": "",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18050,
     "name": "SCProtoMallDebtPackSync",
+    "reqUnknown": true,
     "rsp": "cs.DebtPackInfo",
     "desc": "欠债数据sync",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18051,
     "name": "CSProtoTodoNoSense5",
-    "req": "cs.CSRepeatedUint32",
+    "reqUnknown": true,
     "rsp": "cs.Rewards",
     "desc": "",
-    "status": "request-schema-unregistered"
+    "status": "request-schema-unknown"
   },
   {
     "id": 18052,
@@ -7506,9 +9130,26 @@
   {
     "id": 18053,
     "name": "CSProtoTrackPetRsp",
+    "reqUnknown": true,
     "rsp": "cs.CSTrackPetRsp",
     "desc": "追踪奇波rsp",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 18054,
+    "name": "CSProtoPlayerMallBatchGetDiamondGoodsList",
+    "req": "cs.CSPlayerMallBatchGetDiamondGoodsList",
+    "rsp": "cs.SCPlayerMallBatchGetDiamondGoodsList",
+    "desc": "批量拉取钻石商城的商品��表",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 18055,
+    "name": "CSProtoPlayerMallBatchGetPayGoodsList",
+    "req": "cs.CSPlayerMallBatchGetPayGoodsList",
+    "rsp": "cs.SCPlayerMallBatchGetPayGoodsList",
+    "desc": "批量拉取付费商城的商品列表",
+    "status": "request-schema-unregistered"
   },
   {
     "id": 18060,
@@ -7528,16 +9169,18 @@
   {
     "id": 19002,
     "name": "SCProtoEscBackgroundInfo",
+    "reqUnknown": true,
     "rsp": "cs.EscBackgrounInfo",
     "desc": "玩家背景图信息ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 19003,
     "name": "SCProtoEscBackgroundUnlockBgs",
+    "reqUnknown": true,
     "rsp": "cs.EscBackgroundUnlockInfo",
     "desc": "玩家背景图解锁信息ntf",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 19101,
@@ -7550,51 +9193,96 @@
   {
     "id": 19901,
     "name": "CSProtoGMCommand",
-    "req": "cs.GMCommand",
     "rsp": "cs.ProtoNullRsp",
     "desc": "gm命令",
+    "req": "cs.GMCommand",
     "status": "registered-local"
   },
   {
     "id": 19902,
     "name": "CSProtoGMCommands",
-    "req": "cs.GMCommands",
     "rsp": "cs.ProtoNullRsp",
     "desc": "批量gm命令",
+    "req": "cs.GMCommands",
     "status": "registered-local"
   },
   {
     "id": 19903,
     "name": "CSProtoGMCommandsSync",
+    "reqUnknown": true,
     "rsp": "cs.GMCommandSync",
     "desc": "gm命令推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 19904,
     "name": "SCProtoServerDebugInfoNtf",
+    "reqUnknown": true,
     "rsp": "cs.ServerDebugInfo",
     "desc": "调试信息推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 19905,
     "name": "SCProtoConfReloadEventNotify",
+    "reqUnknown": true,
     "rsp": "cs.ConfReloadEventNotify",
     "desc": "配置热更通知",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   },
   {
     "id": 19906,
     "name": "SCProtoServerDebugMsgNtf",
+    "reqUnknown": true,
     "rsp": "cs.ServerDebugInfo",
     "desc": "服务器调试日志推送",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 19907,
+    "name": "SCProtoGMPlayerDBNtf",
+    "reqUnknown": true,
+    "rsp": "cs.GMObjectPlayer",
+    "desc": "GM查询角色DB全量数据推送",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 19908,
+    "name": "CSProtoDGT",
+    "req": "cs.Dgt",
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "Dgt 命令",
+    "status": "request-schema-unregistered"
+  },
+  {
+    "id": 19909,
+    "name": "CSProtoDGTBatch",
+    "reqUnknown": true,
+    "rsp": "cs.ProtoNullRsp",
+    "desc": "批量 Dgt 命令",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 19910,
+    "name": "CSProtoDGTSync",
+    "reqUnknown": true,
+    "rsp": "cs.DGTSync",
+    "desc": "Dgt 命令推送",
+    "status": "request-schema-unknown"
+  },
+  {
+    "id": 19911,
+    "name": "SCProtoDGTPlayerDBNtf",
+    "reqUnknown": true,
+    "rsp": "cs.DGTObjectPlayer",
+    "desc": "Dgt 查询角色 DB 全量数据推送",
+    "status": "request-schema-unknown"
   },
   {
     "id": 19999,
     "name": "CSProtoMaxClientProto",
+    "reqUnknown": true,
     "desc": "客户端最大协议",
-    "status": "no-request-schema"
+    "status": "request-schema-unknown"
   }
 ]

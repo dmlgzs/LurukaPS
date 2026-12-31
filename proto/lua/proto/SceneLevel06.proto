@@ -1,0 +1,25 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package scene;
+import "SceneLevel05.proto";
+message SSCreatePubMapReq {
+  optional uint32 line_id = 1 [json_name = "lineId"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional string from_gate = 3 [json_name = "fromGate", default = ""];
+  optional uint32 dungeon_id = 4 [json_name = "dungeonId"];
+  optional uint32 owner_player_id = 5 [json_name = "ownerPlayerId"];
+  optional .scene.InitMapParam map_param = 6 [json_name = "mapParam"];
+}
+message SSGetSwitchGsReq {
+  optional uint32 line_id = 1 [json_name = "lineId"];
+  optional uint32 map_id = 2 [json_name = "mapId"];
+  optional string from_gs = 3 [json_name = "fromGs", default = ""];
+  optional uint32 type = 4 [json_name = "type"];
+  optional uint32 dungeon_id = 5 [json_name = "dungeonId"];
+  optional uint32 owner_player_id = 6 [json_name = "ownerPlayerId"];
+  optional .scene.InitMapParam map_param = 7 [json_name = "mapParam"];
+  optional bool create = 8 [json_name = "create"];
+  optional uint32 area_id = 9 [json_name = "areaId"];
+  optional uint32 area_line = 10 [json_name = "areaLine"];
+  optional bool area_line_explicit = 11 [json_name = "areaLineExplicit"];
+}

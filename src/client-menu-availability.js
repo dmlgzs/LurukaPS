@@ -36,7 +36,7 @@ export function syncClientMenuAvailability(c) {
         ...closed.map((sysId) => ({ sysId, status: 1, reason: '此菜单功能暂不可用' })),
     ]
     if (!syslist.length) return
-    c.pushBefore('CSProtoGMSystemCloseSync', { syslist })
+    c.pushBefore('CSProtoDGTSystemCloseSync', { syslist })
     // This owns only this projection's platform bans. Normal unlock grants,
     // opaque user locks and any unrelated platform-ban IDs remain unchanged.
     c.state.clientMenuAvailability = { version: 1, closed }

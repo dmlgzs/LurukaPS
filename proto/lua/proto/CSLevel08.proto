@@ -1,0 +1,109 @@
+// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
+syntax = "proto2";
+package cs;
+import "CSLevel01.proto";
+import "CSLevel02.proto";
+import "CSLevel06.proto";
+import "CSLevel07.proto";
+import "Core.proto";
+option go_package = "GmServer/bridge/csproto;csproto";
+message ActivitySync {
+  repeated .cs.Activity activitys = 1 [json_name = "activitys"];
+  repeated .cs.ActivityConf confs = 2 [json_name = "confs"];
+  repeated uint32 del_activitys = 3 [json_name = "delActivitys"];
+  repeated .cs.ActivityReplayData replay_datas = 4 [json_name = "replayDatas"];
+}
+message CampaignInfo {
+  optional uint32 start_time = 1 [json_name = "startTime"];
+  repeated uint32 star_values = 2 [json_name = "starValues"];
+  optional .cs.CampaignStatusType status = 3 [json_name = "status", default = CST_NONE];
+  optional uint32 star = 4 [json_name = "star"];
+  repeated uint32 win_values = 5 [json_name = "winValues"];
+  repeated uint32 lose_values = 6 [json_name = "loseValues"];
+  optional uint32 cur_scene_id = 7 [json_name = "curSceneId"];
+  optional uint32 end_time = 8 [json_name = "endTime"];
+  optional uint32 dungeon_id = 9 [json_name = "dungeonId"];
+  optional uint32 dungeon_instance_id = 10 [json_name = "dungeonInstanceId"];
+  repeated .cs.CampaignSceneData scene_datas = 11 [json_name = "sceneDatas"];
+  optional uint32 real_start_time = 12 [json_name = "realStartTime"];
+  optional uint32 score = 13 [json_name = "score"];
+  optional uint64 total_elapse_time = 14 [json_name = "totalElapseTime"];
+  optional uint64 cache_real_start_time = 15 [json_name = "cacheRealStartTime"];
+  optional uint32 waves = 16 [json_name = "waves"];
+}
+message MapViewPlayerInfoList {
+  repeated .cs.MapViewOtherPlayerInfo players = 1 [json_name = "players"];
+}
+message ObjAppearData {
+  optional uint32 obj_id = 1 [json_name = "objId"];
+  optional .cs.FightObjType obj_type = 2 [json_name = "objType", default = FO_None];
+  repeated .cs.ObjAppearIndexData obj_data = 3 [json_name = "objDatas"];
+  optional uint32 obj_index = 4 [json_name = "objIndex"];
+  optional .cs.BattleEntitySyncInfo cli_battle_data = 5 [json_name = "cliBattleData"];
+  optional uint32 task_id = 6 [json_name = "taskId"];
+  optional uint32 play_id = 7 [json_name = "playId"];
+  optional .cs.CSTransformSync transform_data = 8 [json_name = "transformData"];
+  optional .cs.MapItemData map_item_data = 11 [json_name = "mapItemData"];
+}
+message SCCreatePlayer {
+  optional .cs.PlayerData data = 1 [json_name = "data"];
+}
+message SCEnterGame {
+  optional .cs.PlayerData data = 1 [json_name = "data"];
+  optional bool reconnect = 2 [json_name = "reconnect"];
+  optional int32 time_zone = 3 [json_name = "timeZone"];
+  optional fixed32 time = 4 [json_name = "time"];
+  optional fixed32 time_msec = 5 [json_name = "timeMsec"];
+  optional uint32 player_id = 6 [json_name = "playerId"];
+  optional string server_token = 7 [json_name = "serverToken", default = ""];
+  optional bytes rc4_key = 8 [json_name = "rc4Key"];
+  optional uint32 ntf_seq = 9 [json_name = "ntfSeq"];
+  optional uint32 req_seq = 10 [json_name = "reqSeq"];
+  optional uint32 line_id = 11 [json_name = "lineId"];
+  optional string server_id = 12 [json_name = "serverId", default = ""];
+  optional string node_id = 13 [json_name = "nodeId", default = ""];
+  optional uint32 global_zone_id = 14 [json_name = "globalZoneId"];
+}
+message SCTaskSync {
+  repeated .cs.Task tasks = 1 [json_name = "tasks"];
+  repeated uint32 del_tasks = 2 [json_name = "delTasks"];
+  repeated .cs.TaskRecord task_records = 3 [json_name = "taskRecords"];
+  optional uint32 trace_id = 4 [json_name = "traceId"];
+  repeated .cs.TaskItem task_items = 5 [json_name = "taskItems"];
+  repeated uint32 del_task_items = 6 [json_name = "delTaskItems"];
+  repeated uint32 del_task_records = 7 [json_name = "delTaskRecords"];
+  repeated uint32 trace_list = 8 [json_name = "traceLists"];
+  repeated uint32 del_trace_list = 9 [json_name = "delTraceLists"];
+  optional uint32 next_main_id = 10 [json_name = "nextMainId"];
+  repeated uint32 journey_rewards = 11 [json_name = "journeyRewards"];
+  repeated uint32 new_task_ids = 12 [json_name = "newTaskIds"];
+}
+message SwitchAppearBC {
+  optional .cs.MapViewOtherPlayerInfo player_info = 1 [json_name = "playerInfo"];
+}
+message SwitchGroupControlBC {
+  optional uint32 type = 1 [json_name = "type"];
+  optional uint64 leave_uuid = 2 [json_name = "leaveUuid"];
+  optional uint64 enter_uuid = 3 [json_name = "enterUuid"];
+  optional .cs.Position pos = 4 [json_name = "pos"];
+  optional int32 angle = 5 [json_name = "angle"];
+  optional .cs.MapViewOtherPlayerInfo player_info = 6 [json_name = "playerInfo"];
+  optional int32 switch_type = 7 [json_name = "switchType"];
+}
+message WorldMapNotify {
+  optional uint32 cmd = 1 [json_name = "cmd"];
+  optional uint32 creator_id = 2 [json_name = "creatorId"];
+  optional uint32 map_id = 3 [json_name = "mapId"];
+  optional uint32 notify_id = 4 [json_name = "notifyId"];
+  optional uint32 player_id = 5 [json_name = "playerId"];
+  optional .cs.WorldMap map_info = 6 [json_name = "mapInfo"];
+  repeated .cs.WorldMapChat chats = 9 [json_name = "chats"];
+  optional uint32 zone_id = 10 [json_name = "zoneId"];
+  optional uint32 client_trans_data = 11 [json_name = "clientTransData"];
+  optional uint32 area_id = 13 [json_name = "areaId"];
+  optional uint32 area_line = 14 [json_name = "areaLine"];
+  optional .cs.WorldMapExtra extra_data = 15 [json_name = "extraData"];
+  repeated .cs.BossRefreshInfo boss_refresh_infos = 16 [json_name = "bossRefreshInfos"];
+  repeated uint32 client_trans_pictures = 17 [json_name = "clientTransPictures"];
+  optional uint64 ecology_lock_scope_id = 20 [json_name = "ecologyLockScopeId"];
+}
