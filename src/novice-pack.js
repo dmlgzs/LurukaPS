@@ -8,6 +8,7 @@ const operations = new Set([
     'CSProtoPlayerMallCreatePayOrder',
     'CSProtoPlayerMallGetPayGoodsList',
     'CSProtoPlayerMallGetDiamondGoodsList',
+    'CSProtoPlayerMallBatchGetDiamondGoodsList',
     'CSProtoMallGetNovicePackReward',
 ])
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff

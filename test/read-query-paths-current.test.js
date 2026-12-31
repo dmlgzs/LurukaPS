@@ -66,6 +66,7 @@ test('audited current query routes preserve ordered wire output on frozen pendin
                 ['ListShopArrayItems', { shop_ids: [shop] }],
                 ['PlayerMallGetRechargeDiamond', {}],
                 ['PlayerMallGetDiamondGoodsList', { diamond_shop_id: 201 }],
+                ['PlayerMallBatchGetDiamondGoodsList', { diamond_shop_id_list: [201, 401] }],
                 ['PlayerMallGetPayGoodsList', { pay_shop_id: 202 }],
                 ['MallReddotSet', {}],
                 ['GetRechargePopupData', {}],

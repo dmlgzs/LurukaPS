@@ -96,7 +96,25 @@ export class MallCatalog {
         batch?.periods.set(key, period)
         return period
     }
-    list(isPay, shopId, goodsId, state, now) {
+    // The 1.1 client builds a unique list of shop IDs. Keep first-seen
+    // order and share only period and schedule lookups within this request.
+    batchList(isPay, shopIds, state, now) {
+        const options = { batch: { periods: new Map() } }
+        const rows = []
+        for (const id of new Set(shopIds)) {
+            // A zero ID on the legacy single query means the whole catalogue.
+            // An absent shop must never expand to that in a batch.
+            const known = id > 0 && this.shops.has(id)
+            const goods = known ? this.list(isPay, id, 0, state, now, options) : []
+            const row = isPay
+                ? { pay_shop_id: id, pay_goods_id: 0, pay_goods_list: goods }
+                : { diamond_shop_id: id, diamond_goods_list: goods }
+            if (!known) row.errcode = ErrorCode.MallShopNotExist
+            rows.push(row)
+        }
+        return rows
+    }
+    list(isPay, shopId, goodsId, state, now, options = { batch: { periods: new Map() } }) {
         const catalog = isPay ? this.pay : this.diamond
         let ids
         if (shopId) {
@@ -111,7 +129,6 @@ export class MallCatalog {
             ensure(ids.includes(goodsId), 'Mall goods do not belong to shop', ErrorCode.MallGoodsNotExist)
             ids = [goodsId]
         }
-        const options = { batch: { periods: new Map() } }
         return ids.map((id) => this.goods(isPay, id, state, now, options))
     }
 }

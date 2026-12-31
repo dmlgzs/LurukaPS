@@ -29,6 +29,7 @@ export const mailboxQueryNames = new Set(['CSProtoGetMailboxSummary', 'CSProtoLi
 export const conditionalMallQueries = new Map([
     ['CSProtoPlayerMallGetPayGoodsList', novicePackObservationDue],
     ['CSProtoPlayerMallGetDiamondGoodsList', novicePackObservationDue],
+    ['CSProtoPlayerMallBatchGetDiamondGoodsList', novicePackObservationDue],
     [
         'CSProtoMallReddotSet',
         (_tables, _state, _now, request) => !!(request.diamond_reddot?.length || request.pay_reddot?.length),

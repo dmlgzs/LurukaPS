@@ -9141,7 +9141,7 @@
     "req": "cs.CSPlayerMallBatchGetDiamondGoodsList",
     "rsp": "cs.SCPlayerMallBatchGetDiamondGoodsList",
     "desc": "批量拉取钻石商城的商品��表",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 18055,

@@ -11,7 +11,7 @@ export function mallLocalTimeIds(tables, configured = policy) {
     const index = scheduleIndex(tables, configured)
     return index && new Set(index.ids)
 }
-// Only the synchronous 18030/18032 list shares this read. A new request
+// Only one synchronous mall request shares this read. A new request
 // still checks all source identities and lengths before reusing the index.
 function scheduleIndex(tables, configured, batch) {
     if (!batch) return readScheduleIndex(tables, configured)

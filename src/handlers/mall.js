@@ -122,6 +122,9 @@ export function registerMall(on, tables) {
         pay_goods_id: r.pay_goods_id ?? 0,
         pay_goods_list: catalog.list(true, r.pay_shop_id, r.pay_goods_id, c.state, c.now),
     }))
+    on('PlayerMallBatchGetDiamondGoodsList', (c, r) => ({
+        diamond_shop_list: catalog.batchList(false, r.diamond_shop_id_list, c.state, c.now),
+    }))
     on('PlayerMallGetDiamondGoodsList', (c, r) => ({
         diamond_shop_id: r.diamond_shop_id ?? 0,
         diamond_goods_list: catalog.list(false, r.diamond_shop_id, 0, c.state, c.now),
