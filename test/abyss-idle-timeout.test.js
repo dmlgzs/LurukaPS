@@ -40,6 +40,41 @@ function clearRoom(f) {
     assert.equal(f.state().abyssRun.phase, 'won')
 }
 
+test('abyss milliseconds survive a subsecond pause across the second boundary up to the exact idle deadline', () => {
+    const f = abyssFixture('abyss-fraction-clock')
+    try {
+        let ms = f.time.now * 1000 + 875
+        f.game.arenaClockMs = () => ms
+        function advance(delta) {
+            ms += delta
+            f.time.now = Math.floor(ms / 1000)
+        }
+        const pause = (operate) =>
+            f.decode(f.call('GamePause', { operate, game_time: String(ms) }), 'SCProtoPausableClockSync')
+        start(f)
+        advance(200)
+        const paused = pause(true)
+        assert.equal(paused.sync_time_ms, String(ms))
+        assert.equal(paused.now_ms, '200')
+        assert.equal(paused.paused, true)
+        advance(620)
+        const resumed = pause(false)
+        assert.equal(resumed.total_paused_ms, '620')
+        assert.equal(resumed.now_ms, '200')
+        assert.equal(resumed.paused, false)
+        const cap = limit(f)
+        advance(cap * 1000 - 201)
+        assert.equal(endCount(tick(f)), 0)
+        advance(1)
+        const packets = tick(f)
+        assert.equal(endCount(packets), 1)
+        assert.equal(f.decode(packets, 'CSProtoAbyssDungeonEndSync').cost_time, cap)
+        assert.equal(endCount(tick(f)), 0)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('idle tick reaches the actual 2901 deadline without another combat request, persists one defeat and never fabricates dead enemies or rewards', () => {
     const f = abyssFixture('abyss-idle-deadline')
     try {

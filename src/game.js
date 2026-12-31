@@ -4147,7 +4147,7 @@ export class Game {
             arenaDue = npcArenaTickDue(current, exact),
             abyssDue =
                 session?.entered && session.id === id && this.abyssTickOwners.get(id) === session
-                    ? abyssTimeoutDue(this.tables, current, now)
+                    ? abyssTimeoutDue(this.tables, current, now, timerAt)
                     : false,
             progress =
                 taskStuckReady ||
@@ -4532,6 +4532,8 @@ export class Game {
                             state,
                             tables: this.tables,
                             now,
+                            receivedAtMs: session?.receivedAtMs ?? arenaNowMs,
+                            arena_now_ms: arenaNowMs,
                             push: (name, value) => packets.push(this.packet(name, value)),
                         },
                         abyssDue,
@@ -5037,7 +5039,12 @@ export class Game {
             // after player entry, including reconnects, before the first page.
             this.packet('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(this.tables, state, now))),
             ...(state.abyssRun?.map_id === state.world.map_id
-                ? [this.packet('SCProtoPausableClockSync', abyssClockSnapshot(state, now, { bootstrap: true }))]
+                ? [
+                      this.packet(
+                          'SCProtoPausableClockSync',
+                          abyssClockSnapshot(state, now, { bootstrap: true, nowMs: clockAt }),
+                      ),
+                  ]
                 : []),
             ...(npcClock ? [this.packet('SCProtoPausableClockSync', npcClock)] : []),
             ...(materialClock ? [this.packet('SCProtoPausableClockSync', materialClock)] : []),

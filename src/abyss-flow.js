@@ -12,6 +12,27 @@ import { publishAbyssHeroMapElements } from './abyss-buffs.js'
 import { clearAbyssEnemyPresence } from './abyss-presence.js'
 import { recordLastAbyssChallengeMode } from './abyss-last-mode.js'
 import { restoreDungeonParty } from './dungeon-party-return.js'
+function resetRoom(run) {
+    for (const key of [
+        'wave_index',
+        'wave_objects',
+        'completed_objects',
+        'scene_objects',
+        'real_start_time',
+        'real_start_ms',
+        'end_time',
+        'initialized_map',
+        'intro',
+        'clock_paused_at',
+        'clock_paused_at_ms',
+        'clock_paused_seconds',
+        'clock_paused_ms',
+        'clock_last_report',
+        'clock_final_ms',
+    ])
+        delete run[key]
+}
+
 export function nextAbyssRoom(c) {
     const run = requireAbyssRun(c)
     if (run.phase === 'ready' && run.last_transition === 'next') return run
@@ -31,20 +52,7 @@ export function nextAbyssRoom(c) {
     run.phase = 'ready'
     run.retry = false
     run.last_transition = 'next'
-    for (const key of [
-        'wave_index',
-        'wave_objects',
-        'completed_objects',
-        'scene_objects',
-        'real_start_time',
-        'end_time',
-        'initialized_map',
-        'intro',
-        'clock_paused_at',
-        'clock_paused_seconds',
-        'clock_last_report',
-    ])
-        delete run[key]
+    resetRoom(run)
     run.task_tags = abyssTaskTags(c.tables, run, c.now)
     Object.assign(c.state.world, abyssTables(c.tables).position(point))
     return run
@@ -194,20 +202,7 @@ export function retryAbyssRoom(c) {
     run.phase = 'ready'
     run.retry = true
     run.last_transition = 'retry'
-    for (const key of [
-        'wave_index',
-        'wave_objects',
-        'completed_objects',
-        'scene_objects',
-        'real_start_time',
-        'end_time',
-        'initialized_map',
-        'intro',
-        'clock_paused_at',
-        'clock_paused_seconds',
-        'clock_last_report',
-    ])
-        delete run[key]
+    resetRoom(run)
     run.task_tags = abyssTaskTags(c.tables, run, c.now)
     const { point } = abyssRoute(abyssTables(c.tables), run.dungeon_id)
     Object.assign(c.state.world, abyssTables(c.tables).position(point))

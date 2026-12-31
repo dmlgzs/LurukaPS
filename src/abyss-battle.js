@@ -15,7 +15,8 @@ import { friendlyPetSp } from './friendly-pet-state.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { beginAbyssIntro, publishAbyssIntro } from './abyss-intro.js'
-import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
+import { abyssRoomElapsed, abyssRoomMillis, publishAbyssClock, startAbyssRoomClock } from './abyss-clock.js'
+import { campaignReceiptMillis } from './solo-campaign-time.js'
 import { publishAbyssEnemyPresence } from './abyss-presence.js'
 import { recordPetDefeat } from './pet-defeat-progress.js'
 import { notifyConditionAchievements } from './achievements.js'
@@ -32,13 +33,14 @@ export function requireAbyssRun(c) {
 function heroStates(state) {
     return new Map(state.player.heros_info.battle_infos.map((x) => [x.hero_id, x]))
 }
-export function abyssRunTime(run, now) {
-    return run.total_battle_time + (['running', 'intro'].includes(run.phase) ? abyssRoomElapsed(run, now) : 0)
+export function abyssRunTime(run, now, at = now * 1000) {
+    // GetAllLevelCostTime adds the previous rooms' seconds to runningTimeMS / 1000.
+    return run.total_battle_time + (['running', 'intro'].includes(run.phase) ? abyssRoomElapsed(run, now, at) : 0)
 }
 function rotationBoundary(run, now) {
     return run.mode === 3 && run.rotation_end > 0 && now >= run.rotation_end
 }
-export function abyssTimeoutDue(external, state, now) {
+export function abyssTimeoutDue(external, state, now, at = now * 1000) {
     const run = state.abyssRun
     if (!run || run.map_id !== state.world.map_id || run.phase !== 'running') return false
     ensure(
@@ -46,7 +48,7 @@ export function abyssTimeoutDue(external, state, now) {
         'Abyss timer state is malformed',
         ErrorCode.GameConfig,
     )
-    if (!rotationBoundary(run, now) && abyssRunTime(run, now) < abyssBattlePlan(external, run.dungeon_id).limit)
+    if (!rotationBoundary(run, now) && abyssRunTime(run, now, at) < abyssBattlePlan(external, run.dungeon_id).limit)
         return false
     return {
         instance_id: run.instance_id,
@@ -54,17 +56,18 @@ export function abyssTimeoutDue(external, state, now) {
         part_index: run.part_index,
         dungeon_id: run.dungeon_id,
         real_start_time: run.real_start_time,
+        real_start_ms: run.real_start_ms,
     }
 }
 export function expireAbyssTimeout(c, expected) {
-    const due = abyssTimeoutDue(c.tables, c.state, c.now)
+    const due = abyssTimeoutDue(c.tables, c.state, c.now, campaignReceiptMillis(c))
     if (!due || !expected || Object.keys(due).some((key) => due[key] !== expected[key])) return false
     // Reuse the actual defeat/ledger/scene producer. A timer never marks a wave
     // dead, starts another room, grants stars or creates reward receipts.
     return advanceAbyssCombat(c)
 }
-export function abyssTaskTags(tables, run, now, final = false) {
-    const elapsed = abyssRunTime(run, now),
+export function abyssTaskTags(tables, run, now, final = false, at = now * 1000) {
+    const elapsed = abyssRunTime(run, now, at),
         fallen = run.dead_hero_ids.length,
         level = abyssTables(tables).find('abbys_level', run.level_id)
     return String(level.challenge)
@@ -131,7 +134,8 @@ export function syncAbyssBattleScene(c) {
         ['running', 'intro'].includes(run.phase) &&
         (run.wave_objects ?? []).some((id) => worldView(c.state)?.[run.map_id + ':' + id]?.active !== true)
     ensureAbyssScene(c.tables, c.state, c.now)
-    if (['running', 'intro'].includes(run.phase)) run.task_tags = abyssTaskTags(c.tables, run, c.now)
+    if (['running', 'intro'].includes(run.phase))
+        run.task_tags = abyssTaskTags(c.tables, run, c.now, false, campaignReceiptMillis(c))
     publishAbyssClock(c)
     c.push('SCProtoAbyssDungeonInfoSync', { ...abyssDungeonInfo(c.state), task_tags_list: run.task_tags ?? [] })
     publishAbyssEnemyPresence(c, () =>
@@ -162,13 +166,11 @@ export function startAbyssBattle(c) {
     }
     ensure(run.phase === 'ready', 'Abyss room is already settled', ErrorCode.AbyssInvalidChallengeLevel)
     run.phase = 'running'
-    run.real_start_time = c.now
-    if (c.state.world.pause?.operate) run.clock_paused_at = c.now
+    startAbyssRoomClock(c)
     run.wave_index = 0
     run.wave_objects = plan.waves[0].objects.slice()
     run.completed_objects = []
     beginAbyssIntro(c)
-    run.task_tags = abyssTaskTags(c.tables, run, c.now)
     syncAbyssBattleScene(c)
     publishAbyssIntro(c)
     return {}
@@ -187,7 +189,9 @@ function settleAbyssRoom(c, win, expiredRotation = false) {
     const run = c.state.abyssRun,
         states = heroStates(c.state),
         part = run.challenges[run.part_index],
-        cost = abyssRoomElapsed(run, c.now)
+        elapsedMs = abyssRoomMillis(run, campaignReceiptMillis(c)),
+        cost = Math.floor(elapsedMs / 1000)
+    run.clock_final_ms = elapsedMs
     run.total_battle_time += cost
     run.phase = win ? 'won' : 'lost'
     run.end_time = c.now
@@ -255,7 +259,10 @@ export function advanceAbyssCombat(c, deaths) {
         states = heroStates(c.state),
         ids = run.challenges[run.part_index].heros.map((x) => x.hero.hero_guid).filter((x) => x !== '0')
     for (const id of ids) if (states.get(id)?.hp === 0 && !run.dead_hero_ids.includes(id)) run.dead_hero_ids.push(id)
-    if (abyssRunTime(run, c.now) >= plan.limit || ids.every((id) => states.get(id)?.hp === 0)) {
+    if (
+        abyssRunTime(run, c.now, campaignReceiptMillis(c)) >= plan.limit ||
+        ids.every((id) => states.get(id)?.hp === 0)
+    ) {
         settleAbyssRoom(c, false)
         return true
     }
@@ -279,7 +286,6 @@ export function advanceAbyssCombat(c, deaths) {
         run.wave_index++
         run.wave_objects = next.objects.slice()
         beginAbyssIntro(c)
-        run.task_tags = abyssTaskTags(c.tables, run, c.now)
         syncAbyssBattleScene(c)
         publishAbyssIntro(c)
     } else settleAbyssRoom(c, true)

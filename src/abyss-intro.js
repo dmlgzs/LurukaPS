@@ -1,7 +1,8 @@
 import { abyssTables } from './abyss-catalog.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
-import { abyssRoomElapsed, publishAbyssClock } from './abyss-clock.js'
+import { abyssRoomMillis, publishAbyssClock, startAbyssRoomClock } from './abyss-clock.js'
+import { campaignReceiptMillis } from './solo-campaign-time.js'
 import { publishAbyssEnemyPresence } from './abyss-presence.js'
 
 export function abyssIntroPlan(external, run) {
@@ -34,13 +35,15 @@ export function beginAbyssIntro(c) {
     const run = c.state.abyssRun,
         plan = abyssIntroPlan(c.tables, run)
     if (!plan) return false
+    const elapsed = abyssRoomMillis(run, campaignReceiptMillis(c))
     run.intro = {
         ...plan,
         status: 'pending',
         part_index: run.part_index,
         wave_index: run.wave_index,
         instance_id: run.instance_id,
-        elapsed_before: abyssRoomElapsed(run, c.now),
+        elapsed_before: Math.floor(elapsed / 1000),
+        elapsed_before_ms: elapsed,
     }
     run.phase = 'intro'
     return true
@@ -74,11 +77,10 @@ export function finishAbyssIntro(c, request) {
         'Abyss intro is not pending',
         ErrorCode.AbyssInvalidChallengeLevel,
     )
+    const elapsed = abyssRoomMillis(run, campaignReceiptMillis(c))
     intro.status = 'done'
     run.phase = 'running'
-    run.real_start_time = c.now - intro.elapsed_before
-    if (c.state.world.pause?.operate) run.clock_paused_at = c.now
-    else delete run.clock_paused_at
+    startAbyssRoomClock(c, elapsed)
     publishAbyssClock(c)
     publishAbyssEnemyPresence(c)
     return {}
