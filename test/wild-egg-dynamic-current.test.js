@@ -5,6 +5,74 @@ import { ErrorCode } from '../src/error-codes.js'
 import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
 import { initializeWorldDailyCollections, ensureMapEggs } from '../src/world-daily-collections.js'
 
+test('9133 mirrors a picked egg to the remote map cache once and rolls back a failed 9200', () => {
+    const f = petModelFixture('dynamic-egg-picked-remote')
+    try {
+        const { game, protocol, session } = f
+        const cache = new Map()
+        function apply(packets) {
+            for (const packet of packets.filter((p) => p.id === 9200)) {
+                const data = protocol.decode(protocol.byId.get(9200).rsp, packet.payload)
+                assert.equal(data.map_id, 100)
+                for (const obj of data.objs) cache.set(obj.obj_id, obj)
+            }
+        }
+        apply(
+            game.dispatch(session, {
+                id: 9199,
+                seq: 500,
+                payload: protocol.encode(protocol.byId.get(9199).req, { u32: 100 }),
+            }),
+        )
+        const eggs = () =>
+            [...cache.values()].filter((x) => x.active && x.expand_data?.dynamic_obj?.refresh_id === 1501)
+        assert.equal(eggs().length, 20)
+        const first = eggs()[0]
+        f.store.transact(session.id, 0, (state) => {
+            state.tasks = []
+            Object.assign(state.world, { map_id: 100, pos: first.pos, client_loaded: true })
+        })
+        const pickup = () =>
+            f.call('WorldObjInteract', {
+                objs: [
+                    { obj: { obj_id: first.obj_id, complete: true, pos: first.pos, state_data: {} }, pos: first.pos },
+                ],
+            })
+        const before = f.state(),
+            encode = protocol.encode
+        try {
+            protocol.encode = function (name, ...args) {
+                if (name === protocol.byId.get(9200).rsp) throw Error('remote egg codec')
+                return encode.call(this, name, ...args)
+            }
+            assert.throws(pickup, /remote egg codec/)
+        } finally {
+            protocol.encode = encode
+        }
+        assert.deepEqual(f.state(), before)
+        const packets = pickup()
+        assert.equal(packets.filter((p) => p.id === 9200).length, 1)
+        assert(packets.findIndex((p) => p.id === 9200) > packets.findIndex((p) => p.id === 9133))
+        assert(packets.some((p) => p.id === 9103))
+        const ids = [...cache.keys()]
+        apply(packets)
+        assert.equal(eggs().length, 19)
+        const retired = cache.get(first.obj_id)
+        assert.equal(retired.active, false)
+        assert.equal(retired.complete, true)
+        assert.equal(retired.next_time, first.next_time)
+        assert(!retired.claims)
+        cache.clear()
+        apply(packets)
+        assert.deepEqual([...cache.keys()], ids)
+        assert(!pickup().some((p) => p.id === 9200))
+        assert.equal(f.state().petEggs.length, (before.petEggs?.length ?? 0) + 1)
+        assert.deepEqual(f.state().worldDailyCollectionClock.eggRounds, before.worldDailyCollectionClock.eggRounds)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('9199 remote egg cache gets the current round before visiting and reuses it without writes', () => {
     const f = petModelFixture('egg-remote-query')
     try {

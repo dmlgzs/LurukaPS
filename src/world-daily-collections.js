@@ -314,6 +314,11 @@ export function prepareWorldDailyCollections(c) {
 export function publishRemoteMap(c, map, retired = []) {
     if (c.refreshedRemoteMaps?.has(map)) return
     ensureMapEggs(c, map)
+    sendDynamicMapSnapshot(c, map, retired)
+}
+// A 9200 creates a cache entry even when the client has never queried this
+// map. Send all existing rows, without starting a new round on pickup.
+export function sendDynamicMapSnapshot(c, map, retired = []) {
     const snapshot = dynamicWorldObjectSnapshot(c.tables, c.state, map)
     if (retired.length) snapshot.objs.unshift(...retired)
     ;(c.push ?? c.pushBefore)('SCProtoDynamicObjInfosSync', {

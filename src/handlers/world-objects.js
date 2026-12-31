@@ -26,7 +26,7 @@ import { requireWorldInteractionRange } from '../world-interaction-range.js'
 import { abyssStartMarkerInteraction } from '../abyss-start-marker.js'
 import { startAbyssBattle } from '../abyss-battle.js'
 import { currentWorldHour } from '../world-time.js'
-import { scheduleWorldDailyCollection } from '../world-daily-collections.js'
+import { scheduleWorldDailyCollection, sendDynamicMapSnapshot } from '../world-daily-collections.js'
 import { elementalWorldDropSource, elementalWorldDrop } from '../world-elemental-drops.js'
 import { toolCollectionSource, recordToolCollection } from '../tool-collection-progress.js'
 import { recordWorldMaterialCollection } from '../world-material-count.js'
@@ -221,6 +221,7 @@ export function registerWorldObjects(on, tables) {
             completedBreakables = new Map()
         const unlocked = new Set()
         let needsPlayerSnapshot = false,
+            pickedRefreshEgg = false,
             pendingPuzzles
         for (const input of requested) {
             const id = input.obj?.obj_id,
@@ -483,6 +484,8 @@ export function registerWorldObjects(on, tables) {
                         }
                         recordWildEggAward(c.state, receipt)
                         claims.wild_egg_v1 = receipt
+                        if (dynamic?.source_type === 3 && dynamic.refresh_pos_id && dynamic.refresh_id)
+                            pickedRefreshEgg = true
                     }
                     // Plain material grants are covered by the dispatcher's
                     // pre-reply bag delta. Keep other grants in a mixed batch.
@@ -623,6 +626,9 @@ export function registerWorldObjects(on, tables) {
                     objs: completedObjects,
                 },
             })
+        // 9103 updates the local ServerMap only. MapService retains a separate
+        // remote cache across teleports; invalidate the collected slots there too.
+        if (pickedRefreshEgg) sendDynamicMapSnapshot(c, c.state.world.map_id)
         if (unlocked.size) {
             const prior = readDraftField(c.state, 'worldCollectedIds') ?? []
             for (const id of prior) unlocked.delete(id)
