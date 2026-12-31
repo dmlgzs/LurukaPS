@@ -255,7 +255,7 @@ test('current recharge, table-defined monthly bonus and both battle-pass product
             assert.equal(order.gift, undefined)
             assert.equal(packet(f, ps, 18038).errcode, LocalErrorCode.OfflinePaymentCallback)
             if (row.key === 'monthly') {
-                assert.equal(f.state().monthlyCard.end_time, 1800000000 + monthly.day * row.count * 86400)
+                assert.equal(f.state().monthlyCard.end_time, 1799956800 + monthly.day * row.count * 86400)
                 for (const reward of parseRewards(monthly.reward)) {
                     assert.equal(reward.itemtype, 10)
                     const amount = BigInt(

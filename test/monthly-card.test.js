@@ -34,6 +34,28 @@ function fixture() {
     }
 }
 const purchase = { purchase_sdk_id: 5001, buy_count: 1, product_id: 'monthly_card_1', amount: '3000' }
+// The business day containing 1800000000 starts at 1799956800 (04:00 UTC+8).
+test('monthly purchase immediately before refresh gets exactly thirty claim days', () => {
+    const f = fixture()
+    try {
+        const reset = 1799956800 + 86400
+        f.setTime(reset - 1)
+        f.call('NonMallCreatePayOrder', purchase)
+        const end = reset + 29 * 86400
+        assert.equal(f.state().monthlyCard.end_time, end)
+        f.call('MonthlyCardReward')
+        assert.equal(f.state().monthlyCard.claim_until, reset)
+        f.setTime(end - 1)
+        f.call('MonthlyCardReward')
+        assert.equal(f.state().monthlyCard.claim_until, end)
+        f.setTime(end)
+        assert.throws(() => f.call('MonthlyCardReward'), { code: ErrorCode.MonthlyCardNotPurchase })
+        f.call('NonMallCreatePayOrder', purchase)
+        assert.equal(f.state().monthlyCard.end_time, end + 30 * 86400)
+    } finally {
+        f.store.close()
+    }
+})
 test('actual unmodified SKU5001 request fulfills locally without payment injection', () => {
     const f = fixture()
     try {
@@ -41,7 +63,7 @@ test('actual unmodified SKU5001 request fulfills locally without payment injecti
         const notice = packets.find((p) => p.id === 18038)
         assert.equal(notice.data.errcode | 0, -9999)
         assert.equal(notice.data.purchase_sdk_id, 0)
-        assert.equal(f.state().monthlyCard.end_time, 1800000000 + 30 * 86400)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 30 * 86400)
         assert.equal(Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 902).attr_val), 300)
         const first = packets.find((p) => p.id === 18020).data
         assert.equal(first.is_first, true)
@@ -62,7 +84,7 @@ test('monthly cards renew beyond the official maximum with no accumulated-day ca
     try {
         f.call('NonMallCreatePayOrder', { ...purchase, buy_count: 100 })
         f.call('NonMallCreatePayOrder', { ...purchase, buy_count: 100 })
-        assert.equal(f.state().monthlyCard.end_time, 1800000000 + 6000 * 86400)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 6000 * 86400)
         assert.equal(Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 902).attr_val), 60000)
         assert.equal(Object.keys(f.state().mall.localOrders).length, 2)
     } finally {
@@ -125,9 +147,9 @@ test('GM monthcard adds uncapped days without changing official client hooks', (
     try {
         const text = (s) => Buffer.from(s).toString('base64')
         f.call('GMCommand', { command: text('monthcard'), args: [text('10')] })
-        assert.equal(f.state().monthlyCard.end_time, 1800000000 + 300 * 86400)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 300 * 86400)
         f.call('GMCommand', { command: text('monthcard 10') })
-        assert.equal(f.state().monthlyCard.end_time, 1800000000 + 600 * 86400)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 600 * 86400)
     } finally {
         f.store.close()
     }

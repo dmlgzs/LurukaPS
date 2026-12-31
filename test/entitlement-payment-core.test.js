@@ -54,7 +54,7 @@ test('pure benefit extraction leaves real18037 monthly and luxury order provenan
         assert.equal(orders[0].purchase_sdk_id, 5001)
         assert.equal(orders[0].count, 2)
         assert.equal(orders[0].mode, 'offline-simulated')
-        assert.equal(s.monthlyCard.end_time, 1800000000 + 60 * 86400)
+        assert.equal(s.monthlyCard.end_time, 1799956800 + 60 * 86400)
         for (const reward of parseRewards(monthly.reward)) {
             assert.equal(reward.itemtype, 10)
             const value = BigInt(s.player.attr_infos.attrs.find((a) => a.attr_id === reward.itemid)?.attr_val ?? 0)

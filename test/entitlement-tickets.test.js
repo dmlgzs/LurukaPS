@@ -135,7 +135,7 @@ test('current UI-open64 and65 accept owned tickets without re-earning the origin
         const monthly = f.use('monthly'),
             month = f.tables.find('monthly_card', f.constant('MONTHLY_CADR_PURCHASE_SDK_ID'))
         assert.equal(quantity(f.state(), f.ids.monthly), 0)
-        assert.equal(f.state().monthlyCard.end_time, f.now() + month.day * DAY)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + month.day * DAY)
         assert.deepEqual(f.decode(monthly, 6030).rewards, [])
         assert(monthly.findIndex((p) => p.id === 18020) < monthly.findIndex((p) => p.id === 6030))
         f.stock('advanced')
@@ -210,7 +210,7 @@ test('all three actual6030 ticket families consume owned stock, sync entitlement
             assert.deepEqual(orders(s), provenance)
             assert.equal(f.store.db.prepare("SELECT value FROM sequences WHERE name='offline-order'").get(), undefined)
             if (mode === 'monthly') {
-                assert.equal(s.monthlyCard.end_time, NOW + 30 * DAY)
+                assert.equal(s.monthlyCard.end_time, 1799956800 + 30 * DAY)
                 assert.equal(currency(s, 901) - currency(before, 901), 300)
                 assert.equal(currency(s, 902), currency(before, 902), 'Ticket never grants SDK repeat-purchase bonus')
                 assert.equal(popup.monthly_card_data.rewards.rewards[0].itemnum, 300)
@@ -231,8 +231,9 @@ test('all three actual6030 ticket families consume owned stock, sync entitlement
     }
 })
 
-test('cold hot and expired monthly tickets use the real pre-use0/60/61-day boundary and preserve the claimed day', () => {
-    for (const days of [0, 60, 61]) {
+test('cold hot and expired monthly tickets use the current pre-use maxDay boundary and preserve the claimed day', () => {
+    const maxDay = new Tables(configuration().tables).find('monthly_card', 5001).maxDay
+    for (const days of [0, maxDay - 1, maxDay]) {
         const f = fixture()
         try {
             f.stock('monthly')
@@ -245,13 +246,13 @@ test('cold hot and expired monthly tickets use the real pre-use0/60/61-day bound
                         claim_until: NOW + 1000,
                     }
                 })
-            if (days === 61) {
+            if (days === maxDay) {
                 rejects(f, 'UseItem', { itemid: f.ids.monthly, num: 1 }, ErrorCode.MonthlyCardMaxLimit)
                 continue
             }
             const packets = f.use('monthly'),
                 s = f.state()
-            assert.equal(s.monthlyCard.end_time, NOW + (days + 30) * DAY)
+            assert.equal(s.monthlyCard.end_time, (days ? NOW : 1799956800) + (days + 30) * DAY)
             assert.equal(s.monthlyCard.claim_until, days ? NOW + 1000 : 0)
             assert.equal(f.decode(packets, 18020).is_first, !days)
         } finally {
@@ -265,7 +266,7 @@ test('cold hot and expired monthly tickets use the real pre-use0/60/61-day bound
             s.monthlyCard = { config_id: 1, purchase_sdk_id: 5001, end_time: NOW - DAY, claim_until: 0 }
         })
         f.use('monthly')
-        assert.equal(f.state().monthlyCard.end_time, NOW + 30 * DAY)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 30 * DAY)
         assert(f.decode(f.call('MonthlyCardReward'), 18021).rewards.length > 0)
         const claimed = f.state().monthlyCard.claim_until,
             diamond = f.state().player.basic_info.diamond
@@ -415,7 +416,7 @@ test('same-connection ReplayWindow returns cached frames without reapplying; a f
         assert.throws(() => send(frame), /outside replay window/)
         assert.deepEqual(f.store.load(f.session.id), before)
         send({ ...frame, seq: 201 })
-        assert.equal(f.state().monthlyCard.end_time, NOW + 60 * DAY)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 60 * DAY)
         assert.equal(f.state().entitlementTickets.receipts.length, 2)
         assert.equal(quantity(f.state(), f.ids.monthly), 0)
     } finally {
@@ -439,14 +440,14 @@ test('monthly SQLite reopen retains the claimed day and consumed receipt; a new-
             diamond = before.player.basic_info.diamond
         f.store.close()
         f = fixture({ file })
-        assert.equal(f.state().monthlyCard.end_time, NOW + 30 * DAY)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 30 * DAY)
         assert.equal(f.state().monthlyCard.claim_until, claimed)
         assert.deepEqual(f.state().entitlementTickets.receipts, [receipt])
         assert.equal(currency(f.state(), 901), currency(before, 901))
         assert.deepEqual(f.decode(f.call('MonthlyCardReward'), 18021).rewards, [])
         assert.equal(f.state().player.basic_info.diamond, diamond)
         f.use('monthly')
-        assert.equal(f.state().monthlyCard.end_time, NOW + 60 * DAY)
+        assert.equal(f.state().monthlyCard.end_time, 1799956800 + 60 * DAY)
         assert.equal(f.state().monthlyCard.claim_until, claimed)
         assert.equal(f.state().entitlementTickets.receipts.length, 2)
         assert.equal(quantity(f.state(), f.ids.monthly), 0)

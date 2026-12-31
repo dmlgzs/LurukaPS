@@ -3,12 +3,25 @@ import { ensure } from './handlers/common.js'
 import { battlePassModel, requireBattlePass } from './battle-pass.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
+import { loginDayCalendar, loginDayNumber } from './login-day-progress.js'
+import policy from '../configs/monthly-card-policy.json' with { type: 'json' }
+
+export function monthlyBoundary(tables, now, days = 1) {
+    const { hour, timezoneHours } = loginDayCalendar(tables)
+    return (loginDayNumber(tables, now) + days) * 86400 - (timezoneHours - hour) * 3600
+}
 
 // These helpers apply real benefits only. The caller owns payment or item provenance.
 export function activateMonthlyEntitlement(c, config, count) {
     const previous = c.state.monthlyCard
     ensure(!previous || previous.purchase_sdk_id === config.purchaseSdkID, 'Another monthly-card type is active')
-    const end = Math.max(c.now, previous?.end_time ?? 0) + config.day * 86400 * count
+    const days = config.day * count
+    const end =
+        previous?.end_time > c.now
+            ? previous.end_time + days * 86400
+            : policy.purchaseDayCounts
+              ? monthlyBoundary(c.tables, c.now, days)
+              : c.now + days * 86400
     ensure(Number.isSafeInteger(end) && end > c.now, 'Invalid monthly card duration')
     const rewards = grantRewards(
         c.tables,

@@ -1,0 +1,5 @@
+{
+    "origin": "LOCAL",
+    "purchaseDayCounts": true,
+    "todo": ["核对非刷新时刻首购的官方到期秒数。新开按领取日计，续费沿用原到期时刻。"]
+}
