@@ -1,3 +1,4 @@
+import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { teachingConfig } from '../teaching.js'
@@ -87,7 +88,7 @@ export function registerTeaching(on, tables) {
         c.state.nextStoryCampaignInstanceId = run.instance_id + 1
         Object.assign(w, tables.position(config.scenes[0].point))
         delete c.state.combat
-        ensureStoryCampaignScene(tables, c.state, c.now)
+        ensureStoryCampaignScene(tables, c.state, c.now, campaignReceiptMillis(c))
         c.pushBefore('CSProtoTeachInfoSync', { u32s: c.state.teachingRecords ?? [] })
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         const publishScene = worldSync(

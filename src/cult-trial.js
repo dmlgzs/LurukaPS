@@ -239,7 +239,7 @@ export function ensureCultTrialScene(tables, state, now, at = now * 1000, layout
             kind: 'cult',
             phase: `wave:${wave?.wave_id ?? 'unmapped'}`,
             active: record.active,
-            now,
+            activatedAtMs: at,
             groupMembers,
         })
         const monsters = packs.map((_, slot) => {

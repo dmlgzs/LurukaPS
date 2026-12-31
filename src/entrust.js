@@ -280,6 +280,7 @@ export function settleEntrustVictory(
     state,
     now,
     {
+        activationMs = now * 1000,
         freshMaterialVictory = false,
         freshMainVictory = false,
         freshRepeatVictory = false,
@@ -675,6 +676,7 @@ export function ensureEntrustSceneObjects(
     state,
     now,
     {
+        activationMs = now * 1000,
         freshMaterialVictory = false,
         freshMainVictory = false,
         freshRepeatVictory = false,
@@ -813,7 +815,7 @@ export function ensureEntrustSceneObjects(
             groupMembers,
             phase: `stage:${stage?.index ?? 'ambient'}`,
             active: record.active,
-            now,
+            activatedAtMs: activationMs,
         })
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString()

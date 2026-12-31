@@ -164,7 +164,7 @@ export function syncAbyssBattleScene(c) {
     const activating =
         ['running', 'intro'].includes(run.phase) &&
         (run.wave_objects ?? []).some((id) => worldView(c.state)?.[run.map_id + ':' + id]?.active !== true)
-    ensureAbyssScene(c.tables, c.state, c.now)
+    ensureAbyssScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
     if (['running', 'intro'].includes(run.phase))
         run.task_tags = abyssTaskTags(c.tables, run, c.now, false, campaignReceiptMillis(c))
     publishAbyssClock(c)

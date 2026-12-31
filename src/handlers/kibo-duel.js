@@ -1,3 +1,4 @@
+import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { heroView, petView } from '../roster-draft.js'
 import { actorReader, findActor } from '../roster-index.js'
 import { pushSceneMode } from '../scene-mode.js'
@@ -657,7 +658,7 @@ export function registerKiboDuel(on, tables, protocol) {
         const entrust = c.state.entrust?.run
         if (entrust && [2, 3, 4].includes(entrust.status)) {
             ensure(c.state.world.map_id === entrust.map_id, 'Entrust scene is not active')
-            ensureEntrustSceneObjects(tables, c.state, c.now)
+            ensureEntrustSceneObjects(tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
             entrust.loading_complete_at ??= c.now
             delete entrust.restart_pending_load
             syncEntrust(c, entrust)

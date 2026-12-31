@@ -292,6 +292,7 @@ export function syncEntrustStage(
         !c.state.entrust.run.battle_complete &&
         autoBattleReady(c.state) === false
     ensureEntrustSceneObjects(c.tables, c.state, c.now, {
+        activationMs: campaignReceiptMillis(c),
         freshMaterialVictory,
         freshMainVictory,
         freshRepeatVictory,
@@ -850,7 +851,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     // Entrust sends the new clock before worldSync. A fresh run can reuse
     // the same map, so the previous map ID alone is not a restart signal.
     if (!c.state.sharedTeamRun && (!deferPublish || config.city.type === 2)) retireScenePause(c)
-    ensureEntrustSceneObjects(tables, c.state, c.now)
+    ensureEntrustSceneObjects(tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
     const publishDungeon = () => {
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', {
             status: 1,
@@ -1124,7 +1125,7 @@ export function registerEntrust(on, tables) {
             ErrorCode.EntrustMapInvalid,
         )
         ensure(!r.creator_id || r.creator_id === mapCreator(c), 'Entrust creator mismatch')
-        ensureEntrustSceneObjects(tables, c.state, c.now)
+        ensureEntrustSceneObjects(tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
         sync(c, run)
         worldSync({ ...c, push: c.pushBefore }, {}, 256, false)
         return {}
@@ -1172,7 +1173,7 @@ export function registerEntrust(on, tables) {
         }
         ensure([2, 3, 4].includes(run.status) && c.state.world.map_id === run.map_id, 'No active entrust loading')
         expireSoloCampaign(tables, c.state, campaignReceiptMillis(c))
-        ensureEntrustSceneObjects(tables, c.state, c.now)
+        ensureEntrustSceneObjects(tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
         run.loading_complete_at ??= c.now
         sync(c, run)
         c.pushBefore('CSProtoMultiCampaignPlayerLoadingPageCompleteNtf', { u32: c.id })
@@ -1216,7 +1217,7 @@ export function registerEntrust(on, tables) {
         }
         ensure([1, 3, 4].includes(r.result), 'Invalid entrust result')
         if (r.result === 3) {
-            ensureEntrustSceneObjects(tables, c.state, c.now)
+            ensureEntrustSceneObjects(tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
             ensure(entrustVictoryComplete(catalog, c.state, run.entrust_id), 'Entrust enemies are not defeated')
             // Combat unlocks the chest. Its 9133 interaction delivers the
             // reward and star; a 9507 victory report alone cannot claim it.
@@ -1262,7 +1263,8 @@ export function registerEntrust(on, tables) {
                 ErrorCode.StaminaBoxNotExist,
             )
             ensure(run.map_id === c.state.world.map_id, 'Not in stamina chest map', ErrorCode.NotInMap)
-            if (!loadedChest) ensureEntrustSceneObjects(tables, c.state, c.now)
+            if (!loadedChest)
+                ensureEntrustSceneObjects(tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
             rewards = claimEntrustChest(c, r.times, loadedChest)
         }
         const src = rewardSource(c.tables, 'staminaChest')
@@ -1424,7 +1426,7 @@ export function registerEntrust(on, tables) {
 export function beginMaterialStoryInteraction(c, objectId) {
     if (!beginMaterialStory(c, objectId)) return false
     const run = c.state.entrust.run
-    ensureEntrustSceneObjects(c.tables, c.state, c.now)
+    ensureEntrustSceneObjects(c.tables, c.state, c.now, { activationMs: campaignReceiptMillis(c) })
     syncEntrust({ ...c, pushBefore: c.push }, run)
     worldSync(c, {}, 19, false)
     syncEntrustEnemyBattle(c)

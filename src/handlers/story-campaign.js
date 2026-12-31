@@ -1,3 +1,4 @@
+import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { markAchievementSource, readDraftField } from '../dirty-rows.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
 import { hasWorldDraft, worldView, removeWorld, putWorld } from '../world-object-draft.js'
@@ -102,7 +103,7 @@ export function enterStoryCampaignScene(c, r) {
         switchStoryScene(run, requestedScene)
         Object.assign(c.state.world, position)
     }
-    ensureStoryCampaignScene(c.tables, c.state, c.now)
+    ensureStoryCampaignScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
     c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state, c.arena_now_ms))
     const destination = { ...c, push: c.pushBefore }
     worldSync(destination, {}, WORLD_MAP_CMD_ENTER, false, { preparedDungeonInfo: true })
@@ -182,7 +183,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
         if ((run.stage_index ?? 0) === before && !objectCompleted) return false
         if (run.stage_index === plan.length && !run.completed_scenes.includes(run.map_id))
             run.completed_scenes.push(run.map_id)
-        ensureStoryCampaignScene(c.tables, c.state, c.now)
+        ensureStoryCampaignScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
         if (interaction && before === 0) startStoryWaves(c, run, plan)
         // CBT3 DungeonPlayingManager dispatches the victory graph on state 3.
         // The final scene status alone cannot start its ending story.
@@ -244,7 +245,7 @@ export function settleStoryCampaignScene(c, { interaction = false } = {}) {
             groupMembers,
             phase: `legacy-wave:${index}`,
             active,
-            now: c.now,
+            activatedAtMs: campaignReceiptMillis(c),
         })
         const states = Object.create(null)
         const record = {
@@ -338,7 +339,7 @@ function settlePlayableCampaign(c) {
         creditStoryCampaign(c, run.dungeon_id)
     }
     if (!won && before === (run.stage_index ?? 0)) return false
-    ensureStoryCampaignScene(c.tables, c.state, c.now)
+    ensureStoryCampaignScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
     publishStoryStage(c)
     return true
 }
@@ -820,7 +821,7 @@ export function registerStoryCampaign(register, tables) {
         }
         c.state.nextStoryCampaignInstanceId = run.instance_id + 1
         Object.assign(w, tables.position(config.scenes[0].point))
-        ensureStoryCampaignScene(tables, c.state, c.now)
+        ensureStoryCampaignScene(tables, c.state, c.now, campaignReceiptMillis(c))
         if (run.local_playable_condition) c.pushBefore('CSProtoPlayableSync', playableSnapshot(c.state))
         c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         // Match 9500: the campaign is known before the ACK, then the

@@ -1,3 +1,4 @@
+import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { createAbyssRun, installAbyssFormation, abyssDungeonInfo, abyssActorInfo } from '../abyss-run.js'
 import { acknowledgeAbyssSceneLoaded, ensureAbyssScene } from '../abyss-scene.js'
 import { abyssTables, abyssModeLevels } from '../abyss-catalog.js'
@@ -33,7 +34,7 @@ export function publishAbyssEntry(c, { fresh = false } = {}) {
     // standard cmd47 map delta does not enter a scene or replace its objects.
     publishAbyssHeroMapElements({ ...c, push: c.pushBefore })
     installAbyssFormation(c.state)
-    ensureAbyssScene(c.tables, c.state, c.now)
+    ensureAbyssScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
     // The copy records must precede formation activation. FO30/31 identities
     // populate separate client cache entries and keep real inventory intact.
     c.pushBefore('CSProtoAbyssHeroInfoSync', abyssActorInfo(c.state))

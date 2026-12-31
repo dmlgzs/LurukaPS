@@ -23,10 +23,12 @@ export function sceneCombatGroupScope(run, row, { kind, phase }) {
     )
     return JSON.stringify([kind, identity, run.map_id, row.id, phase])
 }
-export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, active, now, groupMembers }) {
+// A replay from the previous attempt can have the same second and slot ID.
+// New activations use the request timestamp. Existing generations retain their original boundary.
+export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, active, activatedAtMs, groupMembers }) {
     const scopeKey = sceneCombatGroupScope(run, row, { kind, phase })
     ensure(
-        Number.isSafeInteger(now) && now >= 0,
+        Number.isSafeInteger(activatedAtMs) && activatedAtMs >= 0,
         'Scene combat activation identity is unavailable',
         ErrorCode.GameConfig,
     )
@@ -35,7 +37,7 @@ export function activateSceneCombatGroup(state, run, row, packs, { kind, phase, 
         scopeKey,
         packIds: packs.map(Number),
         active,
-        activatedAtMs: BigInt(now) * 1000n,
+        activatedAtMs,
         adoptExisting: true,
         groupMembers,
     })

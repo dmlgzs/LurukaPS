@@ -3,6 +3,40 @@ import assert from 'node:assert/strict'
 import { abyssFixture } from './abyss-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { heroBattleLimits } from '../src/battle.js'
+test('11457 same-second retry rejects damage predating the new wave but accepts its first legitimate hit', () => {
+    const f = abyssFixture('abyss-same-second-retry')
+    try {
+        const second = f.time.now * 1000
+        let ms = second + 125
+        f.game.arenaClockMs = () => ms
+        f.call('AbyssChallenge', f.request())
+        f.call('AbyssChallengeRealStart')
+        const state = f.state(),
+            run = state.abyssRun,
+            enemy = Object.values(state.combat.entities).find((e) => run.wave_objects.includes(e.object_id))
+        const hit = (base, id) =>
+            f.call('BattleInfoReduce', {
+                base_time: String(base),
+                uint64_dic: [run.challenges[0].control, enemy.uuid],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -13, dmg_inc_id: id } }],
+            })
+        const hp = () => f.state().combat.entities[enemy.uuid].hp
+        ms = second + 525
+        f.call('AbyssChallengeRetry')
+        ms = second + 875
+        f.call('AbyssChallengeRealStart')
+        const admitted = ms
+        ms += 25
+        hit(second + 321, 11)
+        assert.equal(hp(), enemy.hp)
+        f.call('AbyssChallengeRealStart')
+        hit(admitted, 12)
+        assert.equal(hp(), enemy.hp - 13)
+        assert.equal(f.state().abyssRun.phase, 'running')
+    } finally {
+        f.store.close()
+    }
+})
 test('11457 rebuilds a genuinely failed room from its frozen snapshot and only the retry entry tears down the old client manager', () => {
     const f = abyssFixture('abyss-retry')
     try {

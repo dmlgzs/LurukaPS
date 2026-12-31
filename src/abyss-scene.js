@@ -59,7 +59,7 @@ export function acknowledgeAbyssSceneLoaded(external, state) {
     return {}
 }
 
-export function ensureAbyssScene(external, state, now) {
+export function ensureAbyssScene(external, state, now, activationMs = now * 1000) {
     const run = state.abyssRun
     if (!run || run.map_id !== state.world.map_id) return false
     const tables = abyssTables(external),
@@ -116,7 +116,7 @@ export function ensureAbyssScene(external, state, now) {
             groupMembers,
             phase: `room:${run.part_index}:group:${route.object_ids.indexOf(row.id)}`,
             active: record.active,
-            now,
+            activatedAtMs: activationMs,
         })
         const monsters = packs.map((_, slot) => {
             const uid = ((3n << 56n) | (BigInt(slot) << 32n) | BigInt(row.id)).toString(),

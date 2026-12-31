@@ -357,7 +357,7 @@ export function storyCampaignMapUpdate(run, creator_id) {
     return { cmd: 47, creator_id, map_id, map_info: { creator_id, map_id, objs } }
 }
 
-export function ensureStoryCampaignScene(tables, state, now) {
+export function ensureStoryCampaignScene(tables, state, now, activationMs = now * 1000) {
     const run = state.storyCampaign
     if (!run || state.world.map_id !== run.map_id) return false
     if (worldView(state) == null) state.worldObjects = {}
@@ -436,7 +436,7 @@ export function ensureStoryCampaignScene(tables, state, now) {
             kind: 'story',
             phase,
             active: record.active,
-            now,
+            activatedAtMs: activationMs,
             groupMembers,
         })
         if (inactiveCampaignEnemyGroup(tables, state, ((3n << 56n) | BigInt(row.id)).toString())) {

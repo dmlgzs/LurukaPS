@@ -1,3 +1,4 @@
+import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { repairWorldVirtualStates } from '../world-virtual-state.js'
 import { refreshRandomHabitats } from '../world-random-habitats.js'
 import { retireDepartedEcology } from '../ecology-scene.js'
@@ -607,7 +608,7 @@ export function registerWorld(on) {
             if (mapChanged) party = detachSceneParty(c)
             Object.assign(w, c.tables.position(p))
             if (taskPoint && preserveCampaignTaskTransfer(c.tables, c.state, r, taskPoint)) {
-                ensureStoryCampaignScene(c.tables, c.state, c.now)
+                ensureStoryCampaignScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
                 c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
             }
         }
@@ -689,7 +690,7 @@ export function registerWorld(on) {
                 'Recovery lost its campaign context',
                 ErrorCode.EntrustMapInvalid,
             )
-            ensureStoryCampaignScene(c.tables, c.state, c.now)
+            ensureStoryCampaignScene(c.tables, c.state, c.now, campaignReceiptMillis(c))
             c.pushBefore('CSProtoCampaignInfoSync', storyCampaignSnapshot(c.state))
         }
         if (sameScene && !c.state.sharedTeamRun) {
