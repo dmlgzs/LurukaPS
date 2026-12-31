@@ -77,7 +77,10 @@ test('10757 reports a map item knockout exactly once with no pet kill credit', (
         level: enemy.level,
     })
     const ids = packets.map((p) => p.id)
-    assert.ok(ids.includes(11805) && ids.indexOf(11805) < ids.indexOf(10757) && ids.indexOf(10757) < ids.indexOf(10706))
+    assert.deepEqual(
+        ids.filter((id) => [11805, 11804, 10757, 10706].includes(id)),
+        [11805, 11804, 10757, 10706],
+    )
     assert.equal(run().accepted_kill_events, before)
     assert.deepEqual(Object.keys(run().statistics), [enemy.uuid])
     assert.equal(run().statistics[enemy.uuid].take_damage, enemy.max_hp)
@@ -91,11 +94,20 @@ test('accepted enemy death restores NpcCost and enables a real replacement witho
     try {
         assert.equal(run().energy[2].points, 0)
         const packets = hurt(own, enemy, 7200, enemy.max_hp)
+        const cards = f.decode(packets, 'SCProtoKiboDuelArenaCardInfoSync')
+        assert.equal(cards.length, 1)
+        assert.equal(cards[0].global_cd_endtime, '0')
+        assert.deepEqual(
+            cards[0].pet_guids,
+            Object.values(run().actors)
+                .filter((a) => a.camp === 1 && a.uuid !== own.uuid)
+                .map((a) => a.source_guid),
+        )
         assert.equal(run().energy[2].points, f.duel.NpcCost * 100)
         assert.equal(run().energy[1].points, 0)
         assert.equal(f.decode(packets, 'SCProtoKiboDuelArenaActionPointSync').length, 0)
-        hurt(own, enemy, 7200, enemy.max_hp)
-        hurt(own, enemy, 7201, enemy.max_hp)
+        assert.ok(!hurt(own, enemy, 7200, enemy.max_hp).some((p) => p.id === 11804))
+        assert.ok(!hurt(own, enemy, 7201, enemy.max_hp).some((p) => p.id === 11804))
         assert.equal(run().energy[2].points, f.duel.NpcCost * 100)
         const next = Object.values(run().actors).find((a) => a.camp === 2 && a.uuid !== enemy.uuid)
         const deployed = f.call('PVEEnemySummonReq', {
@@ -105,7 +117,11 @@ test('accepted enemy death restores NpcCost and enables a real replacement witho
         })
         assert(run().in_fight[next.uuid])
         assert.equal(f.decode(deployed, 'SCProtoKiboInFightChange').length, 1)
+        assert.ok(!deployed.some((p) => p.id === 11804))
         assert.equal(run().energy[2].points, f.duel.NpcCost * 100 - 100)
+        f.advance(20)
+        assert.ok(!f.tick().some((p) => p.id === 11804))
+        assert.ok(run().energy[2].points > f.duel.NpcCost * 100 - 100, 'the next tick resumes ordinary energy recovery')
     } finally {
         f.close()
     }

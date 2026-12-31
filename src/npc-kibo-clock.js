@@ -198,6 +198,21 @@ export function arenaHand(state) {
     return { pet_guids, global_cd_endtime: String(run.gcd_until?.[1] ?? 0) }
 }
 
+// 11804 replaces the entire hand and restarts the client card refresh.
+// Publish at the transition itself, not from a per-frame roster scan.
+export function publishArenaHand(c, { afterDeath = false } = {}) {
+    const run = c.state.combat.npcDuel
+    const hand = arenaHand(c.state)
+    if (afterDeath) {
+        // The death snapshot carries the live deadline, or the current
+        // time if a previous summon has expired. Never grant a new GCD.
+        const until = run.gcd_until?.[1]
+        if (until) hand.global_cd_endtime = String(Math.max(until, arenaActionMillis(c)))
+        c.push('SCProtoKiboDuelArenaCardInfoSync', hand)
+    } else c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', hand)
+    if (!run.hand_sent) c.state.combat.npcDuel = { ...run, hand_sent: true }
+}
+
 export function publishArenaEnergy(c, force = true, nextRecoverMs = 0) {
     c = arenaContext(c)
     const run = c.state.combat.npcDuel,

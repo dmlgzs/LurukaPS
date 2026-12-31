@@ -3,7 +3,7 @@ import timing from '../configs/npc-arena-summon-timing.json' with { type: 'json'
 import { arenaContext, arenaMillis, arenaActionMillis, arenaPauseAnchorMillis } from './npc-kibo-time.js'
 import { npcArenaClockPauseTotal, publishNpcArenaClock } from './npc-kibo-campaign-clock.js'
 import { shiftArenaSimulationClocks } from './npc-kibo-simulation-clocks.js'
-import { advanceArenaScores, arenaHand, advanceArenaEnergy, publishArenaEnergy } from './npc-kibo-clock.js'
+import { advanceArenaScores, publishArenaHand, advanceArenaEnergy, publishArenaEnergy } from './npc-kibo-clock.js'
 import { advanceArenaSp } from './npc-kibo-sp.js'
 import { recordArenaSkillOrigin } from './npc-kibo-origins.js'
 import { ErrorCode } from './error-codes.js'
@@ -234,7 +234,9 @@ function close(c, deploy) {
             pause: false,
         })
     if (phase === 4 && deploy) {
-        c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+        // The slot was already reserved at 11810. Only restore it if
+        // the deferred deployment failed while the battle stayed live.
+        if (!c.state.combat.npcDuel.in_fight[perform.actor_uuid]) publishArenaHand(c)
         publishArenaEnergy(c)
     }
     return true

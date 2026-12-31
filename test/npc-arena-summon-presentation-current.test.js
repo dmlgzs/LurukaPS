@@ -118,7 +118,7 @@ test('11810 emits S1/KEY movies, reserves the card once, accepts visual echoes a
         const release = endMovie(f)
         assert.ok(f.state().combat.npcDuel.in_fight[third.uuid])
         assert.equal(f.state().combat.npcDuel.in_fight[first], undefined)
-        for (const row of cards(release)) assert.deepEqual(row, expected)
+        assert.deepEqual(cards(release), [], '11811 commits the reserved hand without another card refresh')
         assert.equal(f.state().combat.npcDuel.summon_presentation.normal_count, 2)
         f.call('GamePause', { operate: true, game_time: String(f.nowMs) })
         f.advance(250)

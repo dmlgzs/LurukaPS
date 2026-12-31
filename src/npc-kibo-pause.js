@@ -5,7 +5,7 @@ import {
     advanceArenaEnergy,
     advanceArenaScores,
     publishArenaEnergy,
-    arenaHand,
+    publishArenaHand,
     arenaCostStage,
 } from './npc-kibo-clock.js'
 import { advanceArenaSp, publishArenaSp } from './npc-kibo-sp.js'
@@ -131,6 +131,6 @@ export function updateNpcArenaPause(c, request) {
     if (costStage) c.state.combat.npcDuel = { ...resumed, cost_stage_sent: true }
     publishArenaEnergy(c)
     publishArenaSp(c)
-    c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+    publishArenaHand(c)
     return false
 }

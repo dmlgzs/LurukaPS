@@ -5,7 +5,7 @@ import { advanceNpcArenaAI } from './npc-kibo-ai.js'
 import {
     advanceArenaEnergy,
     advanceArenaScores,
-    arenaHand,
+    publishArenaHand,
     publishArenaEnergy,
     publishArenaCostStage,
 } from './npc-kibo-clock.js'
@@ -111,12 +111,7 @@ export function tickNpcArena(c) {
         advanceArenaPetAI(c)
         publishArenaSp(c)
         publishArenaEnergy(c, false)
-        const hand = arenaHand(c.state),
-            marker = JSON.stringify(hand)
-        if (c.state.combat.npcDuel.hand_sent !== marker) {
-            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', hand)
-            c.state.combat.npcDuel = { ...c.state.combat.npcDuel, hand_sent: marker }
-        }
+        if (!c.state.combat.npcDuel.hand_sent) publishArenaHand(c)
         c.state.combat.npcDuel = { ...c.state.combat.npcDuel, last_tick: c.now }
     }
     run = c.state.combat.npcDuel

@@ -51,7 +51,7 @@ import {
     publishArenaEnergy,
     publishArenaCostStage,
     arenaCardOrder,
-    arenaHand,
+    publishArenaHand,
     advanceArenaScores,
 } from './npc-kibo-clock.js'
 
@@ -501,7 +501,7 @@ export function reportNpcArenaLoadFinish(c) {
             next_recover_time: String(arenaMillis(c)),
         })
         publishArenaPicks(c, false)
-        c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+        publishArenaHand(c)
         const seconds = Number(
             c.tables.get('game').find((row) => row.title === 'KIBO_DUEL_ARENA_MODE_FIRST_KIBO_TIME')?.value,
         )
@@ -525,7 +525,7 @@ export function reportNpcArenaLoadFinish(c) {
             c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', {
                 score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
             })
-            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+            publishArenaHand(c)
             publishArenaEnergy(c)
         }
         // Login status arrives before native HasReportedPlayerLoadFinish.
@@ -604,7 +604,7 @@ export function finishNpcArenaPresentation(c) {
         setArenaInFight(c, enemyFirst, run.positions.enemySummon, true, true)
     }
     if (recordNpcFirstElement(c, first, enemyFirst)) notifyConditionAchievements(c, 'npc-first-element')
-    c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+    publishArenaHand(c)
     const interval = arenaTiming(c.tables, run.duel_id).schedule[0].interval
     publishArenaEnergy(c, true, openingMs + Math.round(interval * 1000))
 }
@@ -669,13 +669,13 @@ export function registerNpcArenaSummons(on) {
         consumeArenaPoint(c, camp)
         if (camp === 1 && beginArenaSummonPresentation(c, actor, move, replacement)) {
             if (replacement !== '0') stopArenaCasts(c, [replacement])
-            c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+            publishArenaHand(c)
             publishArenaEnergy(c)
             return {}
         }
         if (camp === 1) publishArenaNoSummonMovie(c)
         deployArenaPet(c, actor, move, replacement)
-        c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))
+        if (camp === 1) publishArenaHand(c)
         publishArenaEnergy(c)
         return {}
     }
@@ -929,5 +929,6 @@ export function recordNpcArenaDeaths(c) {
     c.push('SCProtoKiboDuelArenaScoreInfoSync', {
         score_infos: [1, 2].map((camp) => ({ camp, score: run.scores[camp] })),
     })
+    publishArenaHand(c, { afterDeath: true })
     return true
 }
