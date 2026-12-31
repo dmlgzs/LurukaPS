@@ -248,6 +248,7 @@ import { hiddenTaskPetGuids } from './task-pet-presentation.js'
 import { petSyncPresentation } from './pet-model-presentation.js'
 import { mealPackets, finishMealAnimations } from './home-meal-animation.js'
 import { refreshFightFavor } from './battle-actor-progress.js'
+import { refreshSpentPetFavor } from './pet-favor.js'
 import { migratePetGuidIdentity } from './pet-guid-migration.js'
 import { initializeFreshStoryClearProofState, bootstrapStoryClearProofs } from './story-clear-proof-migration.js'
 import { reconcileTaskPackageScope } from './task-package-scope.js'
@@ -1677,6 +1678,9 @@ export class Game {
         return (packets) => {
             if (session.nextDayAt >= next || this.abyssTickOwners.get(id) !== session) return packets
             session.nextDayAt = next
+            // A request may already rotate dailyActive before the timer can
+            // settle other daily ledgers, such as combat and pet favor.
+            session.calendarMaintenancePending = !!frame
             return [notice, ...packets]
         }
     }
@@ -2125,6 +2129,7 @@ export class Game {
             session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
             session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
             session.nextDayAt = this.activities.nextDayAt(now)
+            session.calendarMaintenancePending = false
             recordEntryWork(this, session, now)
             // Only arena or room restoration needs another detached save.
             const activeState = resumeArena ? this.store.load(session.id).state : undefined,
@@ -4078,6 +4083,8 @@ export class Game {
         const now = this.clock()
         const rollover = this.prepareDayChange(session, id, now)
         const packets = withCultRankSource(this.activities.cultRankReader, () => this.tickRequest(id, session, now))
+        if (session?.calendarMaintenancePending && this.abyssTickOwners.get(id) === session)
+            session.calendarMaintenancePending = false
         return rollover ? rollover(packets) : packets
     }
     // The timer and local requests consult the same read-only deadlines.
@@ -4131,7 +4138,9 @@ export class Game {
             dormDue = dormDayDue(this.tables, current, now),
             activityDue = this.activities.due(current, now),
             cultPreparationReady = cultTrialPreparationDue(this.tables, this.activities, current, now),
-            dailyActiveDue = activePeriodDue(this.tables, current, now),
+            dailyActiveDue =
+                activePeriodDue(this.tables, current, now) ||
+                (ownsTimer && (session.calendarMaintenancePending || now >= session.nextDayAt)),
             weeklyReady = weeklyQuotaDue(this.tables, current, now) || crisisKeysDue(this.tables, current, now),
             arenaDue = npcArenaTickDue(current, exact),
             abyssDue =
@@ -4525,6 +4534,7 @@ export class Game {
                         },
                         abyssDue,
                     )
+                const petFavorChanged = dailyActiveDue && refreshSpentPetFavor(this.tables, state, now)
                 if (dailyActiveDue) {
                     const reset = refreshFightFavor(this.tables, state, now)
                     if (reset.length && !dormDue)
@@ -4641,6 +4651,7 @@ export class Game {
                 if (
                     productionChanged ||
                     productionPetChanged ||
+                    petFavorChanged ||
                     ranchChanged ||
                     collectionChanged ||
                     automationChanged ||
@@ -4657,7 +4668,7 @@ export class Game {
                     if (productionChanged || ranchChanged || collectionChanged || automationChanged)
                         packets.push(this.packet('CSProtoHomeSync', homePayload(this.tables, state)))
                     if ((state.petRevision || 0) !== petRevision) {
-                        // Timer updates edit the workers in place. Do not open
+                        // Timer updates edit workers and daily favor in place. Do not open
                         // and encode every boxed pet before delta filtering.
                         const edited =
                             this.syncOptimization &&
@@ -5364,6 +5375,7 @@ export class Game {
         session.abyssRotationWatch = abyssRotationWatch(this.tables, now)
         session.shopRefreshAt = this.shops.catalog.refreshCalendar(now).next
         session.nextDayAt = this.activities.nextDayAt(now)
+        session.calendarMaintenancePending = false
         recordEntryWork(this, session, now)
         return output
     }

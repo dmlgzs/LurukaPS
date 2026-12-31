@@ -1,5 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
+import { editPet, petView } from './roster-draft.js'
+import { editStatePath } from './borrowed-state.js'
 const constants = new WeakMap()
 const curves = new WeakMap()
 function favorCurve(tables) {
@@ -99,6 +101,28 @@ export function refreshPetFavorPeriod(tables, state, pet, now) {
     }
     return changed
 }
+// 5101 clears only the client's total, not DailyFavorInfo per source.
+// Reset spent allowances once on the calendar tick, preserving today's gains.
+export function refreshSpentPetFavor(tables, state, now) {
+    const periods = state.petCaressPeriods
+    if (!periods) return false
+    const day = favorDay(tables, now)
+    let changed = false
+    for (const [slot, pet] of petView(state).entries()) {
+        const previous = periods[pet.guid]
+        if (previous === undefined || previous >= day) continue
+        if (!pet.daily_favor_count && !pet.daily_favor_val?.some((row) => row.favor_val)) continue
+        if (!changed) editStatePath(state, ['petCaressPeriods'])
+        if (refreshPetFavorPeriod(tables, state, editPet(state, pet.guid, slot), now)) changed = true
+    }
+    if (changed) {
+        const revision = state.petRevision ?? 0
+        state.petRevision = revision + 1
+        if (state.handbookObservedPetRevision === revision) state.handbookObservedPetRevision = state.petRevision
+    }
+    return changed
+}
+
 export function petFavorPlan(tables, state, pet, requested, sourceId, now, sourceMaximum = Infinity) {
     ensure(
         Number.isSafeInteger(requested) && requested >= 0 && requested <= 0xffffffff,
