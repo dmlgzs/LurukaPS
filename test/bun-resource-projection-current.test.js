@@ -53,7 +53,7 @@ test('protocol maps, IDL and wire metadata retain their original bytes', () => {
     const bytes = Buffer.from('{ "n": 18446744073709551615 }\r\n')
     for (const name of [
         'configs/protocol.json',
-        'configs/protocol-source.json',
+        'configs/protocol-compatibility.json',
         'configs/wire-key.json',
         'configs/wire-keys.json',
         'proto/lua/proto/Core.proto',
@@ -87,8 +87,8 @@ test('temporary embedded resources preserve original files, resource paths and a
             fs.readFileSync(path.join(root, 'configs/protocol.json')),
         )
         assert.deepEqual(
-            fs.readFileSync(path.join(root, staged.directory, 'configs/protocol-source.json')),
-            fs.readFileSync(path.join(root, 'configs/protocol-source.json')),
+            fs.readFileSync(path.join(root, staged.directory, 'configs/protocol-compatibility.json')),
+            fs.readFileSync(path.join(root, 'configs/protocol-compatibility.json')),
         )
     } finally {
         staged.cleanup()

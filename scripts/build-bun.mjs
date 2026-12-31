@@ -22,7 +22,7 @@ fs.mkdirSync(output, { recursive: true })
 const rewritten = []
 const sqlite = sqliteNative(root)
 const revision = sourceRevision(root)
-const codecs = generateProtocolCodecs(new Protocol(root, { codecs: null }))
+const codecs = generateProtocolCodecs(new Protocol(root, { codecs: null, prepareCodecs: true }))
 const entries = new Set([path.join(root, 'src/main.js')])
 function scan(directory) {
     for (const item of fs.readdirSync(directory, { withFileTypes: true })) {

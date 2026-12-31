@@ -9,7 +9,7 @@ const sourceFields = new Map([
     ['configs/npc-arena-elements.json', 'sources'],
     ['configs/npc-arena-damage.json', 'sources'],
 ])
-const exactJson = new Set(['configs/protocol.json', 'configs/protocol-source.json'])
+const exactJson = new Set(['configs/protocol.json', 'configs/protocol-compatibility.json'])
 const space = (c) => c === ' ' || c === '\r' || c === '\n' || c === '\t'
 const parse = (text) => JSON.parse(text.replace(/^\uFEFF/, ''))
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')

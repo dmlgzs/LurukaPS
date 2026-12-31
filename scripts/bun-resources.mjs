@@ -7,7 +7,8 @@ export function runtimeAssets(root) {
         for (const item of fs.readdirSync(directory, { withFileTypes: true })) {
             const file = path.join(directory, item.name)
             if (item.isDirectory()) visit(file)
-            else if (item.isFile() && !item.name.toLowerCase().endsWith('.pb')) files.push(file)
+            else if (item.isFile() && !item.name.toLowerCase().endsWith('.pb') && item.name !== 'protocol-source.json')
+                files.push(file)
         }
     }
     for (const directory of ['configs', 'proto', 'web']) visit(path.join(root, directory))

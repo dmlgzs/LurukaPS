@@ -1,4 +1,3 @@
-// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
 syntax = "proto2";
 package cs;
 option go_package = "GmServer/bridge/csproto;csproto";

@@ -4,7 +4,8 @@ import fs from 'node:fs'
 import { protocolCoverageStatus, protocolCoverageStatuses } from '../scripts/protocol-coverage-status.js'
 
 const entries = JSON.parse(fs.readFileSync(new URL('../configs/protocol.json', import.meta.url), 'utf8'))
-const source = JSON.parse(fs.readFileSync(new URL('../configs/protocol-source.json', import.meta.url), 'utf8'))
+const runtime = JSON.parse(fs.readFileSync(new URL('../configs/protocol-compatibility.json', import.meta.url), 'utf8'))
+const unknownIds = entries.filter((e) => e.reqUnknown).map((e) => e.id)
 const entry = (id) => {
     const result = entries.find((item) => item.id === id)
     assert(result, `current protocol${id} must exist`)
@@ -13,9 +14,9 @@ const entry = (id) => {
 const empty = new Set()
 
 test('current10760 retains explicit body uncertainty even if a registration were added, rather than appearing push-only or implemented', () => {
-    assert.equal(source.clientVersion, '1.1.0')
-    assert.equal(source.unknownRequestIds.length, 499)
-    assert.ok(source.unknownRequestIds.includes(10760))
+    assert.equal(runtime.clientVersion, '1.1.0')
+    assert.equal(unknownIds.length, 499)
+    assert.ok(unknownIds.includes(10760))
     assert.equal(entry(10760).reqUnknown, true)
     assert.equal(entry(10760).req, undefined)
     assert.equal(protocolCoverageStatus(entry(10760), empty, empty), 'request-schema-unknown')
@@ -44,8 +45,8 @@ test('every current entry has exactly one supported category without rewriting t
     const unknown = entries.filter((item) => protocolCoverageStatus(item, empty, empty) === 'request-schema-unknown')
     assert.deepEqual(
         unknown.map((item) => item.id),
-        source.unknownRequestIds,
+        unknownIds,
     )
     for (const item of entries) assert(protocolCoverageStatuses.includes(protocolCoverageStatus(item, empty, empty)))
-    assert.equal(entries.length, source.protocolEntries)
+    assert.equal(entries.length, 1187)
 })

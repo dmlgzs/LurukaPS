@@ -3,6 +3,7 @@ import protobuf from 'protobufjs'
 // Use the installed library's own generators, including its field ordering,
 // conversions, recursion limits and validation. No wire rules are reimplemented.
 export function generateProtocolCodecs(protocol) {
+    if (!protocol.codecSignature) throw Error('Static codec generation requires prepareCodecs')
     const entries = []
     function visit(namespace) {
         for (const type of namespace.nestedArray ?? []) {

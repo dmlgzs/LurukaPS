@@ -1,4 +1,3 @@
-// Reconstructed from FileDescriptorSet. Keep the original .pb for exact options.
 syntax = "proto2";
 enum DBObjectType {
   DB_OBJECT_PLAYER = 0;

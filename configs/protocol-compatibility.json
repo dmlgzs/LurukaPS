@@ -1,0 +1,339 @@
+{
+  "clientVersion": "1.1.0",
+  "retiredNames": [
+    "CSProtoAITreeInfo",
+    "CSProtoAccelerateHatch",
+    "CSProtoActivityGet",
+    "CSProtoActivityGrowUpEndQueryReq",
+    "CSProtoActivityGrowUpOutSideReq",
+    "CSProtoActivityGrowUpSelectEffectReq",
+    "CSProtoActivitySign",
+    "CSProtoAddBuffInfo",
+    "CSProtoAddChatShield",
+    "CSProtoAnnounceRequest",
+    "CSProtoBatchHatchInfo",
+    "CSProtoBatchHatchOut",
+    "CSProtoBatchHatchPetEgg",
+    "CSProtoBatchHatchPetStation",
+    "CSProtoBattleFin",
+    "CSProtoBattleQuit",
+    "CSProtoBreakDownOrnament",
+    "CSProtoBufChange",
+    "CSProtoBuildCreate",
+    "CSProtoBuyDiamond",
+    "CSProtoCSExchangeObjInfo",
+    "CSProtoCancelBatchHatch",
+    "CSProtoCancelHatchPetEgg",
+    "CSProtoChangeHeroGroupIndex",
+    "CSProtoChangeNameOpenQuery",
+    "CSProtoChatInfoSync",
+    "CSProtoCreateFriendChat",
+    "CSProtoCreatePlayer",
+    "CSProtoCustomMediaPackPlay",
+    "CSProtoDamageText",
+    "CSProtoDelChatShield",
+    "CSProtoDelMail",
+    "CSProtoDispatchEvent",
+    "CSProtoDissolveEntity",
+    "CSProtoDrawHero",
+    "CSProtoDungeonBuffExtendNotify",
+    "CSProtoElementInfo",
+    "CSProtoEndlessCultTrialWaves",
+    "CSProtoEnterMapMode",
+    "CSProtoEntityRevive",
+    "CSProtoFetchMail",
+    "CSProtoFightAttChange",
+    "CSProtoFishEventRead",
+    "CSProtoFriendShield",
+    "CSProtoGeneEdit",
+    "CSProtoGetComplexInfo",
+    "CSProtoGetRentPetInfo",
+    "CSProtoGetRentPetReward",
+    "CSProtoHatOutPetEgg",
+    "CSProtoHealTextInfo",
+    "CSProtoHeartbeat",
+    "CSProtoHomeFurnitureRecommend",
+    "CSProtoHomeGlobalBonusUpgrade",
+    "CSProtoHomeHeroDressUp",
+    "CSProtoHomeOrderAccept",
+    "CSProtoHomeOrderRefresh",
+    "CSProtoHomeOrderSubmit",
+    "CSProtoHomeTreeStageDone",
+    "CSProtoKiboDuelBattleFinish",
+    "CSProtoKiboDuelGroupInfoChange",
+    "CSProtoKiboDuelQuit",
+    "CSProtoKiboDuelSetCurGroup",
+    "CSProtoKiboDuelStart",
+    "CSProtoKiboRealStart",
+    "CSProtoKiboSummon",
+    "CSProtoLeaveRoom",
+    "CSProtoLendFriendPet",
+    "CSProtoMailCollect",
+    "CSProtoMailList",
+    "CSProtoMailSync",
+    "CSProtoMapViewStatusChange",
+    "CSProtoMatchTeamUIStatusSync",
+    "CSProtoMediaPackPlay",
+    "CSProtoMiniGameChangeMode",
+    "CSProtoMiniGameEnsureChangeMode",
+    "CSProtoMoveWeaponApp",
+    "CSProtoMultiCampaignTransfer",
+    "CSProtoNestCoopAddNpc",
+    "CSProtoNestCoopKiboSummon",
+    "CSProtoNoviceTaskFinish",
+    "CSProtoNoviceTaskFinishGroup",
+    "CSProtoNoviceTaskInfoSync",
+    "CSProtoObjDeadNotify",
+    "CSProtoOnlineModeChange",
+    "CSProtoOrnamentRecommendList",
+    "CSProtoPetBreed",
+    "CSProtoPetEggLock",
+    "CSProtoPetHandbookColorfulSelect",
+    "CSProtoPlayVoice",
+    "CSProtoPlayerApparelInfoChange",
+    "CSProtoPlayerMiniInfo",
+    "CSProtoPlayerSimpleInfo",
+    "CSProtoPopperPartyCancelMatch",
+    "CSProtoPopperPartyMatch",
+    "CSProtoPreviewGroupAttr",
+    "CSProtoRanchLvUp",
+    "CSProtoRankUpSoulEssence",
+    "CSProtoReadHandbookGet",
+    "CSProtoReadMail",
+    "CSProtoRenterGame",
+    "CSProtoRogueLikePlayableTimerStartReq",
+    "CSProtoSelectCollectTool",
+    "CSProtoSetLockWeaponApp",
+    "CSProtoSetPerformAction",
+    "CSProtoShowJourneyStageWindow",
+    "CSProtoSimpleCookRequest",
+    "CSProtoSimpleProductOrnamentStart",
+    "CSProtoSkillChgReq",
+    "CSProtoSkillRelease",
+    "CSProtoStackEffect",
+    "CSProtoStopPerformAction",
+    "CSProtoTaskJourneyTypeReward",
+    "CSProtoTaskRewardNode",
+    "CSProtoTeamPlatformFilterTeamList",
+    "CSProtoTeamPlatformGetTeamList",
+    "CSProtoTeamSettingLimit",
+    "CSProtoTeamUrge",
+    "CSProtoTeamV2UpdateTeamLimit",
+    "CSProtoTeamV2Urge",
+    "CSProtoTimeScaleSync",
+    "CSProtoTimelinePlayReq",
+    "CSProtoTowerScoreReward",
+    "CSProtoUpMedalLevel",
+    "CSProtoWorldMapChat",
+    "CSProtoWorldMapMove",
+    "CSProtoWorldMapSwitchLine",
+    "SCProtoMultiCampaignTransferNtf",
+    "SCProtoNestCoopStarlinkAbortReq"
+  ],
+  "requests": [
+    {
+      "id": 1002,
+      "name": "CSProtoLogout",
+      "req": ""
+    },
+    {
+      "id": 6014,
+      "name": "CSProtoCharDataGetAll",
+      "req": ""
+    },
+    {
+      "id": 6070,
+      "name": "CSProtoShopInfoReq",
+      "req": "cs.CSShopInfoReq"
+    },
+    {
+      "id": 6101,
+      "name": "CSProtoEnterHome",
+      "req": "cs.CSEnterHome",
+      "androidRequest": ""
+    },
+    {
+      "id": 6160,
+      "name": "CSProtoRanchPlayerGetReward",
+      "req": "cs.CSHomeRanchPlayerGetReward"
+    },
+    {
+      "id": 6161,
+      "name": "CSProtoRanchPetAutoGetReward",
+      "req": "cs.CSHomeRanchPetAutoGetReward"
+    },
+    {
+      "id": 9108,
+      "name": "CSProtoWorldMapReturnLast",
+      "req": "cs.ProtoNullRsp",
+      "androidRequest": ""
+    },
+    {
+      "id": 9129,
+      "name": "CSProtoWorldMapTracePointSet",
+      "req": "cs.CSUint32"
+    },
+    {
+      "id": 9136,
+      "name": "CSProtoWorldObjEnemyInfo",
+      "req": "cs.CSWorldObjEnemyInfo"
+    },
+    {
+      "id": 9141,
+      "name": "CSWorldObjAIHeroInfo",
+      "req": "cs.CSWorldObjAIHeroInfoReq"
+    },
+    {
+      "id": 9150,
+      "name": "CSProtoWorldPointAck",
+      "req": ""
+    },
+    {
+      "id": 9501,
+      "name": "CSProtoCampaignRestart",
+      "req": "cs.ProtoNullRsp",
+      "androidRequest": ""
+    },
+    {
+      "id": 9569,
+      "name": "CSProtoMultiCampaignSetTeamOptionReq",
+      "req": "cs.CSSetMultiCampaignTeamOption"
+    },
+    {
+      "id": 9702,
+      "name": "CSProtoGachaStep",
+      "req": "cs.CSUint32"
+    },
+    {
+      "id": 9703,
+      "name": "CSProtoGachaUp",
+      "req": "cs.CSUint32"
+    },
+    {
+      "id": 9934,
+      "name": "CSProtoDelFriendChat",
+      "req": "cs.CSDelFriendChat",
+      "androidRequest": "cs.CSUint32"
+    },
+    {
+      "id": 9979,
+      "name": "CSProtoStaminaBoxGiveUp",
+      "req": "cs.CSStaminaBoxGiveUp",
+      "androidRequest": "cs.CSUint32"
+    },
+    {
+      "id": 10726,
+      "name": "CSProtoFightBreak",
+      "req": "cs.CSFightBreak"
+    },
+    {
+      "id": 11234,
+      "name": "CSProtoTryCreateWorldObj",
+      "req": "cs.CSTryCreateWorldObj"
+    },
+    {
+      "id": 11237,
+      "name": "CSProtoTryDeleteWorldObj",
+      "req": "cs.CSRepeatedUint64"
+    },
+    {
+      "id": 11462,
+      "name": "CSProtoAbyssChallengeRealStart",
+      "req": "cs.CSAbyssChallengeRealStart"
+    },
+    {
+      "id": 11710,
+      "name": "CSProtoKiboDuelSurrender",
+      "req": "cs.ProtoNullRsp",
+      "androidRequest": ""
+    },
+    {
+      "id": 11844,
+      "name": "CSProtoTeamV2StartPrepare",
+      "req": "cs.TeamV2StartPrepareReq"
+    },
+    {
+      "id": 11850,
+      "name": "CSProtoMultiCampaignRestart",
+      "req": "cs.ProtoNullRsp",
+      "androidRequest": ""
+    },
+    {
+      "id": 18011,
+      "name": "CSProtoBattlePassSelectSoulEssence",
+      "req": "cs.CSRepeatedUint32"
+    },
+    {
+      "id": 18030,
+      "name": "CSProtoPlayerMallGetDiamondGoodsList",
+      "req": "cs.CSPlayerMallGetDiamondGoodsList"
+    },
+    {
+      "id": 18032,
+      "name": "CSProtoPlayerMallGetPayGoodsList",
+      "req": "cs.CSPlayerMallGetPayGoodsList"
+    },
+    {
+      "id": 19901,
+      "name": "CSProtoGMCommand",
+      "req": "cs.GMCommand"
+    },
+    {
+      "id": 19902,
+      "name": "CSProtoGMCommands",
+      "req": "cs.GMCommands"
+    }
+  ],
+  "pushOnlyReplies": [
+    9510,
+    11820,
+    11829,
+    11833,
+    11835,
+    11836,
+    11854,
+    11870
+  ],
+  "properties": [
+    [
+      "SceneShowcase",
+      "cover",
+      "Cover",
+      3
+    ],
+    [
+      "HomeExchangeNewInfo",
+      "nextEventId",
+      "NextEventId",
+      2
+    ],
+    [
+      "HomeBuildsCheckBuildData",
+      "relativeLocation",
+      "RelativeLocation",
+      3
+    ],
+    [
+      "HomeBuildsCheckBuildData",
+      "relativeRotation",
+      "RelativeRotation",
+      4
+    ],
+    [
+      "HomeBuildsCheckBuildData",
+      "relativeScale3D",
+      "RelativeScale3D",
+      5
+    ],
+    [
+      "HomeBuildsCheckBuildData",
+      "barycenter",
+      "Barycenter",
+      6
+    ]
+  ],
+  "teamValues": [
+    "CT_DUNGEON_MATERIAL",
+    "CT_DUNGEON_WEEKLY"
+  ]
+}

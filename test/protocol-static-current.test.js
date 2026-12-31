@@ -42,7 +42,7 @@ test('static codecs preserve proto2 validation, nested values, maps, oneofs, byt
               optional Choice choice = 9; repeated Leaf children = 10;
             }`,
         )
-        const reflection = new Protocol(directory),
+        const reflection = new Protocol(directory, { prepareCodecs: true }),
             codecs = await generated(reflection, directory),
             first = new Protocol(directory, { codecs }),
             second = new Protocol(directory, { codecs }),
@@ -117,7 +117,7 @@ test('current active schemas use static codecs without changing Protocol wire ch
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-active-codecs-'))
     try {
         const base = configuration().base,
-            reflection = new Protocol(base),
+            reflection = new Protocol(base, { prepareCodecs: true }),
             codecs = await generated(reflection, directory),
             ready = new Protocol(base, { codecs }),
             cases = [

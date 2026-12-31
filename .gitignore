@@ -6,5 +6,6 @@ node_modules/
 *.cpuprofile
 
 /proto/lua/proto/*.pb
+/configs/protocol-source.json
 /tools/shell/build/*-selftest.exe
 .bun-resources-*/

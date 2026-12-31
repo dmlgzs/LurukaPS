@@ -97,7 +97,7 @@ test('AOT static codecs keep the same empty-list wire behavior inside ActivitySy
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'follow-static-wire-')),
         file = path.join(dir, 'codecs.mjs'),
         cfg = configuration(),
-        reflection = new Protocol(cfg.base)
+        reflection = new Protocol(cfg.base, { prepareCodecs: true })
     try {
         const generated = generateProtocolCodecs(reflection)
         fs.writeFileSync(

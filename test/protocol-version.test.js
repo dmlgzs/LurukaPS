@@ -5,10 +5,12 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { auditProtocolSource } from '../scripts/protocol-source-audit.mjs'
 import { Protocol } from '../src/protocol.js'
 import { protocolSchemaShape, protocolSchemaOptions } from '../src/protocol-schema.js'
 const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const protocol = new Protocol(base)
+const runtime = JSON.parse(fs.readFileSync(path.join(base, 'configs/protocol-compatibility.json'), 'utf8'))
 const schemaDirectory = path.join(base, 'proto/lua/proto')
 const hash = (value) => crypto.createHash('sha256').update(value).digest('hex')
 function fixture(
@@ -70,30 +72,18 @@ test('active 1.1.0 IDs expose only evidenced retirement and native request uncer
     assert.deepEqual(protocol.missing, [])
 })
 
-test('generated IDL matches its file and schema fingerprints without raw descriptors', () => {
+test('generated schema and compatibility rules work without extraction metadata', () => {
     const names = fs.readdirSync(schemaDirectory)
     assert.equal(names.filter((name) => name.endsWith('.proto')).length, 20)
     assert.equal(
         names.some((name) => name.endsWith('.pb')),
         false,
     )
-    assert.equal(protocol.source.idlFiles.length, 20)
-    for (const file of protocol.source.idlFiles) {
-        const raw = fs.readFileSync(path.join(schemaDirectory, file.name))
-        const bytes =
-            protocol.source.textFingerprint === 'utf8-lf'
-                ? Buffer.from(raw.toString('utf8').replaceAll('\r\n', '\n'))
-                : raw
-        assert.equal(bytes.length, file.bytes, file.name)
-        assert.equal(hash(bytes), file.sha256, file.name)
-    }
+    assert.equal(protocol.codecSignature, undefined)
     const shape = protocolSchemaShape(protocol.root)
-    assert.equal(Object.keys(shape).length, protocol.source.schemaDefinitions)
-    assert.equal(hash(JSON.stringify(shape)), protocol.source.schemaSha256)
-    assert.equal(protocol.source.schemaDefinitions, 2463)
-    assert.equal(protocol.source.source.platform, 'android')
-    assert.equal(protocol.source.source.resourceVersion, '3689332')
-    assert.equal(hash(JSON.stringify(protocol.source.serverCompatibility)), protocol.source.compatibilitySha256)
+    assert.equal(Object.keys(shape).length, 2463)
+    assert.equal(hash(JSON.stringify(shape)), 'bb4b3e1bd01c9251a7764fe8b56bc4c9b7c1df5c5441614879ba01fb6b27b468')
+    assert.equal(runtime.requests.length, 29)
     assert.equal(protocol.type('scene.InitMapMember').name, 'InitMapMember')
 })
 
@@ -104,7 +94,7 @@ test('Android field options retain their fingerprint and do not invent descripto
         0,
     )
     assert.equal(count, 0)
-    assert.equal(hash(JSON.stringify(options)), protocol.source.schemaOptionsSha256)
+    assert.equal(hash(JSON.stringify(options)), 'fa347af60e1f11f88bb1b0248646edbfa45bdcc550b656f26e51ab571ecb0be8')
     assert.equal(protocol.type('cs.TeamV2').fields.typ.options.default, 'TT_INVALID')
     assert.equal(protocol.type('cs.CSDailySignReward').fields.activity_id.options.json_name, 'activityId')
 })
@@ -164,7 +154,7 @@ test('new field shapes encode correctly and strict encoding rejects removed or u
     assert.equal(report.reportID, 2)
 })
 
-test('Windows CRLF checkout preserves protocol and IDL fingerprints without weakening content checks', (t) => {
+test('CRLF and comment edits load without a manifest while broken request bindings are rejected', (t) => {
     const crlf = (text) => text.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n')
     const files = Object.fromEntries(
         fs
@@ -177,18 +167,19 @@ test('Windows CRLF checkout preserves protocol and IDL fingerprints without weak
         path.join(directory, 'configs/protocol.json'),
         crlf(fs.readFileSync(path.join(base, 'configs/protocol.json'), 'utf8')),
     )
-    fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), JSON.stringify(protocol.source))
-    assert.equal(protocol.source.textFingerprint, 'utf8-lf')
+    const config = path.join(directory, 'configs/protocol-compatibility.json')
+    fs.writeFileSync(config, JSON.stringify(runtime))
+    fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), 'unused extraction metadata')
     const checked = new Protocol(directory)
     assert.equal(checked.entries.length, 1187)
     assert.deepEqual(checked.missing, [])
-    const modified = structuredClone(protocol.source)
-    modified.serverCompatibility.requests[0].req = 'cs.CSUint32'
-    fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), JSON.stringify(modified))
-    assert.throws(() => new Protocol(directory), /compatibility fingerprint/)
-    fs.writeFileSync(path.join(directory, 'configs/protocol-source.json'), JSON.stringify(protocol.source))
+    const modified = structuredClone(runtime)
+    modified.requests[0].name = 'WrongBinding'
+    fs.writeFileSync(config, JSON.stringify(modified))
+    assert.throws(() => new Protocol(directory), /Incompatible request binding/)
+    fs.writeFileSync(config, JSON.stringify(runtime))
     fs.appendFileSync(path.join(directory, 'proto/lua/proto/Core.proto'), '\r\n// changed content\r\n')
-    assert.throws(() => new Protocol(directory), /fingerprint/i)
+    assert.equal(new Protocol(directory).byId.get(11234).req, 'cs.CSTryCreateWorldObj')
 })
 
 test('base directories without source metadata retain the legacy IDL loading contract', (t) => {
@@ -214,22 +205,16 @@ test('source metadata corruption, duplicate mappings and conflicting schemas are
         unknownRequestIds: [],
         unknownRequestNames: [],
     }
-    const sourceFile = path.join(directory, 'configs/protocol-source.json')
-    fs.writeFileSync(sourceFile, JSON.stringify(source))
-    assert.equal(new Protocol(directory).retiredNames.has('Retired'), true)
-    fs.writeFileSync(sourceFile, JSON.stringify({ ...source, retiredNames: ['Legacy'] }))
-    assert.throws(() => new Protocol(directory), /Invalid active protocol source/)
-    fs.writeFileSync(sourceFile, JSON.stringify({ ...source, unknownRequestIds: [12] }))
-    assert.throws(() => new Protocol(directory), /Invalid active protocol source/)
-    fs.writeFileSync(sourceFile, JSON.stringify({ ...source, protocolSha256: 'invalid' }))
-    assert.throws(() => new Protocol(directory), /Invalid active protocol source/)
-    fs.writeFileSync(sourceFile, JSON.stringify({ ...source, schemaSha256: 'invalid' }))
-    assert.throws(() => new Protocol(directory), /schema fingerprint mismatch/)
-    fs.writeFileSync(
-        sourceFile,
-        JSON.stringify({ ...source, idlFiles: [{ name: 'Legacy.proto', bytes: 0, sha256: 'invalid' }] }),
+    const audit = (changes = {}) => auditProtocolSource(directory, new Protocol(directory), { ...source, ...changes })
+    assert.equal(audit().has('Retired'), true)
+    assert.throws(() => audit({ retiredNames: ['Legacy'] }), /Invalid active protocol source/)
+    assert.throws(() => audit({ unknownRequestIds: [12] }), /Invalid active protocol source/)
+    assert.throws(() => audit({ protocolSha256: 'invalid' }), /Invalid active protocol source/)
+    assert.throws(() => audit({ schemaSha256: 'invalid' }), /schema fingerprint mismatch/)
+    assert.throws(
+        () => audit({ idlFiles: [{ name: 'Legacy.proto', bytes: 0, sha256: 'invalid' }] }),
+        /IDL fingerprint mismatch/,
     )
-    assert.throws(() => new Protocol(directory), /IDL fingerprint mismatch/)
     const duplicate = fixture(t, [...entries, ...entries])
     assert.throws(() => new Protocol(duplicate), /Duplicate protocol ID/)
     const conflicting = fixture(t, entries, {
