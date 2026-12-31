@@ -37,6 +37,7 @@ import {
     clearArenaTrialTrainer,
     expireArenaTrialTrainer,
     arenaTrainerInfo,
+    arenaTrainerEnergy,
 } from '../npc-kibo-trainer.js'
 import { trialPayload } from './trial-groups.js'
 import { currentMapMember } from '../current-map-member.js'
@@ -147,6 +148,18 @@ function withdrawNpcArena(run, push) {
     for (const agent_uid of Object.keys(run.actors)) if (!run.aoi_retired?.[agent_uid]) pets.push({ agent_uid })
     if (pets.length) push('SCProtoBatchControlOwnerChangeNtf', { del_data: pets })
     push('SCProtoBatchObjDisappearNtf', { obj: [{ agent_uid: npcTrainerGuid(run) }, ...pets] })
+}
+// The arena uses the permanent trainer's UUID, but its bar belongs to the
+// match only. Restore the real actor after releasing the outgoing proxy.
+function restoreTrainerBar(state, run, push) {
+    const guid = run.trainer_guid
+    const hero = findActor(heroView(state), guid)
+    if (!hero || hero.trail || hero.type === 2) return
+    const row = state.player.heros_info.battle_infos.find((info) => info.hero_id === guid)
+    if (!row) return
+    push('CSProtoObjBattleInfoSync', {
+        infos: [{ uuid: guid, hp: row.hp, sp: row.sp, alive_state: row.alive_state, reason: 0 }],
+    })
 }
 export function ensureArenaFormationManager(state) {
     const managers = (state.player.group_mgrs ??= [])
@@ -514,13 +527,22 @@ export function registerKiboDuel(on, tables, protocol) {
         c.pushBefore('CSProtoKiboDuelArenaPlayerBaseInfo', {
             infos: [{ player_id: c.id, name, player_camp: 1, hero_guid: hero.guid, hero_conf_id: hero.conf_id }],
         })
-        // Official11850 re-enters the same map before replying. Let the
-        // new SceneProxy report9596 before publishing the next roster.
-        if (restarting) {
-            worldSync(c, {}, WORLD_MAP_CMD_ENTER, false)
-            c.pushBefore('SCProtoServerDamageModeSync', { is_server_damage: false })
-            publishNpcArenaClock(c)
-            c.resetSoloArenaLobby?.()
+        // 9510 and 11850 both install a new SceneProxy before 11801. Keep
+        // the rematch ACK last and leave entity creation to 9596.
+        worldSync({ ...c, push: c.pushBefore }, {}, WORLD_MAP_CMD_ENTER, false)
+        c.pushBefore('SCProtoServerDamageModeSync', { is_server_damage: false })
+        publishNpcArenaClock(c)
+        c.resetSoloArenaLobby?.()
+        const run = c.state.combat.npcDuel
+        if (!active) {
+            c.pushBefore('CSProtoObjBattleInfoSync', {
+                infos: [{ uuid: npcTrainerGuid(run), hp: 1, sp: 1, alive_state: 0, reason: 0 }],
+            })
+            c.pushBefore('CSProtoObjBattleInfoSync', {
+                infos: [
+                    { uuid: run.trainer_guid, sp: arenaTrainerEnergy(tables, selfAttributes.hero_info), reason: 0 },
+                ],
+            })
         }
         c.pushBefore('SCProtoKiboDuelSingleInfoSync', {
             player_id: c.id,
@@ -531,25 +553,18 @@ export function registerKiboDuel(on, tables, protocol) {
         })
         if (restarting) return {}
         c.pushBefore('CSProtoKiboDuelAttrInfoSync', selfAttributes)
-        c.resetSoloArenaLobby?.()
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
         c.pushBefore(
             'SCProtoKiboDuelArenaFirstInfoSync',
             arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
         )
-        worldSync(c, {}, WORLD_MAP_CMD_ENTER, false)
-        // WorldSync already publishes the table-selected 11055. Damage
-        // authority is a separate 9142 for the new scene.
-        c.push('SCProtoServerDamageModeSync', { is_server_damage: false })
-        const run = c.state.combat.npcDuel,
-            phase = c.state.multiCampaign.arena_status
+        const phase = c.state.multiCampaign.arena_status
         const arenaInfo = {
             status_endtime: [3, 4].includes(phase)
                 ? npcArenaDeadlineSeconds(c, phase === 3 ? run.first_until : run.end_at)
                 : String(c.now + Number(duel.time || 300)),
             enter_type: 0,
         }
-        publishNpcArenaClock(c)
         c.push('SCProtoKiboDuelArenaInfoSync', { ...arenaInfo, status: c.state.multiCampaign.arena_status })
         return {}
     }
@@ -582,6 +597,7 @@ export function registerKiboDuel(on, tables, protocol) {
         cancelArenaSummonPresentation(c)
         retireNpcArenaActors(c.state)
         withdrawNpcArena(run, c.pushBefore)
+        restoreTrainerBar(c.state, run, c.pushBefore)
         const dungeon = campaign.dungeon_id
         delete c.state.multiCampaign
         delete c.state.combat
@@ -698,6 +714,7 @@ export function registerKiboDuel(on, tables, protocol) {
         if (soloNpc) {
             publishDungeonMapQuit(c)
             withdrawNpcArena(run, c.push)
+            restoreTrainerBar(c.state, run, c.push)
         }
         Object.assign(c.state.world, previous)
         retireNpcArenaActors(c.state)

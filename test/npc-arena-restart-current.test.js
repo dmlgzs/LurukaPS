@@ -4,6 +4,77 @@ import { npcArenaFixture } from './npc-arena-501-fixture.js'
 import { combatState } from '../src/combat-state.js'
 import { createPets } from '../src/pets.js'
 
+test('9510 and 11850 publish arena trainer bars after the new scene and restore world vitals on 9511', (t) => {
+    const f = npcArenaFixture('trainer-bars-current', 1003)
+    t.after(() => f.close())
+    f.prepare()
+    const hero = f.state().kiboDuelGroups[0].hero
+    const saved = () => f.state().player.heros_info.battle_infos.find((info) => info.hero_id === hero)
+    f.store.transact(f.session.id, 0, (s) => {
+        const row = s.player.heros_info.battle_infos.find((info) => info.hero_id === hero)
+        row.hp = 153
+        row.sp = 16
+    })
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const checkWorld = () => assert.deepEqual([saved().hp, saved().sp], [153, 16])
+    const checkEntry = (frames) => {
+        const run = f.state().combat.npcDuel
+        const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+        const roster = frames.findIndex((p) => p.id === 11801)
+        const team = frames.findIndex((p) => p.id === 11823)
+        assert(cut >= 0 && cut < team && team < roster)
+        const bars = frames
+            .slice(team + 1, roster)
+            .filter((p) => p.id === 10009)
+            .map((p) => decode(p).infos[0])
+        assert.deepEqual(
+            bars.map((info) => info.uuid),
+            [run.enemy_attributes.hero_info.hero_guid, hero],
+        )
+        assert.deepEqual([bars[0].hp, bars[0].sp, bars[0].alive_state], [1, 1, 0])
+        assert.equal(bars[1].sp, 100)
+        checkWorld()
+    }
+    const checkLeave = (frames) => {
+        const withdrawn = frames.findIndex((p) => p.id === 11065)
+        const cut = frames.findIndex((p) => p.id === 9103 && decode(p).cmd === 256)
+        assert(withdrawn >= 0 && cut > withdrawn)
+        const own = frames
+            .slice(withdrawn + 1, cut)
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => decode(p).infos)
+            .find((row) => row.uuid === hero)
+        assert.deepEqual([own?.hp, own?.sp], [153, 16])
+        checkWorld()
+    }
+    const enter = () => f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    const before = structuredClone(f.state())
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, value, ...args) {
+            if (type === this.byId.get(10009).rsp && value.infos?.some((r) => r.uuid === hero && r.sp === 100))
+                throw Error('trainer-status-encode')
+            return encode.call(this, type, value, ...args)
+        }
+        assert.throws(enter, /trainer-status-encode/)
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.protocol.encode = encode
+    }
+    checkEntry(enter())
+    f.ready()
+    f.call('KiboDuelSurrender')
+    const restart = f.call('MultiCampaignRestart')
+    checkLeave(restart)
+    checkEntry(restart)
+    assert.deepEqual(
+        f.call('MultiCampaignRestart').filter((p) => p.id === 10009),
+        [],
+    )
+    f.call('MultiCampaignPlayerLoaded')
+    checkLeave(f.call('MultiCampaignQuit'))
+})
+
 test('9511 after NPC rematch restores the original party between leaving the arena and entering the world', (t) => {
     const f = npcArenaFixture('npc-restore-1003', 1003)
     t.after(() => f.close())

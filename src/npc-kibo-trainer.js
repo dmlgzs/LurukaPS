@@ -5,6 +5,17 @@ import { ensure } from './handlers/common.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { retireTrialActors, temporaryHeroes } from './trial-actors.js'
 import { heroModules } from './battle.js'
+import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
+
+export function arenaTrainerEnergy(tables, info) {
+    const sp = Math.trunc(arenaBasePropertyValue(tables, arenaBaseProperties(tables, info.attrs), 6))
+    ensure(
+        Number.isSafeInteger(sp) && sp >= 0 && sp <= 0xffffffff,
+        'Invalid arena trainer energy',
+        ErrorCode.GameConfig,
+    )
+    return sp
+}
 
 export function arenaNpcUnitId(tables, duel) {
     const spawner = tables.find('world_spawner', duel.worldSpawnerId),
