@@ -182,6 +182,7 @@ import { recordCrisisTrigger, withCrisisOpenings } from './crisis-surprise.js'
 import { openPageSnapshot } from './open-page-progress.js'
 import { starHealingSnapshot } from './star-healing.js'
 import { recordActivityLoginDays } from './activity-login-days.js'
+import { ACTIVITY_SYSTEM_ID } from './activity-access.js'
 import { registerAbyssData } from './handlers/abyss-data.js'
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
 import { prepareAbyssRotation, rotationCarry, applyRotationCarry } from './abyss-rotation-carry.js'
@@ -1517,6 +1518,26 @@ export class Game {
             id: e.id,
             payload: this.protocol.encode(e.rsp, wire),
             ...meta,
+        }
+    }
+    appendActivitySystemUnlock(packets, state, id, now, plan) {
+        if (!plan?.ids.includes(ACTIVITY_SYSTEM_ID)) return
+        // Before 10600 the prepared bitmap still reports the activity system as
+        // locked. Replace any stale directory instead of sending two snapshots.
+        const pushBefore = (name, value) => {
+            const p = this.packet(name, value)
+            if (name === 'CSProtoActivitySync' || name === 'SCProtoNDayInfoSync')
+                for (let i = packets.length - 1; i >= 0; i--)
+                    if (packets[i].id === p.id && packets[i].recipient === p.recipient) packets.splice(i, 1)
+            packets.push(p)
+        }
+        this.activities.notify({ state, tables: this.tables, now, id, pushBefore }, true)
+        const added = this.activities.ensureGuideTasks(state, now)
+        if (added.length) {
+            const tasks = state.tasks.filter(
+                (task) => added.includes(task.task_id) && taskVisibleAtLevel(this.tables, state, task),
+            )
+            if (tasks.length) pushBefore('CSProtoTaskSync', { tasks, new_task_ids: tasks.map((task) => task.task_id) })
         }
     }
     appendJourneySystemUnlock(packets, context, ids) {
@@ -3821,6 +3842,7 @@ export class Game {
                 const delivered = this.systemUnlocks.deliver(state, systemPackets, systemPlan, (name, value) =>
                     this.packet(name, value),
                 )
+                this.appendActivitySystemUnlock(delivered, state, session.id, now, systemPlan)
                 this.appendJourneySystemUnlock(delivered, context, systemPlan?.ids ?? [])
                 insertJourneyUnlock(this, delivered, priorJourney, state)
                 notifyPamiSystemUnlock(
@@ -4874,6 +4896,7 @@ export class Game {
                 const delivered = this.systemUnlocks.deliver(state, packets, systemPlan, (name, value) =>
                     this.packet(name, value),
                 )
+                this.appendActivitySystemUnlock(delivered, state, id, now, systemPlan)
                 this.appendJourneySystemUnlock(delivered, { state, tables: this.tables, now }, systemPlan?.ids ?? [])
                 insertJourneyUnlock(this, delivered, priorJourney, state)
                 notifyPamiSystemUnlock(
