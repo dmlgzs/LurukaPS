@@ -10,8 +10,16 @@ import { grantDungeonStars } from './dungeon-star-rewards.js'
 
 export function materialDungeonSnapshot(state) {
     return {
+        // DungeonEntrustStore indexes 11600 by material ID. Difficulty is
+        // part of our local classification; 9512 carries the timed history.
         infos: Object.values(state.materialDungeonRecords ?? {}).map(
-            ({ bestSoloTime, capturedTime, capturedScore, ...info }) => info,
+            ({ material_id, material_star, success_count }) => ({
+                material_id,
+                material_star,
+                success_count,
+                difficulty_id: 0,
+                success_time: '0',
+            }),
         ),
     }
 }
@@ -55,11 +63,11 @@ export function materialDungeonUnlocked(rule, state) {
             ensure(kind === 13112, 'Material unlock condition is not implemented', ErrorCode.FunctionClosed)
             ensure(parts.length === 3 && target > 0, 'Invalid material clear condition', ErrorCode.GameConfig)
             const record = state.materialDungeonRecords?.[id]
-            if (!record?.success_count) return false
+            // GetDungeonMaterialStarNum returns -1 only for an absent record.
+            // GetDungeonMaterialPassTimes reads success_count independently.
+            if (!record) return false
             ensure(
-                Number.isInteger(record.material_star) &&
-                    record.material_star >= 0 &&
-                    record.material_star <= 0xffffffff,
+                Number.isInteger(record.material_star) && record.material_star >= 0 && record.material_star <= 7,
                 'Invalid saved material star mask',
                 ErrorCode.GameConfig,
             )

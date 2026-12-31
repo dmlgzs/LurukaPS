@@ -75,6 +75,40 @@ import {
 
 const byKey = (rows, key) => Object.fromEntries(rows.map((row) => [row[key], row]))
 
+// DungeonEntrustStore.rsp_SCDungeonMaterialInfoSync replaces a row by ID.
+// Keep the last row, including zero counts. Validate the three-bit mask
+// here so one invalid capture cannot poison 9512 at every subsequent login.
+function capturedMaterialRecords(tables, rows, history, skipped) {
+    const catalogue = materialClearCatalogue(tables).rows
+    const records = {}
+    for (const row of Object.values(byKey(rows, 'material_id'))) {
+        const { material_id, material_star = 0, success_count = 0, success_time = '0' } = row
+        const config = catalogue.get(material_id)
+        if (
+            !config ||
+            !Number.isInteger(material_star) ||
+            material_star < 0 ||
+            material_star > 7 ||
+            !Number.isInteger(success_count) ||
+            success_count < 0 ||
+            success_count > 0xffffffff ||
+            !validInstanceUint64(success_time)
+        ) {
+            skipped.push(`材料副本 ${material_id}（关卡、星位、次数或时间无效）`)
+            continue
+        }
+        records[material_id] = {
+            material_id,
+            material_star,
+            difficulty_id: config.diff,
+            success_count,
+            success_time,
+            ...(success_count > 0 && history(config.dungeonId, material_id)),
+        }
+    }
+    return records
+}
+
 // 9517 is merged by reward ID. CheckEntrustRewardReceived requires a
 // positive timestamp. Teaching completion alone never implies payment.
 function capturedStarRewards(rows) {
@@ -478,21 +512,11 @@ export function captureState({ tables, game, capture, openId, now }) {
     part(
         '材料副本',
         () => ({
-            materialDungeonRecords: byKey(
-                rows('SCProtoDungeonMaterialInfoSync', 'infos').flatMap((row) => {
-                    const config = materialClearCatalogue(tables).rows.get(row.material_id)
-                    return config
-                        ? [
-                              {
-                                  ...row,
-                                  difficulty_id: config.diff,
-                                  success_count: row.success_count || 1,
-                                  ...materialHistory(config.dungeonId, row.material_id),
-                              },
-                          ]
-                        : []
-                }),
-                'material_id',
+            materialDungeonRecords: capturedMaterialRecords(
+                tables,
+                rows('SCProtoDungeonMaterialInfoSync', 'infos'),
+                materialHistory,
+                skipped,
             ),
         }),
         (draft) => materialClearFacts(tables, draft),

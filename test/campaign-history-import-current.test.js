@@ -4,6 +4,57 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { readCapture } from '../src/capture-file.js'
 import { captureState } from '../src/capture-import.js'
 import { officialCapture } from './helpers/official-capture.js'
+import { materialDungeonSnapshot, materialDungeonUnlocked, materialCampaignSnapshot } from '../src/material-dungeons.js'
+import { materialClearFacts } from '../src/material-clear-progress.js'
+
+test('11600 keeps zero counts separate from star gates and isolates invalid capture rows before 9512', (t) => {
+    const f = petModelFixture('material-history-isolation')
+    t.after(() => f.store.close())
+    const { game, protocol, tables } = f
+    const frames = f.entryPackets.filter((p) => ![9512, 11600].includes(p.id))
+    frames.push(
+        game.packet(11600, {
+            infos: [
+                { material_id: 10201, material_star: 8, success_count: 1 },
+                { material_id: 10202, material_star: 3, success_count: 4 },
+                { material_id: 10203, material_star: 3, success_count: 2, success_time: '1798722048' },
+            ],
+        }),
+        game.packet(11600, { infos: [{ material_id: 10202, material_star: 0, success_count: 0 }] }),
+    )
+    const capture = readCapture(protocol, officialCapture(protocol, frames).join('\n'))
+    const { state, skipped } = captureState({
+        tables,
+        game,
+        capture,
+        openId: 'material-history-copy',
+        now: game.clock(),
+    })
+    assert(skipped.some((s) => s.includes('10201')))
+    assert(!materialDungeonUnlocked('13112#10201#1', state))
+    assert(materialDungeonUnlocked('13112#10202#1', state))
+    assert(!materialDungeonUnlocked('13112#10202#2', state))
+    assert.deepEqual(
+        materialClearFacts(tables, state).map((r) => [r.id, r.diff, r.count]),
+        [
+            [10202, 2, 0],
+            [10203, 3, 2],
+        ],
+    )
+    assert.deepEqual(
+        materialCampaignSnapshot(tables, state).map((r) => r.stage_id),
+        [10203],
+    )
+    const info = materialDungeonSnapshot(state).infos.find((x) => x.material_id === 10203)
+    assert.deepEqual(info, {
+        material_id: 10203,
+        material_star: 3,
+        difficulty_id: 0,
+        success_time: '0',
+        success_count: 2,
+    })
+    assert.equal(state.materialDungeonRecords[10203].success_time, '1798722048')
+})
 
 test('9512 isolates invalid scene rows without granting crisis stars or dropping other weekly wins', (t) => {
     const f = petModelFixture('solo-history-isolation')

@@ -249,7 +249,10 @@ function stageContext(c) {
 
 function multiRecord(state, run) {
     const id = run.entrust_id
-    if (run.kind === 'material') return state.materialDungeonRecords?.[id]
+    if (run.kind === 'material') {
+        const record = state.materialDungeonRecords?.[id]
+        return record?.success_count ? record : null
+    }
     if (run.kind === 'weekly') return state.weeklyDungeonRecords?.[id]
     if (run.kind === 'crisis') return state.crisisDungeons?.records?.[id]
     return null
