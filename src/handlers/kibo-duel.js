@@ -5,6 +5,7 @@ import { cancelArenaSummonPresentation } from '../npc-arena-summon-presentation.
 import { startCultTrialBattle } from '../cult-trial.js'
 import { ErrorCode } from '../error-codes.js'
 import { arenaFirstCardInfo } from '../npc-kibo-card.js'
+import { arenaMillis } from '../npc-kibo-time.js'
 import { registerNpcArenaResults } from '../npc-kibo-result.js'
 import { duelProgressSnapshot, duelRecordSnapshot, requireNpcDuelUnlocked } from '../kibo-duel-progress.js'
 import { KIBO_LOCKED_SLOT, duelPresetSnapshotGroups, registerDuelPresetEditing } from '../kibo-duel-presets.js'
@@ -507,6 +508,7 @@ export function registerKiboDuel(on, tables, protocol) {
         c.state.combat.npcDuel = {
             ...c.state.combat.npcDuel,
             trainer_guid: hero.guid,
+            ...(!active && { load_started_ms: arenaMillis(c) }),
             ...(party ? { return_party: party } : {}),
         }
         if (duel.trialRole) {
@@ -553,6 +555,9 @@ export function registerKiboDuel(on, tables, protocol) {
         })
         if (restarting) return {}
         c.pushBefore('CSProtoKiboDuelAttrInfoSync', selfAttributes)
+        // The local hand and first pick depend on both 11700 rosters. Do
+        // not publish them to a proxy still waiting for its 9602 callback.
+        if (c.state.multiCampaign.arena_status === 2) return {}
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
         c.pushBefore(
             'SCProtoKiboDuelArenaFirstInfoSync',

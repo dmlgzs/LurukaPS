@@ -41,6 +41,21 @@ export function npcArenaDeadlineSeconds(c, seconds) {
     return String(Math.ceil(value / 1000))
 }
 
+// The 22 observed NPC openings report a loading deadline 90 seconds
+// after the whole-second entry clock. This is a presentation timestamp,
+// never a battle timeout or a reason to end a match.
+export function npcArenaLoadingStatus(c) {
+    const run = c.state.combat.npcDuel
+    const start = run.load_started_ms ?? secondsToArenaMs(Number(run.start_time))
+    ensure(Number.isSafeInteger(start) && start >= 0, 'Invalid NPC loading clock', ErrorCode.GameConfig)
+    return {
+        status: 1,
+        status_endtime: String(Math.floor(start / 1000) + 90),
+        status_elapsed_time: String(Math.max(0, arenaMillis(c) - start)),
+        enter_type: 0,
+    }
+}
+
 export function publishNpcArenaClock(c) {
     const snapshot = npcArenaClockSnapshot(c)
     if (snapshot) c.pushBefore('SCProtoPausableClockSync', snapshot)

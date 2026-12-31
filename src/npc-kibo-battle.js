@@ -31,7 +31,7 @@ import {
     publishNpcArenaPresentation,
     publishNpcArenaSettlement,
 } from './npc-kibo-presentation.js'
-import { publishNpcArenaClock, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock, npcArenaDeadlineSeconds, npcArenaLoadingStatus } from './npc-kibo-campaign-clock.js'
 import { stopArenaPetAI } from './npc-kibo-pet-ai.js'
 import { publishArenaStatistics } from './npc-kibo-statistics.js'
 import { advanceArenaSp, arenaSpConfig, publishArenaSp } from './npc-kibo-sp.js'
@@ -480,17 +480,20 @@ export function reportNpcArenaLoadFinish(c) {
         return
     }
     if (info.arena_status === 2) {
-        if (run.restart_of !== undefined) {
-            c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', { score_infos: [] })
-            c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 1, enter_type: 0 })
-            c.pushBefore('SCProtoKiboDuelArenaInfoSync', { status: 2, status_endtime: '0', enter_type: 0 })
-        }
+        c.pushBefore('SCProtoKiboDuelArenaScoreInfoSync', { score_infos: [] })
+        c.pushBefore('SCProtoKiboDuelArenaInfoSync', npcArenaLoadingStatus(c))
+        c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
+            status: 2,
+            status_endtime: '0',
+            status_elapsed_time: '0',
+            enter_type: 0,
+        })
         // Prime the HUD only. REGULAR owns the actual recovery clock and debit.
         const timing = arenaTiming(c.tables, run.duel_id)
         c.pushBefore('SCProtoKiboDuelArenaActionPointSync', {
             current_points: timing.initial,
             max_points: timing.max,
-            next_recover_time: '0',
+            next_recover_time: String(arenaMillis(c)),
         })
         publishArenaPicks(c, false)
         c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaHand(c.state))

@@ -13,11 +13,14 @@ test('current11802 publishes card type for owned captures and basic current NPC/
             state.pets.find((p) => p.guid === ownedGuid).catch_item = 1000002
         })
         const created = f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
-        assert.equal(f.decode(created, 'SCProtoKiboDuelArenaFirstInfoSync')[0].catch_item, 1)
+        assert.equal(f.decode(created, 'SCProtoKiboDuelArenaFirstInfoSync').length, 0)
         const loaded = f.call('MultiCampaignPlayerLoaded')
         assert.equal(f.decode(loaded, 'SCProtoKiboDuelArenaFirstInfoSync').length, 0)
         const ready = f.call('MultiCampaignPlayerLoadFinish')
-        const npc = f.decode(ready, 'SCProtoKiboDuelArenaFirstInfoSync')[1]
+        const picks = f.decode(ready, 'SCProtoKiboDuelArenaFirstInfoSync')
+        assert.equal(picks.length, 2)
+        assert.equal(picks[0].catch_item, 1)
+        const npc = picks[1]
         assert.equal(npc.pet_guid, '0')
         assert.equal(npc.catch_item, 1)
         assert.equal(npc.id, f.state().combat.npcDuel.npc_id)

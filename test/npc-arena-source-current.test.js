@@ -76,7 +76,7 @@ test('1003 keeps arena sources consistent from 11801 to 11700, spawn, hand and f
         assert.equal(attr.infos[4].colorful, 1001)
         assert.equal(attr.infos[4].special, 4)
         assert.equal(f.decode(start, 'CSProtoKiboDuelAttrInfoSync')[0].infos[0].pet_guid.id, '10031')
-        assert.deepEqual(f.decode(start, 'SCProtoKiboDuelArenaCardInfoSync')[0].pet_guids, self)
+        assert.equal(f.decode(start, 'SCProtoKiboDuelArenaCardInfoSync').length, 0)
         const loaded = f.call('MultiCampaignPlayerLoaded')
         const players = f.decode(loaded, 'SCProtoKiboDuelPVPAllInfoSync')[0].player_info
         assert.deepEqual(players[0].attr.infos, attr.infos)
@@ -98,7 +98,11 @@ test('1003 keeps arena sources consistent from 11801 to 11700, spawn, hand and f
             assert(sources.delete(data.pet_base_data.source_pet_guid))
         }
         assert.equal(sources.size, 0)
-        f.call('MultiCampaignPlayerLoadFinish')
+        const ready = f.call('MultiCampaignPlayerLoadFinish')
+        assert.deepEqual(
+            f.decode(ready, 'SCProtoKiboDuelArenaCardInfoSync').map((row) => row.pet_guids),
+            [self],
+        )
         const picked = f.call('KiboDuelArenaSetFirstReq', { pet_guid: self[1] })
         assert.equal(f.decode(picked, 'SCProtoKiboDuelArenaFirstInfoSync')[0].pet_guid, self[1])
         f.call('KiboDuelArenaFirstConfirmReq')

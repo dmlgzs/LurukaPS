@@ -4,6 +4,55 @@ import { npcArenaFixture } from './npc-arena-501-fixture.js'
 import { combatState } from '../src/combat-state.js'
 import { createPets } from '../src/pets.js'
 
+test('9602 publishes both loading stages and a single timed first hand only after both rosters', (t) => {
+    const f = npcArenaFixture('duel-ready-1003', 1003)
+    t.after(() => f.close())
+    f.prepare()
+    f.advance(250)
+    const entry = f.nowMs
+    const phasePackets = (frames) =>
+        frames.map((p) => p.id).filter((id) => [11805, 11800, 11814, 11802, 11804].includes(id))
+    const load = () => f.call('MultiCampaignPlayerLoadFinish')
+    assert.deepEqual(phasePackets(f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })), [])
+    f.advance(1115)
+    assert.deepEqual(phasePackets(f.call('MultiCampaignPlayerLoaded')), [])
+    f.advance(5581)
+    const before = structuredClone(f.state())
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, ...args) {
+            if (type === this.byId.get(11804).rsp) throw Error('ready-hand-codec')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(load, /ready-hand-codec/)
+        assert.deepEqual(f.state(), before)
+    } finally {
+        f.protocol.encode = encode
+    }
+    const ready = load()
+    assert.deepEqual(phasePackets(ready), [11805, 11800, 11800, 11814, 11802, 11802, 11804, 11800])
+    const stages = f.decode(ready, 'SCProtoKiboDuelArenaInfoSync')
+    assert.deepEqual(
+        stages.map((s) => s.status),
+        [1, 2, 3],
+    )
+    assert.equal(stages[0].status_elapsed_time, '6696')
+    assert.equal(stages[0].status_endtime, String(Math.floor(entry / 1000) + 90))
+    assert.equal(stages[1].status_endtime, '0')
+    const point = f.decode(ready, 'SCProtoKiboDuelArenaActionPointSync')[0]
+    assert.equal(point.next_recover_time, String(f.nowMs))
+    const until = f.state().combat.npcDuel.first_until
+    assert.equal(
+        until,
+        f.nowMs / 1000 +
+            Number(f.tables.get('game').find((r) => r.title === 'KIBO_DUEL_ARENA_MODE_FIRST_KIBO_TIME').value),
+    )
+    assert.equal(f.state().combat.npcDuel.energy, undefined)
+    f.advance(1000)
+    assert.deepEqual(phasePackets(load()), [])
+    assert.equal(f.state().combat.npcDuel.first_until, until)
+})
+
 test('9510 and 11850 publish arena trainer bars after the new scene and restore world vitals on 9511', (t) => {
     const f = npcArenaFixture('trainer-bars-current', 1003)
     t.after(() => f.close())
