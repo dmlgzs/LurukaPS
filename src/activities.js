@@ -586,8 +586,18 @@ export class ActivityCatalog {
         // 10400 changes the client from examination to settlement.
         if (trialHistoryId)
             c.pushBefore('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(this, c.state, [trialHistoryId]))
+        const fullDay = force || !c.state.activitySyncSignature || c.state.activityDay !== this.day(c.now)
+        let dayDelta
         const activity = this.snapshot(c.state, c.now, c),
-            nday = this.nday(c.state, c.now)
+            nday = this.nday(
+                c.state,
+                c.now,
+                fullDay
+                    ? undefined
+                    : (delta) => {
+                          dayDelta = delta
+                      },
+            )
         const signature = createHash('sha256')
             .update(JSON.stringify([activity, nday]))
             .digest('hex')
@@ -603,7 +613,8 @@ export class ActivityCatalog {
                 c.pushBefore('CSProtoSyncCommonTimeConf', this.commonTimes(c.now, c.state))
             }
             c.pushBefore('CSProtoActivitySync', activity)
-            if (nday) c.pushBefore('SCProtoNDayInfoSync', nday)
+            const dayPacket = fullDay ? nday : dayDelta
+            if (dayPacket) c.pushBefore('SCProtoNDayInfoSync', dayPacket)
         }
         publishGrowupCredit(c, this, force)
         publishGrowupShop(c, this, force)
@@ -678,7 +689,11 @@ export class ActivityCatalog {
         }
         let changed = !old?.opened || !old.nday_progress || !old.nday_finished || !old.nday_claims || !old.nday_totals
         const { targets, lastDay, members, tops } = this.ndayModel(row)
-        const unlock_day = Math.min(lastDay, this.day(now) - this.day(entry.opened) + 1)
+        const today = this.day(now)
+        const unlock_day = Math.min(lastDay, today - this.day(entry.opened) + 1)
+        // 10772 is a per-ID merge. Never send default zeros for the
+        // optional calendar or aggregate fields on a progress-only update.
+        const updates = onChange && !changed && state.activityDay === today ? new Set() : null
         const evaluate = currentFinishEvaluator(
             {
                 tables: this.external,
@@ -702,10 +717,12 @@ export class ActivityCatalog {
             const progress = unlocked ? Math.max(previous, value ?? 0) : 0
             if (progress > previous) {
                 entry.nday_progress[x.id] = progress
+                updates?.add(x.id)
                 changed = true
             }
             if (value !== null && progress >= x.param) {
                 finished.add(x.id)
+                updates?.add(x.id)
                 entry.nday_finished.push(x.id)
             }
             const done = finished.has(x.id)
@@ -720,7 +737,10 @@ export class ActivityCatalog {
             const x = targets[index],
                 siblings = members.get(x.group)
             const complete = siblings?.length && siblings.every((id) => finished.has(id))
-            if (complete && !finished.has(x.id)) entry.nday_finished.push(x.id)
+            if (complete && !finished.has(x.id)) {
+                entry.nday_finished.push(x.id)
+                updates?.add(x.id)
+            }
             const wire = target_infos[index]
             wire.progress = complete ? x.param : 0
             wire.state = claimed.has(x.id) ? 2 : complete ? 1 : 0
@@ -733,7 +753,14 @@ export class ActivityCatalog {
             // Open the writable branch before publishing the row. Spreading
             // the borrowed view would leave sibling activity records frozen.
             state.activities = { ...state.activities, [row.id]: entry }
-            onChange?.(snapshot)
+            if (updates) {
+                const delta = { target_infos: target_infos.filter((target) => updates.has(target.id)) }
+                if (old.nday_finished.length !== entry.nday_finished.length) {
+                    delta.total_count = total_count
+                    delta.total_infos = total_infos
+                }
+                onChange(delta)
+            } else onChange?.(snapshot)
         }
         return snapshot
     }

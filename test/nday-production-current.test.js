@@ -57,7 +57,16 @@ test('10772 observes only collected cards on aggregate, partial cancellation and
         assert.equal(target(hub()), false)
         const two = start(4)
         f.advance(two.seconds * 2)
-        check(call('ProductCancel', { guid, product_guids: [two.guid] }), 6112, 5)
+        const partial = call('ProductCancel', { guid, product_guids: [two.guid] })
+        check(partial, 6112, 5)
+        const update = read(partial, 10772)
+        assert.deepEqual(
+            update.target_infos.map((row) => row.id),
+            [10104],
+        )
+        assert.equal(update.unlock_day, undefined)
+        assert.equal(update.total_count, undefined)
+        assert.deepEqual(update.total_infos, [])
         const three = start(5)
         f.advance(three.seconds * 5)
         const direct = call('ProductFinish', { guid, is_all: true })
