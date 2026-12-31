@@ -37,6 +37,11 @@ test('task step views preserve all rows and source order without caching reward 
     assert.throws(() => first.reverse(), TypeError)
     assert.equal(taskStepRows(tables, 1), first)
     assert.equal(reads, source.length, 'a warm task does not scan unrelated configuration rows')
+    assert.deepEqual(
+        taskStepRows(tables, 2).map((row) => row.id),
+        [1],
+    )
+    assert.equal(reads, source.length, 'a different task reuses the same pass')
     source[0].reward = 77
     assert.deepEqual(
         taskStepRows(tables, 1)

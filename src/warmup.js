@@ -148,6 +148,11 @@ export async function warmUp({ protocol, store, createGame, logger = console }) 
         if (recent) sample = { ...recent, state: store.load(recent.id).state }
         rehearsal = new Store(':memory:', { layoutVersion: 5 })
         const game = createGame(rehearsal)
+        // Overlap cold 6060 / 9862 table reads with the existing rehearsal.
+        // Failed reads never replace the real on-demand lookup.
+        const taskTables = Promise.allSettled(
+            ['story', 'task_step', 'reason_itemnum_change'].map((name) => game.tables.prefetch(name)),
+        )
         if (sample) {
             rehearsal.db.prepare("INSERT INTO sqlite_sequence(name,seq) VALUES('accounts',?)").run(sample.id - 1)
             rehearsal.login(sample.open_id, () => sample.state, { identityOnly: true })
@@ -171,6 +176,8 @@ export async function warmUp({ protocol, store, createGame, logger = console }) 
         // A save inside a dungeon may have no such map; the login is still warm.
         await rehearsePlay(game, session.id, call).catch(() => {})
         await rehearseScenes(game, session.id, call).catch(() => {})
+        for (const result of await taskTables)
+            if (result.status === 'rejected') logger.warn?.('Task table warm-up skipped: ' + result.reason.message)
         logger.info?.(`Warm-up finished in ${Math.round(performance.now() - started)} ms`)
         return true
     } catch (error) {

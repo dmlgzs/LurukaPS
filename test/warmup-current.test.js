@@ -41,6 +41,7 @@ test('warm-up loads login tables without touching the live database', async () =
         assert.equal(store.pending.size, 0)
         assert(tables.cache.size > loaded)
         const ready = new Set(tables.cache.keys())
+        for (const name of ['story', 'task_step', 'reason_itemnum_change']) assert(ready.has(name), name)
         await call('CSProtoEnterGame', { open_id: 'live' })
         assert.deepEqual(
             [...tables.cache.keys()].filter((name) => !ready.has(name)),
@@ -51,6 +52,19 @@ test('warm-up loads login tables without touching the live database', async () =
     }
 })
 
+test('in-flight table prefetch preserves an existing synchronous index and source references', async () => {
+    const tables = new Tables(config.tables)
+    const pending = tables.prefetch('story')
+    const row = tables.find('story', 101292)
+    const rows = tables.get('story')
+    await pending
+    assert.equal(tables.get('story'), rows)
+    assert.equal(tables.find('story', 101292), row)
+    assert.equal(
+        rows.find((r) => r.id === 101292),
+        row,
+    )
+})
 test('a failed rehearsal is reported and never blocks startup', async () => {
     const store = new Store(':memory:', { layoutVersion: 5 }),
         warnings = []

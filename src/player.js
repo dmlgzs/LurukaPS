@@ -40,6 +40,11 @@ export const heroData = (configId, accountId, type = 0) => ({
     wguid: 0,
     oguid: Array(HERO_ACCESSORY_SLOT_COUNT).fill(0),
 })
+function parseTable(name, text) {
+    const rows = JSON.parse(text)
+    if (!Array.isArray(rows)) throw Error(`Invalid table ${name}`)
+    return rows
+}
 export class Tables {
     constructor(
         dir,
@@ -53,12 +58,16 @@ export class Tables {
         this.indices = new Map()
     }
     get(name) {
-        if (!this.cache.has(name)) {
-            const rows = JSON.parse(fs.readFileSync(path.join(this.dir, `${name}.json`), 'utf8'))
-            if (!Array.isArray(rows)) throw Error(`Invalid table ${name}`)
-            this.cache.set(name, rows)
-        }
+        if (!this.cache.has(name))
+            this.cache.set(name, parseTable(name, fs.readFileSync(path.join(this.dir, `${name}.json`), 'utf8')))
         return this.cache.get(name)
+    }
+    async prefetch(name) {
+        if (this.cache.has(name)) return
+        const text = await fs.promises.readFile(path.join(this.dir, `${name}.json`), 'utf8')
+        // A synchronous lookup can finish while this read is pending.
+        // Never replace rows already used by the gameplay indices.
+        if (!this.cache.has(name)) this.cache.set(name, parseTable(name, text))
     }
     indexById(name) {
         let index = this.indices.get(name)
