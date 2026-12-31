@@ -38,7 +38,7 @@ import {
     resetCombatEnergyClock,
     forkCombatEnergyState,
 } from './combat-energy.js'
-import { friendlyPetLifeDue, settleFriendlyPetLife } from './friendly-pet-life.js'
+import { friendlyPetLifeDue, settleFriendlyPetLife, takeCapturedPetVitals } from './friendly-pet-life.js'
 import { heroView, petView, petByGuid, editedPetProfiles, hasPetDraft } from './roster-draft.js'
 import { homeTotemAttributes } from './home-totem.js'
 import { advanceBulletSourceScope } from './bullet-source-scope.js'
@@ -2017,7 +2017,7 @@ export class Game {
                 recoverBossFirstClears(this.tables, state, now)
                 syncBattle(
                     { state, tables: this.tables, push: (name, value) => battle.push(this.packet(name, value)) },
-                    { loginPetVitals },
+                    { loginPetVitals, restorePetVitals: takeCapturedPetVitals(state, this.tables, now) },
                 )
                 //5009 is the gateway-to-GS alias,not an independent player entry.
                 // Main entry packets and the source fact commit in this transaction.

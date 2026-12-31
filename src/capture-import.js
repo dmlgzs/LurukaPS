@@ -6,7 +6,13 @@ import { capturedWorldMarks } from './world-marks.js'
 import { capturedWheels } from './handlers/roulette.js'
 import { runeBonuses } from './hero-equipment.js'
 import { syncCurrencyMirrors, syncLinkPower } from './currency.js'
-import { restoreCapturedPets, restoreCapturedBoxes, capturedEggs, restoreCapturedRelease } from './capture-pets.js'
+import {
+    restoreCapturedPets,
+    restoreCapturedPetVitals,
+    restoreCapturedBoxes,
+    capturedEggs,
+    restoreCapturedRelease,
+} from './capture-pets.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreHomeHubOrder } from './home-hub.js'
 import { buildingGroupLimit } from './home-grid.js'
@@ -168,7 +174,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     for (const hero of heroes) restoreBaseSkillLevels(tables, hero)
     const heroIds = new Set(heroes.map((hero) => hero.guid))
     const petSyncs = messages('CSProtoPetInfoSync')
-    restoreCapturedPets(tables, state, petSyncs, uid, known)
+    const petVitals = restoreCapturedPets(tables, state, petSyncs, uid, known)
     const petIds = new Map(state.pets.map((pet) => [pet.guid, pet]))
     // The hero names its partner; the other side must agree.
     for (const pet of state.pets) pet.hero_id = '0'
@@ -782,6 +788,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         skipped.push('已领取的旧邮件（抓包里没有打开过邮箱）')
     if (state.achievements && achievementRecords.length)
         restoreCapturedProgress(tables, state, at, achievementCatalogue(tables), achievementRecords)
+    restoreCapturedPetVitals(state, petVitals, skipped)
     return { state, uid, at, skipped }
 }
 

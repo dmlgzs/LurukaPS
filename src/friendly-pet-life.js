@@ -1,4 +1,5 @@
 import { heroView, petView } from './roster-draft.js'
+import { combatState } from './combat-state.js'
 import { findActor } from './roster-index.js'
 import { readDraftField } from './dirty-rows.js'
 import { createHash } from 'node:crypto'
@@ -72,8 +73,11 @@ export function friendlyPetTarget(c, id) {
     if (c.sharedBattle) return null
     const source = admitted(c.state, id)
     if (!source) return null
-    const modules = petModules(c.tables, c.state, source.pet, [heroModules(c.tables, c.state, source.hero, true)]),
-        definition = recoveryDefinition(c.tables),
+    const modules = petModules(c.tables, c.state, source.pet, [heroModules(c.tables, c.state, source.hero, true)])
+    return { ...source, id, max_hp: heroBattleLimits(modules).hp, duration: petRecoveryDuration(c.tables, modules) }
+}
+function petRecoveryDuration(tables, modules) {
+    const definition = recoveryDefinition(tables),
         values = modules.modules
             .flatMap((m) => m.sub_modules)
             .flatMap((m) => m.attrs.attrs)
@@ -83,7 +87,37 @@ export function friendlyPetTarget(c, id) {
     if (definition.row.useMininumValue) duration = Math.max(duration, definition.row.minimumValue / definition.ratio)
     if (definition.row.useMaximumValue) duration = Math.min(duration, definition.row.maximumValue / definition.ratio)
     ensure(Number.isFinite(duration) && duration > 0, 'Friendly pet recovery duration is invalid', ErrorCode.GameConfig)
-    return { ...source, id, max_hp: heroBattleLimits(modules).hp, duration }
+    return duration
+}
+// Consume only new imports after entry repairs select the destination.
+// Reuse the actual login modules and limits. No extra roster pass and
+// no new injury clocks for a healthy party.
+export function takeCapturedPetVitals(state, tables, now) {
+    const saved = state.capturedPetVitals
+    if (!saved) return
+    delete state.capturedPetVitals
+    let combat
+    return (actor, limits) => {
+        const id = actor.hero_guid,
+            row = saved[id]
+        if (!row || row.config_id !== actor.hero_conf_id || actor.type !== 2) return
+        if (row.hp >= limits.hp && !row.sp) return
+        combat ??= combatState(state, now)
+        if (row.hp < limits.hp && !combat.friendlyPets?.[id]) {
+            ;(combat.friendlyPets ??= {})[id] = {
+                version: 1,
+                uuid: id,
+                config_id: row.config_id,
+                hero_id: row.hero_id,
+                max_hp: limits.hp,
+                hp: row.hp,
+                alive_state: 0,
+                remaining: 0,
+                duration: petRecoveryDuration(tables, actor),
+            }
+        }
+        if (row.sp && limits.sp) (combat.petSp ??= {})[id] ??= Math.min(row.sp, limits.sp)
+    }
 }
 function running(c, source) {
     const hero = c.state.player.heros_info.battle_infos.find((row) => row.hero_id === source.hero.guid)

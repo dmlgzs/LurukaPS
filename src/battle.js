@@ -593,6 +593,7 @@ export function syncBattle(
         growthPets = null,
         unchangedBoxedPets = null,
         loginPetVitals = null,
+        restorePetVitals = null,
     } = {},
 ) {
     // Current10006 updates actors by GUID (BattleParser06014062), not by
@@ -636,7 +637,9 @@ export function syncBattle(
         const uid = pet.hero_guid
         const previous = c.state.combat?.friendlyPets?.[uid]
         if (!previous && (!loginPetVitals || pet.type !== 2)) continue
-        const maxHp = heroBattleLimits(pet).hp
+        const limits = heroBattleLimits(pet),
+            maxHp = limits.hp
+        restorePetVitals?.(pet, limits)
         if (previous) {
             rebaseFriendlyPetMax(c.state, uid, maxHp, uid === upgraded)
             if (c.state.combat.friendlyPets[uid] !== previous) {

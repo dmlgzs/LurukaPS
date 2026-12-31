@@ -22,7 +22,8 @@ const idlePet = {
 // applying the same packet's removals. Deleting an instance does not erase
 // the species record or allow the allocator to reuse a captured identity.
 export function restoreCapturedPets(tables, state, syncs, uid, known) {
-    const pets = new Map()
+    const pets = new Map(),
+        vitals = new Map()
     const recorded = new Set()
     let nextIndex = 1
     for (const data of syncs) {
@@ -31,8 +32,12 @@ export function restoreCapturedPets(tables, state, syncs, uid, known) {
             pets.set(pet.guid, pet)
             nextIndex = Math.max(nextIndex, parsePetGuid(pet.guid).index + 1)
         }
+        for (const info of data.pet_infos?.fight_info ?? []) {
+            if (pets.has(info.uid)) vitals.set(info.uid, info)
+        }
         for (const guid of data.pet_infos?.guid ?? []) {
             pets.delete(guid)
+            vitals.delete(guid)
             const id = parsePetGuid(guid)
             if (id.type === 2 && id.ownerId === uid) nextIndex = Math.max(nextIndex, id.index + 1)
         }
@@ -51,6 +56,32 @@ export function restoreCapturedPets(tables, state, syncs, uid, known) {
         ownerId: uid,
         nextIndex: Math.max(nextIndex, petGuidAllocationFloor(tables, state)),
     }
+    return vitals
+}
+
+// Keep only the final owned roster. UID remapping also rewrites these
+// keys. The first login may still replace the initial story scene.
+export function restoreCapturedPetVitals(state, vitals, skipped) {
+    if (!vitals.size) return
+    const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
+    let missing = 0
+    for (const pet of state.pets) {
+        const row = vitals.get(pet.guid)
+        if (!row) continue
+        // FObjInfo has no defeat timer, and an absent scalar also decodes
+        // as zero. Do not infer a revival, cooldowns or live effects.
+        if (!uint(row.hp) || row.hp === 0 || !uint(row.sp ?? 0)) {
+            missing++
+            continue
+        }
+        ;(state.capturedPetVitals ??= {})[pet.guid] = {
+            config_id: pet.config_id,
+            hero_id: pet.hero_id,
+            hp: row.hp,
+            sp: row.sp ?? 0,
+        }
+    }
+    if (missing) skipped.push(`${missing} 只奇波的战斗状态（生命、能量无效或缺少倒地恢复依据）`)
 }
 
 export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
