@@ -58,6 +58,47 @@ test('12046 shares successful species between seven-day, Journey and achievement
     assert.deepEqual(captures()[0], { id: 10103, progress: 5, state: 1 }, 'do not revoke prior completion')
 })
 
+test('10772 includes claimed page awards in the total and 10771 crosses 35 once on the fifth page', (t) => {
+    const f = petModelFixture('nday-claimed-pages')
+    t.after(() => f.store.close())
+    const { tables, game, store, session, protocol } = f,
+        now = game.clock()
+    const model = game.activities.ndayModel(game.activities.rows.find((row) => row.type === 70))
+    const firstFive = model.targets.filter((x) => x.day <= 5)
+    const pending = firstFive.find((x) => x.day === 5 && x.isTop)
+    store.transact(session.id, 0, (state) => {
+        state.tasks = []
+        state.taskRecords = [{ task_id: 106010, count: 1, time: 1 }]
+        game.systemUnlocks.prepare(state)
+        const finished = firstFive.map((x) => x.id)
+        state.activities[70001] = {
+            opened: now - 4 * 86400,
+            claims: [],
+            sign: { count: 0, time: 0, reward_count: 0 },
+            nday_claims: finished.filter((id) => id !== pending.id),
+            nday_finished: finished,
+            nday_progress: Object.fromEntries(firstFive.map((x) => [x.id, x.param])),
+            nday_totals: [],
+        }
+    })
+    const get = (type, value) => f.call('GetNDayReward', { reward_type: type, reward_param: value })
+    const read = (packets, id) => protocol.decode(protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
+    assert.throws(() => get(1, 1), { code: ErrorCode.ActivityRewardStateError })
+    const claim = get(0, 5)
+    const snapshot = read(claim, 10772)
+    assert.equal(snapshot.total_count, 35)
+    assert.equal(snapshot.total_infos[0].state, 1)
+    assert.equal(snapshot.target_infos.filter((row) => row.state === 2).length, 35)
+    assert.equal(read(get(0, 5), 10772).total_count, 35)
+    const total = get(1, 1)
+    assert.deepEqual(
+        read(total, 10771).rewards.map((r) => r.itemid),
+        [101008, 10021],
+    )
+    assert.deepEqual(read(get(1, 1), 10771).rewards, [])
+    assert.equal(read(f.call('EnterGame', { open_id: f.name }, {}), 10772).total_count, 35)
+})
+
 test('seven-day current sources unlock all seven pages and 10771 grants the 35-target total once', () => {
     const f = petModelFixture('nday-current')
     const { tables, game, session, store, protocol } = f
@@ -172,7 +213,7 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
             [10772, 10771],
         )
         const daily = decode(day, 'SCProtoNDayInfoSync')
-        assert.equal(daily.total_count, 6)
+        assert.equal(daily.total_count, 7)
         assert.equal(daily.target_infos.filter((x) => x.state === 2).length, 7)
         assert(decode(day, 'CSProtoGetNDayReward').rewards.some((x) => x.itemid === 501000))
         assert.deepEqual(decode(claimDay(1), 'CSProtoGetNDayReward').rewards, [])

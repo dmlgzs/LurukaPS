@@ -674,6 +674,12 @@ export class ActivityCatalog {
         this.sevenDayModel = { targets, byDay, members, tops, lastDay: Math.max(...days.values()) }
         return this.sevenDayModel
     }
+    ndayRewardStates(entry, count) {
+        return this.tables.get('seven_day_target_reward').map((row) => ({
+            id: row.id,
+            state: entry.nday_totals.includes(row.id) ? 2 : count >= row.count ? 1 : 0,
+        }))
+    }
     nday(state, now, onChange, { forClaim = false } = {}) {
         const row = this.rows.find((x) => x.type === 70)
         if (!row || (!forClaim && this.rewardCardClosed(state, row.id)) || !this.active(row, state, now)) return null
@@ -726,7 +732,10 @@ export class ActivityCatalog {
                 entry.nday_finished.push(x.id)
             }
             const done = finished.has(x.id)
-            if (!x.isTop && done) total_count++
+            // 10772 includes claimed page awards (32001) in the total.
+            // Keep the existing timing for ordinary goals until there is
+            // evidence for an unclaimed page crossing a milestone.
+            if (claimed.has(x.id) || (!x.isTop && done)) total_count++
             return {
                 id: x.id,
                 progress,
@@ -745,9 +754,7 @@ export class ActivityCatalog {
             wire.progress = complete ? x.param : 0
             wire.state = claimed.has(x.id) ? 2 : complete ? 1 : 0
         }
-        const total_infos = this.tables
-            .get('seven_day_target_reward')
-            .map((x) => ({ id: x.id, state: entry.nday_totals.includes(x.id) ? 2 : total_count >= x.count ? 1 : 0 }))
+        const total_infos = this.ndayRewardStates(entry, total_count)
         const snapshot = { unlock_day, total_count, target_infos, total_infos }
         if (changed || old.nday_finished.length !== entry.nday_finished.length) {
             // Open the writable branch before publishing the row. Spreading

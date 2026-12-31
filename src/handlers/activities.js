@@ -244,8 +244,12 @@ export function registerActivities(on, tables, options = {}) {
                 rewards.push(...grant(c, parseRewards(targets[index].reward)))
                 claimed.push(wire.id)
                 wire.state = 2
+                if (targets[index].isTop) snapshot.total_count++
             }
-            if (claimed.length) entry.nday_claims = [...entry.nday_claims, ...claimed]
+            if (claimed.length) {
+                entry.nday_claims = [...entry.nday_claims, ...claimed]
+                snapshot.total_infos = catalog.ndayRewardStates(entry, snapshot.total_count)
+            }
         } else {
             ensure(r.reward_type === 1, 'Unknown seven-day reward type', ErrorCode.ActivityRewardParamError)
             const reward = activityTables.find('seven_day_target_reward', r.reward_param)
