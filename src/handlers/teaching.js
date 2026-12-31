@@ -4,7 +4,8 @@ import { teachingConfig } from '../teaching.js'
 import { ensureStoryCampaignScene, storyCampaignSnapshot } from '../story-campaign.js'
 import { worldSync } from './world.js'
 import { snapshotDungeonParty } from '../dungeon-party-return.js'
-import { syncBattle } from '../battle.js'
+import { syncBattle, syncDungeonEntryBattle } from '../battle.js'
+import cooldownPolicy from '../../configs/dungeon-entry-cooldown-policy.json' with { type: 'json' }
 import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { assertCurrentTeachingProofCapabilities } from '../teaching-kill-conditions.js'
 import { activityTeachingCourse } from '../activity-teaching.js'
@@ -94,16 +95,25 @@ export function registerTeaching(on, tables) {
             { campaign_start: { group_id: run.group_id, difficulty: run.difficulty } },
             c.campaignRestart && c.previousMapId === c.state.world.map_id ? 49 : 256,
             false,
-            { deferPublish: !!c.deferCampaignPublish, preparedDungeonInfo: true },
+            { deferPublish: true, preparedDungeonInfo: true },
         )
-        if (c.deferCampaignPublish)
-            return () => {
+        const publish = () => {
+            const entry = { ...c, push: c.pushBefore }
+            const first = config.scenes[0].trialGroupId
+            // The same-room retry may retain its actors. A new trial instead
+            // receives its first real skill list at 5987, after CutWorld.
+            const ready =
+                c.state.trialGroup?.current_source === 'scene' && c.state.trialGroup.current_group_id === first
+            if (cooldownPolicy.localFreshOrRetry.teaching && ready) syncDungeonEntryBattle(entry, publishScene)
+            else {
+                if (cooldownPolicy.localFreshOrRetry.teaching) run.pending_teaching_cooldowns = first
                 publishScene()
-                syncBattle({ ...c, push: c.pushBefore })
-                syncStoryCampaignEnemies(c)
+                syncBattle(entry)
             }
-        syncBattle({ ...c, push: c.pushBefore })
-        syncStoryCampaignEnemies(c)
+            syncStoryCampaignEnemies(c)
+        }
+        if (c.deferCampaignPublish) return publish
+        publish()
         return {}
     })
 }

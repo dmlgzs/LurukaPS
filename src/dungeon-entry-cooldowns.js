@@ -48,6 +48,15 @@ const trialKey = 'scene.trialCooldowns'
 export function primeTrialCooldowns(c, attributes, ids) {
     if (!policy.enabled) return
     const run = c.state.storyCampaign
+    if (run.teaching_id) {
+        if (
+            !policy.localFreshOrRetry.teaching ||
+            run.map_id !== run.scenes[0] ||
+            run.pending_teaching_cooldowns !== c.state.trialGroup.current_group_id
+        )
+            return
+        delete run.pending_teaching_cooldowns
+    }
     const snapshots = new Map()
     for (const actor of attributes) {
         const guid = actor.hero_guid

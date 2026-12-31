@@ -9,5 +9,6 @@
     "officiallyVerified": false,
     "evidence": "User approved clearing cooldowns for fresh dungeon scenes on 2026-12-08. Official entry captures contain zero-valued SkillChg lists but do not establish the reset rule.",
     "storyEntryEvidence": "9500 samples 20261208022645 and 20261218212110 prime active heroes and pets on both sides of scene entry. Both have zero deadlines. Clearing a nonzero deadline remains LOCAL.",
-    "todo": "Verify official nonzero pre-entry cooldowns and shared cooldowns. Apply only on fresh commission, cultivation and 9500 story admissions. Exclude reconnect, room changes, 9501 story retries, shared entry and attribute refresh. Check teaching and abyss entry contracts separately."
+    "todo": "LOCAL 仅新开局及明确重试时重置深渊当前半场或教学首间出战队，待官服非零冷却与共享充能样本核对。保留委托、养成和剧情首次入场规则，排除普通剧情重试、接续进度、重连、换房和属性重发。",
+    "localFreshOrRetry": { "abyss": true, "teaching": true }
 }

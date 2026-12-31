@@ -15,7 +15,10 @@ import { abyssLevelRecord, abyssModeRecord } from '../abyss-run.js'
 import { finishAbyssIntro, publishAbyssIntro } from '../abyss-intro.js'
 import { publishAbyssMonsterBuffs, publishAbyssHeroMapElements } from '../abyss-buffs.js'
 
-export function publishAbyssEntry(c) {
+import { dungeonEntryCooldowns } from '../dungeon-entry-cooldowns.js'
+import cooldownPolicy from '../../configs/dungeon-entry-cooldown-policy.json' with { type: 'json' }
+
+export function publishAbyssEntry(c, { fresh = false } = {}) {
     const run = c.state.abyssRun,
         tables = abyssTables(c.tables)
     run.task_tags ??= abyssTaskTags(c.tables, run, c.now)
@@ -46,7 +49,14 @@ export function publishAbyssEntry(c) {
             abyssLevelRecord(c.state, run.mode, run.level_id, run.rotation_id),
         ),
     })
+    // 10006 includes both halves. Reset only the current FO30/31 copies.
+    const cooldowns =
+        fresh && cooldownPolicy.localFreshOrRetry.abyss
+            ? dungeonEntryCooldowns(c, [...Object.values(run.heroAttrs), ...Object.values(run.petAttrs)])
+            : []
+    for (const row of cooldowns) c.pushBefore('CSProtoSkillChgNtf', row)
     worldSync({ ...c, push: c.pushBefore })
+    for (const row of cooldowns) c.pushBefore('CSProtoSkillChgNtf', row)
 }
 export function enterAbyssScene(c, r = {}) {
     ensure(
@@ -150,7 +160,7 @@ export function registerAbyssChallenge(on) {
     })
     on('AbyssChallengeRetry', (c) => {
         const run = retryAbyssRoom(c)
-        publishAbyssEntry(c)
+        publishAbyssEntry(c, { fresh: true })
         // is_retry tears down the old client manager, so it must be a one-shot
         // entry marker, never repeated by subsequent live wave updates.
         run.retry = false
@@ -174,7 +184,7 @@ export function registerAbyssChallenge(on) {
         const party = c.state.abyssRun ? retireCompletedLevel(c, r) : undefined
         const run = createAbyssRun(c, r)
         if (party) run.return_party = party
-        publishAbyssEntry(c)
+        publishAbyssEntry(c, { fresh: run.last_transition !== 'resume' })
         // Native GetCurrentDirectEnterMode reads only SCAbyssData's cached
         // lastChallengeMode; a level-info delta cannot update that field.
         c.pushBefore('SCProtoAbyssData', abyssWireData(abyssDataSnapshot(abyssTables(c.tables), c.state, c.now)))
