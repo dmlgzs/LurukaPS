@@ -510,6 +510,7 @@ import { registerBulletRebounds } from './bullet-rebound.js'
 import { registerVehicles, vehicleSnapshot, vehicleBattleAttributes } from './vehicles.js'
 import { restoreVehicleGuids } from './vehicle-guid.js'
 import { mailboxLegacyPush } from './mailbox.js'
+import { deliverMonthlyNotice, monthlyNoticeDue } from './monthly-notices.js'
 import { tryReadQuery } from './read-query-paths.js'
 import { registerClientReports } from './client-reports.js'
 import { sceneModePayload } from './scene-mode.js'
@@ -4173,6 +4174,7 @@ export class Game {
         const waveExpired = ownsTimer && storyWaveTimeoutDue(current, timerAt)
         const cultExpired = ownsTimer && cultTimeoutDue(current, timerAt)
         const timedItemsReady = ownsTimer && staminaItemsDue(this.tables, current, now)
+        const monthlyMailReady = ownsTimer && monthlyNoticeDue(this.tables, current, now)
         const worldCollectionReady = worldDailyCollectionsDue(current, now)
         const presentedWorld = current.world.map_load_finished,
             currentTransition = current.world.scene_transition,
@@ -4208,6 +4210,7 @@ export class Game {
             arenaDue = npcArenaTickDue(current, exact),
             abyssDue = ownsTimer && abyssClockDue(this.tables, current, now, timerAt),
             progress =
+                monthlyMailReady ||
                 taskStuckReady ||
                 achievementReady ||
                 entrustCorpseReady ||
@@ -4253,6 +4256,7 @@ export class Game {
             return
         }
         return {
+            monthlyMailReady,
             taskStuckReady,
             achievementReady,
             energyReady,
@@ -4337,6 +4341,7 @@ export class Game {
             return refresh ?? []
         }
         const {
+            monthlyMailReady,
             taskStuckReady,
             achievementReady,
             energyReady,
@@ -4386,6 +4391,10 @@ export class Game {
                     beforeCultRankRevision = state.cultRankRevision ?? 0,
                     petRevision = state.petRevision || 0,
                     handbookBonusesBefore = readDraftField(state, 'petHandbookBonuses')
+                if (monthlyMailReady && deliverMonthlyNotice(this.tables, state, now)) {
+                    const delta = mailboxLegacyPush(this.tables, state, now)
+                    if (delta) packets.push(this.packet('SCProtoMailboxDelta', delta))
+                }
                 if (taskStuckReady)
                     observeTaskStuck({
                         state,
@@ -5033,6 +5042,7 @@ export class Game {
         yield
         const novice = prepareNovicePack(this.tables, state, now).payload
         this.systemUnlocks.prepare(state)
+        deliverMonthlyNotice(this.tables, state, now)
         preparePamiMail(this.tables, state, now)
         prepareSocialWheel(this.tables, state)
         prepareEscBackground(this.tables, state)

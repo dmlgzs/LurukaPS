@@ -34,6 +34,66 @@ function fixture() {
     }
 }
 const purchase = { purchase_sdk_id: 5001, buy_count: 1, product_id: 'monthly_card_1', amount: '3000' }
+test('monthly notices deliver a single 5907 per boundary and renew against the new end only', () => {
+    const f = fixture()
+    try {
+        f.call('NonMallCreatePayOrder', purchase)
+        f.call('GetMailboxSummary')
+        const first = f.state().monthlyCard.end_time
+        const tick = (now) => {
+            f.setTime(now)
+            return f.game
+                .tick(f.session.id, f.session)
+                .filter((p) => p.id === 5907)
+                .flatMap((p) =>
+                    protocol
+                        .decode(protocol.byId.get(p.id).rsp, p.payload)
+                        .delta.changes.map((c) => c.mail.template_id),
+                )
+        }
+        assert.deepEqual(tick(first - 3 * 86400 - 1), [])
+        assert.deepEqual(tick(first - 3 * 86400), [1010])
+        assert.deepEqual(tick(first - 3 * 86400 + 1), [])
+        f.call('NonMallCreatePayOrder', purchase)
+        const renewed = f.state().monthlyCard.end_time
+        assert.deepEqual(tick(first), [])
+        assert.deepEqual(tick(renewed - 3 * 86400), [1010])
+        assert.deepEqual(tick(renewed), [1011])
+        assert.deepEqual(tick(renewed + 1), [])
+        const notices = f.state().mail.filter((m) => m.template_id)
+        assert.equal(new Set(notices.map((m) => m.guid)).size, 3)
+        assert(notices.every((m) => m.reward.rewards.length === 0))
+    } finally {
+        f.store.close()
+    }
+})
+test('monthly notices after offline expiry skip the reminder and survive deletion and relogin', () => {
+    const f = fixture()
+    try {
+        f.call('NonMallCreatePayOrder', purchase)
+        f.setTime(f.state().monthlyCard.end_time + 1)
+        const login = () =>
+            f.game.dispatch(
+                {},
+                { id: 5001, seq: 1, payload: protocol.encode(protocol.byId.get(5001).req, { open_id: 'month-card' }) },
+            )
+        login()
+        assert.deepEqual(
+            f
+                .state()
+                .mail.filter((m) => m.template_id)
+                .map((m) => m.template_id),
+            [1011],
+        )
+        f.store.transact(f.session.id, 0, (state) => {
+            state.mail = state.mail.filter((m) => m.template_id !== 1011)
+        })
+        login()
+        assert(!f.state().mail.some((m) => m.template_id === 1011))
+    } finally {
+        f.store.close()
+    }
+})
 // The business day containing 1800000000 starts at 1799956800 (04:00 UTC+8).
 test('monthly purchase immediately before refresh gets exactly thirty claim days', () => {
     const f = fixture()

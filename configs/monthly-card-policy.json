@@ -1,5 +1,14 @@
 {
     "origin": "LOCAL",
     "purchaseDayCounts": true,
-    "todo": ["核对非刷新时刻首购的官方到期秒数。新开按领取日计，续费沿用原到期时刻。"]
+    "todo": [
+        "核对非刷新时刻首购的官方到期秒数。新开按领取日计，续费沿用原到期时刻。",
+        "LOCAL 按当前有效期分别投递一次临期和到期通知。离线跨两期只发到期，满箱不挤出旧信，暂用无附件、无期限模板，待核实官方保留时长及补送规则。"
+    ],
+    "notices": {
+        "enabled": true,
+        "leadDaysSource": "mall_game.MONTHLY_CARD_MAIL_TIME",
+        "offline": "latest-only",
+        "fullRetrySeconds": 60
+    }
 }
