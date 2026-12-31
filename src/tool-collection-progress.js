@@ -1,4 +1,4 @@
-import { markAchievementSource } from './dirty-rows.js'
+import { markAchievementSource, readDraftBranch, readDraftField } from './dirty-rows.js'
 import policy from '../configs/tool-collection-progress-policy.json' with { type: 'json' }
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -32,43 +32,60 @@ function warn(reason) {
         /* An optional statistic must not block resource awards. */
     }
 }
+// Cache only static choices. Learning or resetting technology must affect
+// the next interaction, including another character on the same server.
 function model(tables) {
-    let value = models.get(tables)
-    if (!value) {
-        value = {
-            tools: tables.get('collection_tool'),
-            types: new Map(tables.get('collection_tool_type').map((r) => [r.type, r])),
-            technology: tables.get('home_technology'),
-        }
-        models.set(tables, value)
+    const cached = models.get(tables)
+    if (cached) return cached
+    const tools = tables
+        .get('collection_tool')
+        .filter((r) => positive(r.id) && positive(r.rarity))
+        .sort((a, b) => b.rarity - a.rarity || b.id - a.id)
+    const types = new Map()
+    for (const row of tables.get('collection_tool_type')) {
+        const group = String(row.typegroup ?? '')
+            .split('|')
+            .map(Number)
+        types.set(row.type, {
+            action: row.action,
+            tools: group.every(positive) ? tools.filter((tool) => group.includes(tool.type)) : [],
+        })
     }
-    return value
+    const technology = [],
+        seen = new Set()
+    for (const row of tables.get('home_technology')) {
+        const key = row.type + ':' + row.level
+        if (seen.has(key)) continue
+        seen.add(key)
+        const ids = String(row.buffId ?? '')
+            .split('|')
+            .map(Number)
+        if (!ids.includes(policy.rarityBuffId)) continue
+        const groups = String(row.buffParams ?? '').split('|')
+        for (const [i, id] of ids.entries())
+            if (id === policy.rarityBuffId)
+                technology.push({ type: row.type, level: row.level, bonus: Number(groups[i]?.split('#')[0]) })
+    }
+    const data = { types, technology }
+    models.set(tables, data)
+    return data
 }
 function rarity(state, data) {
     const locks = state.player?.basic_info?.lock_system
     if (!Array.isArray(locks) || locks.includes(policy.systemId)) return 0
-    const levels = state.home?.technology?.levels ?? {}
+    const levels = readDraftField(readDraftBranch(state, 'home'), 'technology')?.levels ?? {}
     if (!object(levels)) {
         warn('unproven-technology-state')
         return 0
     }
     let result = 1
-    for (const [key, saved] of Object.entries(levels)) {
-        const row = data.technology.find((r) => r.type === Number(key) && r.level === saved?.level)
-        if (!row) continue // Native GetData with id0 also does not contribute.
-        const ids = String(row.buffId ?? '')
-                .split('|')
-                .map(Number),
-            groups = String(row.buffParams ?? '').split('|')
-        for (let i = 0; i < ids.length; i++) {
-            if (ids[i] !== policy.rarityBuffId) continue
-            const value = Number(groups[i]?.split('#')[0])
-            if (!uint(value) || !uint(result + value)) {
-                warn('unproven-tool-rarity-bonus')
-                return 0
-            }
-            result += value
+    for (const { type, level, bonus } of data.technology) {
+        if (levels[type]?.level !== level) continue
+        if (!uint(bonus) || !uint(result + bonus)) {
+            warn('unproven-tool-rarity-bonus')
+            return 0
         }
+        result += bonus
     }
     return result
 }
@@ -97,21 +114,9 @@ export function toolCollectionSource(tables, state, row, spawner, input) {
         warn('unproven-source-tool-type')
         return null
     }
-    const group = String(type.typegroup ?? '')
-            .split('|')
-            .map(Number),
-        max = rarity(state, data)
-    if (!group.length || !group.every(positive) || !positive(max)) return null
-    let best
-    for (const tool of data.tools)
-        if (
-            group.includes(tool.type) &&
-            positive(tool.id) &&
-            positive(tool.rarity) &&
-            tool.rarity <= max &&
-            (!best || tool.rarity > best.rarity || (tool.rarity === best.rarity && tool.id > best.id))
-        )
-            best = tool
+    const max = rarity(state, data)
+    if (!positive(max) || !type.tools.length) return null
+    const best = type.tools.find((tool) => tool.rarity <= max)
     if (best?.id !== input.tool_cfg_id) {
         warn('unproven-best-tool-quote')
         return null
