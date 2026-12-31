@@ -8,6 +8,25 @@ import { syncBattle } from '../battle.js'
 import { homeBuildingLevel, selectHomeBuildingLevel } from '../home-building-levels.js'
 import { ErrorCode } from '../error-codes.js'
 import { syncElementStorage } from '../element-storage.js'
+import { petByGuid } from '../roster-draft.js'
+import { readCanteenFoodLedger } from '../canteen-food-ledger.js'
+
+function requireEmptyCanteen(c, home, build) {
+    // PageHomePlayerEditNew checks stock and in-flight meals separately.
+    // The last serving is already absent from foods when the pet starts eating.
+    const canteen = build.pet_canteen
+    if (canteen)
+        ensure(
+            !readCanteenFoodLedger(c.tables, canteen).size,
+            'Remove food before storing the canteen',
+            ErrorCode.HomeBuildCannotUnlocate,
+        )
+    const serving = Object.values(home.automation?.labor ?? {}).some((row) => row.meal?.buildGuid === build.guid)
+    const legacy = canteen?.pets?.some(
+        (row) => petByGuid(c.state, String(row.pet_guid ?? row))?.canteen_id === build.guid,
+    )
+    ensure(!serving && !legacy, 'A pet is eating at this canteen', ErrorCode.CanteenIsRunning)
+}
 function inactive(build) {
     return (
         build.status === 1 &&
@@ -81,6 +100,7 @@ export function registerBuildingPlacement(on, tables) {
         const config = tables.find('home_building', build.build_id),
             group = tables.get('home_building_group').find((g) => g.groupId === config.groupId)
         ensure(group?.isStorable === 1, 'Building cannot be stored', ErrorCode.HomeBuildCannotUnlocate)
+        if (group.type === 6) requireEmptyCanteen(c, home, build)
         ensure(activeDormVisit(tables, c.state)?.build_guid !== build.guid, 'Cannot store the dormitory being visited')
         const inventory = home.inventory.find((x) => x.build_id === build.build_id)
         ensure(inventory && inventory.used_num > 0, 'Invalid building inventory')

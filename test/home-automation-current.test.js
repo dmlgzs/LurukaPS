@@ -819,6 +819,37 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
         f.close()
     }
 })
+test('6106 keeps the last serving reserved until the worker finishes or leaves', (t) => {
+    const f = fixture({ pets: { plant: { ...farmers.plant, satiety_val: 11 } }, food: 1 })
+    t.after(() => f.close())
+    const store = () => f.call('BuildUnlocate', { guid: 30 })
+    const build_id = f.build(30).build_id
+    f.edit((s) => {
+        const row = s.home.inventory.find((x) => x.build_id === build_id)
+        if (row) {
+            row.used_num = 1
+            row.total_num = Math.max(row.total_num, 1)
+        } else s.home.inventory.push({ build_id, used_num: 1, total_num: 1, unlock: true })
+    })
+    assert.throws(store, { code: ErrorCode.HomeBuildCannotUnlocate })
+    const slot = (pet_guid) => f.call('ChoseAutoWorkPet', { build_guid: 20, work_type: 1001, pet_guid })
+    slot(f.guids.plant)
+    f.wait(720)
+    f.tick()
+    assert.equal(f.build(30).pet_canteen.food_value, 0)
+    const before = structuredClone(f.state())
+    assert.throws(store, { code: ErrorCode.CanteenIsRunning })
+    assert.deepEqual(f.state(), before)
+    slot('0')
+    assert.equal(f.pet('plant').satiety_val, 11)
+    assert(!f.pet('plant').canteen_id)
+    store()
+    assert(!f.build(30))
+    f.wait(1)
+    f.relogin()
+    assert.equal(f.pet('plant').satiety_val, 11)
+    assert.equal(f.state().home.storedBuilds.find((x) => x.guid === 30).pet_canteen.food_value, 0)
+})
 test('two workers reserve one serving each second and keep offline meals atomic after relogin', (t) => {
     const f = fixture({
         pets: { plant: { ...farmers.plant, satiety_val: 11 }, water: { ...farmers.water, satiety_val: 11 } },
