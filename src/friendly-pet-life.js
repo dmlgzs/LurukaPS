@@ -96,7 +96,7 @@ export function takeCapturedPetVitals(state, tables, now) {
     const saved = state.capturedPetVitals
     if (!saved) return
     delete state.capturedPetVitals
-    let combat
+    let combat, restored
     return (actor, limits) => {
         const id = actor.hero_guid,
             row = saved[id]
@@ -104,7 +104,8 @@ export function takeCapturedPetVitals(state, tables, now) {
         if (row.hp >= limits.hp && !row.sp) return
         combat ??= combatState(state, now)
         if (row.hp < limits.hp && !combat.friendlyPets?.[id]) {
-            ;(combat.friendlyPets ??= {})[id] = {
+            if (!restored) combat.friendlyPets = restored = { ...combat.friendlyPets }
+            restored[id] = {
                 version: 1,
                 uuid: id,
                 config_id: row.config_id,
@@ -165,10 +166,22 @@ export function changeFriendlyPetHealth(c, target, delta, hurt, onHealthChange) 
     if (hp !== oldHp) onHealthChange?.(hp - oldHp)
     return friendlyPetBattleInfo(c.state, target.id)
 }
+// Life edits replace the roster map (including import and dungeon return).
+// Cache membership only. The active session, clock and party can change
+// independently and must be checked on every call.
+const recoveryIndexes = new WeakMap()
+function recoveryIds(state, rows) {
+    let ids = recoveryIndexes.get(rows)
+    if (!ids) {
+        ids = Object.keys(rows).filter((id) => friendlyPetLife(state, id).alive_state === 1)
+        recoveryIndexes.set(rows, ids)
+    }
+    return ids
+}
 export function friendlyPetLifeDue(state, now, key) {
     if (state.combat?.map_id !== state.world.map_id || !state.combat.friendlyPets) return false
     const session = scope(key)
-    return Object.keys(state.combat.friendlyPets).some((id) => {
+    return recoveryIds(state, state.combat.friendlyPets).some((id) => {
         const row = friendlyPetLife(state, id)
         return (
             row.alive_state === 1 &&
@@ -185,7 +198,7 @@ export function settleFriendlyPetLife(c, { ready = false, replay = false, enter 
     const session = scope(c.combatSessionId),
         infos = []
     let rows = saved
-    for (const id of Object.keys(rows)) {
+    for (const id of replay ? Object.keys(saved) : recoveryIds(c.state, saved)) {
         const old = friendlyPetLife(c.state, id)
         if ((!replay && old.alive_state === 0) || (leave && old.clock?.session !== session)) continue
         const source = admitted(c.state, id)
@@ -214,7 +227,8 @@ export function settleFriendlyPetLife(c, { ready = false, replay = false, enter 
                 (old.clock.running && old.clock.at !== c.now)
             ) {
                 row = { ...old, hp, remaining, alive_state: remaining ? 1 : 0, clock }
-                rows = { ...rows, [id]: row }
+                if (rows === saved) rows = { ...saved }
+                rows[id] = row
             }
             if (source && !remaining)
                 infos.push({ uuid: id, hp, sp: friendlyPetSp(c.state, id), alive_state: 0, reason: 0 })

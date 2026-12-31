@@ -75,6 +75,7 @@ export function restoreDungeonParty(returning, saved, notify = true) {
     const active = saved.pets.filter((p) => restored.has(p.guid))
     if (!cooldowns && !active.length) return
     const battle = combatState(returning.state, returning.now)
+    let restoredLife
     for (const { guid, life, sp } of active) {
         ;(battle.petSp ??= {})[guid] = sp
         if (!life) continue
@@ -82,7 +83,8 @@ export function restoreDungeonParty(returning, saved, notify = true) {
             life.alive_state === 1
                 ? { ...life, clock: { ...life.clock, at: returning.now, ready: false, running: false } }
                 : life
-        ;(battle.friendlyPets ??= {})[guid] = row
+        if (!restoredLife) battle.friendlyPets = restoredLife = { ...battle.friendlyPets }
+        restoredLife[guid] = row
     }
     if (cooldowns) {
         battle.heroCooldowns = cooldowns

@@ -6,6 +6,31 @@ import { activeFormationManager } from '../src/trial-actors.js'
 import { heroModules, petModules, heroBattleLimits, syncBattle } from '../src/battle.js'
 import { currentWorldActorInfo } from '../src/current-world-player.js'
 import { combatState } from '../src/combat-state.js'
+import { friendlyPetLifeDue, settleFriendlyPetLife } from '../src/friendly-pet-life.js'
+import { saveFriendlyPetLife } from '../src/friendly-pet-state.js'
+
+test('unchanged living partners are validated once and a new recovery map invalidates the timer index', () => {
+    const id = '144115192370823169'
+    let reads = 0
+    const living = { version: 1, uuid: id, hp: 20, max_hp: 100, alive_state: 0, remaining: 0, duration: 20 }
+    const rows = {
+        get [id]() {
+            reads++
+            return living
+        },
+    }
+    const state = { world: { map_id: 100 }, combat: { map_id: 100, friendlyPets: rows } }
+    const c = { state, now: 10, combatSessionId: 'clock-index' }
+    assert.equal(friendlyPetLifeDue(state, c.now, c.combatSessionId), false)
+    assert.equal(reads, 1)
+    settleFriendlyPetLife(c)
+    settleFriendlyPetLife(c)
+    assert.equal(reads, 1)
+    saveFriendlyPetLife(state, id, { ...living, alive_state: 1, hp: 0, remaining: 20 })
+    assert.throws(() => friendlyPetLifeDue(state, c.now, c.combatSessionId), /recovery clock is malformed/)
+    saveFriendlyPetLife(state, id, living)
+    assert.equal(friendlyPetLifeDue(state, c.now, c.combatSessionId), false)
+})
 
 test('10009 and map snapshots agree on current pet SP before the first hurt and after a spend', (t) => {
     const f = petModelFixture('friendly-pet-sp-snapshot')
