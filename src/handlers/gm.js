@@ -82,6 +82,7 @@ export function createGMRunner({ enabled = true } = {}) {
             graphs ??= new TaskGraphs(c.tables)
             const { added, unavailable } = acceptAvailableSideTasks(c.tables, c.state, c.now, graphs, {
                 includeDev: args.length === 1,
+                activityCatalog: c.activityCatalog,
             })
             if (added.length) {
                 const barrier = c.state.pendingTaskStorySync

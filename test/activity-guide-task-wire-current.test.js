@@ -3,7 +3,53 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { OpeningSettings } from '../src/opening-settings.js'
-import { TaskGraphs } from '../src/tasks.js'
+import { TaskGraphs, acceptAvailableSideTasks } from '../src/tasks.js'
+import { ErrorCode } from '../src/error-codes.js'
+import { AdminTasks } from '../src/admin-tasks.js'
+
+test('9850 and acceptall require the open activity and its unlock before accepting a guide', () => {
+    const f = petModelFixture('guide-admission')
+    try {
+        const { game, tables, protocol } = f
+        const settings = new OpeningSettings(f.store.db, tables)
+        let now = game.clock()
+        game.clock = () => now
+        settings.save('activity', 60002, { enabled: true, starts_at: now + 60, ends_at: now + 660, revision: 1 })
+        f.store.transact(f.session.id, 0, (state) => {
+            qualifyCurrentCombatWorld(tables, state)
+            state.taskRecords.push({ task_id: 106015, count: 1, time: 1 })
+            state.player.basic_info.lv = 30
+        })
+        const client = {}
+        f.call('EnterGame', { open_id: f.name }, client)
+        const accept = () => f.call('TaskAccept', { u32: 900001 }, client)
+        const before = f.state()
+        const panel = new AdminTasks({ game })
+        assert.equal(panel.detail(before, 900001).unlocked, false)
+        assert(!before.tasks.some((t) => t.task_id === 900001))
+        assert.throws(accept, { code: ErrorCode.ActivityTimeLimit })
+        assert.deepEqual(f.state(), before)
+        const draft = structuredClone(before)
+        const bulk = () =>
+            acceptAvailableSideTasks(tables, draft, now, new TaskGraphs(tables), { activityCatalog: game.activities })
+                .added
+        assert(!bulk().includes(900001))
+        now += 60
+        assert.throws(accept, { code: ErrorCode.ActivityConditionNone })
+        assert.deepEqual(f.state(), before)
+        const finish = { task_id: 102035, count: 1, time: now }
+        draft.taskRecords.push(finish)
+        assert(bulk().includes(900001))
+        f.store.transact(client.id, 0, (state) => state.taskRecords.push(finish))
+        assert.equal(panel.detail(f.state(), 900001).unlocked, true)
+        const sync = accept().find((p) => p.id === 9853)
+        const guide = protocol.decode(protocol.byId.get(9853).rsp, sync.payload).tasks.find((t) => t.task_id === 900001)
+        assert.deepEqual(guide.extern_params, [1, 60002, 0])
+        assert.equal(f.state().tasks.filter((t) => t.task_id === 900001).length, 1)
+    } finally {
+        f.store.close()
+    }
+})
 
 test('9853 hides a rescheduled guide, restores its trace on reopening and preserves the same attempt', () => {
     const f = petModelFixture('guide-reopen')

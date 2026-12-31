@@ -32,7 +32,7 @@ import {
     asList,
     conditionSatisfied,
     conditionTargetValue,
-    taskUnlocked,
+    taskAdmissionError,
     acceptTask,
     taskSnapshot,
     taskVisibleAtLevel,
@@ -167,7 +167,13 @@ export function registerTasks(register, tables) {
             g.config.canRepeat === 1 || !(c.state.taskRecords || []).some((t) => t.task_id === r.u32 && t.count > 0),
             'Task already completed',
         )
-        ensure(taskUnlocked(g, c.state, { tables, accepting: true }), `Task prerequisites not met (task ${r.u32})`)
+        const reason = taskAdmissionError(g, c.state, {
+            tables,
+            accepting: true,
+            activityCatalog: c.activityCatalog,
+            now: c.now,
+        })
+        ensure(reason === undefined, `Task prerequisites not met (task ${r.u32})`, reason)
         acceptTask(g, c.state, c.now)
         sync(c)
         return {}

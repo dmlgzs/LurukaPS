@@ -83,7 +83,12 @@ test('current world-chat acceptall uses public task eligibility, preserves main/
                     !active.has(c.id) &&
                     !finished.has(c.id) &&
                     !isDevelopmentTask(c) &&
-                    taskUnlocked(graphs.get(c.id), oracle, { tables, accepting: true }),
+                    taskUnlocked(graphs.get(c.id), oracle, {
+                        tables,
+                        accepting: true,
+                        activityCatalog: game.activities,
+                        now: game.clock(),
+                    }),
             )
             .map((c) => c.id)
             .sort((a, b) => a - b)
@@ -96,6 +101,12 @@ test('current world-chat acceptall uses public task eligibility, preserves main/
                 .map((t) => t.task_id)
                 .sort((a, b) => a - b)
         assert.deepEqual(added, expected, 'all and only public eligible unfinished non-main tasks are accepted')
+        for (const row of game.activities.rows)
+            if (added.includes(row.guideTaskId))
+                assert(
+                    game.activities.active(row, before, game.clock()),
+                    'guide requires the activity even for bulk admission',
+                )
         assert.deepEqual(mainIds(after), mainIds(before))
         assert.deepEqual(after.taskRecords, before.taskRecords)
         assert.deepEqual(after.player.sbag_infos, before.player.sbag_infos, 'acceptance does not grant task rewards')

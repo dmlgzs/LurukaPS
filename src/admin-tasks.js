@@ -180,7 +180,12 @@ export class AdminTasks {
         const steps = taskStepRows(this.tables, id)
         let unlocked = false
         try {
-            unlocked = taskUnlocked(graph, state, { tables: this.tables, accepting: true })
+            unlocked = taskUnlocked(graph, state, {
+                tables: this.tables,
+                accepting: true,
+                activityCatalog: this.gm.game.activities,
+                now: this.gm.game.clock(),
+            })
         } catch {
             /* Precondition inspection never invents progress. */
         }

@@ -364,6 +364,26 @@ export function advancePetChoiceBranch(graph, task, state, edit) {
 }
 
 export function taskUnlocked(graph, state, context) {
+    return taskAdmissionError(graph, state, context) === undefined
+}
+// GameEventData.IsValid gates activity guides separately from the ordinary
+// task conditions. These rows can have an empty task.unlockcondition.
+export function taskAdmissionError(graph, state, context) {
+    if (graph.config.type === 4 && context?.accepting) {
+        const { activityCatalog, now } = context
+        const activity = activityCatalog?.guideByTask.get(graph.config.id)
+        if (!activity) return ErrorCode.NoActivityConf
+        if (!Number.isSafeInteger(now)) return ErrorCode.GameConfig
+        if (!activityCatalog.active(activity, state, now)) {
+            if (activityCatalog.removedByCapture(state, activity.id)) return ErrorCode.ActivityNotOpen
+            const w = activityCatalog.window(activity, now)
+            if (now < w.start_time || now > w.end_time) return ErrorCode.ActivityTimeLimit
+            return ErrorCode.ActivityConditionNone
+        }
+    }
+    if (!taskRequirementsMet(graph, state, context)) return ErrorCode.InvalidArgument
+}
+function taskRequirementsMet(graph, state, context) {
     if (!taskPackageEligible(graph.config) || taskPackageRestoreRequired(state, graph.config.id)) return false
     context = { ...context, tables: context?.tables ?? graphTables.get(graph) }
     if (graph.dungeonId && state.storyCampaign?.dungeon_id !== graph.dungeonId) return false
@@ -445,7 +465,7 @@ export function acceptAvailableSideTasks(
     state,
     now,
     graphs = new TaskGraphs(tables),
-    { includeDev = false } = {},
+    { includeDev = false, activityCatalog } = {},
 ) {
     const active = new Set((state.tasks ?? []).map((t) => t.task_id))
     const completed = new Set((state.taskRecords ?? []).filter((t) => t.count > 0).map((t) => t.task_id))
@@ -456,7 +476,7 @@ export function acceptAvailableSideTasks(
         if (!includeDev && isDevelopmentTask(config)) continue
         try {
             const graph = graphs.get(config.id)
-            if (taskUnlocked(graph, state, { tables, accepting: true })) candidates.push(graph)
+            if (taskUnlocked(graph, state, { tables, accepting: true, activityCatalog, now })) candidates.push(graph)
         } catch (error) {
             if (![ErrorCode.GameConfig, ErrorCode.TaskConfFail, ErrorCode.TaskNoNodeId, 'ENOENT'].includes(error.code))
                 throw error
