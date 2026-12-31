@@ -3,7 +3,7 @@ import { numericGeneAttributes } from './pet-gene-numeric.js'
 import inheritancePolicy from '../configs/pet-hero-inheritance-local.json' with { type: 'json' }
 import { equalData } from './plain-data.js'
 import { petView } from './roster-draft.js'
-import { findActor, linkedPets } from './roster-index.js'
+import { actorSlotsFor, findActor, linkedPets } from './roster-index.js'
 import { mountSpeedRates } from './mount-speed.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 import { isQueryDraft } from './query-draft.js'
@@ -603,10 +603,15 @@ export function syncBattle(
     // The publisher only reads base rows. Reuse the existing immutable
     // template product; actor-specific modules and rune additions remain private.
     const heros = refreshBattleState(c.tables, c.state, true, refreshActorIds)
-    const roster = growthPets ?? [...petView(c.state), ...temporaryPets(c.state)],
-        shared = publishDungeonScene || growthPets ? undefined : sharedPetSource(c, heros),
+    // A party snapshot needs only the named pets. Keep permanent roster
+    // order and original positions for totem ownership, then trial actors.
+    const owned = growthPets ?? petView(c.state)
+    const slots = !growthPets && actorIds && actorIds.size < owned.length ? actorSlotsFor(owned, actorIds) : null
+    const roster = growthPets ?? [...(slots ? slots.map((slot) => owned[slot]) : owned), ...temporaryPets(c.state)]
+    const shared = publishDungeonScene || growthPets ? undefined : sharedPetSource(c, heros),
         pets = []
-    for (const [slot, pet] of roster.entries()) {
+    for (const [index, pet] of roster.entries()) {
+        const slot = slots ? (slots[index] ?? owned.length + index - slots.length) : index
         if (!selected(pet.guid) || !c.tables.find('template_value', pet.config_id)) continue
         // Only the shared (non-GM) path can omit a known boxed actor.
         // Retain all actors whose vitals may require a max-HP refresh.
