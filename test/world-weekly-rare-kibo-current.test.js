@@ -41,6 +41,21 @@ function onPath(pos, pathId) {
     return pathPositions(pathId).some((point) => point.x === pos.x && point.y === pos.y && point.z === pos.z)
 }
 
+test('weekly rare lookup loads only the requested world map and reuses its rows', () => {
+    const scoped = new Tables(configuration().tables)
+    const reads = []
+    const get = scoped.get.bind(scoped)
+    scoped.get = (name) => {
+        if (name.startsWith('worldmap_')) reads.push(name)
+        return get(name)
+    }
+    const first = weeklyRareKiboRows(scoped, 100)
+    assert.equal(first[0].row.id, 200940)
+    assert.equal(weeklyRareKiboRows(scoped, 100), first)
+    assert.deepEqual(reads, ['worldmap_100'])
+    assert.equal(weeklyRareKiboRows(scoped, 101)[0].row.id, 200281)
+    assert.deepEqual(reads, ['worldmap_100', 'worldmap_101'])
+})
 test('weekly rare kibo calendar uses Monday/Thursday 04:00 UTC+8 cycles', () => {
     assert.equal(worldGameWeekday(tables, mondayNoon), 1)
     assert.equal(worldGameWeekday(tables, tuesdayNoon), 2)

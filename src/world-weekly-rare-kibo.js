@@ -7,6 +7,7 @@ import { worldView, putWorld } from './world-object-draft.js'
 import { nextWorldDailyBoundary } from './world-daily-collections.js'
 import { activateFixedWorldLife, retireWorldEnemyLife, publishWorldRebirth } from './world-enemy-respawn.js'
 import { readDraftField } from './dirty-rows.js'
+import { tableExportManifest } from './table-source.js'
 
 const catalogs = new WeakMap()
 const day = 86400
@@ -72,60 +73,58 @@ function pathPoints(tables, id, sceneId) {
     ensure(points.length > 0 && points.length <= 64, 'Weekly rare kibo path is empty', ErrorCode.GameConfig)
     return points
 }
-function catalog(tables) {
-    if (catalogs.has(tables)) return catalogs.get(tables)
-    const maps = new Map()
-    for (const city of tables.get('world_city')) {
-        if (city.type !== 1) continue
-        const name = 'worldmap_' + city.id
-        let rows
-        try {
-            rows = tables.get(name)
-        } catch {
-            continue
-        }
-        if (!Array.isArray(rows)) continue
-        const rares = []
-        for (const row of rows) {
-            const spawner = tables.find('world_spawner', row.spawnerId)
-            const rule = weeklyRareRebirth(spawner)
-            const path = pathId(row, spawner ?? {})
-            if (!rule || !path) continue
-            ensure(
-                spawner.objectType === 50 && row.cityId === city.id && row.initStatus === 0 && row.isstory === 0,
-                'Weekly rare kibo source is malformed',
-                ErrorCode.GameConfig,
-            )
-            const group = tables.find('world_enemy_group', row.expandId)
-            const packIds = String(group?.enemyList ?? '')
-                .split('|')
-                .map(Number)
-            ensure(
-                packIds.length === 1 && packIds[0] > 0 && tables.find('enemy_pack', packIds[0]),
-                'Weekly rare kibo requires a single configured enemy',
-                ErrorCode.GameConfig,
-            )
-            const root = ((3n << 56n) | BigInt(row.id)).toString()
-            rares.push({
-                root,
-                members: [root],
-                packIds,
-                groupId: row.expandId,
-                map: city.id,
-                row,
-                spawner,
-                rule,
-                path,
-                points: pathPoints(tables, path, city.id),
-            })
-        }
-        if (rares.length) maps.set(city.id, rares)
+// Positions only belong to the currently selected scene. A cold request
+// must not open every other city table. Cache empty maps as well as hits.
+function mapCatalog(tables, map) {
+    const name = 'worldmap_' + map
+    const manifest = tableExportManifest(tables)
+    if (manifest && !manifest.names.has(name)) return []
+    const rows = tables.get(name)
+    const rares = []
+    for (const row of rows) {
+        const spawner = tables.find('world_spawner', row.spawnerId)
+        const rule = weeklyRareRebirth(spawner)
+        if (!rule) continue
+        const path = pathId(row, spawner)
+        if (!path) continue
+        ensure(
+            spawner.objectType === 50 && row.cityId === map && row.initStatus === 0 && row.isstory === 0,
+            'Weekly rare kibo source is malformed',
+            ErrorCode.GameConfig,
+        )
+        const group = tables.find('world_enemy_group', row.expandId)
+        const packIds = String(group?.enemyList ?? '')
+            .split('|')
+            .map(Number)
+        ensure(
+            packIds.length === 1 && packIds[0] > 0 && tables.find('enemy_pack', packIds[0]),
+            'Weekly rare kibo requires a single configured enemy',
+            ErrorCode.GameConfig,
+        )
+        const root = ((3n << 56n) | BigInt(row.id)).toString()
+        rares.push({
+            root,
+            members: [root],
+            packIds,
+            groupId: row.expandId,
+            map: map,
+            row,
+            spawner,
+            rule,
+            path,
+            points: pathPoints(tables, path, map),
+        })
     }
-    catalogs.set(tables, maps)
-    return maps
+    return rares
 }
 export function weeklyRareKiboRows(tables, map) {
-    return catalog(tables).get(map) ?? []
+    let maps = catalogs.get(tables)
+    if (!maps) catalogs.set(tables, (maps = new Map()))
+    if (maps.has(map)) return maps.get(map)
+    if (!uint(map) || tables.find('world_city', map)?.type !== 1) return []
+    const rows = mapCatalog(tables, map)
+    maps.set(map, rows)
+    return rows
 }
 export function currentWeeklyRareCycle(tables, now, weekdays) {
     const start = worldGameDayStart(tables, now)
