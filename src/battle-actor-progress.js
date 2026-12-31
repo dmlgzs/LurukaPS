@@ -1,4 +1,6 @@
 import { editStatePath } from './borrowed-state.js'
+import { recordActiveProgress } from './daily-active.js'
+import { recordLevelUpSuccess } from './level-up-success.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -61,6 +63,36 @@ export function heroWithExperience(tables, state, hero, amount, actorIds) {
     return { ...hero, hero_lv: earned.level, hero_exp: earned.exp }
 }
 
+// Only settled XP can satisfy HeroLevelUp. Attribute refreshes also include
+// favor changes and bound pets, so they cannot serve as the upgrade count.
+export function applyBattleHeroUpdates(c, update) {
+    const info = c.state.player.heros_info
+    let upgraded = 0,
+        first,
+        previous
+    info.heros = info.heros.map((hero) => {
+        const next = update(hero)
+        if (
+            next.hero_lv > hero.hero_lv &&
+            !hero.trail &&
+            !hero.trial &&
+            !hero.is_trial &&
+            !hero.abyss &&
+            hero.type !== 2
+        ) {
+            upgraded++
+            if (!first) {
+                first = next
+                previous = hero.hero_lv
+            }
+        }
+        return next
+    })
+    if (!upgraded) return
+    if (recordActiveProgress(c.tables, c.state, 15000, upgraded, c.now)) c.battleActiveChanged = true
+    if (recordLevelUpSuccess(c.state, 'hero', first, previous, first.hero_lv)) c.battleHeroLevelChanged = true
+}
+
 export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, heroFavor = 0 }) {
     const { tables, state, now } = c
     const manager = readFormationManager(state)
@@ -116,8 +148,7 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
             actorIds.add(hero_id).add(pet_id)
     }
     if (changedHeroes.size) {
-        const info = state.player.heros_info
-        info.heros = info.heros.map((hero) => changedHeroes.get(hero.guid) ?? hero)
+        applyBattleHeroUpdates(c, (hero) => changedHeroes.get(hero.guid) ?? hero)
         // Game already publishes 5008 for gold and drops from the same report.
         c.battleHeroUpdates = [...changedHeroes.values()]
     }
@@ -127,6 +158,7 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
     }
     const close = !hasPetDraft(state) && managePets(state, (pet) => ({ ...pet }))
     const pets = []
+    let upgraded = 0
     for (const [id, { slot, favor, experience }] of petPlans) {
         const pet = hasPetDraft(state) ? editPet(state, id, slot) : editStatePath(state, ['pets', slot])
         if (favor?.gained) {
@@ -135,10 +167,14 @@ export function grantBattleProgress(c, { petFavor, heroExp = 0, petExp = 0, hero
                 applyPetFavorPlan(state, pet, favor)
             } else Object.assign(pet, favor.updates)
         }
-        if (experience) applyPetExperience(tables, pet, experience)
+        if (experience) {
+            if (experience.level > pet.lv) upgraded++
+            applyPetExperience(tables, pet, experience)
+        }
         pets.push(pet)
     }
     if (close) close()
+    if (upgraded && recordActiveProgress(tables, state, 15002, upgraded, now)) c.battleActiveChanged = true
     const beforeRevision = state.petRevision ?? 0
     state.petRevision = beforeRevision + 1
     if (!actorIds.size && state.handbookObservedPetRevision === beforeRevision)

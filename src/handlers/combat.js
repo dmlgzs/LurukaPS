@@ -1275,9 +1275,9 @@ export function registerCombat(on) {
         if (deadGroups.size || cultScoreDirty) advanceCultTrialCombat(c, ownedDeaths, deadGroups)
         advanceAbyssCombat(c, deadGroups)
         const advanced = advanceEntrustCombat(c, deadGroups, ownedDeaths)
-        // The Lua store assigns absolute counts. Publish once after the last
-        // kill and the 15004/15007 victory credit, even when kills are capped.
-        if (activeChanged || (advanced && entrustRun?.battle_complete)) notifyActive(c)
+        // Coalesce kill, level and victory progress, including upgrades after
+        // the daily kill counter has already reached its cap.
+        if (activeChanged || c.battleActiveChanged || (advanced && entrustRun?.battle_complete)) notifyActive(c)
         // A destroyed objective takes priority over a simultaneous final wave.
         if (deadGroups.size && c.state.storyCampaign && settleStoryCampaignDefeat(c, { deaths: deadGroups })) return
         if (c.state.storyCampaign && !settleStoryCampaignScene(c) && deadGroups.size)

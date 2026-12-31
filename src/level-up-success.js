@@ -35,7 +35,7 @@ export function levelUpSuccessValue(state, tokens) {
     return Number(levelUpSuccessFacts(state)[tokens[0] === 15000 ? 'hero' : 'soul'])
 }
 
-// The caller supplies the levels around its paid, validated mutation. Current
+// The caller supplies the levels around a validated XP grant. Current
 // levels, old daily counters, and login projections never create this fact.
 export function recordLevelUpSuccess(state, kind, entity, previous, next) {
     ensure(['hero', 'soul'].includes(kind), 'Invalid level-up source kind', ErrorCode.GameConfig)

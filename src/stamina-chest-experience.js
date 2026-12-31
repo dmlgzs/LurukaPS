@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { heroWithExperience } from './battle-actor-progress.js'
+import { applyBattleHeroUpdates, heroWithExperience } from './battle-actor-progress.js'
 import { grantRewards } from './rewards.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
@@ -80,9 +80,8 @@ export function grantStaminaChest(c, rewards, costs, personalFavor, playerXp) {
     )
     const amount = staminaExperience(tables, costs, 'STAMINA_HEROEXP')
     const ids = new Set(run.favor_entry.members.filter((member) => member.owned).map((member) => member.hero_guid))
-    const info = state.player.heros_info,
-        actors = new Set()
-    info.heros = info.heros.map((hero) => {
+    const actors = new Set()
+    applyBattleHeroUpdates(c, (hero) => {
         if (!ids.has(hero.guid)) return hero
         const next = heroWithExperience(tables, state, hero, amount, actors)
         if (actors.has(hero.guid) && hero.pet_id && hero.pet_id !== '0') actors.add(hero.pet_id)

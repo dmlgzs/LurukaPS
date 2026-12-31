@@ -84,7 +84,15 @@ export function publishBattleProgress(game, c, before) {
     const materialChanged = s.materialClearRevision !== before.material
     const entrustChanged = s.mainEntrustClearRevision !== before.entrust
     const abyssChanged = !!c.abyssLevelImproved
-    if (favorChanged || bossChanged || crisisChanged || materialChanged || entrustChanged || abyssChanged)
+    if (
+        c.battleHeroLevelChanged ||
+        favorChanged ||
+        bossChanged ||
+        crisisChanged ||
+        materialChanged ||
+        entrustChanged ||
+        abyssChanged
+    )
         notifyBattleJourney(output(), {
             favorChanged,
             bossChanged,

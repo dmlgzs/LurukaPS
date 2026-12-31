@@ -1079,6 +1079,7 @@ export function notifyBattleJourney(
     // One combat settlement may advance several targets. Own the borrowed
     // ledger once and publish the combined delta after observing all of them.
     const kinds = []
+    if (c.battleHeroLevelChanged) kinds.push(15000)
     if (bossChanged) kinds.push(15049)
     if (favorChanged) kinds.push(12229)
     if (crisisChanged) kinds.push(12253)

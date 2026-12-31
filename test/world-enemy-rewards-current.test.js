@@ -151,6 +151,18 @@ test('ordinary static world kills and capture use current reward packets once pe
             [carrier(f.state()).lv, carrier(f.state()).exp, carrier(f.state()).favor_val],
             [2, gain - 1, 10],
         )
+        const completed = decode(frames, 'CSProtoActiveTaskComplete').task_infos
+        assert.deepEqual(
+            completed.map((r) => [r.task_id, r.task_value, r.task_status]),
+            [
+                [3, 1, 1],
+                [5, 1, 1],
+            ],
+        )
+        assert.equal(frames.filter((r) => r.id === 6601).length, 1)
+        const journey = decode(frames, 'SCProtoJourneySync').journey_target.find((r) => r.target_id === 4050009)
+        assert.equal(journey.target_progress[0].condition_val, 1)
+        assert.equal(journey.target_reward_status, 1)
         assert.equal(f.state().player.heros_info.heros.find((h) => h.guid === hero).fight_favorability_exp ?? 0, 0)
         const personalBalances = (s) => s.player.attr_infos.attrs.filter((a) => [4, 5, 11, 14].includes(a.attr_id))
         assert.deepEqual(personalBalances(f.state()), personalBalances(before.state))
@@ -168,6 +180,9 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.equal(persisted.combat.entities[ids[0]].hp, 0)
         assert.equal(actor(persisted).fight_favorability_exp, 100)
         assert.equal(carrier(persisted).favor_val, 10)
+        assert.equal(persisted.dailyActive.day.counts[15000], 1)
+        assert.equal(persisted.dailyActive.day.counts[15002], 1)
+        assert.equal(persisted.journey.targets[4050009].complete, true)
         assert.equal(carrier(persisted).grade, petGrade(f.tables, carrier(persisted)))
         const credited = frames
             .filter((frame) => frame.id === 5008)
@@ -183,7 +198,9 @@ test('ordinary static world kills and capture use current reward packets once pe
         assert.deepEqual(persisted.player.attr_infos.attrs, f.state().player.attr_infos.attrs)
         const once = wallet(),
             revision = f.state().combat.worldRewardRevision
-        assert.equal(rewards(f.call('BattleInfoReduce', first)).length, 0)
+        const replay = f.call('BattleInfoReduce', first)
+        assert.equal(rewards(replay).length, 0)
+        assert.ok(!replay.some((frame) => frame.id === 6602 || frame.id === 11880))
         assert.deepEqual(wallet(), once)
         assert.equal(f.state().combat.worldRewardRevision, revision)
 

@@ -194,6 +194,28 @@ test('missing/bad rules,ambiguous preview,fee disagreement and numeric overflow 
     assert.equal(staminaChestExperience(fake('10'), '10#10#300|10#706#-1#2|3#400001#2#4', costs, 1).itemnum, 300)
 })
 
+test('9974 hero level credits daily and Journey only on a paid chest that upgrades the permanent entry hero', () => {
+    const f = materialServerFixture('material-chest-level-goal')
+    try {
+        f.begin(30101)
+        const member = f.run().favor_entry.members.find((row) => row.owned)
+        const hero = () => f.state().player.heros_info.heros.find((h) => h.guid === member.hero_guid)
+        assert.equal(hero().hero_lv, 1)
+        f.win()
+        assert.equal(f.state().dailyActive.day.counts[15000] ?? 0, 0)
+        assert.ok(!f.state().levelUpSuccesses?.hero)
+        const frames = f.call('StaminaBoxGet', { box_id: f.chest().id, times: 1 })
+        assert.ok(hero().hero_lv > 1)
+        assert.equal(f.state().dailyActive.day.counts[15000], 1)
+        assert.equal(f.state().dailyActive.day.counts[15002] ?? 0, 0)
+        assert.equal(f.state().journey.targets[4050009].complete, true)
+        assert.ok(frames.some((p) => p.id === 6602))
+        assert.ok(frames.some((p) => p.id === 11880))
+    } finally {
+        f.close()
+    }
+})
+
 test('real material victory pays no XP until9974;two40-stamina shares award800 once with codec rollback and login idempotence', () => {
     const f = materialServerFixture('material-fee-xp-current')
     try {
