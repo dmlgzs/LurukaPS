@@ -1,0 +1,5 @@
+{
+    "origin": "LOCAL",
+    "inheritWorldTimeOnFirstSync": true,
+    "TODO": "核实首次同步的官方时刻。缺少家园时钟时沿用已记录的大世界时刻，否则读取 WORLD_DEFAULT_TIME。之后由客户端以服务器基准时间和家园场景倍率推进。"
+}

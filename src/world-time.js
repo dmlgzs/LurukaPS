@@ -29,7 +29,7 @@ export function recordWorldTime(state, value) {
     return true
 }
 
-export function currentWorldHour(tables, state) {
+export function worldTimeOfDay(tables, state) {
     const wire = savedTime(state)
     let raw
     if (wire) raw = wire - 1
@@ -50,5 +50,9 @@ export function currentWorldHour(tables, state) {
     const days = Math.floor(Math.fround(time / 2400))
     time = Math.fround(time - Math.fround(days * 2400))
     if (time < 0) time = Math.fround(time + 2400)
-    return Math.floor(Math.fround(time / 100))
+    return time
+}
+
+export function currentWorldHour(tables, state) {
+    return Math.floor(Math.fround(worldTimeOfDay(tables, state) / 100))
 }

@@ -5361,7 +5361,7 @@ export class Game {
         )
         yield
         packets.push(
-            this.packet('CSProtoHomeSync', homePayload(this.tables, state)),
+            this.packet('CSProtoHomeSync', homePayload(this.tables, state, now)),
             this.packet('CSProtoReputationInfo', reputationSnapshot(this.tables, state)),
         )
         yield

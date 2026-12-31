@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
-import { capturedHomeClock } from '../src/home-time.js'
+import { capturedHomeClock, initializeHomeClock } from '../src/home-time.js'
 
 test('7620 anchors the home clock in 6102 without changing world time or production', () => {
     let now = 1800000000
@@ -12,6 +12,15 @@ test('7620 anchors the home clock in 6102 without changing world time or product
     const sync = (packets) =>
         f.protocol.decode(f.protocol.byId.get(6102).rsp, packets.find((p) => p.id === 6102).payload)
     try {
+        const initial = sync(f.entryPackets)
+        assert.equal(initial.home_time, 1501)
+        assert.equal(initial.home_time_base, now)
+        const prior = { home: {}, world: { world_time: 1837 } }
+        initializeHomeClock(f.tables, prior, now)
+        assert.deepEqual(prior.home.clock, { home_time: 1837, home_time_base: now })
+        prior.world.world_time = 1
+        initializeHomeClock(f.tables, prior, now + 1)
+        assert.deepEqual(prior.home.clock, { home_time: 1837, home_time_base: now })
         assert.throws(() => set(1201), { code: ErrorCode.PlayerNotInHome })
         f.call('EnterHome')
         f.call('MapLoadFinish')

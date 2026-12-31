@@ -1,4 +1,5 @@
 import { homeWishlistPresentation } from './home-wishlist.js'
+import { initializeHomeClock } from './home-time.js'
 import { productionFormulas } from './production-limits.js'
 import { recentProduction } from './recent-production.js'
 import { ErrorCode } from './error-codes.js'
@@ -132,8 +133,9 @@ function eatingWorkers(home) {
     }
     return tables
 }
-export function homePayload(tables, state) {
+export function homePayload(tables, state, entryTime) {
     const h = ensureHome(tables, state)
+    if (entryTime !== undefined) initializeHomeClock(tables, state, entryTime)
     ensureCollectionData(state)
     reconcileFarmHouses(tables, state, h)
     // dormPayload initializes the placed instances before projection.
