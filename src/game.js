@@ -1504,7 +1504,12 @@ export class Game {
         const e = typeof id === 'number' ? this.protocol.byId.get(id) : this.protocol.byName.get(id)
         if (!e?.rsp) throw Error(`No response schema for ${id}`)
         if (e.name === 'CSProtoTaskSync' && value.tasks !== undefined)
-            value = projectTaskHistory((this.taskHistoryGraphs ??= new TaskGraphs(this.tables)), value)
+            value = projectTaskHistory(
+                (this.taskHistoryGraphs ??= new TaskGraphs(this.tables)),
+                value,
+                this.activities,
+                this.clock(),
+            )
         const wire = playerDataWire(e.rsp, value, { tables: this.tables, protocol: this.protocol }),
             planned = plan?.packet(e, wire, meta)
         if (planned) return planned
@@ -1597,6 +1602,13 @@ export class Game {
             context.pushBefore('CSProtoSyncCommonTimeConf', this.activities.commonTimes(context.now, context.state))
             context.pushBefore('CSProtoGachaData', this.gacha.snapshot(context.state))
             this.activities.notify(context, true)
+            // Reschedule existing guides too. New acceptances are published by
+            // the regular task observer after this edit.
+            if (context.state.tasks?.some((task) => this.activities.guideByTask.has(task.task_id))) {
+                const { tasks } = taskSnapshot(this.tables, context.state)
+                const guides = tasks.filter((task) => this.activities.guideByTask.get(task.task_id))
+                if (guides.length) context.pushBefore('CSProtoTaskSync', { tasks: guides })
+            }
         })
     }
     // `pause` lets a login give way to other players between its steps.
@@ -5199,8 +5211,10 @@ export class Game {
                 : []),
         )
         yield
+        const taskData = taskSnapshot(this.tables, state)
+        const needsActivity = taskData.tasks.some((task) => this.activities.guideByTask.get(task.task_id))
+        if (!needsActivity) packets.push(this.packet('CSProtoTaskSync', taskData))
         packets.push(
-            this.packet('CSProtoTaskSync', taskSnapshot(this.tables, state)),
             this.packet('CSProtoSyncCommonTimeConf', this.activities.commonTimes(now, state)),
             // PageGacha.CheckPool reads this cache before Created requests9700.
             // Publish after the calendar so its initial red dots see pool times.
@@ -5225,6 +5239,7 @@ export class Game {
         }
         packets.push(
             this.packet('CSProtoActivitySync', activitySnapshot),
+            ...(needsActivity ? [this.packet('CSProtoTaskSync', taskData)] : []),
             this.packet('CSProtoShareFirstRewardSync', firstShareSnapshot(state)),
             this.packet('CSProtoSyncArchiveGrowupData', growupArchiveSnapshot(this.activities, state)),
             ...(state.cultTrial?.map_id === state.world.map_id

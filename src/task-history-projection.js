@@ -6,7 +6,7 @@ const positive = (id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff
 
 // Historical completions/claim receipts remain authoritative in the save.
 // They are not executable nodes in the current client's metadata or task UI.
-export function projectTaskHistory(graphs, value) {
+export function projectTaskHistory(graphs, value, activities, now) {
     if (value.tasks === undefined) return value
     ensure(Array.isArray(value.tasks), 'Task snapshot roster is malformed', ErrorCode.GameConfig)
     let changed = false
@@ -19,6 +19,20 @@ export function projectTaskHistory(graphs, value) {
         const graph = graphs.get(task.task_id),
             missing = new Set()
         let projected = task
+        const activity = graph.config?.type === 4 && activities?.guideByTask?.get(task.task_id)
+        if (activity) {
+            // TaskManager.GetExternParams(1) resolves the activity. 9853 uses
+            // final_time for expiry, while the save uses it for the end ACK.
+            const { end_time } = activities.window(activity, now)
+            ensure(positive(end_time), 'Invalid activity task deadline', ErrorCode.GameConfig)
+            projected = { ...task, extern_params: [1, activity.id, 0], final_time: end_time }
+            changed = true
+        } else if (task.final_time && task.nodes?.some((node) => node.node_id === graph.end)) {
+            // Do not let OnServerTimeSync remove a task awaiting TaskFinish.
+            projected = { ...task }
+            delete projected.final_time
+            changed = true
+        }
         for (const field of ['finish_nodes', 'reward_nodes']) {
             if (task[field] === undefined) continue
             ensure(

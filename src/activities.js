@@ -101,8 +101,14 @@ export class ActivityCatalog {
         this.resetHour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
         this.productionTargets = new Map()
         this.guideIssues = new Map()
+        this.guideByTask = new Map()
         for (const row of this.rows) {
             const issues = activityGuideIssues(tables, row)
+            if (row.guideTaskId && !issues.length) {
+                const id = row.guideTaskId
+                // Never attach an unrelated calendar when a guide is shared.
+                this.guideByTask.set(id, this.guideByTask.has(id) ? null : row)
+            }
             if (issues.length) {
                 this.guideIssues.set(row.id, issues)
                 console.warn(
