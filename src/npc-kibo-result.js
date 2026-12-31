@@ -1,5 +1,6 @@
 import { naturalNpcConditionSettlement, recordNpcDuelConditionSettlement } from './npc-duel-condition-progress.js'
 import { recordCrisisTrigger } from './crisis-surprise.js'
+import { notifyActive, recordActiveProgress } from './daily-active.js'
 import { recordNpcRosterElementCompletion } from './npc-duel-roster-progress.js'
 import { recordNpcEndAlive } from './npc-end-alive-progress.js'
 import { recordNpcSingleKiboKill } from './npc-single-kibo-kill-progress.js'
@@ -119,7 +120,14 @@ function grant(c, rewards, guids, grantedStacks) {
     // The timer owns asset sync. 10752 already uses dispatch's ordinary
     // player and pet deltas. Trial slots do not produce inventory profiles.
     const pet_exp = [...changes.values()]
-    if (pet_exp.length) c.pushBefore('CSProtoLvUpPetSync', { infos: pet_exp })
+    if (pet_exp.length) {
+        const publish = () => c.pushBefore('CSProtoLvUpPetSync', { infos: pet_exp })
+        const upgraded = pet_exp.filter((info) => info.now_lv > info.old_lv).length
+        // 1003 first win: 6602 precedes 6505, then 6601 and the updated 6517 profiles.
+        if (upgraded && recordActiveProgress(c.tables, c.state, 15002, upgraded, c.now))
+            notifyActive(c, { beforeSync: publish })
+        else publish()
+    }
     if (grantedStacks) {
         if (granted.some((row) => [5, 30].includes(row.itemtype))) syncPets({ ...c, push: c.pushBefore })
         else if (pet_exp.length)
@@ -206,7 +214,7 @@ export function settleNpcArena(c, outcome) {
         const priorAreas = c.state.kiboDuelAreas,
             stacks = new Map()
         granted = grant(
-            c,
+            account,
             rewards,
             Object.values(run.actors)
                 .filter((actor) => actor.camp === 1)

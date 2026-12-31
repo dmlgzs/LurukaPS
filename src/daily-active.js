@@ -240,12 +240,15 @@ function commitActivitySnapshot(state, data, signature) {
     state.dailyActive = ledger
     return completed
 }
-export function notifyActive(c) {
+export function notifyActive(c, { beforeSync } = {}) {
     const data = activeSnapshot(c.tables, c.state, c.now),
         signature = JSON.stringify(data)
     const saved = readDraftField(c.state, 'dailyActive'),
         resets = saved.resetTypes ?? []
-    if (saved.signature === signature && !resets.length) return
+    if (saved.signature === signature && !resets.length) {
+        beforeSync?.()
+        return
+    }
     const completed = commitActivitySnapshot(c.state, data, signature)
     // The current Lua clears old chest flags only on active_value == 0.
     // A direct first claim after rollover can already be 20; clear then apply.
@@ -254,6 +257,7 @@ export function notifyActive(c) {
             group_infos: resets.map((task_type) => ({ task_type, active_value: 0, reward_ids: [], task_infos: [] })),
         })
     if (completed.length) c.pushBefore('CSProtoActiveTaskComplete', { task_infos: completed })
+    beforeSync?.()
     c.pushBefore('CSProtoDailyActiveInfoSync', data)
     return true
 }

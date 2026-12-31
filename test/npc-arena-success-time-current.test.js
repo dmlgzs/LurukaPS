@@ -55,9 +55,20 @@ test('1003 victory projects only the four permanent formation pets after 6505 an
     const xp = f.decode(frames, 'CSProtoLvUpPetSync').flatMap((d) => d.infos)
     const pets = f.decode(frames, 'CSProtoPetInfoSync').flatMap((d) => d.pet_infos.pets)
     assert.deepEqual(
-        frames.map((p) => p.id).filter((id) => [11806, 6505, 6517, 10740, 5008].includes(id)),
-        [11806, 6505, 6517, 10740, 5008],
+        frames.map((p) => p.id).filter((id) => [11806, 6602, 6505, 6601, 6517, 10740, 5008].includes(id)),
+        [11806, 6602, 6505, 6601, 6517, 10740, 5008],
     )
+    const notices = f.decode(frames, 'CSProtoActiveTaskComplete').flatMap((r) => r.task_infos)
+    assert.deepEqual(
+        notices.map((row) => [row.task_id, row.task_value, row.task_status]),
+        [[5, 1, 1]],
+    )
+    const day = f.decode(frames, 'CSProtoDailyActiveInfoSync')[0].group_infos.find((g) => g.task_type === 1)
+    assert.deepEqual(
+        day.task_infos.find((row) => row.task_id === 5),
+        notices[0],
+    )
+    assert.equal(day.active_value, 0)
     const [progress] = f.decode(frames, 'CSProtoKiboDuelGroupInfoSync')
     assert.equal(progress.use_slot, 0)
     assert.deepEqual(
@@ -97,9 +108,15 @@ test('1003 victory projects only the four permanent formation pets after 6505 an
         reserve,
     )
     assert.equal(
-        f.tick().some((p) => p.id === 6505 || p.id === 6517),
+        f.tick().some((p) => [6505, 6517, 6602].includes(p.id)),
         false,
     )
+    f.call('GetActiveReward', { u32s: [5] })
+    assert.equal(f.state().dailyActive.day.active, 20)
+    f.call('GetActiveValueReward', { u32: 1 })
+    assert.deepEqual(f.state().dailyActive.day.rewardIds, [1])
+    f.call('GetActiveReward', { u32s: [5] })
+    assert.equal(f.state().dailyActive.day.active, 20)
 })
 function enter(f) {
     f.prepare()
