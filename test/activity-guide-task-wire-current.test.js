@@ -39,6 +39,22 @@ test('9500 cannot use a closed guide as an entry ticket and reopens with the ori
         assert.equal(f.state().storyCampaign.dungeon_id, 10082)
         assert.equal(f.state().world.map_id, 6242)
         assert.equal(f.state().tasks.filter((t) => t.task_id === 900002).length, 1)
+        settings.save('activity', 60002, { enabled: false, starts_at: 0, ends_at: 0, revision: 1 })
+        game.refreshOpenings(client)
+        assert.equal(f.state().storyCampaign.status, 2)
+        f.store.transact(client.id, 0, (state) => {
+            state.storyCampaign.status = 4
+            state.storyCampaign.end_time = now
+        })
+        const failed = f.state()
+        const retry = () => call('CampaignRestart', {})
+        assert.throws(retry, { code: ErrorCode.ActivityTimeLimit })
+        assert.deepEqual(f.state(), failed)
+        settings.save('activity', 60002, null)
+        game.refreshOpenings(client)
+        retry()
+        assert.equal(f.state().storyCampaign.status, 2)
+        assert.equal(f.state().storyCampaign.dungeon_id, 10082)
     } finally {
         f.store.close()
     }

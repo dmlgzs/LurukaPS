@@ -1,3 +1,4 @@
+import activityPolicy from '../../configs/activity-policy.json' with { type: 'json' }
 import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { markAchievementSource, readDraftField } from '../dirty-rows.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
@@ -738,7 +739,7 @@ export function registerStoryCampaign(register, tables) {
                 ),
             )
             if (!match) return false
-            if (c.campaignRestart) return true
+            if (c.campaignRestart && !activityPolicy.guideRetryRequiresOpen) return true
             gateError = activityGuideError(graph, c.state, c)
             return gateError === undefined
         })
