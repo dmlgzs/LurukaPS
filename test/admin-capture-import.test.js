@@ -907,6 +907,58 @@ test('nothing is imported while a part of the login is missing', async (t) => {
     assert.equal(f.accounts().length, 1)
 })
 
+test('mail capture restores the initial summary version across historical claims, deletes and later delivery', async (t) => {
+    const f = await fixture(t)
+    const now = Math.floor(Date.now() / 1000)
+    const lines = f.capture()
+    const receive = (msgId, protoData) => JSON.stringify({ direction: 'receive', msg: { msgId, protoData } })
+    const base = 9007199254740993n
+    const version = (i) => String(base + BigInt(i))
+    const mail = (i, claimed = false) => ({
+        mailId: String(1931000000000000000n + BigInt(i)),
+        createTime: now - 60,
+        gmId: '9123456789012345678',
+        businessEventTime: now - 90,
+        read: claimed,
+        claimed,
+        reward: { rewards: [{ itemtype: 10, itemid: 2, itemnum: 99 }] },
+    })
+    const upsert = (m) => ({ type: 1, mailId: m.mailId, mail: m })
+    const delta = (i, changes) => ({ baseVersion: version(i - 1), mailboxVersion: version(i), changes })
+    const summary = { totalVisibleCount: 2, unclaimedRewardMailCount: 1, mailboxVersion: version(3) }
+    lines[lines.findIndex((line) => JSON.parse(line).msg.msgId === 5900)] = receive(5900, { summary })
+    lines.push(
+        receive(5901, { mailboxVersion: version(0), mails: [mail(5)] }),
+        receive(5902, { deltas: [delta(2, [upsert(mail(1, true)), { type: 2, mailId: mail(2).mailId }])] }),
+        receive(5901, { mailboxVersion: version(1), mails: [mail(1), mail(2)] }),
+        receive(5907, { delta: delta(4, [upsert(mail(4))]) }),
+    )
+    const gap = await f.preview('import-mail-gap', lines)
+    assert.ok(gap.data.missing.some((m) => m.data.includes('1 封附件未领取')))
+    lines.push(receive(5902, { deltas: [delta(3, [upsert(mail(3))])] }))
+    const { data } = await f.preview('import-mail-snapshot', lines)
+    assert.deepEqual(data.missing, [])
+    const { playerId } = (await f.commit(data.token)).data
+    const client = await f.play('import-mail-snapshot')
+    const result = await client.call('ListMails', { list_type: 1, limit: 20 })
+    const imported = result.data.mails.filter((m) => m.gm_id === mail(1).gmId)
+    assert.deepEqual(
+        imported.map((m) => [m.mail_id, m.claimed]),
+        [
+            [mail(3).mailId, false],
+            [mail(1).mailId, true],
+        ],
+    )
+    assert.equal(imported[0].business_event_time, now - 90)
+    const before = f.state(playerId).player.basic_info.gold
+    await client.call('MailClaim', {
+        mails: [{ mail_id: mail(1).mailId }],
+        selector: 1,
+        request_id: Buffer.alloc(16, 7).toString('base64'),
+    })
+    assert.equal(f.state(playerId).player.basic_info.gold, before)
+})
+
 test('unclaimed mails come along once the mailbox was opened', async (t) => {
     const f = await fixture(t),
         now = Math.floor(Date.now() / 1000)

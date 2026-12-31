@@ -780,6 +780,8 @@ export function captureState({ tables, game, capture, openId, now }) {
             content: mail.content ?? '',
             reward: { rewards: mail.reward?.rewards ?? [] },
             category: mail.category ?? 0,
+            ...(mail.gm_id !== undefined && { gm_id: mail.gm_id }),
+            ...(mail.business_event_time !== undefined && { business_event_time: mail.business_event_time }),
             read: !!mail.read,
             fetch: !!mail.claimed,
             collect: !!mail.favorite,

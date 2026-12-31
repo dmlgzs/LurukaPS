@@ -71,6 +71,62 @@ function records(text, playerSyncId) {
     return rows
 }
 
+function mailboxVersion(value) {
+    if (value === undefined) return
+    if (!/^(0|[1-9]\d{0,19})$/.test(value) || BigInt(value) > 0xffffffffffffffffn)
+        throw new CaptureError('抓包里的邮箱版本不正确')
+    return BigInt(value)
+}
+
+// The initial 5900 summary is the import boundary. 5902 can contain much
+// older versions, and pages or pushes recorded afterwards can be newer.
+function capturedMailbox(rows, summary) {
+    const target = mailboxVersion(summary?.mailbox_version)
+    const mails = new Map(),
+        pages = new Map(),
+        deltas = new Map()
+    for (const { name, data } of rows) {
+        if (name === 'CSProtoListMails') {
+            if (data.code) continue
+            const v = mailboxVersion(data.mailbox_version ?? data.summary?.mailbox_version)
+            if (target === undefined) {
+                // Legacy recorders without a version only establish first sight.
+                for (const mail of data.mails ?? []) if (!mails.has(mail.mail_id)) mails.set(mail.mail_id, mail)
+            } else if (v !== undefined && v <= target) {
+                if (!pages.has(v)) pages.set(v, [])
+                pages.get(v).push(data.mails ?? [])
+            }
+            continue
+        }
+        const updates = name === 'CSProtoSyncMailbox' ? data.deltas : data.delta?.changes && [data.delta]
+        for (const delta of updates ?? []) {
+            if (target === undefined) {
+                for (const { mail } of delta.changes ?? [])
+                    if (mail && !mails.has(mail.mail_id)) mails.set(mail.mail_id, mail)
+                continue
+            }
+            const v = mailboxVersion(delta.mailbox_version)
+            if (v === undefined || v > target || !v) continue
+            if (delta.reset_required || mailboxVersion(delta.base_version ?? '0') === v - 1n) deltas.set(v, delta)
+        }
+    }
+    if (target === undefined) return [...mails.values()]
+    // MailStore.ApplyMailboxDeltaInternal requires adjacent versions. Stop
+    // at a missing link or reset rather than reviving a possibly claimed item.
+    let base = target
+    while (deltas.has(base) && !deltas.get(base).reset_required) base--
+    for (let v = base; v <= target; v++) {
+        if (v !== base) {
+            for (const { type, mail_id, mail } of deltas.get(v).changes ?? []) {
+                if (type === 2) mails.delete(mail_id)
+                else if (type === 1 && mail) mails.set(mail.mail_id, mail)
+            }
+        }
+        for (const page of pages.get(v) ?? []) for (const mail of page) mails.set(mail.mail_id, mail)
+    }
+    return [...mails.values()]
+}
+
 // Returns the messages of the last complete login, by name and in order, or
 // what is missing from it. `later` holds the messages after the world entry.
 export function readCapture(protocol, text, puzzleCaptures = []) {
@@ -185,23 +241,20 @@ export function readCapture(protocol, text, puzzleCaptures = []) {
         }
     }
     if (absent) missing.push({ data: `家园里的 ${absent} 座建筑`, action: RELOGIN })
-    // Mails are only sent when the player opens the mailbox. The first copy
-    // counts: what was claimed afterwards is not part of the login either.
-    const mails = new Map()
-    for (const { name, data } of [...login, ...later]) {
-        const deltas = name === 'CSProtoSyncMailbox' ? data.deltas : data.delta?.changes && [data.delta],
-            changed = (deltas ?? []).flatMap((delta) => delta.changes ?? []).map((change) => change.mail)
-        for (const mail of [...(name === 'CSProtoListMails' ? (data.mails ?? []) : []), ...changed])
-            if (mail && !mails.has(mail.mail_id)) mails.set(mail.mail_id, mail)
-    }
-    const summary = [...login, ...later].find((row) => row.name === 'CSProtoGetMailboxSummary')?.data.summary
+    const mailboxRows = [...login, ...later]
+    const summary = mailboxRows.find(
+        (row) => row.name === 'CSProtoGetMailboxSummary' && !row.data.code && row.data.summary,
+    )?.data.summary
+    const mails = summary ? capturedMailbox(mailboxRows, summary) : []
     if (!summary) missing.push({ data: '邮箱概况', action: RELOGIN })
     else {
-        const found = [...mails.values()].filter((mail) => mail.reward?.rewards?.length && !mail.claimed).length,
+        const found = mails.filter((mail) => mail.reward?.rewards?.length && !mail.claimed).length,
             absent = (summary.unclaimed_reward_mail_count ?? 0) - found
         if (absent > 0) missing.push({ data: `${absent} 封附件未领取的邮件`, action: REOPEN })
+        if (absent < 0 && summary.mailbox_version !== undefined)
+            missing.push({ data: '与登录时邮箱概况一致的附件状态', action: REOPEN })
     }
-    const capture = { missing, login, later, homes, mails: [...mails.values()], summary }
+    const capture = { missing, login, later, homes, mails, summary }
     if (missing.length || !puzzleCaptures.length) return capture
     if (!player.time) throw new CaptureError('主抓包缺少登录时间，无法核对补充记录')
     const uid = player.data.basic_info.id,
