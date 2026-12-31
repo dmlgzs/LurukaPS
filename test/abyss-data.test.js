@@ -41,9 +41,12 @@ test('11449 answers unplayed levels and the explicitly extended existing offline
     }
 })
 test('abyss query preserves actual saved progress and isolates current rotation from old-season records', () => {
-    const season = tables.get('abbys_time')[0],
+    const seasons = [...tables.get('abbys_time')].sort((a, b) => configTime(a.startTime) - configTime(b.startTime)),
+        season = seasons[0],
+        firstLevel = Number(season.level.split('|')[0]),
         start = configTime(season.startTime),
-        end = configTime(season.endTime)
+        end = configTime(season.endTime),
+        finalEnd = configTime(seasons.at(-1).endTime)
     const state = {
         abyss: {
             modes: {
@@ -60,7 +63,7 @@ test('abyss query preserves actual saved progress and isolates current rotation 
                     starClaims: [3],
                 },
             },
-            rotation: { id: season.id, levels: { 30001: { passed: true, star_num: 3 } }, starClaims: [3] },
+            rotation: { id: season.id, levels: { [firstLevel]: { passed: true, star_num: 3 } }, starClaims: [3] },
         },
     }
     const before = structuredClone(state),
@@ -68,6 +71,14 @@ test('abyss query preserves actual saved progress and isolates current rotation 
     assert.equal(current.rotation_id, season.id)
     assert.equal(current.rotation_mode_end_time, end)
     assert.equal(current.newer_mode_info[0].star_num, 2)
+    assert.deepEqual(current.newer_mode_info[0].task_tags_list, state.abyss.modes[1].levels[10001].task_tags_list)
+    assert.deepEqual(
+        current.rotation_mode_info[0].task_tags_list.map((tag) => tag.status),
+        [2, 2, 2],
+    )
+    const unknown = structuredClone(state)
+    delete unknown.abyss.modes[1].levels[10001].task_tags_list
+    assert.deepEqual(abyssDataSnapshot(tables, unknown, start).newer_mode_info[0].task_tags_list, [])
     assert.equal(current.newer_mode_info[0].pass_level_reward_flag, true)
     assert.equal(current.newer_star_reward_info.reward_list.find((r) => r.stage_num === 3).reward_flag, true)
     assert.equal(current.rotation_mode_info[0].passed, true)
@@ -75,7 +86,12 @@ test('abyss query preserves actual saved progress and isolates current rotation 
     const wrong = structuredClone(state)
     wrong.abyss.rotation.id++
     assert.equal(abyssDataSnapshot(tables, wrong, start).rotation_mode_info[0].passed, false)
-    assert.deepEqual(abyssDataSnapshot(tables, state, end, { expiredRotation: 'closed' }).rotation_mode_info, [])
+    if (seasons[1] && configTime(seasons[1].startTime) === end) {
+        const next = abyssDataSnapshot(tables, state, end, { expiredRotation: 'closed' })
+        assert.equal(next.rotation_id, seasons[1].id)
+        assert(!next.rotation_mode_info.some((row) => row.passed))
+    }
+    assert.deepEqual(abyssDataSnapshot(tables, state, finalEnd, { expiredRotation: 'closed' }).rotation_mode_info, [])
     assert.equal(abyssDataSnapshot(tables, state, start - 1).rotation_id, 0)
 })
 test('abyss query distinguishes unavailable configuration and malformed saved numeric progress', () => {

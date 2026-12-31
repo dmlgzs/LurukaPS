@@ -10,6 +10,16 @@ const ids = (value) =>
         .split('|')
         .filter(Boolean)
         .map(Number)
+// The level detail page derives each checkmark from tag status, independently
+// of the numeric star count. A perfect clear proves all objectives, but
+// carries no evidence about elapsed time or individual actors.
+function levelTargets(config, old) {
+    const tags = old?.task_tags_list ?? []
+    if (tags.length || !old?.passed || !config.star || old.star_num !== config.star) return structuredClone(tags)
+    const goals = String(config.challenge ?? '').split('|')
+    if (goals.length !== config.star || goals.some((goal) => !goal)) return []
+    return goals.map((_, tag_type) => ({ tag_type, status: 2 }))
+}
 // 11456 sends one previously admitted level. Keep validation and wire fields
 // identical to 11450 without projecting unrelated modes and reward ledgers.
 export function abyssLevelInfo(tables, mode, id, old, team) {
@@ -40,7 +50,7 @@ export function abyssLevelInfo(tables, mode, id, old, team) {
         pass_level_reward_flag: old?.pass_level_reward_flag === true,
         star_num: star,
         passed: old?.passed === true,
-        task_tags_list: structuredClone(old?.task_tags_list ?? []),
+        task_tags_list: levelTargets(config, old),
     }
 }
 

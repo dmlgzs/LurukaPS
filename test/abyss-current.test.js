@@ -135,6 +135,18 @@ test('rotation carry on login uses the historical peak and the highest real winn
         assert.equal(full.inherit_notify_flag, true)
         assert.equal(full.rotation_mode_info.at(-1).cur_level, ids[3])
         assert.equal(full.rotation_mode_info.filter((row) => row.passed).length, 4)
+        for (const row of full.rotation_mode_info) {
+            if (!row.passed) {
+                assert.equal(row.task_tags_list?.length ?? 0, 0)
+                continue
+            }
+            assert.deepEqual(
+                row.task_tags_list.map((tag) => tag.status),
+                [2, 2, 2],
+            )
+            assert(!row.task_tags_list.some((tag) => tag.tag_progress))
+            assert.equal(f.state().abyss.rotation.levels[row.cur_level].task_tags_list, undefined)
+        }
         assert.equal(full.last_rotation_heros[0].control, f.request.challenge_list[0].control)
         const first = full.rotation_mode_info.find((row) => row.cur_level === ids[0])
         assert.equal(
@@ -156,6 +168,7 @@ test('rotation carry on login uses the historical peak and the highest real winn
             claimed.level_info.map((r) => r.cur_level),
             ids.slice(0, 4),
         )
+        assert(claimed.level_info.every((row) => row.task_tags_list.filter((tag) => tag.status === 2).length === 3))
         assert(amount(f.state(), item.itemid) > before)
         const stars = f.decode(call('AbyssGetStarReward', { mode: 3 }), 'CSProtoAbyssGetStarReward')
         assert.deepEqual(
