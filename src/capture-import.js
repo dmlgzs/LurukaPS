@@ -30,7 +30,7 @@ import { restoreCapturedProgress } from './achievement-capture-progress.js'
 import { restoreCapturedRegionalPuzzles } from './regional-puzzle-exploration.js'
 import { restoreCapturedWorldPoints } from './world-point-exploration.js'
 import { importStarterPetChoice } from './starter-pet-choice.js'
-import { importGrowupBook } from './growup-permanent.js'
+import { importGrowupBook, importPermanentProgress } from './growup-permanent.js'
 import { importCultInstances, importCultTrialHistory } from './cult-trial-history.js'
 import { importStoryInstances } from './story-instance-history.js'
 import { journeySnapshot, observeJourney } from './journey.js'
@@ -138,7 +138,7 @@ export const NOT_IMPORTED = [
     '家园里正在进行的生产、种植、孵化，以及驻守和进食中的奇波（建筑和科技会导入，奇波回到盒子）',
     '大世界宝箱和采集物（仅恢复自有场景中能与登录探索记录核对的已完成解谜、乌咪和星律）',
     '商店限购次数、商城购买记录、贸易已交订单、出货箱、财报和抽卡历史（可核对的待交订单、行情和抽卡保底会导入）',
-    '养成玩法的进行中存档、局外培养、货币和无尽排名（可核对的编号存档会换成本地编号），无法核对原周期和条件的活动进度',
+    '养成玩法的进行中存档、未核实的局外等级、局内资金及无尽排名（已验证的益友、等级和编号存档可导入），无法核对原周期和条件的活动进度',
     '奇波对决的预设队伍',
     '限时称号和登录时无法确认的未佩戴称号',
     '未完成成就中无法核对的条件明细（可确认的累计数会延续，缺少物种明细的保留数量下限）',
@@ -398,6 +398,8 @@ export function captureState({ tables, game, capture, openId, now }) {
                 messages('CSProtoActivitySync'),
                 messages('SCProtoNDayInfoSync'),
                 list('CSProtoSyncArchiveGrowupData'),
+                list('CSProtoSyncGrowupExcultivationAssistCharData'),
+                rows('CSProtoSyncGrowupExcultivationData', 'data'),
                 at,
                 uid,
                 skipped,
@@ -1180,7 +1182,7 @@ function handbook(tables, state, infos) {
     return { petHandbook, petHandbookCasts, petHandbookBonuses }
 }
 
-function activities(game, syncs, daySyncs, trialSyncs, at, uid, skipped) {
+function activities(game, syncs, daySyncs, trialSyncs, rosters, levels, at, uid, skipped) {
     const catalog = game.activities,
         result = {}
     for (const sync of syncs) {
@@ -1226,6 +1228,7 @@ function activities(game, syncs, daySyncs, trialSyncs, at, uid, skipped) {
             entry.removedByCapture = true
         }
     }
+    importPermanentProgress(catalog, result, rosters, levels, uid, skipped)
     importCultTrialHistory(catalog, result, trialSyncs, skipped, uid, at)
     const seven = catalog.rows.find((row) => row.type === 70)
     if (daySyncs.length && seven) {

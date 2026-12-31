@@ -149,15 +149,13 @@ export function permanentModel(system, id) {
     cache.set(id, model)
     return model
 }
-// These are the same table conditions for both activity models. Only trusted
-// committed ending receipts supply permanent eligibility,never UI telemetry.
+// LOCAL runs and a validated login baseline share the same table predicates.
+// Imported endings do not become replayable run or payment receipts.
 export function permanentRowUnlocked(model, ledger, row) {
     if (!ledger || !row) return false
-    const endings = new Set(
-        Object.values(ledger.endings)
-            .map((entry) => entry.ending_id)
-            .filter((id) => model.endingIds.has(id)),
-    )
+    const endings = new Set(ledger.captured?.endingIds ?? [])
+    for (const receipt of Object.values(ledger.endings))
+        if (model.endingIds.has(receipt.ending_id)) endings.add(receipt.ending_id)
     return (
         evaluateFinishCondition(row.unlockProgram, ({ tokens: [kind, , value] }) => {
             const unlocked =
@@ -346,7 +344,25 @@ function checkedLedger(system, entry, id, owner) {
         new Set(ledger.unlocked).size === ledger.unlocked.length && ledger.unlocked.every((x) => model.aids.has(x)),
         'Invalid permanent cultivation roster',
     )
-    const witnesses = new Set()
+    const captured = ledger.captured
+    if (captured !== undefined) {
+        const book = new Set((entry.growup?.end_data?.complete_end ?? []).map((row) => row.id))
+        fail(
+            ledger.version === 2 &&
+                captured?.version === 1 &&
+                captured.systemId === id &&
+                Array.isArray(captured.assistants) &&
+                new Set(captured.assistants).size === captured.assistants.length &&
+                Array.isArray(captured.endingIds) &&
+                captured.endingIds.every((value) => model.endingIds.has(value) && book.has(value)) &&
+                object(captured.levels) &&
+                Object.entries(captured.levels).every(
+                    ([key, value]) => uint(value) && value > 0 && ledger.base_levels[key] === value,
+                ),
+            'Invalid captured cultivation baseline',
+        )
+    }
+    const witnesses = new Set(captured?.assistants)
     for (const [key, receipt] of Object.entries(ledger.endings)) {
         fail(
             guid(key, owner) === key &&
@@ -384,7 +400,9 @@ function checkedLedger(system, entry, id, owner) {
         fail(
             Object.keys(ledger.base_levels).length === Object.keys(ledger.levels).length &&
                 Object.entries(ledger.base_levels).every(
-                    ([type, base]) => Object.hasOwn(ledger.levels, type) && [0, 1].includes(base),
+                    ([type, base]) =>
+                        Object.hasOwn(ledger.levels, type) &&
+                        (captured ? base === (captured.levels[type] ?? 0) : [0, 1].includes(base)),
                 ),
             'Invalid permanent cultivation preserved starting levels',
         )
@@ -438,8 +456,8 @@ function fresh(owner) {
         migration: { version: 1, done: false, skipped: [] },
     }
 }
-// Writable callers preserve every old level/payment. Only the base from
-// the former free-level1 policy is attested; new companions start at0.
+// Preserve all existing levels and payments. Version 1 alone had a free
+// first level. A captured starting level has its own independent proof.
 function editableLedger(previous, owner) {
     const ledger = previous ? structuredClone(previous) : fresh(owner)
     if (ledger.version === 1) {
@@ -495,6 +513,68 @@ export function importGrowupBook(system, entry, id, data, owner, skipped) {
     ledger.migration.done = true
     entry.growupPermanent = ledger
 }
+// GlobalData replaces 10426 by activity and merges 10421 by (activity,type).
+// Only called while constructing a new account from the login segment.
+export function importPermanentProgress(catalog, entries, rosters, syncs, owner, skipped) {
+    if (!policy.captureImport?.userApproved || (!rosters.length && !syncs.length)) return
+    for (const row of catalog.rows) {
+        if (row.type !== 60) continue
+        const roster = rosters.findLast((x) => x.activity_id === row.id)
+        const levels = new Map()
+        for (const message of syncs)
+            if (message.activity_id === row.id)
+                for (const item of message.datas ?? []) levels.set(item.type, item.level ?? 0)
+        if (!roster && !levels.size) continue
+        const model = optionalModel(catalog.growup, row.systemId)
+        if (!model) {
+            skipped.push(`养成活动 ${row.id}（当前局外培养配置不支持）`)
+            continue
+        }
+        const entry = catalog.entry({ activities: entries }, row.id)
+        const ledger = fresh(owner)
+        const report = (kind, id) => skipped.push(`养成活动 ${row.id} 的${kind} ${id}（不符合当前配置或解锁条件）`)
+        for (const id of new Set(roster?.excultivation_assist_chars ?? [])) {
+            if (model.aids.has(id)) ledger.unlocked.push(id)
+            else report('益友', id)
+        }
+        const captured = (ledger.captured = {
+            version: 1,
+            systemId: row.systemId,
+            assistants: [...ledger.unlocked],
+            levels: {},
+            endingIds: (entry.growup?.end_data?.complete_end ?? []).map((x) => x.id),
+        })
+        ledger.migration.done = true
+        openPermanentGroups(model, ledger)
+        for (const [type, level] of levels) {
+            if (level === 0) continue
+            const group = model.groups.get(type)
+            if (
+                !group ||
+                !uint(level) ||
+                !group.rows.has(level) ||
+                !Object.hasOwn(ledger.levels, type) ||
+                !permanentRowUnlocked(model, ledger, group.rows.get(level))
+            ) {
+                report('培养等级', type)
+                continue
+            }
+            captured.levels[type] = level
+            ledger.base_levels[type] = level
+            ledger.levels[type] = level
+        }
+        entry.growupPermanent = ledger
+        checkedLedger(catalog.growup, entry, row.systemId, owner)
+    }
+}
+function openPermanentGroups(model, ledger) {
+    for (const group of model.groups.values())
+        if (permanentGroupUnlocked(model, ledger, group) && !Object.hasOwn(ledger.levels, group.type)) {
+            ledger.levels[group.type] = 0
+            ledger.base_levels[group.type] = 0
+        }
+}
+
 export function permanentState(system, entry, id, owner) {
     return checkedLedger(system, entry, id, owner)
 }
@@ -513,11 +593,7 @@ function addReceipt(model, ledger, info, source, now) {
         ...(source === 'legacy-ending' ? { observed_at: now } : { earned_at: now }),
     }
     ledger.unlocked = [...new Set([...ledger.unlocked, ...info.assist_ids])].sort((a, b) => a - b)
-    for (const group of model.groups.values())
-        if (permanentGroupUnlocked(model, ledger, group) && !Object.hasOwn(ledger.levels, group.type)) {
-            ledger.levels[group.type] = 0
-            ledger.base_levels[group.type] = 0
-        }
+    openPermanentGroups(model, ledger)
     return true
 }
 // Only call from owned writable protocol transactions, never generic snapshot/ensure or Store.read.

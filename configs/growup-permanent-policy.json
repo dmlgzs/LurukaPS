@@ -7,7 +7,14 @@
     "effectReduction": "latest-row-per-unlocked-type-then-sum",
     "legacyMigration": "validated-complete-ending-snapshots-lower-bound-only",
     "currencyIssuance": "none-existing1002-balance-or-existing-GM-only",
+    "captureImport": {
+        "origin": "LOCAL",
+        "rule": "validated-10426-roster-and-10421-levels",
+        "userApproved": true,
+        "history": "no-synthetic-payments-or-run-receipts"
+    },
     "todo": [
+        "新导入账号只保留当前活动表、结局及益友能证明的等级，续升从导入等级起按表扣费。已有账号不补，未核实的历史货币和付款仍不推算。",
         "伙伴解锁时点及当前行效果替换仍沿既有本地政策；0级起步和目标等级费用由官服抓包及当前客户端确认",
         "当前1002缔缘结自然发行来源未恢复，不按结局或分数发币，不恢复10415/10416",
         "旧完成快照只证明本地结局伙伴下界，不能证明官方邂逅或恢复已丢周目的伙伴与付费升级",
