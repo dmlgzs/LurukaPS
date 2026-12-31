@@ -62,6 +62,7 @@ function period(state, saved, eventId, start) {
         saved.start_time !== start ||
         !uint(saved.last_source_revision) ||
         saved.last_source_revision > repeatClearRevision(state) ||
+        !uint(saved.captured_total ?? 0) ||
         !object(saved.counts) ||
         Object.entries(saved.counts).some(
             ([key, value]) => !positive(Number(key)) || String(Number(key)) !== key || !uint(value),
@@ -96,7 +97,10 @@ export function activityRepeatClearValue(tables, state, tokens, eventId, now, fa
             row = root && period(state, root.periods[key], eventId, window.start_time)
         let value = null
         if (row) {
-            value = repeatClearActivityLevels(tables, eventId).reduce((n, level) => n + (row.counts[level] ?? 0), 0)
+            value = repeatClearActivityLevels(tables, eventId).reduce(
+                (n, level) => n + (row.counts[level] ?? 0),
+                row.captured_total ?? 0,
+            )
             ensure(uint(value), 'Activity repeat clear count overflow', ErrorCode.GameConfig)
         }
         facts.set(cache, value)

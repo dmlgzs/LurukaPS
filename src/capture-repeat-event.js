@@ -1,5 +1,6 @@
 import { repeatClearActivityLevels } from './repeat-event-progress.js'
 import { repeatStarCount } from './repeat-star-progress.js'
+import { sameFinishConditionLeaf } from './finish-condition-engine.js'
 
 const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
 
@@ -63,4 +64,73 @@ export function capturedRepeatEvent(tables, calendar, login, at, skipped) {
         }
     }
     if (Object.keys(levels).length || Object.keys(events).length) return { repeatEvent: { levels, events } }
+}
+
+// Both UI pages settle the same game_events_reward IDs. Preserve explicit
+// receipts even when the other page is absent or has not refreshed yet.
+export function restoreCapturedRepeatTasks(catalog, state, login, at, skipped) {
+    const tasks = new Map(),
+        rewards = new Map(),
+        starts = new Map(),
+        claimed = new Set()
+    function observe(target, eventId, id, value, status) {
+        const config = catalog.rewardById.get(id)
+        if (!config || config.groupId !== eventId || !uint(value) || ![0, 1, 2].includes(status)) return
+        if (status === 2) claimed.add(id)
+        target.set(id, { value, status })
+    }
+    for (const { name, data } of login) {
+        if (name === 'CSProtoActivitySync') {
+            for (const conf of data.confs ?? []) starts.set(conf.activity_id, conf.start_time ?? 0)
+            for (const event of data.activitys ?? [])
+                for (const row of event.rewards ?? []) observe(rewards, event.id, row.id, row.val ?? 0, row.state ?? 0)
+        }
+        if (name !== 'CSProtoRepeatEventTaskSync' && name !== 'CSProtoRepeatEventTaskModify') continue
+        if (name === 'CSProtoRepeatEventTaskSync') tasks.clear()
+        for (const row of data.finished_task_data ?? [])
+            observe(tasks, row.event_id, row.task_id, row.value ?? 0, row.status ?? 0)
+    }
+    for (const event of catalog.rows) {
+        if (event.type !== 100 || event.loopType !== 0) continue
+        let clears = 0
+        for (const row of catalog.rewardsByGroup.get(event.id) ?? []) {
+            if (claimed.has(row.id)) {
+                const entry = catalog.entry(state, event.id)
+                if (!entry.claims.includes(row.id)) entry.claims.push(row.id)
+            }
+            // Tiers all report the same aggregate, capped at their thresholds.
+            // Do not infer wins per level, stars, season tasks or prior drops.
+            if (!sameFinishConditionLeaf(row.finishCondition, [81000, 0, 0, row.para])) continue
+            for (const item of [tasks.get(row.id), rewards.get(row.id)]) {
+                if (!item) continue
+                const reached = item.value >= row.para
+                if (reached !== Boolean(item.status)) continue
+                clears = Math.max(clears, Math.min(row.para, item.value))
+            }
+        }
+        if (!clears) continue
+        const window = uint(at) && at ? catalog.window(event, at) : undefined
+        if (
+            !window ||
+            at < window.start_time ||
+            at > window.end_time ||
+            (starts.has(event.id) && starts.get(event.id) !== window.start_time) ||
+            !repeatClearActivityLevels(catalog.external, event.id)
+        ) {
+            skipped.push(`活动副本 ${event.id} 累计通关（无法核对活动周期）`)
+            continue
+        }
+        const ledger = (state.repeatActivityClearProgress ??= {
+            version: 1,
+            owner_id: state.player.basic_info.id,
+            periods: {},
+        })
+        ledger.periods[event.id + ':' + window.start_time] = {
+            event_id: event.id,
+            start_time: window.start_time,
+            last_source_revision: 0,
+            counts: {},
+            captured_total: clears,
+        }
+    }
 }

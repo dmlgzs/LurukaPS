@@ -86,11 +86,13 @@ export class AdminActivities {
                 const modes = state.repeatEvent?.levels?.[row.id + ':' + level]?.mode_save_data
                 values['stars' + level] = repeatStarTrustedCount(modes?.find((mode) => mode.mode === 1)) ?? 0
             }
-            if (this.game.activities.active(row, state, now))
-                values.clears = Object.values(this.period(state, row, now).saved?.counts ?? {}).reduce(
+            if (this.game.activities.active(row, state, now)) {
+                const saved = this.period(state, row, now).saved
+                values.clears = Object.values(saved?.counts ?? {}).reduce(
                     (total, count) => total + count,
-                    0,
+                    saved?.captured_total ?? 0,
                 )
+            }
         } else if (row.type === 110)
             for (const course of this.courses(row))
                 values['course' + course] = !!state.activityTeachingRecords?.[row.id]?.includes(course)
@@ -409,7 +411,7 @@ export class AdminActivities {
     clears(state, row, total, now) {
         const { key, window, saved } = this.period(state, row, now),
             counts = { ...saved?.counts },
-            current = Object.values(counts).reduce((sum, count) => sum + count, 0),
+            current = Object.values(counts).reduce((sum, count) => sum + count, saved?.captured_total ?? 0),
             [first] = this.levels(row)
         // The activity only reads the sum, so more clears go to the first level.
         const next =
@@ -424,6 +426,7 @@ export class AdminActivities {
                     event_id: row.id,
                     start_time: window.start_time,
                     last_source_revision: repeatClearRevision(state),
+                    ...(total >= current && saved?.captured_total ? { captured_total: saved.captured_total } : {}),
                     counts: next,
                 },
             },

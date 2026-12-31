@@ -38,7 +38,7 @@ import { activeCatalogue, initialActiveSnapshot, observeActiveSession } from './
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
 import { bossFirstChestCatalogue, bossFirstChestInfo } from './boss-first-chests.js'
 import { repeatSnapshot } from './repeat-event.js'
-import { capturedRepeatEvent } from './capture-repeat-event.js'
+import { capturedRepeatEvent, restoreCapturedRepeatTasks } from './capture-repeat-event.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { firstShareSnapshot } from './activity-first-share.js'
 import { GachaCatalog } from './gacha.js'
@@ -750,6 +750,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         () => capturedRepeatEvent(tables, game.activities, capture.login, entry.time, skipped),
         (draft) => repeatSnapshot(draft, game.activities, at),
     )
+    restoreCapturedRepeatTasks(game.activities, state, capture.login, entry.time, skipped)
     part(
         '地图难度',
         () => ({
