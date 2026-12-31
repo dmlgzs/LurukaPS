@@ -4,7 +4,7 @@ import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { worldDifficultyCatalogue, selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { enemyDefinition } from './enemy-state.js'
-import { playerIsInBattle, prohibitInFight } from './player-battle-state.js'
+import { playerIsInBattle, prohibitInFight, requirePlayerOutOfBattle } from './player-battle-state.js'
 import policy from '../configs/world-difficulty-policy.json' with { type: 'json' }
 
 export function ensureWorldDifficulties(tables, state) {
@@ -87,12 +87,7 @@ export function switchWorldDifficulty(c, request, { force = false } = {}) {
     // PageWorldMapLv.OnClickEnable rejects manual changes during combat.
     // worldMapLvState also sends 11401 on unlock, with the same payload.
     const saved = ledger[request.map_id]
-    const selected = saved.selectedLevels ?? []
-    ensure(
-        Array.isArray(selected) && selected.every((n) => Number.isSafeInteger(n) && n > 0),
-        'Invalid map difficulty selection history',
-        ErrorCode.GameConfig,
-    )
+    const selected = selectionHistory(saved)
     if (!force && playerIsInBattle(c.state)) {
         const firstUpgrade =
             policy.inBattle === 'first-selection-of-highest-unlocked-upgrade' &&
@@ -102,8 +97,62 @@ export function switchWorldDifficulty(c, request, { force = false } = {}) {
         for (const [level, candidate] of levels)
             if (level > request.difficulty && worldDifficultyUnlocked(c.state, candidate)) prohibitInFight(c, 1024)
     }
-    const battle =
-        c.state.combat?.map_id === request.map_id && c.state.world.map_id === request.map_id ? c.state.combat : null
+    const result = applyDifficulty(c, saved, selected, request.map_id, request.difficulty)
+    publishDifficulty(c, ledger, [request.map_id], result)
+    return {}
+}
+
+function selectionHistory(saved) {
+    const selected = saved.selectedLevels ?? []
+    ensure(
+        Array.isArray(selected) && selected.every((n) => Number.isSafeInteger(n) && n > 0),
+        'Invalid map difficulty selection history',
+        ErrorCode.GameConfig,
+    )
+    return selected
+}
+
+// 11403 is only sent by the manual "apply to all" button. The automatic
+// first-upgrade exception belongs to the single-map request, 11401.
+export function switchAllWorldDifficulties(c, { u32: target }) {
+    const { maps, rows } = worldDifficultyCatalogue(c.tables)
+    ensure(
+        rows.some((row) => row.difficultLv === target),
+        'Map difficulty level does not exist',
+        ErrorCode.WorldDifficultyLevelNotExist,
+    )
+    requirePlayerOutOfBattle(c, 1024)
+    const ledger = ensureWorldDifficulties(c.tables, c.state)
+    const changed = []
+    const unlocked = new Map()
+    let battleUpdate
+    let available = false
+    for (const [mapId, levels] of maps) {
+        // A city's minimum can exceed the requested world level. Do not
+        // infer an unlock from merely having a row in the login snapshot.
+        const limit = Math.max(target, Math.min(...levels.keys()))
+        let level = 0
+        for (const [candidate, row] of levels) {
+            if (candidate > limit || candidate <= level) continue
+            if (!unlocked.has(row.condition)) unlocked.set(row.condition, worldDifficultyUnlocked(c.state, row))
+            if (unlocked.get(row.condition)) level = candidate
+            if (level === limit) break
+        }
+        if (!level) continue
+        available = true
+        const saved = ledger[mapId]
+        if (saved.difficulty === level) continue
+        const update = applyDifficulty(c, saved, selectionHistory(saved), mapId, level)
+        if (update) battleUpdate = update
+        changed.push(mapId)
+    }
+    ensure(available, 'Map difficulty prerequisites are not complete', ErrorCode.WorldDifficultyNotEnough)
+    if (changed.length) publishDifficulty(c, ledger, changed, battleUpdate)
+    return {}
+}
+
+function applyDifficulty(c, saved, selected, mapId, difficulty) {
+    const battle = c.state.world.map_id === mapId && c.state.combat?.map_id === mapId ? c.state.combat : null
     const changing = []
     if (battle)
         for (const [id, value] of Object.entries(battle.entities ?? {})) {
@@ -132,8 +181,9 @@ export function switchWorldDifficulty(c, request, { force = false } = {}) {
             )
             changing.push({ id, value, oldMax: definition.max_hp })
         }
-    saved.selectedLevels = [...new Set([...selected, saved.difficulty, request.difficulty])]
-    saved.difficulty = request.difficulty
+    saved.selectedLevels = [...new Set([...selected, saved.difficulty, difficulty])]
+    saved.difficulty = difficulty
+    if (!changing.length) return
     const infos = [],
         definitions = new Map()
     for (const entry of changing) {
@@ -169,11 +219,12 @@ export function switchWorldDifficulty(c, request, { force = false } = {}) {
         definitions.set(id, next)
         infos.push({ uuid: id, hp: saved.hp, alive_state: saved.alive_state ?? 0, reason: 0 })
     }
-    // Lua sets the per-map global parameter and the native enemy change event
-    // refreshes units. No invented teleport or whole-wave respawn is sent.
-    c.pushBefore('SCProtoWorldDifficultyInfo', projectDifficulty(c.tables, ledger, [request.map_id]))
-    if (infos.length) pushEnemyBattleInfo(c, { infos }, { before: true, definitions })
-    return {}
+    if (infos.length) return { infos, definitions }
+}
+
+function publishDifficulty(c, ledger, maps, update) {
+    c.pushBefore('SCProtoWorldDifficultyInfo', projectDifficulty(c.tables, ledger, maps))
+    if (update) pushEnemyBattleInfo(c, { infos: update.infos }, { before: true, definitions: update.definitions })
 }
 
 export function acknowledgeWorldDifficulty(c, request) {

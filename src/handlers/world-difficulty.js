@@ -1,4 +1,4 @@
-import { switchWorldDifficulty, acknowledgeWorldDifficulty } from '../world-difficulty.js'
+import { switchAllWorldDifficulties, switchWorldDifficulty, acknowledgeWorldDifficulty } from '../world-difficulty.js'
 import { setWorldLevel } from '../world-level.js'
 import { requirePlayerOutOfBattle } from '../player-battle-state.js'
 import { currentPlayerTransform } from '../player-transform-vitals.js'
@@ -15,5 +15,6 @@ export function registerWorldDifficulty(on) {
         return setWorldLevel(c, request.u32)
     })
     on('WorldDifficultySwitch', switchWorldDifficulty)
+    on('WorldDifficultySwitchAll', switchAllWorldDifficulties)
     on('WorldDifficultyRedPointSet', acknowledgeWorldDifficulty)
 }
