@@ -168,6 +168,7 @@ function presentProfile(tables, pet) {
     // achievement still uses the exact balance, independent of this flag.
     if (pet.satiety_val !== undefined)
         row.work_hungry = pet.satiety_val < homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
+    if (pet.canteen_id && pet.auto_state === 1) row.auto_state = 2
     if (pet.labor_infos) row.labor_infos = presentLaborInfo(pet.labor_infos)
     return row
 }

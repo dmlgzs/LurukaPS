@@ -83,9 +83,9 @@ function validateSource(tables, build) {
 }
 
 // Timed workers fill the available space. Production keeps its fixed unit budget.
-export function planFullMeal(tables, state, cap, allowOversize = true) {
+export function planFullMeal(tables, state, cap, allowOversize = true, single = false) {
     if (cap <= 0) return null
-    return planMeal(tables, state, { balance: 0, budget: cap, cap }, { allowOversize })
+    return planMeal(tables, state, { balance: 0, budget: cap, cap }, { allowOversize, single })
 }
 
 export function planProductionFeeding(tables, state, input) {
@@ -141,10 +141,14 @@ function planMeal(tables, state, { balance, budget, cap }, refill) {
     const tie = (a, b) => a.buildGuid - b.buildGuid || a.itemId - b.itemId
     rows.sort((a, b) => b.score - a.score || tie(a, b))
     if (refill) {
-        let space = cap
-        for (const { count, score } of rows) space -= Math.min(count, Math.floor(space / score)) * score
-        // Only an empty worker may use one oversized dish when nothing fits.
-        budget = cap - space || (refill.allowOversize ? 1 : 0)
+        // Choosing one dish only needs to know whether any dish fits.
+        if (refill.single) budget = refill.allowOversize || rows.some((row) => row.score <= cap) ? 1 : 0
+        else {
+            let space = cap
+            for (const { count, score } of rows) space -= Math.min(count, Math.floor(space / score)) * score
+            // Only an empty worker may use one oversized dish when nothing fits.
+            budget = cap - space || (refill.allowOversize ? 1 : 0)
+        }
         if (!budget) return null
         for (const build of builds) validateSource(tables, build)
     }

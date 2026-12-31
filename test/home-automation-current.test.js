@@ -645,6 +645,11 @@ test('a timed farmer meal protects the active dish target through tick, rollback
         assert.throws(() => f.tick(), /meal-task-sync/)
         protocol.encode = encode
         assert.deepEqual(f.state(), before)
+        const started = f.tick()
+        assert.equal(f.pet('plant').satiety_val, 10)
+        assert.equal(f.pet('plant').canteen_id, 30)
+        assert.equal(started.filter((p) => p.id === 6551).length, 0)
+        f.wait(1)
         const meal = f.tick()
         assert.equal(meal.filter((p) => p.id === 6551).length, 1)
         assert.equal(f.build(30).pet_canteen.foods[0].itemnum, 3)
@@ -745,6 +750,11 @@ test('a single dish at a shared work deadline feeds only the first farmer and le
     f.farmers()
     const start = f.now()
     f.wait(720)
+    f.tick()
+    assert.equal(f.pet('plant').canteen_id, 30)
+    assert.equal(f.pet('water').satiety_val, 10)
+    assert.equal(f.pet('harvest').satiety_val, 10)
+    f.wait(1)
     const notices = f.tick().filter((p) => p.id === 6551)
     assert.deepEqual(
         notices.map((p) => p.data.pet_guid),
@@ -752,7 +762,8 @@ test('a single dish at a shared work deadline feeds only the first farmer and le
     )
     assert.equal(f.build(30).pet_canteen.food_value, 0)
     const balances = () => ['plant', 'water', 'harvest'].map((k) => f.pet(k).satiety_val)
-    assert.deepEqual(balances(), [60, 10, 10])
+    // The two workers without food kept working for one more second.
+    assert.deepEqual(balances(), [60, 9, 9])
     f.wait(10 * 720)
     assert(!f.tick().some((p) => p.id === 6551))
     assert.deepEqual(balances(), [50, 0, 0])
@@ -774,6 +785,9 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
         f.tick()
         assert.equal(f.build(30).pet_canteen.food_value, 300)
         assert.equal(f.pet('plant').satiety_val, 10, 'wire is floored before the exact threshold')
+        f.wait(1)
+        const start = f.tick()
+        assert.equal(lastHome(start).home_builds.find((b) => b.guid === 30).pet_canteen.pets.length, 3)
         f.wait(1)
         const out = f.tick()
         const food = lastHome(out).home_builds.find((b) => b.guid === 30).pet_canteen
@@ -804,6 +818,44 @@ test('three farmers eat at the exact fatigue threshold, update 6102 and 6517 onc
     } finally {
         f.close()
     }
+})
+test('two workers reserve one serving each second and keep offline meals atomic after relogin', (t) => {
+    const f = fixture({
+        pets: { plant: { ...farmers.plant, satiety_val: 11 }, water: { ...farmers.water, satiety_val: 11 } },
+        food: 200,
+    })
+    t.after(() => f.close())
+    for (const [name, work_type] of [
+        ['plant', 1001],
+        ['water', 1002],
+    ])
+        f.call('ChoseAutoWorkPet', { build_guid: 20, pet_guid: f.guids[name], work_type })
+    f.wait(720)
+    const check = (frames, amount, stock) => {
+        const table = lastHome(frames).home_builds.find((x) => x.guid === 30).pet_canteen
+        assert.equal(table.food_value, stock)
+        assert.equal(table.pets.length, 2)
+        const profiles = frames.filter((p) => p.id === 6517).flatMap((p) => p.data.pet_infos.pets)
+        for (const { pet_guid, last_time, finish_time, food_id } of table.pets) {
+            const pet = profiles.find((x) => x.guid === pet_guid)
+            assert.equal(food_id, 306000)
+            assert.equal(last_time, f.now())
+            assert.equal(finish_time, f.now() + 1)
+            assert.equal(pet.canteen_id, 30)
+            assert.equal(pet.auto_state, 2)
+            assert.equal(pet.satiety_val, amount)
+        }
+    }
+    check(f.tick(), 10, 198)
+    assert(!f.tick().some((p) => p.id === 6517))
+    f.wait(1)
+    check(f.tick(), 11, 196)
+    f.wait(2)
+    f.relogin()
+    assert.equal(f.pet('plant').satiety_val, 99)
+    assert.equal(f.pet('water').satiety_val, 99)
+    assert(!f.pet('plant').canteen_id)
+    assert.equal(f.build(30).pet_canteen.food_value, 20)
 })
 test('6517 marks hunger below ten without starting the empty-work clock', (t) => {
     const f = fixture({ pets: { plant: { ...farmers.plant, satiety_val: 11 } } })
@@ -1305,9 +1357,14 @@ test('empty timed gathering resumes a legacy pause only from now and removes its
             operate_type: 1,
             items: [{ itemid: 306000, itemnum: 40 }],
         })
+        assert.equal(f.pet('cutter').canteen_id, 30)
+        assert.equal(f.pet('cutter').satiety_val, 0)
+        assert.equal(f.build(30).pet_canteen.food_value, 39)
+        f.wait(40)
+        const finish = f.tick()
         assert.equal(f.pet('cutter').satiety_val, 40)
         assert.equal(
-            after.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === guid).work_hungry,
+            finish.find((p) => p.id === 6517).data.pet_infos.pets.find((p) => p.guid === guid).work_hungry,
             false,
         )
         assert.deepEqual(hub(after).satiety_zero_work_pets, [])

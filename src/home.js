@@ -120,6 +120,18 @@ function reconcileFarmHouses(tables, state, home) {
     if (changed) state.homeRevision = (state.homeRevision || 0) + 1
     return changed
 }
+// Only payloads need the 6102 PetEatInfo list. The durable reservations
+// already live under their worker, including the remaining recovery.
+function eatingWorkers(home) {
+    const tables = new Map()
+    for (const [pet_guid, record] of Object.entries(home.automation?.labor ?? {})) {
+        if (!record.meal) continue
+        const { buildGuid, foodId, start, finish } = record.meal
+        if (!tables.has(buildGuid)) tables.set(buildGuid, [])
+        tables.get(buildGuid).push({ pet_guid, food_id: foodId, last_time: start, finish_time: finish })
+    }
+    return tables
+}
 export function homePayload(tables, state) {
     const h = ensureHome(tables, state)
     ensureCollectionData(state)
@@ -137,10 +149,13 @@ export function homePayload(tables, state) {
     ensure(Number.isInteger(shortcutSlots) && shortcutSlots > 0, 'Invalid home shortcut capacity', ErrorCode.GameConfig)
     const technology = technologyPayload(tables, state),
         tree = homeTreePayload(tables, state),
+        eating = eatingWorkers(h),
         homeBuilds = [
-            ...h.builds.map((build) =>
-                cropStagePresentation(tables, state, homeCollectionPresentation(tables, state, build)),
-            ),
+            ...h.builds.map((build) => {
+                const pets = eating.get(build.guid)
+                if (pets && build.pet_canteen) return { ...build, pet_canteen: { ...build.pet_canteen, pets } }
+                return cropStagePresentation(tables, state, homeCollectionPresentation(tables, state, build))
+            }),
             ...ranchPayloads(tables, state),
             ...worldCollectionPayloads(state),
         ]

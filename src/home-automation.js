@@ -10,7 +10,14 @@ import { settleCollections, retimeCollections } from './home-collection.js'
 import { retimeRanches, settleRanches } from './ranch.js'
 import { harvestDueFloor, storeRanchDropsInBackground } from './ranch-claims.js'
 import { reconcileFreeStations } from './home-free-station.js'
-import { chargeLabor, laborEvent, laborWorkers, resumeLabor, settleLaborHunger } from './home-labor-satiety.js'
+import {
+    chargeLabor,
+    finishLaborDish,
+    laborEvent,
+    laborWorkers,
+    resumeLabor,
+    settleLaborHunger,
+} from './home-labor-satiety.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 
@@ -21,6 +28,7 @@ export function validateHomeAutomationPolicy(policy) {
         policy.schemaVersion === 1 &&
             policy.origin === 'LOCAL' &&
             policy.requestedByUser === true &&
+            (!policy.satiety?.onlineDishSeconds || policy.satiety.onlineDishSeconds === 1) &&
             (policy.satiety?.refillAt === 'HOME_PET_SATIETY_RESTORE_BOUNDARY' ||
                 (policy.satiety?.refillAt === 'PET_HOME_TIRED_SATIETY' && policy.satiety.earlyMealApproved === true)) &&
             (!clock ||
@@ -155,6 +163,16 @@ function ledger(state, now) {
                     'Invalid empty labor interval',
                     ErrorCode.GameConfig,
                 )
+                if (row.meal) {
+                    const { buildGuid, foodId, start, finish, gain } = row.meal
+                    ensure(
+                        [buildGuid, foodId, gain, finish].every((x) => uint(x) && x > 0) &&
+                            uint(start) &&
+                            finish === start + 1,
+                        'Invalid worker meal',
+                        ErrorCode.GameConfig,
+                    )
+                }
                 return [guid, { ...row }]
             }),
         ),
@@ -171,7 +189,7 @@ function satietySignature(state, guids, lookup = actorReader(petView(state))) {
     return guids
         .map((guid) => {
             const pet = lookup(guid)
-            return pet ? `${guid}:${pet.satiety_val}:${!!pet.work_pause}` : ''
+            return pet ? `${guid}:${pet.satiety_val}:${pet.canteen_id ?? 0}:${!!pet.work_pause}` : ''
         })
         .join()
 }
@@ -185,7 +203,7 @@ export function settleHomeAutomation(
     now,
     rng,
     policy,
-    { clientDriven = false, meals, beforeMeal, afterRestock } = {},
+    { clientDriven = false, meals, beforeMeal, afterRestock, onlineFrom = Infinity } = {},
 ) {
     if (!policy || !state.home?.builds) return { changed: false, homeChanged: false, petChanged: false }
     const next = ledger(state, now),
@@ -278,8 +296,12 @@ export function settleHomeAutomation(
                 worker = workers.get(guid)
             if (!worker || worker.key !== record?.key || record.from > first) continue
             chargeLabor(state, record, worker, first)
-            if (worker.until !== null) continue
-            settleLaborHunger(tables, state, record, worker, next.emptyMode, first, next.refillAt, meals)
+            if (worker.until !== null) {
+                finishLaborDish(tables, state, record, guid)
+                continue
+            }
+            const duration = first >= onlineFrom && !next.farm.behind ? policy.satiety.onlineDishSeconds : 0
+            settleLaborHunger(tables, state, record, worker, next.emptyMode, first, next.refillAt, meals, duration)
             // Farm actions read the worker's current grade on the next pass.
             // Only collection and ranch duty have persistent production clocks.
             if (worker.pet.work_status === 6) ranchChanged = true
@@ -304,7 +326,10 @@ export function settleHomeAutomation(
         chargeLabor(state, record, worker, Math.max(record.from, stoppedAt ?? now))
         // settleCollections has already closed the achievement interval at
         // the exact fill time. A later withdrawal starts a new interval.
-        if (worker.until !== null && record.emptySince) delete record.emptySince
+        if (worker.until !== null) {
+            finishLaborDish(tables, state, record, guid)
+            delete record.emptySince
+        }
     }
     // Final billing may replace a profile but never changes its assignment,
     // work rate or storage cutoff. Reuse the assignment scan for projection.
@@ -468,18 +493,34 @@ export function reconcileHomeAutomation(
             resumeLabor(state, record, guid)
             petChanged = true
         }
+        if (finishLaborDish(tables, state, record, guid)) petChanged = true
         delete next.labor[guid]
     }
     for (const [guid, worker] of workers) {
         const record = (next.labor[guid] ??= { key: worker.key, from: now, paused: false })
-        if (worker.until !== null) continue
+        if (worker.until !== null) {
+            if (finishLaborDish(tables, state, record, guid)) petChanged = true
+            continue
+        }
         if (blocked.includes(guid)) {
             record.from = now
             delete record.emptySince
         }
         if (record.paused || record.emptySince || worker.pet.satiety_val <= refillAt) {
             if (record.paused) record.from = now
-            if (settleLaborHunger(tables, state, record, worker, next.emptyMode, now, next.refillAt, meals))
+            if (
+                settleLaborHunger(
+                    tables,
+                    state,
+                    record,
+                    worker,
+                    next.emptyMode,
+                    now,
+                    next.refillAt,
+                    meals,
+                    meals ? policy.satiety.onlineDishSeconds : 0,
+                )
+            )
                 petChanged = true
         }
     }

@@ -97,16 +97,41 @@ function capacityOf(tables, pet) {
     ensure(Number.isSafeInteger(cap) && cap > 0, 'Pet satiety capacity is missing', ErrorCode.PetHomeConfNotExist)
     return cap
 }
-// Eats at the refill boundary. Returns false when no table has food.
-function feed(tables, state, pet, balance, meals, at) {
+// A timed worker reserves just its next dish. The reservation and stock
+// change commit together so another worker cannot spend the same item.
+function feed(tables, state, record, pet, balance, meals, at, duration) {
     const cap = capacityOf(tables, pet)
     const room = cap - number(F(ceil(balance)))
-    const plan = planFullMeal(tables, state, room, cmp(balance, 0) === 0)
+    const plan = planFullMeal(tables, state, room, cmp(balance, 0) === 0, !!duration)
     if (!plan?.satisfied) return false
     const previousHome = state.home
-    applyProductionFeeding(state, plan, meals, pet.guid, at)
-    const credited = creditMountPetSatiety(state, pet.guid, number(F(plan.recovery)), cap)
+    applyProductionFeeding(state, plan, duration ? undefined : meals, pet.guid, at)
+    const gain = number(F(plan.recovery))
+    let credited
+    if (duration) {
+        const { buildGuid, itemId } = plan.transfers[0]
+        record.meal = { buildGuid, foodId: itemId, start: at, finish: at + duration, gain }
+        editPet(state, pet.guid).canteen_id = buildGuid
+        // The stock target is observed at deduction, not at the next tick.
+        credited = plan
+    } else credited = creditMountPetSatiety(state, pet.guid, gain, cap)
     recordTimedFoodTargets(state, previousHome, at, () => new TaskGraphs(tables), pet.guid, plan, credited)
+    state.homeRevision = (state.homeRevision ?? 0) + 1
+    return true
+}
+
+// If duty ends mid-bite, finish the already consumed serving without
+// starting another one. A reconnect uses this same persisted deadline.
+export function finishLaborDish(tables, state, record, guid) {
+    const meal = record.meal
+    if (!meal) return false
+    delete record.meal
+    const pet = petByGuid(state, guid)
+    if (pet) {
+        const cap = capacityOf(tables, pet)
+        if (cmp(currentPetSatietyBalance(state, pet), cap) < 0) creditMountPetSatiety(state, guid, meal.gain, cap)
+        if (pet.canteen_id === meal.buildGuid) editPet(state, guid).canteen_id = 0
+    }
     state.homeRevision = (state.homeRevision ?? 0) + 1
     return true
 }
@@ -123,13 +148,14 @@ function below(record, worker, balance, limit) {
 }
 export function chargeLabor(state, record, worker, to) {
     const end = worker.until === null ? to : Math.min(to, Math.max(record.from, worker.until))
-    if (!record.emptySince && !worker.pet.work_pause && end > record.from && cmp(worker.rate, 0) > 0)
+    if (!record.meal && !record.emptySince && !worker.pet.work_pause && end > record.from && cmp(worker.rate, 0) > 0)
         debitMountPetSatiety(state, worker.pet.guid, mul(worker.rate, end - record.from))
     record.from = to
 }
 // Next moment at which this worker's own condition changes: it runs empty, or
 // it becomes tired and slower.
 export function laborEvent(tables, state, record, worker, refillAt, includeWire = false) {
+    if (record.meal) return record.meal.finish
     if (record.paused || worker.pet.work_pause || record.emptySince || worker.until !== null) return null
     const balance = currentPetSatietyBalance(state, worker.pet),
         limit = homeConstant(tables, 'PET_HOME_TIRED_SATIETY')
@@ -158,14 +184,21 @@ export function settleLaborHunger(
     at,
     refillAt = 'HOME_PET_SATIETY_RESTORE_BOUNDARY',
     meals,
+    dishSeconds = 0,
 ) {
+    if (record.meal?.finish > at) return false
+    const lastDish = record.meal
+    const continuing = finishLaborDish(tables, state, record, worker.pet.guid)
     const pet = petByGuid(state, worker.pet.guid),
         boundary = homeConstant(tables, 'HOME_PET_SATIETY_RESTORE_BOUNDARY')
     const balance = currentPetSatietyBalance(state, pet)
     const empty = cmp(balance, boundary) <= 0
+    const continued = worker.continuesEmpty && mode === 'tired-farm-and-collection'
     const fed =
-        (empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) && feed(tables, state, pet, balance, meals, at)
-    const continued = mode === 'tired-farm-and-collection' && worker.continuesEmpty
+        (continuing || empty || cmp(balance, homeConstant(tables, refillAt)) <= 0) &&
+        feed(tables, state, record, pet, balance, meals, at, continued ? dishSeconds : 0)
+    if (continuing && !fed && meals)
+        meals.set(pet.guid + ':' + lastDish.foodId, { pet_guid: pet.guid, food_id: lastDish.foodId, at })
     if (record.emptySince && (!continued || !empty || fed || worker.until !== null || pet.work_pause)) {
         stopHomeEmptyWork(tables, state, pet.guid, worker.until ?? at)
         delete record.emptySince
@@ -188,7 +221,7 @@ export function settleLaborHunger(
             startTimedEmptyWork(tables, state, pet, record.key, at)
             state.homeRevision = (state.homeRevision ?? 0) + 1
         }
-        return fed || resumed
+        return fed || resumed || continuing
     }
     if (record.paused) return false
     record.paused = true

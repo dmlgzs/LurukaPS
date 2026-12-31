@@ -1145,7 +1145,7 @@ function complete(steps) {
 export class Game {
     // Crafting and timed duty share the same canteen. Only split a batch
     // when both clocks can consume food. Use the normal queue order on ties.
-    settleTimedHome(state, now, clientDriven = false, meals) {
+    settleTimedHome(state, now, clientDriven = false, meals, onlineFrom) {
         let productionAtNow
         const petRevision = state.petRevision
         let restocked = false
@@ -1162,6 +1162,7 @@ export class Game {
         const result = settleHomeAutomation(this.tables, state, now, this.rng, this.homeAutomationPolicy, {
             clientDriven,
             meals,
+            onlineFrom,
             beforeMeal: this.productionWorkPolicy ? beforeMeal : undefined,
             afterRestock: this.productionWorkPolicy
                 ? (at) => {
@@ -3076,7 +3077,8 @@ export class Game {
                                     collectionDue(state, now) ||
                                     (!clientDriven && ranchDue(this.tables, state, now))))
                         const automated =
-                            settleTogether && this.settleTimedHome(state, now, clientDriven, (meals ??= new Map()))
+                            settleTogether &&
+                            this.settleTimedHome(state, now, clientDriven, (meals ??= new Map()), session.homeMealStart)
                         if (automated?.plantedTrees) ndaySourceChanged = true
                         laborDisplayChanged = !!automated?.displayChanged
                         if (
@@ -4652,7 +4654,13 @@ export class Game {
                         this.homeAutomationPolicy && (automationReady || homeDue || collectionReady || ranchReady),
                     automated =
                         automation &&
-                        this.settleTimedHome(state, now, homeClientDriven(this.tables, state, session), meals),
+                        this.settleTimedHome(
+                            state,
+                            now,
+                            homeClientDriven(this.tables, state, session),
+                            meals,
+                            session?.homeMealStart,
+                        ),
                     work =
                         (homeDue || automated?.restocked) && this.productionWorkPolicy
                             ? (automated?.productionAtNow ??
