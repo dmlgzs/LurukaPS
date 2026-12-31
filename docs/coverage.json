@@ -9149,7 +9149,7 @@
     "req": "cs.CSPlayerMallBatchGetPayGoodsList",
     "rsp": "cs.SCPlayerMallBatchGetPayGoodsList",
     "desc": "批量拉取付费商城的商品列表",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 18060,

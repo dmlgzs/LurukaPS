@@ -28,6 +28,7 @@ export const mailboxQueryNames = new Set(['CSProtoGetMailboxSummary', 'CSProtoLi
 // write together, just as red-dot edits and receipt consumption stay durable.
 export const conditionalMallQueries = new Map([
     ['CSProtoPlayerMallGetPayGoodsList', novicePackObservationDue],
+    ['CSProtoPlayerMallBatchGetPayGoodsList', novicePackObservationDue],
     ['CSProtoPlayerMallGetDiamondGoodsList', novicePackObservationDue],
     ['CSProtoPlayerMallBatchGetDiamondGoodsList', novicePackObservationDue],
     [

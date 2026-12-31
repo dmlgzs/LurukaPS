@@ -117,6 +117,9 @@ export function registerMall(on, tables) {
         const rewards = grantRewards(c.tables, c.state, [{ ...output, itemnum: amount }])
         return { rewards }
     })
+    on('PlayerMallBatchGetPayGoodsList', (c, r) => ({
+        pay_shop_list: catalog.batchList(true, r.pay_shop_id_list, c.state, c.now),
+    }))
     on('PlayerMallGetPayGoodsList', (c, r) => ({
         pay_shop_id: r.pay_shop_id ?? 0,
         pay_goods_id: r.pay_goods_id ?? 0,

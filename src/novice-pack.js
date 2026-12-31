@@ -7,6 +7,7 @@ const operations = new Set([
     'CSProtoNonMallCreatePayOrder',
     'CSProtoPlayerMallCreatePayOrder',
     'CSProtoPlayerMallGetPayGoodsList',
+    'CSProtoPlayerMallBatchGetPayGoodsList',
     'CSProtoPlayerMallGetDiamondGoodsList',
     'CSProtoPlayerMallBatchGetDiamondGoodsList',
     'CSProtoMallGetNovicePackReward',

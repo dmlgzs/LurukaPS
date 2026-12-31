@@ -68,6 +68,7 @@ test('audited current query routes preserve ordered wire output on frozen pendin
                 ['PlayerMallGetDiamondGoodsList', { diamond_shop_id: 201 }],
                 ['PlayerMallBatchGetDiamondGoodsList', { diamond_shop_id_list: [201, 401] }],
                 ['PlayerMallGetPayGoodsList', { pay_shop_id: 202 }],
+                ['PlayerMallBatchGetPayGoodsList', { pay_shop_id_list: [202, 701] }],
                 ['MallReddotSet', {}],
                 ['GetRechargePopupData', {}],
                 ['GachaHistory', { gacha_type: tables.get('gacha')[0].gachaType, cursor: '0', select_num: 1 }],
