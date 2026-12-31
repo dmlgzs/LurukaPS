@@ -5,6 +5,73 @@ import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { OpeningSettings } from '../src/opening-settings.js'
 import { TaskGraphs } from '../src/tasks.js'
 
+test('9853 hides a rescheduled guide, restores its trace on reopening and preserves the same attempt', () => {
+    const f = petModelFixture('guide-reopen')
+    try {
+        const { game, tables, protocol } = f
+        game.syncOptimization = true
+        let now = game.clock(),
+            client = {}
+        game.clock = () => now
+        const settings = new OpeningSettings(f.store.db, tables)
+        const set = (start, end, enabled = true) =>
+            settings.save('activity', 60002, { enabled, starts_at: start, ends_at: end, revision: 1 })
+        set(now - 10, now + 600)
+        f.store.transact(f.session.id, 0, (state) => {
+            qualifyCurrentCombatWorld(tables, state)
+            state.taskRecords.push(...[106013, 106015].map((task_id) => ({ task_id, count: 1, time: 1 })))
+            state.player.basic_info.lv = 30
+        })
+        const call = (name, data) => f.call(name, data, client)
+        const login = () => call('EnterGame', { open_id: f.name })
+        const read = (packets) =>
+            packets.filter((p) => p.id === 9853).map((p) => protocol.decode(protocol.byId.get(9853).rsp, p.payload))
+        login()
+        call('ActivityConditionOpen', { u32: 60002 })
+        call('TaskClientTrace', { task_id: 900001, is_trace: true })
+        const saved = () => f.state().tasks.find((task) => task.task_id === 900001)
+        const before = saved()
+        assert.equal(before.client_trace, true)
+        const epoch = f.state().taskEpochs[900001]
+        const hidden = (packets) => {
+            const syncs = read(packets)
+            assert(syncs.some((row) => row.del_tasks.includes(900001) && row.del_trace_list.includes(900001)))
+            for (const row of syncs) {
+                assert(!row.tasks.some((task) => task.task_id === 900001))
+                assert(!row.trace_list.includes(900001))
+                assert(!row.new_task_ids.includes(900001))
+            }
+            assert.deepEqual(saved(), before)
+        }
+        const restored = (packets, end) => {
+            const row = read(packets).find((r) => r.tasks.some((t) => t.task_id === 900001))
+            assert(row.trace_list.includes(900001))
+            assert.equal(row.tasks.find((t) => t.task_id === 900001).final_time, end)
+            assert.equal(f.state().taskEpochs[900001], epoch)
+            assert.deepEqual(saved(), before)
+        }
+        const start = now + 60,
+            end = now + 120
+        set(start, end)
+        hidden(game.refreshOpenings(client))
+        client = {}
+        hidden(login())
+        now = start
+        restored(game.refreshOpenings(client), end)
+        now = end
+        client = {}
+        restored(login(), end)
+        now++
+        hidden(game.refreshOpenings(client))
+        set(now - 1, now + 300)
+        restored(game.refreshOpenings(client), now + 300)
+        set(now - 1, now + 300, false)
+        hidden(game.refreshOpenings(client))
+    } finally {
+        f.store.close()
+    }
+})
+
 test('9853 guide tasks follow 10400 on unlock, node sync, reschedule and login without recording completion', () => {
     const f = petModelFixture('activity-guide-wire')
     try {

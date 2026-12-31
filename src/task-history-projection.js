@@ -9,7 +9,11 @@ const positive = (id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff
 export function projectTaskHistory(graphs, value, activities, now) {
     if (value.tasks === undefined) return value
     ensure(Array.isArray(value.tasks), 'Task snapshot roster is malformed', ErrorCode.GameConfig)
-    let changed = false
+    let changed = false,
+        hidden
+    const hide = (id) => {
+        ;(hidden ??= new Set()).add(id)
+    }
     const tasks = value.tasks.map((task) => {
         ensure(
             task && typeof task === 'object' && !Array.isArray(task) && positive(task.task_id),
@@ -23,8 +27,12 @@ export function projectTaskHistory(graphs, value, activities, now) {
         if (activity) {
             // TaskManager.GetExternParams(1) resolves the activity. 9853 uses
             // final_time for expiry, while the save uses it for the end ACK.
-            const { end_time } = activities.window(activity, now)
+            const { start_time, end_time } = activities.window(activity, now)
             ensure(positive(end_time), 'Invalid activity task deadline', ErrorCode.GameConfig)
+            if (now < start_time || now > end_time) {
+                hide(task.task_id)
+                return null
+            }
             projected = { ...task, extern_params: [1, activity.id, 0], final_time: end_time }
             changed = true
         } else if (task.final_time && task.nodes?.some((node) => node.node_id === graph.end)) {
@@ -70,5 +78,24 @@ export function projectTaskHistory(graphs, value, activities, now) {
         }
         return projected
     })
+    // A pending story may omit its task while retaining the trace. A future
+    // start has a positive end time, so the client's expiry timer alone cannot
+    // remove it. Only change TaskStore's view, never the saved attempt.
+    if (activities?.guideByTask)
+        for (const id of value.trace_list ?? []) {
+            const activity = activities.guideByTask.get(id)
+            if (!activity || hidden?.has(id)) continue
+            const w = activities.window(activity, now)
+            if (now < w.start_time || now > w.end_time) hide(id)
+        }
+    if (hidden) {
+        const result = { ...value, tasks: tasks.filter(Boolean) }
+        for (const field of ['new_task_ids', 'trace_list'])
+            if (value[field]) result[field] = value[field].filter((id) => !hidden.has(id))
+        for (const field of ['del_tasks', 'del_trace_list'])
+            result[field] = [...new Set([...(value[field] ?? []), ...hidden])]
+        if (hidden.has(result.trace_id)) delete result.trace_id
+        return result
+    }
     return changed ? { ...value, tasks } : value
 }

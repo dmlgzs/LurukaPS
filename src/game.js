@@ -1607,7 +1607,11 @@ export class Game {
             if (context.state.tasks?.some((task) => this.activities.guideByTask.has(task.task_id))) {
                 const { tasks } = taskSnapshot(this.tables, context.state)
                 const guides = tasks.filter((task) => this.activities.guideByTask.get(task.task_id))
-                if (guides.length) context.pushBefore('CSProtoTaskSync', { tasks: guides })
+                if (guides.length)
+                    context.pushBefore('CSProtoTaskSync', {
+                        tasks: guides,
+                        trace_list: guides.filter((task) => task.client_trace).map((task) => task.task_id),
+                    })
             }
         })
     }
