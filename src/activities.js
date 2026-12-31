@@ -102,8 +102,17 @@ export class ActivityCatalog {
         this.productionTargets = new Map()
         this.guideIssues = new Map()
         this.guideByTask = new Map()
+        this.activitySteps = new Map()
         for (const row of this.rows) {
             const issues = activityGuideIssues(tables, row)
+            // Match the 12045 clauses used by activityConditionUnlocked.
+            // Most batched task acknowledgements cannot change this directory.
+            for (const term of String(row.condition || '').split('|')) {
+                const [kind, task, node] = term.split('#').map(Number)
+                if (kind !== 12045 || issues.length) continue
+                if (!this.activitySteps.has(task)) this.activitySteps.set(task, new Set())
+                this.activitySteps.get(task).add(node)
+            }
             if (row.guideTaskId && !issues.length) {
                 const id = row.guideTaskId
                 // Never attach an unrelated calendar when a guide is shared.

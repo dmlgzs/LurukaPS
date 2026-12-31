@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { makeNode, TaskGraphs } from '../src/tasks.js'
 import { deliveryKey } from '../src/task-delivery.js'
+import { preparePetHandbook } from '../src/pet-handbook.js'
+import { petModelEligibility } from '../src/pet-model-eligibility.js'
 
 function activityPackets(f, packets) {
     const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
@@ -18,6 +20,63 @@ function activityPackets(f, packets) {
     assert.equal(decode(packets[day]).unlock_day, 1)
     return cards
 }
+
+test('9882 activates the handbook activity after the task sync with the current claimable reward', () => {
+    const f = petModelFixture('activity-open-step-batch')
+    try {
+        const { tables, protocol, game } = f
+        f.store.transact(f.session.id, 0, (s) => {
+            const node = makeNode(new TaskGraphs(tables).get(106010), 156, s)
+            s.tasks = [
+                {
+                    task_id: 106010,
+                    nodes: [{ ...node, client_before: true, client_cond_after: [true], node_values: [1] }],
+                    finish_nodes: [78, 148, 153, 177],
+                    reward_nodes: [],
+                    start_time: 1,
+                },
+            ]
+            s.taskEvents = { ...s.taskEvents, [deliveryKey(s, 106010, 156, 0)]: 1 }
+            s.player.basic_info.lv = 20
+            Object.assign(s.world, tables.position(tables.find('world_borthpos', 10045)))
+            game.systemUnlocks.prepare(s)
+            delete s.pendingTaskScene
+            delete s.pendingTaskStorySync
+            // Previously acquired species count even if no new pet is obtained on this step.
+            s.recordPets = tables
+                .get('pet')
+                .filter(
+                    (r) => r.iconographyshow === 1 && r.iconographyTaskId && petModelEligibility(tables, r.id).eligible,
+                )
+                .slice(0, 10)
+                .map((r) => r.id)
+            s.petHandbook = {}
+            preparePetHandbook(tables, s, { force: true })
+            for (const id of s.recordPets) s.petHandbook[id].obtain_count = 1
+        })
+        const complete = () => f.call('MultiTaskClientAfter', { task_params: [{ task_id: 106010, node_id: 156 }] })
+        const cards = (ps) =>
+            ps
+                .filter((p) => p.id === 10400)
+                .flatMap((p) => protocol.decode(protocol.byId.get(10400).rsp, p.payload).activitys)
+                .filter((row) => row.id === 290001)
+        assert.equal(f.state().activities?.[290001]?.opened, undefined)
+        const frames = complete()
+        const task = frames.findIndex((p) => p.id === 9853)
+        assert(task >= 0 && frames.findIndex((p) => p.id === 10400) > task)
+        const rows = cards(frames)
+        assert.equal(rows.length, 1)
+        assert.equal(rows[0].rewards.find((r) => r.id === 29000101).state, 1)
+        assert.equal(rows[0].rewards.find((r) => r.id === 29000102).state, 0)
+        assert.equal(f.state().activities[290001].opened, game.clock())
+        assert.deepEqual(cards(complete()), [])
+        const claim = () => f.call('ActivityReward', { activity_id: 290001, reward_id_list: [29000101] })
+        assert.equal(cards(claim())[0].rewards.find((r) => r.id === 29000101).state, 2)
+        assert.deepEqual(f.state().activities[290001].claims, [29000101])
+    } finally {
+        f.store.close()
+    }
+})
 
 test('10600 opens activity cards and the seven-day page on the actual 106010 step 78 completion', () => {
     const f = petModelFixture('activity-open-delivery')

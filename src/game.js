@@ -3355,7 +3355,19 @@ export class Game {
                           gainedPets?.length ||
                           this.activities.due(state, now)
                         : e.name === 'CSProtoProductFinish'
-                if (
+                const stepUnlock =
+                    notifySystems &&
+                    ((e.name === 'CSProtoTaskClientAfter' &&
+                        this.activities.activitySteps.get(r.task_id)?.has(r.node_id)) ||
+                        (e.name === 'CSProtoMultiTaskClientAfter' &&
+                            r.task_params.some(({ task_id, node_id }) =>
+                                this.activities.activitySteps.get(task_id)?.has(node_id),
+                            )))
+                if (stepUnlock) {
+                    // Let TaskStore apply the whole 9853 update before checking
+                    // the activity's new step condition on the client.
+                    this.activities.notify({ ...context, pushBefore: context.push })
+                } else if (
                     notifySystems &&
                     (reportRewardsChanged ||
                         grantActivity ||
