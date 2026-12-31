@@ -15,6 +15,18 @@ const { skills } = JSON.parse(
     fs.readFileSync(new URL('../configs/npc-arena-trainer-skills.json', import.meta.url), 'utf8'),
 )
 
+// Current 1.0.0 has no separate kibo_duel_skill table. Derive the
+// isolated effect fixture from current skill metadata, independently of
+// the profiles under test. This is not an in-game unlock condition.
+const trainerRows = tables
+    .get('skillsub_logic')
+    .filter(
+        (row) =>
+            row.kiBoVersusCoolDown > 0 &&
+            row.coolDownHint === -1 &&
+            tables.find('skill', row.skillId)?.skillModuleTag === 4,
+    )
+
 function context() {
     const state = {
         world: { map_id: 1000 },
@@ -27,9 +39,7 @@ function context() {
                 regular_started_at: 100,
                 end_at: 10000,
                 energy: { 1: { points: 0, at: 100 }, 2: { points: 0, at: 100 } },
-                trainer_skill_infos: tables
-                    .get('kibo_duel_skill')
-                    .map((row, i) => ({ skill_id: row.skillId, skill_slot: 701 + i })),
+                trainer_skill_infos: trainerRows.map((row, i) => ({ skill_id: row.skillId, skill_slot: 701 + i })),
             },
         },
     }
@@ -51,13 +61,7 @@ function context() {
 }
 
 test('all six table trainer skills have extracted timeline provenance and only Player action-point injections are compiled', () => {
-    assert.deepEqual(
-        Object.keys(skills).map(Number).sort(),
-        tables
-            .get('kibo_duel_skill')
-            .map((row) => row.skillId)
-            .sort(),
-    )
+    assert.deepEqual(Object.keys(skills).map(Number).sort(), trainerRows.map((row) => row.skillId).sort())
     for (const row of Object.values(skills)) assert.equal(row.fps, 60)
     const parameters = (a) => Array.from({ length: 26 }, (_, index) => (index === 0 ? a : index === 6 ? 10000 : 0))
     assert.deepEqual(skills[19999903].effects, [

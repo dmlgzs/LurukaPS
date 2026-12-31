@@ -97,47 +97,60 @@ export function advanceArenaEnergy(c) {
     const battle = c.state.combat,
         run = battle?.npcDuel
     if (!run?.energy || run.pause || run.result) return false
+    const effects = run.trainer_effects
+    const to = Math.min(c.now, arenaEffectiveEndSeconds(c))
+    if (!effects?.length && to <= run.energy[1].at && to <= run.energy[2].at) return false
     const timing = arenaTiming(c.tables, run.duel_id)
-    const energy = {},
-        effects = run.trainer_effects ?? []
+    const toMs = secondsToArenaMs(to)
+    const anchor = secondsToArenaMs(run.action_started_at ?? run.regular_started_at)
+    const energy = {}
     let changed = false
     for (const camp of [1, 2]) {
         const previous = run.energy[camp]
-        let points = previous.points,
-            from = previous.at,
-            to = Math.min(c.now, arenaEffectiveEndSeconds(c))
-        const fromMs = secondsToArenaMs(from),
-            toMs = secondsToArenaMs(to)
-        const events = effects.filter((effect) => effect.camp === camp)
-        const boundaries = [
-            ...new Set(
-                [
-                    fromMs,
-                    toMs,
-                    ...timing.schedule.map((segment) =>
-                        secondsToArenaMs((run.action_started_at ?? run.regular_started_at) + segment.at),
-                    ),
-                    ...events.flatMap((effect) => [effect.at_ms, effect.at_ms + (effect.duration_ms ?? 0)]),
-                ].filter((at) => at >= fromMs && at <= toMs),
-            ),
-        ].sort((a, b) => a - b)
-        for (let i = 1; i < boundaries.length; i++) {
-            const start = boundaries[i - 1],
-                end = boundaries[i],
-                middle = (start + end) / 2
-            const interval = recoverySeconds(timing, run, camp, middle, events)
-            points = Math.min(timing.max, points + (end - start) / (10 * interval))
-            for (const effect of events)
-                if (effect.kind === 'points' && effect.at_ms === end && effect.at_ms > fromMs)
-                    points = Math.max(0, Math.min(timing.max, points + effect.value * 100))
+        if (to <= previous.at) {
+            energy[camp] = previous
+            continue
         }
-        energy[camp] = { points, at: Math.max(previous.at, to) }
-        if (energy[camp].at !== previous.at || points !== previous.points) changed = true
+        let points = previous.points,
+            start = secondsToArenaMs(previous.at)
+        // A normal frame crosses no boundary. Allocate a split list only
+        // when the table interval changes or a trainer effect starts/ends.
+        let cuts
+        for (const segment of timing.schedule) {
+            const at = anchor + secondsToArenaMs(segment.at)
+            if (at > start && at < toMs) (cuts ??= []).push(at)
+        }
+        if (effects?.length) {
+            for (const effect of effects) {
+                if (effect.camp !== camp) continue
+                const at = effect.at_ms,
+                    end = at + effect.duration_ms
+                if (at > start && at < toMs) (cuts ??= []).push(at)
+                if (effect.duration_ms && end > start && end < toMs) (cuts ??= []).push(end)
+            }
+            cuts?.sort((a, b) => a - b)
+        }
+        const count = cuts?.length ?? 0
+        for (let i = 0; i <= count; i++) {
+            const end = i < count ? cuts[i] : toMs
+            if (end <= start) continue
+            const interval = recoverySeconds(timing, run, camp, (start + end) / 2, effects)
+            points = Math.min(timing.max, points + (end - start) / (10 * interval))
+            if (effects?.length)
+                for (const effect of effects)
+                    if (effect.camp === camp && effect.kind === 'points' && effect.at_ms === end)
+                        points = Math.max(0, Math.min(timing.max, points + effect.value * 100))
+            start = end
+        }
+        energy[camp] = { points, at: to }
+        changed = true
     }
     const settled = secondsToArenaMs(Math.min(energy[1].at, energy[2].at))
-    const pending = effects.filter((effect) => effect.at_ms + (effect.duration_ms ?? 0) > settled)
-    if (changed || pending.length !== effects.length)
-        battle.npcDuel = { ...run, energy, ...(effects.length ? { trainer_effects: pending } : {}) }
+    const pending = effects?.length
+        ? effects.filter((effect) => effect.at_ms + (effect.duration_ms ?? 0) > settled)
+        : effects
+    if (changed || pending?.length !== effects?.length)
+        battle.npcDuel = { ...run, energy, ...(effects?.length ? { trainer_effects: pending } : {}) }
     return changed
 }
 
