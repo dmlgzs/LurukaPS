@@ -48,6 +48,73 @@ function claim(f, id) {
     return f.call('WorldEcologyGetReward', { id }).find((p) => p.id === 9192).data.rewards
 }
 
+test('9194 locks only the active generation, holds a due receipt and releases without saving session locks', () => {
+    const f = fixture(),
+        id = 100031,
+        row = tables.find('world_eep', id)
+    const enter = () => f.call('EnterWorldMap', { map_id: row.worldMapID })
+    const scopeOf = (packets) => packets.find((p) => p.id === 9103).data.ecology_lock_scope_id
+    const request = (scope_id, is_lock, points) =>
+        f.call('WorldEcologyLockSync', { scope_id, is_lock, points }).find((p) => p.id === 9194).data
+    try {
+        f.edit((s) => {
+            s.world.map_id = row.worldMapID
+        })
+        f.reload()
+        const entry = enter(),
+            scope = scopeOf(entry),
+            [initial] = snapshots(entry)
+        assert(BigInt(scope) > 0n)
+        assert.equal(initial.full, true)
+        const generation = initial.event_data.find((e) => e.id === id).generation
+        const point = { id, generation }
+        assert.ok(generation > 0)
+        f.store.flushPending()
+        const writes = () => f.store.db.prepare('SELECT total_changes() AS n').get().n
+        const before = writes()
+        assert.deepEqual(request('0', true, [point]), { success_points: [], is_lock: true })
+        const accepted = request(scope, true, [
+            { id, generation: generation + 1 },
+            point,
+            point,
+            { id: 996003, generation },
+        ])
+        assert.deepEqual(accepted, { success_points: [point], is_lock: true })
+        assert.deepEqual(request(scope, true, [point]), accepted)
+        assert.equal(writes(), before)
+        finish(f, id)
+        assert.deepEqual(claim(f, id), [])
+        f.setTime(f.now + row.cd)
+        assert.deepEqual(snapshots(f.reset()), [])
+        const encode = f.p.encode
+        f.p.encode = function (name, ...args) {
+            if (name === f.p.byId.get(9194).rsp) throw Error('lock encode failed')
+            return encode.call(this, name, ...args)
+        }
+        try {
+            assert.throws(() => request(scope, false, [point]), /lock encode failed/)
+        } finally {
+            f.p.encode = encode
+        }
+        assert.deepEqual(snapshots(f.reset()), [])
+        assert.deepEqual(request(scope, false, [point]), { success_points: [point], is_lock: false })
+        assert.equal(f.state().ecology.events[id].generation, generation)
+        const [del, add] = snapshots(f.reset())
+        assert.deepEqual(del.del_event, [id])
+        assert.equal(add.full, undefined)
+        assert.equal(add.event_data[0].generation, generation + 1)
+        assert.deepEqual(request(scope, true, [point]).success_points, [])
+        const next = { id, generation: generation + 1 }
+        assert.deepEqual(request(scope, true, [next]).success_points, [next])
+        const fresh = scopeOf(enter())
+        assert.notEqual(fresh, scope)
+        assert.deepEqual(request(scope, true, [next]).success_points, [])
+        assert.equal(f.state().ecology.progress[id].claim_count, 1)
+    } finally {
+        f.close()
+    }
+})
+
 test('ecology login supplies the current group before 5001, quiet polls only ACK and due polls replace exactly one paid event', () => {
     const f = fixture(),
         id = 100031,

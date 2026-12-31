@@ -402,6 +402,7 @@ import { recoverInitialDungeonKills } from './task-kills.js'
 import { registerAIControl, clientAIReports } from './handlers/ai-control.js'
 import { retireCapturedEnemy } from './handlers/world-combat.js'
 import { publishSceneEcology, registerEcology } from './handlers/ecology.js'
+import { lockProjection, replyEcologyLocks } from './ecology-locks.js'
 import { registerMall } from './handlers/mall.js'
 import { registerNovicePack, prepareNovicePack, notifyNovicePack } from './novice-pack.js'
 import {
@@ -1752,7 +1753,10 @@ export class Game {
         const entry = this.protocol.byId.get(frame.id)
         if (entry?.name !== 'CSProtoPing' && entry?.name !== 'CSProtoHeartbeat') session.combatEnergyWakeMs = 0
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name)) {
-            if (entry.name === 'CSProtoEnterGame') clearThrowTimers(session)
+            if (entry.name === 'CSProtoEnterGame') {
+                clearThrowTimers(session)
+                session.requestProjections?.delete(lockProjection)
+            }
             this.abyssTickOwners.set(session.id, session)
         }
         const prepared = finishPreparedSync(this.protocol, session, packets, this.syncOptimization)
@@ -2332,6 +2336,7 @@ export class Game {
         if (e.name === 'CSProtoRecycle') return [reply({})]
         const handler = administrativeEdits.get(frame) ?? this.handlers.get(e.id)
         if (!handler) throw new GameError(`Unsupported ${e.name}`, ErrorCode.InvalidProtoID)
+        if (e.name === 'CSProtoWorldEcologyLockSync') return replyEcologyLocks(this, session, handler, r, now, reply)
         if (this.queryReadOptimization) {
             const packets = tryReadQuery(this, session, e, r, { now, reply, pushSeq: frame.pushSeq })
             if (packets !== null) return packets

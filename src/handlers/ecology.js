@@ -1,4 +1,5 @@
 import { ErrorCode } from '../error-codes.js'
+import { beginEcologyScope, holdEcologyEvent, lockProjection, syncEcologyLocks } from '../ecology-locks.js'
 import { ensure } from './common.js'
 import { advanceEcology, repeatableClaims, sweepExpiredEcology } from '../ecology-progress.js'
 import { claimEcologyReward } from '../ecology-rewards.js'
@@ -31,7 +32,7 @@ function chooseTemplate(c, row) {
 
 // A due claim or daily group change needs a writable transaction even when
 // the previous poll and the new one share a cached player generation.
-export function stableEcology(tables, state, now) {
+export function stableEcology(tables, state, now, scope) {
     if (!state || timeoutPolicy.enabled) return false
     const ledger = readDraftField(state, 'ecology')
     if (!Array.isArray(ledger?.visible) || ledger.next_group_at <= now) return false
@@ -58,7 +59,12 @@ export function stableEcology(tables, state, now) {
         }
         if (immutable) paidRows.set(events, paid)
     }
-    return !paid.some((row) => repeatableClaims(row, events[row.id], progress?.[row.id], now))
+    return !paid.some((row) => {
+        const event = events[row.id]
+        return (
+            repeatableClaims(row, event, progress?.[row.id], now) && !holdEcologyEvent(scope, state.world.map_id, event)
+        )
+    })
 }
 
 function publish(c, scene) {
@@ -68,7 +74,8 @@ function publish(c, scene) {
     const previous = readDraftField(c.state, 'ecology')
     // Until a scene snapshot has been published, an early reset is a full
     // recovery request. Once initialized, 9193 normally only receives its ACK.
-    if (!scene && previous?.next_group_at > c.now && stableEcology(c.tables, c.state, c.now)) return
+    const scope = scene ? undefined : c.readProjection?.(lockProjection)
+    if (!scene && previous?.next_group_at > c.now && stableEcology(c.tables, c.state, c.now, scope)) return
     const expired = sweepExpiredEcology(c)
     const ledger = c.state.ecology ?? { events: {}, visible: [] }
     const sameMap = ids.length === ledger.visible.length && ids.every((id, i) => ledger.visible[i] === id)
@@ -82,10 +89,20 @@ function publish(c, scene) {
         const id = row.id,
             old = ledger.events[id]
         const claims = old && repeatableClaims(row, old, ledger.progress?.[id], c.now)
-        if (old && !claims) continue
+        if (old && (!claims || holdEcologyEvent(scope, c.state.world.map_id, old))) continue
         next ??= { ...ledger, events: { ...ledger.events }, progress: { ...ledger.progress } }
         const template_id = chooseTemplate(c, row)
-        const event = { id, template_id, step: 0, status: 0, timestamp: 0, triggertimes: old?.triggertimes ?? 0 }
+        // Existing saves without a generation are generation zero on the wire.
+        const generation = ((old?.generation ?? 0) + 1) >>> 0 || 1
+        const event = {
+            id,
+            template_id,
+            step: 0,
+            status: 0,
+            timestamp: 0,
+            triggertimes: old?.triggertimes ?? 0,
+            generation,
+        }
         next.events[id] = event
         updates.push(event)
         if (claims) {
@@ -120,6 +137,7 @@ function publish(c, scene) {
     }
     if (full || updates.length)
         c.pushBefore('CSProtoWorldEcologySync', {
+            ...(full && { full: true }),
             event_data: full ? ids.map((id) => (next ?? ledger).events[id]) : updates,
             del_event: removed,
             group_data,
@@ -127,11 +145,16 @@ function publish(c, scene) {
         })
 }
 
+export function startSceneEcology(c) {
+    return beginEcologyScope(c, !!maps.get(c.tables)?.has(c.state.world.map_id))
+}
+
 export function publishSceneEcology(c) {
     publish(c, true)
 }
 
 export function registerEcology(on, tables) {
+    on('WorldEcologyLockSync', syncEcologyLocks)
     on('WorldEcologyStep', advanceEcology)
     on('WorldEcologyGetReward', claimEcologyReward)
     const configs = new Map()

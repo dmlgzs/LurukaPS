@@ -2,7 +2,7 @@ import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { repairWorldVirtualStates } from '../world-virtual-state.js'
 import { refreshRandomHabitats } from '../world-random-habitats.js'
 import { retireDepartedEcology } from '../ecology-scene.js'
-import { publishSceneEcology } from './ecology.js'
+import { publishSceneEcology, startSceneEcology } from './ecology.js'
 import { prepareStaticWildBirths } from '../wild-births.js'
 import { prepareWeeklyRareKibo } from '../world-weekly-rare-kibo.js'
 import { ensureMapEggs } from '../world-daily-collections.js'
@@ -395,6 +395,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             player_id: c.id,
             notify_id: c.id,
             zone_id: 0,
+            ...([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && { ecology_lock_scope_id: startSceneEcology(c) }),
             boss_refresh_infos: worldBossDailySnapshot(c.tables, s, w.map_id, c.now),
             ...(cultivationExtra ? { extra_data: cultivationExtra } : {}),
             client_trans_data: r.client_trans_data || 0,

@@ -2947,7 +2947,7 @@
     "req": "cs.CSWorldEcologyLockSync",
     "rsp": "cs.SCWorldEcologyLockSync",
     "desc": "生态锁点增量",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9198,

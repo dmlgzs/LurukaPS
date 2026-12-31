@@ -4,6 +4,7 @@ import { battlePassTaskModel } from './battle-pass-tasks.js'
 import { staminaSyncDue } from './stamina.js'
 import { workCompare, workSerialize } from './production-work-fractions.js'
 import { stableEcology } from './handlers/ecology.js'
+import { lockProjection } from './ecology-locks.js'
 import { hasActiveHeroFood } from './hero-food.js'
 
 // One observation window per live client. Its key is published with a
@@ -190,7 +191,8 @@ export function sceneObservation(game, session, now, ms, canReuse = true) {
                     quiet(game, session, source, window.entry.now, now, ms, this)
                 return false
             }
-            if (!canReuse && !stableEcology(game.tables, source, now)) return false
+            if (!canReuse && !stableEcology(game.tables, source, now, session.requestProjections?.get(lockProjection)))
+                return false
             if (prior.now === now) return true
             return !!source && quiet(game, session, source, prior.now, now, ms, this)
         },
