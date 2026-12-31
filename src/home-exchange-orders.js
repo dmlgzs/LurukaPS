@@ -123,7 +123,7 @@ export function orderCandidates(tables, state, level, exclude = new Set()) {
     const eligible = orderFilter(state, exclude)
     return exchangeOrderCatalogue(tables).orders.filter((row) => row.orderLevel === level && eligible(row))
 }
-export function exchangeOrderUnlocked(text, state) {
+export function exchangeOrderUnlocked(text, state, allowEarlierBand = false) {
     const match = /^2004#(\d+)\|2004#(\d+)$/.exec(String(text))
     if (!match) return homeCondition(text, state)
     ensure(
@@ -139,7 +139,9 @@ export function exchangeOrderUnlocked(text, state) {
         ErrorCode.HomeOrderConfInvalid,
     )
     const level = state.player.basic_info.lv
-    return level >= lower && level <= upper
+    // A carried order can outlive the level band in which it was offered.
+    // Do not guess a historical level or grant access to a higher band.
+    return level >= lower && (level <= upper || allowEarlierBand)
 }
 function rememberOrderSequence(exchange, slots) {
     let next = exchange.nextOrderGuid === undefined ? 1 : exchange.nextOrderGuid
@@ -180,6 +182,43 @@ function rememberOrderSequence(exchange, slots) {
 }
 function needsTutorialOrder(tables, state, id) {
     return exchangeTutorialActive(tables, state) && !homeGuidedConditionValue([16089, id, 1], state)
+}
+
+export function capturedExchangeBoard(tables, state, at, base) {
+    const config = exchangeOrderCatalogue(tables),
+        window = exchangeOrderWindow(tables, at)
+    const rows = base.order_guid ?? [],
+        refreshes = base.refresh_times ?? 0
+    if (
+        base.start_time !== window.start ||
+        base.end_time !== window.end ||
+        !Number.isInteger(refreshes) ||
+        refreshes < 0 ||
+        refreshes > config.refreshes ||
+        !Array.isArray(rows) ||
+        rows.length > config.limit
+    )
+        return
+    const seen = new Set(),
+        slots = []
+    for (const { guid, order_id } of rows) {
+        const row = config.byId.get(order_id)
+        if (!row || !Number.isInteger(guid) || guid <= 0 || guid >= 0xffffffff || seen.has(guid)) return
+        seen.add(guid)
+        const slot = { guid, order_id, level: row.orderLevel }
+        if (order_id === config.first && needsTutorialOrder(tables, state, order_id)) slot.tutorial = true
+        else {
+            if (!exchangeOrderUnlocked(row.orderUnlock, state, true)) return
+            slot.capturedBand = row.orderUnlock
+        }
+        slots.push(slot)
+    }
+    const exchange = {
+        board: { start: window.start, end: window.end, offerVersion: 2, initialized: true, refreshes, slots },
+        boardSourceVersion: exchangePolicy.resourceVersion,
+    }
+    rememberOrderSequence(exchange, slots)
+    return exchange
 }
 
 function refreshBudget(config, window, old) {
@@ -341,10 +380,11 @@ export function refreshExchangeOrder(c, r) {
     slot.order_id = pool[(c.randomInt ?? randomInt)(0, pool.length)].orderID
     slot.offeredLevel = c.state.player.basic_info.lv
     delete slot.tutorial
+    delete slot.capturedBand
     board.refreshes--
     return exchangeOrderSnapshot(c.state)
 }
-export function exchangeOrderPlan(tables, state, row, now, offeredLevel, tutorial = false) {
+export function exchangeOrderPlan(tables, state, row, now, offeredLevel, tutorial = false, capturedBand) {
     ensure(row, 'Exchange order configuration unavailable', ErrorCode.HomeOrderConfigNotExists)
     const eligibility = offeredLevel === undefined ? state : { player: { basic_info: { lv: offeredLevel } } }
     ensure(
@@ -354,7 +394,11 @@ export function exchangeOrderPlan(tables, state, row, now, offeredLevel, tutoria
     )
     ensure(
         (tutorial && row.orderID === exchangeOrderCatalogue(tables).first) ||
-            exchangeOrderUnlocked(row.orderUnlock, eligibility),
+            exchangeOrderUnlocked(
+                row.orderUnlock,
+                eligibility,
+                capturedBand !== undefined && capturedBand === row.orderUnlock,
+            ),
         'Exchange order is locked',
         ErrorCode.HomeOrderNotOpen,
     )
@@ -406,7 +450,7 @@ export function submitExchangeOrder(c, r) {
     ensure(slot, 'Exchange order was not found', ErrorCode.HomeOrderNotExists)
     const row = exchangeOrderCatalogue(c.tables).byId.get(slot.order_id)
     ensure(row?.orderLevel === slot.level, 'Exchange order tier configuration changed', ErrorCode.HomeOrderConfInvalid)
-    const plan = exchangeOrderPlan(c.tables, c.state, row, c.now, slot.offeredLevel, slot.tutorial)
+    const plan = exchangeOrderPlan(c.tables, c.state, row, c.now, slot.offeredLevel, slot.tutorial, slot.capturedBand)
     const costs = new Map()
     for (const cost of plan.costs) costs.set(cost.itemid, (costs.get(cost.itemid) ?? 0) + cost.itemnum)
     spend(c.state, costs, 0, c.now)

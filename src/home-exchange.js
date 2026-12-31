@@ -481,6 +481,64 @@ export function exchangeClock(tables, now) {
         away: (now + zone) % 86400 < resetHour * 3600,
     }
 }
+function marketQuote(config, event, rate) {
+    const tags = list(event.PriceIncreaseTag),
+        changes = {}
+    if (config.currentRanges && event.EventId === config.first[2]) {
+        for (const [id, upper, percent] of config.firstChanges) changes[id] = upper ? percent : -percent
+    } else {
+        for (const row of config.items.values())
+            if (list(row.Tag).some((tag) => tags.includes(tag))) changes[row.id] = rate(row.id)
+    }
+    return { tags, changes }
+}
+
+// Retain only a fully evidenced quote. Never import box quantities as free
+// goods or replay the settlement notice from the original account.
+export function capturedExchangeMarket(tables, state, at, data) {
+    const config = exchangeCatalogue(tables)
+    const event = config.events.find((row) => row.EventId === data.nowEventId)
+    const forecast = config.forecasts.find((row) => row.EventId === data.NextEventId)
+    if (
+        !event ||
+        !forecast ||
+        !exchangeEventUnlocked(tables, state, event) ||
+        !exchangeEventUnlocked(tables, state, forecast)
+    )
+        return
+    const rates = new Map()
+    for (const { objid, isupper, percent } of data.cinfo ?? []) {
+        if (
+            !config.items.has(objid) ||
+            rates.has(objid) ||
+            typeof isupper !== 'boolean' ||
+            !Number.isSafeInteger(percent) ||
+            percent < 0
+        )
+            return
+        rates.set(objid, isupper ? percent : -percent)
+    }
+    const tutorial = event.EventId === config.first[2]
+    const { tags, changes } = marketQuote(config, event, (id) => rates.get(id))
+    const actual = new Set(data.tag ?? [])
+    if (
+        actual.size !== data.tag?.length ||
+        actual.size !== tags.length ||
+        tags.some((id) => !actual.has(id)) ||
+        Object.keys(changes).length !== rates.size
+    )
+        return
+    for (const [id, value] of rates) {
+        if (changes[id] !== value || (!tutorial && (value < config.increase[0] || value > config.increase[1]))) return
+    }
+    const day = exchangeClock(tables, at).businessDay
+    return {
+        market: { day, eventId: event.EventId, nextEventId: forecast.EventId, tags, changes },
+        marketSourceVersion: exchangePolicy.resourceVersion,
+        ...(tutorial && { tutorialDay: day }),
+    }
+}
+
 export function ensureHomeExchange(tables, state, now, rng = randomInt) {
     const config = exchangeCatalogue(tables),
         clock = exchangeClock(tables, now)
@@ -524,20 +582,13 @@ export function ensureHomeExchange(tables, state, now, rng = randomInt) {
             (old?.day === clock.businessDay - 1 && eligible.find((row) => row.EventId === old.nextEventId)) ||
             pick(eligible)
         const nextEventId = forecast(event.EventId)
-        const tags = list(event.PriceIncreaseTag),
-            changes = {}
-        if (config.currentRanges && event.EventId === config.first[2]) {
-            exchange.tutorialDay = clock.businessDay
-            for (const [id, upper, percent] of config.firstChanges) changes[id] = upper ? percent : -percent
-        } else {
-            for (const row of config.items.values())
-                if (list(row.Tag).some((tag) => tags.includes(tag)))
-                    changes[row.id] =
-                        config.increase[0] === config.increase[1]
-                            ? config.increase[0]
-                            : rng(config.increase[0], config.increase[1] + 1)
-        }
-        exchange.market = { day: clock.businessDay, eventId: event.EventId, nextEventId, tags, changes }
+        if (config.currentRanges && event.EventId === config.first[2]) exchange.tutorialDay = clock.businessDay
+        const quote = marketQuote(config, event, () =>
+            config.increase[0] === config.increase[1]
+                ? config.increase[0]
+                : rng(config.increase[0], config.increase[1] + 1),
+        )
+        exchange.market = { day: clock.businessDay, eventId: event.EventId, nextEventId, ...quote }
         exchange.marketSourceVersion = exchangePolicy.resourceVersion
     } else if (!forecastCurrent(config, exchange.market)) {
         exchange.market = { ...exchange.market, nextEventId: forecast(exchange.market.eventId) }

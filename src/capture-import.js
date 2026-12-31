@@ -1,5 +1,7 @@
 import { seedPlayer } from './player.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
+import { capturedExchangeBoard } from './home-exchange-orders.js'
+import { capturedExchangeMarket } from './home-exchange.js'
 import { capturedHeroes, capturedGroups } from './capture-roster.js'
 import { capturedShortcuts } from './shortcuts.js'
 import { capturedWorldMarks } from './world-marks.js'
@@ -96,7 +98,7 @@ export const NOT_IMPORTED = [
     '好友、聊天和组队',
     '家园里正在进行的生产、种植、孵化，以及驻守和进食中的奇波（建筑和科技会导入，奇波回到盒子）',
     '大世界宝箱和采集物（仅恢复自有场景中能与登录探索记录核对的已完成解谜、乌咪和星律）',
-    '商店限购次数、商城购买记录、贸易订单和抽卡历史（抽卡保底会导入）',
+    '商店限购次数、商城购买记录、贸易已交订单、出货箱、财报和抽卡历史（可核对的待交订单、行情和抽卡保底会导入）',
     '养成玩法的进行中存档、局外培养、货币和无尽排名（可核对的编号存档会换成本地编号），无法核对原周期和条件的活动进度',
     '奇波对决的预设队伍',
     '限时称号和登录时无法确认的未佩戴称号',
@@ -254,6 +256,31 @@ export function captureState({ tables, game, capture, openId, now }) {
         (draft) => taskSnapshot(tables, draft),
     )
     buildHome(tables, state, capture, ids, part, skipped)
+    // 6228 may carry only history. Keep the last actual board at login
+    // and ignore subsequent purchases, refreshes and settlement notices.
+    const board = list('CSProtoSCHomeExchangeInfo').findLast((r) => r.order_board?.base)?.order_board.base
+    const market = list('CSProtoHomeExchangeNewInfo').at(-1)
+    if (board || market) {
+        const exchange = { history: [], box: [], pendingNotice: { rewards: [] } }
+        for (const [label, data, restore] of [
+            ['交易站待交订单', board, capturedExchangeBoard],
+            ['交易站行情', market, capturedExchangeMarket],
+        ]) {
+            if (!data) continue
+            try {
+                const restored = entry.time && restore(tables, state, at, data)
+                if (restored) {
+                    Object.assign(exchange, restored)
+                    continue
+                }
+            } catch (error) {
+                if (!(error instanceof GameError)) throw error
+                console.warn(`[capture-import] ${label}: ${error.message}`)
+            }
+            skipped.push(label + '（无法核对登录时间、当前配置或记录）')
+        }
+        if (exchange.board || exchange.market) state.homeExchange = exchange
+    }
     // The starter's ledger says nothing about the balance that came along.
     delete state.linkPowerLedger
     syncLinkPower(tables, state)
