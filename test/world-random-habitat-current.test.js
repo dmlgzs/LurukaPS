@@ -91,6 +91,59 @@ test('task completion publishes newly visible random habitats and fixes the firs
     }
 })
 
+test('10784 replaces a day actor without carrying its shield, preview or same-second damage into the night', () => {
+    const f = petModelFixture('night-change-actor')
+    try {
+        const site = 6500182,
+            id = String((3n << 56n) | BigInt(site)),
+            position = new WorldObjectCatalog(f.tables).object(101, site).pos
+        const second = f.game.clock() * 1000
+        let ms = second + 125
+        f.game.arenaClockMs = () => ms
+        f.store.transact(f.session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            s.world.weather = 1
+        })
+        f.call('EnterWorldMap', { map_id: 101, point_id: 10101 })
+        f.call('MapLoadFinish')
+        f.store.transact(f.session.id, 0, (s) => {
+            s.world.pos = position
+        })
+        const hero = f.state().player.group_mgrs.find((x) => x.type === 1).groups[0].control
+        const hit = (base, i) =>
+            f.call('BattleInfoReduce', {
+                base_time: String(base),
+                uint64_dic: [hero, id],
+                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -13, dmg_inc_id: i } }],
+            })
+        const inspect = (day_weather) => f.call('GetCatchPetInfo', { tar_id: [id], day_weather, reason: 2 })
+        f.call('TryCreateWorldObj', { objs: [id] })
+        f.call('ShieldInfo', { uuid: id, shield: [{ id: 123, val: 35 }] })
+        inspect(1)
+        const day = f.state()
+        assert.equal(day.petCatchPreviews[id].config_id, 500470)
+        assert.equal(day.combat.shields[id][0].val, 35)
+        ms = second + 875
+        f.call('DayWeatherSync', { weather: 16 })
+        const night = f.state()
+        assert.equal(night.petCatchPreviews[id], undefined)
+        assert.equal(night.combat.shields?.[id], undefined)
+        assert.equal(night.combat.enemyActivations[id].activatedAtMs, String(ms))
+        assert.equal(enemyDefinition(f.tables, night, id).config_id, 310862)
+        f.call('TryCreateWorldObj', { objs: [id] })
+        inspect(16)
+        assert.equal(f.state().petCatchPreviews[id].config_id, 500816)
+        const max = enemyDefinition(f.tables, night, id).max_hp
+        const hp = () => f.state().combat.entities[id]?.hp ?? max
+        hit(second + 325, 11)
+        assert.equal(hp(), max)
+        hit(ms, 12)
+        assert.equal(hp(), max - 13)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('daylight change retires affected skills, bullets, effects and leases once without touching all-day groups', () => {
     const tables = new Tables(configuration().tables),
         state = seedPlayer(tables, 1, 'habitat-retirement')
@@ -117,6 +170,20 @@ test('daylight change retires affected skills, bullets, effects and leases once 
         configurable: true,
     })
     battle.bullets = rows()
+    const perActor = [
+        'shields',
+        'serverBreaks',
+        'serverBreakCounts',
+        'serverBreakLocks',
+        'breakValues',
+        'breakCombines',
+        'energyRemainders',
+        'energyNaturalRemainders',
+        'monsterScenes',
+    ]
+    for (const field of perActor) battle[field] = Object.freeze(rows())
+    battle.skillEffects = { old: { uuid: first }, kept: { uuid: kept } }
+    state.petCatchPreviews = { [first]: { map_id: 100 }, [second]: { map_id: 101 }, [kept]: { map_id: 100 } }
     battle.elements = { a: { tar_id: first }, b: { tar_id: kept, buff: { creator_id: second } }, c: { tar_id: kept } }
     state.worldObjectAoi = {
         scene: { map_id: 100 },
@@ -127,6 +194,9 @@ test('daylight change retires affected skills, bullets, effects and leases once 
     assert.equal(scans, 1)
     assert.deepEqual(Object.keys(skills), [kept])
     assert.deepEqual(Object.keys(battle.bullets), [kept])
+    for (const field of perActor) assert.deepEqual(Object.keys(battle[field]), [kept], field)
+    assert.deepEqual(battle.skillEffects, { kept: { uuid: kept } })
+    assert.deepEqual(Object.keys(state.petCatchPreviews), [second, kept])
     assert.deepEqual(battle.elements, { c: { tar_id: kept } })
     const agents = state.worldObjectAoi.agents
     assert.deepEqual([agents[first].active, agents[second].active, agents[kept].active], [false, false, true])

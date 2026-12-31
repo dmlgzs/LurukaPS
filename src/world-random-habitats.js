@@ -1,4 +1,5 @@
 import { readDraftField } from './query-draft.js'
+import { retireWorldEnemyActors } from './world-enemy-retirement.js'
 import { trackedRows } from './dirty-rows.js'
 import { randomInt as defaultRandom } from 'node:crypto'
 import { ErrorCode } from './error-codes.js'
@@ -344,13 +345,7 @@ function retireActorCache(state, roots) {
     if (!roots.size) return
     const battle = state.combat
     const retired = (id) => roots.has(rootId(id))
-    battle.skills = Object.fromEntries(Object.entries(battle.skills ?? {}).filter(([id]) => !retired(id)))
-    battle.bullets = Object.fromEntries(Object.entries(battle.bullets ?? {}).filter(([, row]) => !retired(row.unit_id)))
-    battle.elements = Object.fromEntries(
-        Object.entries(battle.elements ?? {}).filter(
-            ([, row]) => !retired(row.tar_id) && !retired(row.buff?.creator_id),
-        ),
-    )
+    retireWorldEnemyActors(state, battle, retired, { removeCreatedEffects: true })
     if (state.worldObjectAoi?.scene?.map_id === state.world.map_id)
         state.worldObjectAoi = {
             ...state.worldObjectAoi,
@@ -600,7 +595,7 @@ export function refreshRandomHabitats(
                         scopeKey,
                         packIds: activationPacks,
                         active: groupId > 0,
-                        activatedAtMs: c.now * 1000,
+                        activatedAtMs: c.receivedAtMs ?? c.arena_now_ms ?? c.now * 1000,
                         adoptExisting: !replacement && !rebirthIds?.has(next.obj_id),
                         sourceKind: 'explicit',
                     })

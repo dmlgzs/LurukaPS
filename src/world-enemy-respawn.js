@@ -17,44 +17,12 @@ import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
-function retireRuntime(battle, members) {
-    const ids = new Set(members)
-    battle.skills = Object.fromEntries(
-        Object.entries(battle.skills ?? {}).filter(([id, row]) => !ids.has(id) && !ids.has(row?.unit_id)),
-    )
-    battle.bullets = Object.fromEntries(
-        Object.entries(battle.bullets ?? {}).filter(([, row]) => !ids.has(row?.unit_id)),
-    )
-    battle.elements = Object.fromEntries(
-        Object.entries(battle.elements ?? {}).filter(([, row]) => !ids.has(row?.tar_id)),
-    )
-    battle.skillEffects = Object.fromEntries(
-        Object.entries(battle.skillEffects ?? {}).filter(([, row]) => !ids.has(row?.uuid)),
-    )
-    for (const field of [
-        'shields',
-        'serverBreaks',
-        'breakValues',
-        'breakCombines',
-        'energyRemainders',
-        'energyNaturalRemainders',
-    ])
-        battle[field] = Object.fromEntries(Object.entries(battle[field] ?? {}).filter(([id]) => !ids.has(id)))
-    // Keep process-wide hurt receipts and unrelated actors. A new generation
-    // supplies the existing activation-time barrier, not a fresh damage log.
-}
+import { retireWorldEnemyActors } from './world-enemy-retirement.js'
+
 export function retireWorldEnemyLife(c, battle, source) {
-    const state = c.state
     deleteWorldObjectAoi(c, { u64s: source.members })
-    retireRuntime(battle, source.members)
-    // A viewed specimen that later died can remain cached in the
-    // guaranteed-success mode. Expire only this proven old life;
-    // permanent caught pets and exact result receipts are separate.
-    if (source.members.some((id) => Object.hasOwn(state.petCatchPreviews ?? {}, id))) {
-        const previews = { ...state.petCatchPreviews }
-        for (const id of source.members) delete previews[id]
-        state.petCatchPreviews = previews
-    }
+    const members = new Set(source.members)
+    retireWorldEnemyActors(c.state, battle, (id) => members.has(id))
 }
 
 export function activateFixedWorldLife(c, source, key, fresh, scopeKey) {
