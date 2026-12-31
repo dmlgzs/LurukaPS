@@ -30,6 +30,7 @@ import { friendlyPetBattleInfo, friendlyPetSp, rebaseFriendlyPetMax } from './fr
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { dungeonEntryCooldowns, primeTrialCooldowns } from './dungeon-entry-cooldowns.js'
+import { combatFloatBase } from './npc-kibo-properties.js'
 import { heroFavorAttributes } from './hero-favor-attributes.js'
 import { specialAttributes, movementCostIds } from './battle-attribute-units.js'
 export { specialAttributes }
@@ -476,9 +477,11 @@ export function battleAttributeTotals(info, strict = false) {
     return attrs
 }
 export function heroBattleLimits(info, attrs = battleAttributeTotals(info)) {
-    const hp = Math.floor(
-            ((attrs.get(5) || 0) / 10000) * (1 + (attrs.get(1005) || 0) / 10000) + (attrs.get(2005) || 0),
-        ),
+    // AliveData truncates the summed MAXHP base before applying 1005/2005.
+    // AliveProperty truncates the float32 result again on the final read.
+    const base = Math.trunc(Math.fround(Math.fround(attrs.get(5) ?? 0) / 10000)),
+        percent = Math.fround(attrs.get(1005) ?? 0) / 10000,
+        hp = Math.trunc(combatFloatBase(base, percent, attrs.get(2005) ?? 0)),
         sp = Math.floor(attrs.get(6) || 0)
     if (
         !Number.isSafeInteger(hp) ||

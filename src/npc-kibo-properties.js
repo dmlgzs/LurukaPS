@@ -169,6 +169,12 @@ export function combatPropertyValue(tables, bases, changes, id, normalized = tru
     )
 }
 
+// BattlePropertyData.RefreshBaseProperty (0600b215) uses single precision
+// for each operation. The arena's fixed-point evaluator remains separate.
+export function combatFloatBase(base, percent, extra) {
+    return F(F(F(base) * F(1 + F(percent))) + F(extra))
+}
+
 // Current ordinary BattlePropertyData.GetPropertyValue performs float32
 // operations. Do not send its SP rates through the arena/MyFloat quantizer.
 // SPSystem requests null tags, so only the untagged dynamic components apply.
@@ -179,7 +185,7 @@ export function combatFloatPropertyValue(tables, bases, changes, id) {
     const source = bases[id] ?? { base: row.attrDefault, extra: 0, percent: 0 },
         values = changes?.[id] ?? {},
         ratio = row.isCalRatio === 1 ? 10000 : row.isCalRatio === 2 ? 1000 : 1,
-        base = F(F(F(source.base) * F(1 + F(source.percent))) + F(source.extra)),
+        base = combatFloatBase(source.base, source.percent, source.extra),
         raw =
             values['6:0'] !== undefined
                 ? F(values['6:0'])

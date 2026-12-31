@@ -21,6 +21,59 @@ const actors = (f, frames) =>
         .filter((p) => p.id === 10006)
         .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).heros)
 
+test('10006 max HP truncates the combined base before modifiers for both heroes and pets', () => {
+    // 20261215214826: 6517/10009 pet 5102, 5001 hero 4598.
+    const module = (module_type, pairs) => ({
+        module_type,
+        sub_modules: [{ attrs: { attrs: pairs.map(([attr_id, val]) => ({ attr_id, attr_val: String(val) })) } }],
+    })
+    const pet = {
+        modules: [
+            module(5, [
+                [2005, 750],
+                [1005, 170],
+            ]),
+            module(4, [
+                [2005, 481],
+                [5, 38078425],
+            ]),
+        ],
+    }
+    const hero = {
+        modules: [
+            module(11, [[2005, 360]]),
+            module(2, [
+                [2005, 360],
+                [2005, 360],
+                [2005, 340],
+            ]),
+            module(1, [
+                [5, 10600000],
+                [1005, 911],
+            ]),
+            module(0, [
+                [5, 18034350],
+                [2005, 55],
+            ]),
+        ],
+    }
+    assert.equal(heroBattleLimits(pet).hp, 5102)
+    assert.equal(heroBattleLimits(hero).hp, 4598)
+    const split = {
+        modules: [
+            module(0, [
+                [5, 10005500],
+                [6, 90],
+            ]),
+            module(1, [
+                [5, 5500],
+                [1005, 1000],
+            ]),
+        ],
+    }
+    assert.deepEqual(heroBattleLimits(split), { hp: 1101, sp: 90 })
+})
+
 test('10006 inherited attack uses the whole base for the level-nine 500258 observation', () => {
     const tables = new Tables(configuration().tables),
         state = seedPlayer(tables, 1, 'inherit-attack')
