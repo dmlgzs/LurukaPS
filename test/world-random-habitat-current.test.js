@@ -91,25 +91,30 @@ test('task completion publishes newly visible random habitats and fixes the firs
     }
 })
 
+function enterFrillianDay(f) {
+    const site = 6500182,
+        id = String((3n << 56n) | BigInt(site)),
+        position = new WorldObjectCatalog(f.tables).object(101, site).pos
+    const second = f.game.clock() * 1000
+    let ms = second + 125
+    f.game.arenaClockMs = () => ms
+    f.store.transact(f.session.id, 0, (s) => {
+        qualifyCurrentCombatWorld(f.tables, s)
+        s.world.weather = 1
+    })
+    f.call('EnterWorldMap', { map_id: 101, point_id: 10101 })
+    f.call('MapLoadFinish')
+    f.store.transact(f.session.id, 0, (s) => {
+        s.world.pos = position
+    })
+    const hero = f.state().player.group_mgrs.find((x) => x.type === 1).groups[0].control
+    return { id, hero, second, at: (time) => (ms = time) }
+}
+
 test('10784 replaces a day actor without carrying its shield, preview or same-second damage into the night', () => {
     const f = petModelFixture('night-change-actor')
     try {
-        const site = 6500182,
-            id = String((3n << 56n) | BigInt(site)),
-            position = new WorldObjectCatalog(f.tables).object(101, site).pos
-        const second = f.game.clock() * 1000
-        let ms = second + 125
-        f.game.arenaClockMs = () => ms
-        f.store.transact(f.session.id, 0, (s) => {
-            qualifyCurrentCombatWorld(f.tables, s)
-            s.world.weather = 1
-        })
-        f.call('EnterWorldMap', { map_id: 101, point_id: 10101 })
-        f.call('MapLoadFinish')
-        f.store.transact(f.session.id, 0, (s) => {
-            s.world.pos = position
-        })
-        const hero = f.state().player.group_mgrs.find((x) => x.type === 1).groups[0].control
+        const { id, hero, second, at } = enterFrillianDay(f)
         const hit = (base, i) =>
             f.call('BattleInfoReduce', {
                 base_time: String(base),
@@ -123,7 +128,7 @@ test('10784 replaces a day actor without carrying its shield, preview or same-se
         const day = f.state()
         assert.equal(day.petCatchPreviews[id].config_id, 500470)
         assert.equal(day.combat.shields[id][0].val, 35)
-        ms = second + 875
+        const ms = at(second + 875)
         f.call('DayWeatherSync', { weather: 16 })
         const night = f.state()
         assert.equal(night.petCatchPreviews[id], undefined)
@@ -144,6 +149,61 @@ test('10784 replaces a day actor without carrying its shield, preview or same-se
     }
 })
 
+test('10705 filters stale attribute and effect rows while keeping current operations in the same report', () => {
+    const f = petModelFixture('habitat-late-effects')
+    try {
+        const { id, hero, second, at } = enterFrillianDay(f)
+        let ms = at(second + 875)
+        f.call('DayWeatherSync', { weather: 16 })
+        f.call('TryCreateWorldObj', { objs: [id] })
+        const effect = '9007199254740993',
+            stale = '9007199254740994',
+            oldCreator = '9007199254740995'
+        const apply = (at, battle_info) =>
+            f.call('BattleInfoReduce', {
+                base_time: String(at),
+                uint64_dic: [hero, id, effect, '199001011', stale, oldCreator],
+                battle_info,
+            })
+        const attr = {
+            attr_change: { uuid: id, attrButeInfos: [{ attrId: 222, attr_values: [{ attr_type: 6, value: 5000 }] }] },
+        }
+        const change = (uniqueId, offset, tar_id = '2', creator_id = '1') => ({
+            element_info: {
+                op: 1,
+                tar_id,
+                uniqueId,
+                buff: {
+                    cfg_id: 4,
+                    attacker_id: creator_id,
+                    executor_id: tar_id,
+                    source_id: creator_id,
+                    creator_id,
+                    begin_time: String(offset),
+                    from_type: 1,
+                    from_params: 19900101,
+                },
+                verify_info: { source_type: 1, source_id: '1', op_time: String(offset), battle_index: '201' },
+            },
+        })
+        apply(ms - 500, [attr, change('3', 0)])
+        assert.equal(f.state().combat.entities[id]?.reported_attributes, undefined)
+        assert.equal(f.state().combat.elements?.[effect], undefined)
+        ms = at(ms + 25)
+        apply(ms, [change('5', 26), change('6', 26, '1', '2'), attr, change('3', 25)])
+        const combat = f.state().combat
+        assert.equal(combat.elements[stale], undefined)
+        assert.equal(combat.elements[oldCreator], undefined)
+        assert.equal(combat.entities[id].reported_attributes[0].attrId, 222)
+        assert.equal(combat.elements[effect].buff.cfg_id, 199001011)
+        apply(ms, [{ element_info: { op: 2, tar_id: '2', uniqueId: '3', verify_info: { op_time: '26' } } }])
+        assert(f.state().combat.elements[effect])
+        apply(ms, [{ element_info: { op: 2, tar_id: '2', uniqueId: '3' } }])
+        assert.equal(f.state().combat.elements[effect], undefined)
+    } finally {
+        f.store.close()
+    }
+})
 test('daylight change retires affected skills, bullets, effects and leases once without touching all-day groups', () => {
     const tables = new Tables(configuration().tables),
         state = seedPlayer(tables, 1, 'habitat-retirement')

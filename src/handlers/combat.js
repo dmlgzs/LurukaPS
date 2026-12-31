@@ -807,9 +807,21 @@ export function registerCombat(on) {
                 row.element_info?.buff?.creator_id,
                 row.attr_change?.uuid,
             ]
+            // Only damage rows need prepareEnemy before their lifetime check.
+            // For timed non-damage reports reject a retired target or creator
+            // before changing the actor or notifying effect observers.
+            const updateTime =
+                !row.hurt_info && !c.sharedBattle && r.base_time && r.base_time !== '0'
+                    ? (row.element_info?.verify_info?.op_time ?? r.base_time)
+                    : undefined
             let foreign = false
             for (const id of actors)
-                if (id && (isRetiredTrialActor(c.state, id) || inactivePlayerTransform(c.tables, c.state, id))) {
+                if (
+                    id &&
+                    (isRetiredTrialActor(c.state, id) ||
+                        inactivePlayerTransform(c.tables, c.state, id) ||
+                        (updateTime !== undefined && !combatEnemyReportIsCurrent(c.state, id, updateTime)))
+                ) {
                     foreign = true
                     break
                 }
