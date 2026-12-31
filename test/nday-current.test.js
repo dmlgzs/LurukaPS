@@ -83,7 +83,10 @@ test('10772 includes claimed page awards in the total and 10771 crosses 35 once 
     })
     const get = (type, value) => f.call('GetNDayReward', { reward_type: type, reward_param: value })
     const read = (packets, id) => protocol.decode(protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
-    assert.throws(() => get(1, 1), { code: ErrorCode.ActivityRewardStateError })
+    const ready = read(f.call('EnterGame', { open_id: f.name }, {}), 10772)
+    assert.equal(ready.total_count, 35)
+    assert.equal(ready.target_infos.find((x) => x.id === pending.id).state, 1)
+    assert.equal(ready.total_infos[0].state, 1)
     const claim = get(0, 5)
     const snapshot = read(claim, 10772)
     assert.equal(snapshot.total_count, 35)
@@ -172,7 +175,16 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
         state.abyss = { modes: { 1: { levels: { 10003: { passed: true }, 10007: { passed: true } } } } }
         recordActiveProgress(tables, state, 15014, 8, now)
         const first = game.activities.nday(state, now)
-        assert.equal(first.total_count, 6)
+        const ordinary = new Set(
+            tables
+                .get('seven_day_target')
+                .filter((x) => !x.isTop)
+                .map((x) => x.id),
+        )
+        const doneOrdinary = (snapshot) =>
+            snapshot.target_infos.filter((x) => ordinary.has(x.id) && x.state === 1).length
+        assert.equal(doneOrdinary(first), 6)
+        assert.equal(first.total_count, 7)
         assert.equal(first.target_infos.find((x) => x.id === 10201).state, 0)
         ensureActivePeriods(tables, state, now + 8 * 86400)
         const last = game.activities.nday(state, now + 8 * 86400)
@@ -180,7 +192,8 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
             last.target_infos.filter((x) => x.state !== 1).map((x) => x.id),
             [],
         )
-        assert.equal(last.total_count, 42)
+        assert.equal(doneOrdinary(last), 42)
+        assert.equal(last.total_count, 49)
         assert.equal(last.total_infos[0].state, 1)
 
         // The current store maps the click to a day before sending 10771.
@@ -225,7 +238,9 @@ test('seven-day current sources unlock all seven pages and 10771 grants the 35-t
             const completed = tables
                 .get('seven_day_target')
                 .filter((x) => !x.isTop && !x.condition.startsWith('15014|'))
-                .slice(0, 34)
+                // Leave a sibling unfinished on each page when 15014|2 crosses the threshold.
+                .filter((x) => ![10107, 10207, 10307, 10707].includes(x.id))
+            assert.equal(completed.length, 34)
             s.activities[70001] = {
                 opened: now - 7 * 86400,
                 claims: [],

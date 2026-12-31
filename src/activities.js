@@ -750,10 +750,7 @@ export class ActivityCatalog {
                 entry.nday_finished.push(x.id)
             }
             const done = finished.has(x.id)
-            // 10772 includes claimed page awards (32001) in the total.
-            // Keep the existing timing for ordinary goals until there is
-            // evidence for an unclaimed page crossing a milestone.
-            if (claimed.has(x.id) || (!x.isTop && done)) total_count++
+            if (!x.isTop && (claimed.has(x.id) || done)) total_count++
             return {
                 id: x.id,
                 progress,
@@ -763,7 +760,12 @@ export class ActivityCatalog {
         for (const index of tops) {
             const x = targets[index],
                 siblings = members.get(x.group)
-            const complete = siblings?.length && siblings.every((id) => finished.has(id))
+            // LOCAL 32001 counts as soon as its page is complete, independently of claiming it.
+            const complete =
+                finished.has(x.id) ||
+                claimed.has(x.id) ||
+                (x.day <= unlock_day && siblings?.length && siblings.every((id) => finished.has(id) || claimed.has(id)))
+            if (complete) total_count++
             if (complete && !finished.has(x.id)) {
                 entry.nday_finished.push(x.id)
                 updates?.add(x.id)

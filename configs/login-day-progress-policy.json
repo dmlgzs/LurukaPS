@@ -19,6 +19,11 @@
         "sevenDay": "all-targets-pages-and-totals",
         "todo": "Verify 15102 removal on official logins after the last claim. Keep claim receipts and recheck current reward IDs on each normal login."
     },
+    "sevenDayCount": {
+        "origin": "LOCAL",
+        "ordinaryAndPage": "once-at-completion",
+        "todo": "Verify 10772 when an unclaimed 32001 crosses the total threshold."
+    },
     "limitedActivityProgress": {
         "condition": 16083,
         "window": "existing-activityWindow",
