@@ -65,7 +65,10 @@ export function registerLocalPayments(on, tables, store, { enabled = true } = {}
             })
             if (order.recharge) c.push('SCProtoPlayerMallGetRechargeDiamondNtf', order.recharge)
             if (order.gift) c.push('SCProtoPlayerMallPaySuccessNtf', order.gift)
-            if (order.monthly) c.push('SCProtoMonthlyCardInfoSync', monthlyPayload(c.state, order.monthly.first))
+            // MonthCardGE queues the first-purchase page when is_first is true.
+            // Replaying a receipt refreshes the current expiry and claim clock only.
+            if (order.monthly)
+                c.push('SCProtoMonthlyCardInfoSync', monthlyPayload(c.state, !replayed && order.monthly.first))
             if (order.battlepass) {
                 const current = prepareBattlePass(tables, c.state, c.now)
                 // A replayed old-season order cannot unlock or overwrite a new

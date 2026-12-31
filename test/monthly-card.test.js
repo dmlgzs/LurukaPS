@@ -42,11 +42,15 @@ test('actual unmodified SKU5001 request fulfills locally without payment injecti
         assert.equal(notice.data.errcode | 0, -9999)
         assert.equal(notice.data.purchase_sdk_id, 0)
         assert.equal(f.state().monthlyCard.end_time, 1800000000 + 30 * 86400)
-        assert.equal(Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 901).attr_val), 300)
-        assert(packets.some((p) => p.id === 18020))
+        assert.equal(Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 902).attr_val), 300)
+        const first = packets.find((p) => p.id === 18020).data
+        assert.equal(first.is_first, true)
         assert(packets.some((p) => p.id === 18039))
-        const before = f.state()
-        f.call('NonMallCreatePayOrder', purchase, 549)
+        assert(packets.some((p) => p.id === 18048))
+        const before = structuredClone(f.state())
+        const repeated = f.call('NonMallCreatePayOrder', purchase, 549)
+        assert.equal(repeated.find((p) => p.id === 18020).data.is_first, false)
+        assert.ok(!repeated.some((p) => p.id === 18048))
         assert.deepEqual(f.state(), before)
         assert.throws(() => f.call('NonMallCreatePayOrder', { ...purchase, buy_count: 2 }, 549), /nonce reused/)
     } finally {
@@ -59,7 +63,7 @@ test('monthly cards renew beyond the official maximum with no accumulated-day ca
         f.call('NonMallCreatePayOrder', { ...purchase, buy_count: 100 })
         f.call('NonMallCreatePayOrder', { ...purchase, buy_count: 100 })
         assert.equal(f.state().monthlyCard.end_time, 1800000000 + 6000 * 86400)
-        assert.equal(Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 901).attr_val), 60000)
+        assert.equal(Number(f.state().player.attr_infos.attrs.find((a) => a.attr_id === 902).attr_val), 60000)
         assert.equal(Object.keys(f.state().mall.localOrders).length, 2)
     } finally {
         f.store.close()
@@ -99,7 +103,8 @@ test('monthly daily grants are once per reset period and survive repeated renewa
         assert.equal(diamond, 90)
         assert.deepEqual(result(claim()).rewards, [])
         const until = f.state().monthlyCard.claim_until
-        f.call('NonMallCreatePayOrder', purchase)
+        const renewal = f.call('NonMallCreatePayOrder', purchase)
+        assert.equal(renewal.find((p) => p.id === 18020).data.is_first, false)
         assert.equal(f.state().monthlyCard.claim_until, until)
         assert.deepEqual(result(claim()).rewards, [])
         f.setTime(until)
