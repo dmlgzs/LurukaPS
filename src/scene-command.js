@@ -20,8 +20,9 @@ import { notifyPamiMail } from './pami-mail.js'
 import { recordedRequestInputs } from './condition-change-dependencies.js'
 import { requestWritePaths } from './entity-layout.js'
 import { requestRuntimePaths } from './request-writes.js'
+export const creationRequestNames = new Set(['CSProtoTryCreateWorldObj', 'CSProtoClientCreateWorldItem'])
 export const presenceRequestNames = new Set([
-    'CSProtoTryCreateWorldObj',
+    ...creationRequestNames,
     'CSProtoTryDeleteWorldObj',
     'CSProtoClientDeleteAgent',
 ])
@@ -154,7 +155,7 @@ function tryWorldCommand(game, session, entry, frame, request, handler, now, ms,
             (!base.combat.runtimeEpoch ||
                 base.nextCombatRuntimeEpoch === undefined ||
                 base.combat.runtimeActivatedAtMs === undefined)) ||
-        (entry.name === 'CSProtoTryCreateWorldObj' &&
+        (creationRequestNames.has(entry.name) &&
             (base.combat?.map_id !== base.world.map_id ||
                 !base.combat?.runtimeEpoch ||
                 base.nextCombatRuntimeEpoch === undefined ||
@@ -260,7 +261,7 @@ function tryWorldCommand(game, session, entry, frame, request, handler, now, ms,
                 state.home.productionWork = { ...state.home.productionWork, settledAt: quiet.idleClock }
             }
             if (quiet.calendarReady) refreshWorldDailyCollections(c)
-            if (entry.name === 'CSProtoTryCreateWorldObj') {
+            if (creationRequestNames.has(entry.name)) {
                 refreshWorldBossRespawns(c, { force: true })
                 refreshRandomHabitats(c, { before: true })
                 refreshWorldEnemyRespawns(c, { force: true })

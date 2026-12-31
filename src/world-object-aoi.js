@@ -650,7 +650,26 @@ function describeCreation(c, id) {
     }
 }
 
-export function createWorldObjectAoi(c, request) {
+function clientCreateIdentity(c, r) {
+    ensure(positive(r.cli_seq) && positive(r.obj_id), 'Missing scene creation identity', ErrorCode.InvalidArgument)
+    ensure(r.map_id === c.state.world.map_id, 'Creation request is not in current map', ErrorCode.NotInMap)
+    ensure(!c.state.sharedTeamRun, 'Shared agent creation is not supported', ErrorCode.FunctionClosed)
+}
+
+// The client sends the map object ID or the local playable object ID, not
+// the server's packed GUID. Only the existing admission path may grant it.
+export function createClientWorldItem(c, r) {
+    clientCreateIdentity(c, r)
+    ensure(!r.task_id, 'Unexpected task owner on world item', ErrorCode.InvalidTarget)
+    ensure(!r.play_id || r.obj_id <= 0xffffff, 'Invalid playable item slot', ErrorCode.InvalidArgument)
+    const guid = r.play_id
+        ? (6n << 56n) | (BigInt(r.obj_id) << 32n) | BigInt(r.play_id)
+        : (26n << 56n) | BigInt(r.obj_id)
+    const { objs } = createWorldObjectAoi(c, { objs: [String(guid)] }, r)
+    return { cli_seq: r.cli_seq, uid: objs[0].agent_uid }
+}
+
+export function createWorldObjectAoi(c, request, clientRequest) {
     // Establish the authoritative runtime before checking capture tombstones.
     const battle = combatState(c.state, c.now)
     const ids = requestIds(request.objs)
@@ -799,9 +818,16 @@ export function createWorldObjectAoi(c, request) {
             agent_uid: id,
             agent_type: descriptor.agentType,
             obj: {
-                obj_id: descriptor.objId,
+                obj_id: clientRequest?.obj_id ?? descriptor.objId,
                 obj_type: descriptor.kind,
-                obj_data: [{ obj_index: descriptor.index, cli_battle_data: data }],
+                ...(clientRequest
+                    ? {
+                          obj_index: descriptor.kind === 6 ? 0 : descriptor.index,
+                          cli_battle_data: data,
+                          task_id: clientRequest.task_id ?? 0,
+                          play_id: clientRequest.play_id ?? 0,
+                      }
+                    : { obj_data: [{ obj_index: descriptor.index, cli_battle_data: data }] }),
             },
             ...(descriptor.definition ? { lv: descriptor.definition.level } : {}),
         })

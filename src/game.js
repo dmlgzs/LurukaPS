@@ -10,7 +10,7 @@ import { BattleResident } from './battle-resident.js'
 import { RequestKernel } from './request-kernel.js'
 import { RequestProjections, publishRequestProjections, retainRequestObservation } from './request-projections.js'
 import { tryEquipmentCommand } from './equipment-command.js'
-import { presenceRequestNames, trySceneCommand } from './scene-command.js'
+import { creationRequestNames, presenceRequestNames, trySceneCommand } from './scene-command.js'
 import { forkWorldObjects } from './world-object-draft.js'
 import { refreshRandomHabitats } from './world-random-habitats.js'
 import { refreshWorldEnemyRespawns } from './world-enemy-respawn.js'
@@ -2756,8 +2756,8 @@ export class Game {
                         ),
                 }),
             )
-        const creating = e.name === 'CSProtoTryCreateWorldObj'
-        const presence = creating || presenceRequestNames.has(e.name)
+        const creating = creationRequestNames.has(e.name)
+        const presence = presenceRequestNames.has(e.name)
         const ecology = e.name === 'CSProtoWorldEcologyReset'
         const sceneLoaded = e.name === 'CSProtoMapLoadFinish'
         const observation = presence || ecology ? sceneObservation(this, session, now, arenaNowMs, presence) : undefined

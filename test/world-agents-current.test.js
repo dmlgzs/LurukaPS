@@ -40,3 +40,40 @@ test('9179 releases only issued agents and accepts late or repeated deletion', (
         f.store.close()
     }
 })
+
+test('9161 binds map and playable objects by request context and can release them with 9179', () => {
+    const f = enter('agent-item')
+    try {
+        const create = (fields) =>
+            f.call('ClientCreateWorldItem', { cli_seq: 9, map_id: 100, obj_id: 100002, ...fields })
+        const bound = (packets, uid, object, play = 0) => {
+            const ack = packets.findIndex((p) => p.id === 9161),
+                idx = packets.findIndex((p) => p.id === f.protocol.byName.get('SCProtoObjAppearNtf').id)
+            assert(ack >= 0 && idx > ack)
+            assert.deepEqual(f.decode(packets[ack]), { cli_seq: 9, uid })
+            const appearance = f.decode(packets[idx])
+            assert.equal(appearance.agent_uid, uid)
+            assert.equal(appearance.map_id, 100)
+            assert.equal(appearance.obj.obj_id, object)
+            assert.equal(appearance.obj.play_id, play)
+            assert.equal(appearance.obj.cli_battle_data.unit_id, uid)
+            assert.equal(appearance.obj.obj_index, 0)
+            assert.deepEqual(appearance.obj.obj_data, [])
+        }
+        assert.throws(() => create({ map_id: 101 }), { code: ErrorCode.NotInMap })
+        assert.throws(() => create({ task_id: 106001 }), { code: ErrorCode.InvalidTarget })
+        assert.throws(() => create({ obj_id: 23, play_id: 10039 }), { code: ErrorCode.InvalidTarget })
+        const item = guid(26, 100002),
+            child = guid(6, 10039, 23)
+        bound(create({}), item, 100002)
+        f.call('PlayableStart', { u32: 10039 })
+        bound(create({ obj_id: 23, play_id: 10039 }), child, 23, 10039)
+        const removed = f.call('ClientDeleteAgent', { uids: [item, child] })
+        assert.deepEqual(
+            removed.filter((p) => p.id === 11066).map((p) => f.decode(p).agent_uid),
+            [item, child],
+        )
+    } finally {
+        f.store.close()
+    }
+})

@@ -2821,7 +2821,7 @@
     "req": "cs.CSClientCreateWorldItem",
     "rsp": "cs.SCClientCreateWorldItem",
     "desc": "前端请求创建场景物件",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9164,
