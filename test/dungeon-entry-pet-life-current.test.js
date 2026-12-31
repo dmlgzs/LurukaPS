@@ -31,7 +31,7 @@ function checkEntry(f, packets, guid) {
     assert.equal(combat.entities['999'], undefined)
 }
 
-test('9500 preserves the permanent pet during a regular story admission without restoring the old encounter', (t) => {
+function regularStory(t) {
     const f = petModelFixture('story-entry-pet-life')
     t.after(() => f.store.close())
     const pet = f.owned(500001)
@@ -55,10 +55,48 @@ test('9500 preserves the permanent pet during a regular story admission without 
     })
     const packets = f.call('CampaignCreate', { group_id: 905, difficulty: 1 })
     assert.equal(f.state().world.map_id, 101002)
+    return { f, pet, hero, packets }
+}
+
+test('9500 preserves the permanent pet during a regular story admission without restoring the old encounter', (t) => {
+    const { f, pet, packets } = regularStory(t)
     checkEntry(f, packets, pet.guid)
     f.call('CampaignQuit')
     assert.equal(f.state().combat.friendlyPets[pet.guid].hp, 192)
     assert.equal(f.state().combat.petSp[pet.guid], 37)
+})
+
+test('9501 carries the failed attempt pet vitals through story and solo commission restarts exactly once', (t) => {
+    const { f, pet, hero } = regularStory(t)
+    const failAndRestart = (id, sp) => {
+        f.call('StartDungeonClientOk')
+        f.store.transact(f.session.id, 0, (s) => {
+            seedLife(s, pet.guid)
+            s.combat.petSp[pet.guid] = sp
+            s.combat.friendlyPets[pet.guid].hp = 140
+        })
+        f.call('BattleInfoReduce', {
+            base_time: String(1800000000000 + id),
+            uint64_dic: [hero],
+            battle_info: [{ hurt_info: { from_id: '1', tar_id: '1', hp_change: -0x7fffffff, dmg_inc_id: id } }],
+        })
+        f.call('EndDungeonScene', { result: 4 })
+        const frames = f.call('CampaignRestart')
+        const rows = frames
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => f.protocol.decode(f.protocol.byId.get(10009).rsp, p.payload).infos)
+        const partner = rows.find((r) => r.uuid === pet.guid)
+        assert.deepEqual([partner?.hp, partner?.sp], [140, sp])
+        assert(rows.some((r) => r.uuid === hero && r.hp > 0))
+        assert.equal(f.state().combat.entities['999'], undefined)
+        const before = structuredClone(f.state())
+        assert(!f.call('CampaignRestart').some((p) => p.id === 9103))
+        assert.deepEqual(f.state(), before)
+    }
+    failAndRestart(21, 37)
+    f.call('CampaignQuit')
+    f.call('EnterEntrust', { entrust_id: 1 })
+    failAndRestart(25, 0)
 })
 
 test('9503 restores a suspended permanent partner and cooldowns after the forced 5987 trial', (t) => {

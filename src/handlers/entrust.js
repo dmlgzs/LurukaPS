@@ -1021,6 +1021,9 @@ export function restartSingleEntrust(c) {
             'Repeat restart route changed',
             ErrorCode.RepeatEventLevelMapInvalid,
         )
+    // A solo 9501 defers publication just like a shared entry, but owns
+    // its own pet state and must carry it across the scene rebuild.
+    const party = snapshotDungeonParty(c, false, { includeCooldowns: false })
     const prior = structuredClone(old)
     c.state.entrust.nextInstanceId = next
     const plan = startEntrust(c, old.entrust_id, true, kind, { deferPublish: true, repeatPlan }),
@@ -1035,6 +1038,7 @@ export function restartSingleEntrust(c) {
         prior,
     }
     restoreDungeonRestartHeroes(c)
+    restoreDungeonParty(c, party, false)
     plan.publishDungeon()
     plan.publishScene()
     plan.publishBattle()

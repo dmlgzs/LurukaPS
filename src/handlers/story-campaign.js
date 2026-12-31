@@ -604,6 +604,9 @@ export function restartStoryCampaign(c, start) {
     // PrepareWorld can remove a later room's forced trial group and expose
     // the suspended permanent roster. Heal only the party that actually failed.
     restoreDungeonRestartHeroes(c)
+    // The failed room owns its encounter, not the permanent partner's
+    // current life. Never replace the suspended exterior party on a retry.
+    const party = snapshotDungeonParty(c, false, { includeCooldowns: false })
     const prior = structuredClone(old),
         exterior = structuredClone(storyCampaignReturnWorld(c.tables, c.state, old)),
         previousMapId = c.state.world.map_id,
@@ -636,6 +639,7 @@ export function restartStoryCampaign(c, start) {
     )
     fresh.return_world = exterior
     if (prior.return_party) fresh.return_party = prior.return_party
+    restoreDungeonParty(context, party, false)
     fresh.restart_of = instance ?? null
     fresh.restart_pending_load = true
     c.state.lastCampaignRestart = {
