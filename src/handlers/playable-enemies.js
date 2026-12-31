@@ -16,7 +16,7 @@ export function registerPlayableEnemies(on, tables, store) {
         'Playable enemy source metadata is malformed',
         ErrorCode.GameConfig,
     )
-    on('WorldObjEnemyInfo', (c, r) => {
+    function roster(c, r, creating = false) {
         const asset = assets.get(r.play_id)
         ensure(asset, 'Playable enemy configuration unavailable', ErrorCode.PlayableNoConf)
         if (r.obj_id) {
@@ -50,7 +50,11 @@ export function registerPlayableEnemies(on, tables, store) {
         }
         // Asking for the roster without a running attempt means the client is
         // about to build the playable from its start.
-        if (c.state.playableRuns?.[r.play_id]?.status !== 1 && restartPlayableEnemies(c.state, [r.play_id]))
+        if (
+            !creating &&
+            c.state.playableRuns?.[r.play_id]?.status !== 1 &&
+            restartPlayableEnemies(c.state, [r.play_id])
+        )
             entry = cache[key]
         let hasAIHero = false
         for (const entity of entry.entities)
@@ -60,5 +64,7 @@ export function registerPlayableEnemies(on, tables, store) {
             }
         if (hasAIHero) cache[key] = { ...entry, hero_preparation_scope: playableHeroPreparationScope(c) }
         return { play_id: r.play_id, monster_info: { monsters: entry.monsters } }
-    })
+    }
+    on('WorldObjEnemyInfo', roster)
+    return roster
 }

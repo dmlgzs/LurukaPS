@@ -1353,7 +1353,7 @@ export class Game {
         registerShortcuts(on)
         registerPhotoTemplates(on)
         registerChatCustomization(on)
-        registerPlayableEnemies(on, tables, store)
+        const playableRoster = registerPlayableEnemies(on, tables, store)
         registerWorldEvents(on, tables)
         registerFirstShare(on)
         this.activities = registerActivities(on, tables, {
@@ -1375,7 +1375,7 @@ export class Game {
         registerPlayerCard(on, tables)
         registerSceneShowcase(on, tables)
         registerWorldObjects(on, tables)
-        registerWorldObjectAoi(on, tables)
+        registerWorldObjectAoi(on, tables, playableRoster)
         registerWorldCombat(on)
         registerTransform(on, tables, store)
         registerWorldSearch(on, tables)

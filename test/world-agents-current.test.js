@@ -77,3 +77,51 @@ test('9161 binds map and playable objects by request context and can release the
         f.store.close()
     }
 })
+
+test('9160 creates the declared group once and replies before the indexed 11063 data', () => {
+    const f = enter('agent-monsters')
+    try {
+        const create = (fields = {}) =>
+            f.call('ClientCreateMonster', { map_id: 100, cli_seq: 27, obj_id: 4500075, ...fields })
+        assert.throws(() => create({ task_id: 106001 }), { code: ErrorCode.InvalidTarget })
+        const ids = [guid(3, 4500075), guid(3, 4500075, 1)]
+        const packets = create()
+        const ack = packets.findIndex((p) => p.id === 9160)
+        assert(ack >= 0)
+        assert.deepEqual(f.decode(packets[ack]), { cli_seq: 27, uid: ids })
+        const appearances = packets.filter((p) => p.id === 11063)
+        assert.equal(appearances.length, 2)
+        for (const [slot, packet] of appearances.entries()) {
+            assert(packets.indexOf(packet) > ack)
+            const { map_id, agent_uid, obj } = f.decode(packet)
+            assert.equal(map_id, 100)
+            assert.equal(agent_uid, ids[slot])
+            assert.equal(obj.obj_id, 4500075)
+            assert.equal(obj.obj_index, slot)
+            assert.equal(obj.cli_battle_data.unit_id, agent_uid)
+            assert.equal(obj.cli_battle_data.mon_base_data.enemy_pack, 300111)
+        }
+        const gen = f.state().combat.enemyActivations[ids[0]].generation
+        f.call('ClientDeleteAgent', { uids: ids })
+        const again = create({ cli_seq: 28 })
+        assert.deepEqual(f.decode(again.find((p) => p.id === 9160)), { cli_seq: 28, uid: ids })
+        assert.equal(f.state().combat.enemyActivations[ids[0]].generation, gen)
+        const play = { play_id: 11015, play_obj_id: 300414, obj_id: 1 }
+        const group = create(play)
+        const roster = f.decode(group.find((p) => p.id === 9160)).uid
+        assert.equal(roster.length, 3)
+        const appeared = group.filter((p) => p.id === 11063).map(f.decode)
+        assert.deepEqual(
+            appeared.map((m) => m.obj.obj_index),
+            [0, 1, 2],
+        )
+        assert(appeared.every((m) => m.obj.play_id === 11015 && m.obj.obj_id === 1 && m.obj.obj_type === 7))
+        const prior = f.call('WorldObjEnemyInfo', { play_id: 11015, obj_id: 300414 })
+        assert.deepEqual(
+            f.decode(prior.find((p) => p.id === 9136)).monster_info.monsters.map((m) => m.uuid),
+            roster,
+        )
+    } finally {
+        f.store.close()
+    }
+})

@@ -2813,7 +2813,7 @@
     "req": "cs.CSClientCreateMonster",
     "rsp": "cs.SCClientCreateMonster",
     "desc": "前端请求创建怪物",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9161,

@@ -22,6 +22,7 @@ const forceRequests = new Set([
     'CSProtoWorldObjEnemyInfo',
     'CSProtoTryCreateWorldObj',
     'CSProtoClientCreateWorldItem',
+    'CSProtoClientCreateMonster',
     'CSProtoWorldMapPlayerRevive',
     'CSProtoReviveHero',
     'CSProtoTaskClientBefore',

@@ -517,7 +517,7 @@ function enemyAdmission(c, descriptor, battle) {
         })
     return { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation }
 }
-function prepareEnemy(c, descriptor, battle) {
+function prepareEnemy(c, descriptor, battle, prepared) {
     if (descriptor.cultPreload) {
         const entity = combatEntityView(battle, descriptor.guid),
             activation = battle.enemyActivations?.[combatEnemyRoot(descriptor.guid)]
@@ -528,24 +528,29 @@ function prepareEnemy(c, descriptor, battle) {
         return entity
     }
     const id = descriptor.guid,
-        definition = descriptor.definition,
-        { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation } = enemyAdmission(
+        definition = descriptor.definition
+    // Resolve and activate a 9160 roster once, not once per slot.
+    const admitted = prepared?.get(combatEnemyRoot(id))
+    if (!admitted) {
+        const { root, packIds, current, scopeKey, sourceKind, activatedAtMs, sameActivation } = enemyAdmission(
             c,
             descriptor,
             battle,
         )
-    // A repeated lease is not a roster projection/rebuild. Avoid needless
-    // terminal rehydration into the512-entry mutation cache on simple reentry.
-    if (!sameActivation)
-        activateCombatGroup(c.state, {
-            root,
-            scopeKey,
-            packIds,
-            active: true,
-            activatedAtMs,
-            adoptExisting: !current,
-            sourceKind,
-        })
+        // A repeated lease is not a roster projection/rebuild. Avoid needless
+        // terminal rehydration into the512-entry mutation cache on simple reentry.
+        if (!sameActivation)
+            activateCombatGroup(c.state, {
+                root,
+                scopeKey,
+                packIds,
+                active: true,
+                activatedAtMs,
+                adoptExisting: !current,
+                sourceKind,
+            })
+        prepared?.set(root, packIds)
+    } else valid(admitted[descriptor.index] === definition.pack_id, 'Inconsistent enemy slot')
     const cached = combatEntityView(battle, id)
     valid(!cached || cached.pack_id === definition.pack_id, 'World enemy cached source identity is unavailable')
     const entity = cached ?? {
@@ -669,6 +674,43 @@ export function createClientWorldItem(c, r) {
     return { cli_seq: r.cli_seq, uid: objs[0].agent_uid }
 }
 
+// 9160 identifies a group. Slots and unit IDs must come from the admitted
+// world, current task binding or playable roster, never from a client count.
+export function createClientMonster(c, r, playableRoster) {
+    clientCreateIdentity(c, r)
+    let units
+    if (r.play_id) {
+        ensure(!r.task_id, 'Ambiguous playable monster owner', ErrorCode.InvalidTarget)
+        const run = c.state.playableRuns?.[r.play_id]
+        const anchor = r.play_obj_id ?? 0
+        if (anchor) worldSource(scopedTables(c.tables, c.state), c.state, anchor, false)
+        else
+            ensure(
+                run?.map_id === r.map_id && [1, 2].includes(run.status),
+                'No active playable for this monster',
+                ErrorCode.PlayableNotStart,
+            )
+        const roster = playableRoster(c, { obj_id: anchor, play_id: r.play_id }, true)
+        units = roster.monster_info.monsters.filter((member) => member.index === r.obj_id).map((member) => member.uuid)
+        ensure(units.length, 'Monster group does not belong to playable', ErrorCode.InvalidTarget)
+    } else {
+        ensure(!r.play_obj_id, 'Unexpected playable anchor', ErrorCode.InvalidArgument)
+        const root = ((r.task_id ? 4n : 3n) << 56n) | BigInt(r.obj_id)
+        const first = enemyDefinition(c.tables, c.state, String(root))
+        ensure(first && !first.npc_duel, 'Monster group unavailable', ErrorCode.InvalidTarget)
+        if (r.task_id)
+            ensure(
+                first.activation_source?.task_id === r.task_id,
+                'Monster belongs to another task',
+                ErrorCode.InvalidTarget,
+            )
+        valid(positive(first.group_size) && first.group_size <= 256, 'Invalid monster group size')
+        units = Array.from({ length: first.group_size }, (_, slot) => String(root | (BigInt(slot) << 32n)))
+    }
+    const { objs } = createWorldObjectAoi(c, { objs: units }, r)
+    return { cli_seq: r.cli_seq, uid: objs.map((o) => o.agent_uid) }
+}
+
 export function createWorldObjectAoi(c, request, clientRequest) {
     // Establish the authoritative runtime before checking capture tombstones.
     const battle = combatState(c.state, c.now)
@@ -755,6 +797,7 @@ export function createWorldObjectAoi(c, request, clientRequest) {
         })
     if (heldBosses.size) publishWorldBossDaily(c, true, [...heldBosses.values()])
     if (!descriptors.length) return { objs: [] }
+    const prepared = clientRequest && descriptors.length > 1 ? new Map() : undefined
     const { next: leases, base } = ledger(c, battle),
         presentations = {},
         objs = []
@@ -767,7 +810,7 @@ export function createWorldObjectAoi(c, request, clientRequest) {
         const data = { unit_id: id }
         let entity
         if (descriptor.definition) {
-            entity = prepareEnemy(c, descriptor, battle)
+            entity = prepareEnemy(c, descriptor, battle, prepared)
             rememberCombatEnemyPresentation(c.state, id, descriptor.definition.pack_id, presentations)
             // The pending ACK is returned by the handler before these pushes.
             // HP/alive cache must precede Appear releasing the native waiter.

@@ -521,6 +521,33 @@ test('v5 presence reuses only a committed quiet generation and retries the same 
     }
 })
 
+test('9160 binds the current 106001 task enemy group and keeps both slot indices', () => {
+    const f = fixture('agent-task-wolves', true)
+    try {
+        f.login()
+        f.call('TaskClientBefore', { task_id: 106001, node_id: 5 })
+        const create = (task_id) =>
+            f.call('ClientCreateMonster', { map_id: 102, obj_id: 10600101, task_id, cli_seq: 101 })
+        assert.throws(() => create(106002), { code: ErrorCode.InvalidTarget })
+        const packets = create(106001)
+        const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+        assert.deepEqual(decode(packets.find((p) => p.id === 9160)), { cli_seq: 101, uid: wolf })
+        const seen = packets.filter((p) => p.id === 11063).map(decode)
+        assert.deepEqual(
+            seen.map((p) => p.obj.obj_index),
+            [0, 1],
+        )
+        for (const { obj } of seen) {
+            assert.equal(obj.obj_id, 10600101)
+            assert.equal(obj.task_id, 106001)
+            assert.equal(obj.obj_type, 4)
+            assert.equal(obj.cli_battle_data.unit_id, wolf[obj.obj_index])
+        }
+    } finally {
+        f.store.close()
+    }
+})
+
 test('Game: current first106001 wolf checkpoint receives matching11234 records, reaches Native ready, and real damage survives AOI release/reentry', () => {
     const f = fixture('current-aoi-first-wolves', true)
     try {

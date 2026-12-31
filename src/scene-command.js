@@ -20,7 +20,11 @@ import { notifyPamiMail } from './pami-mail.js'
 import { recordedRequestInputs } from './condition-change-dependencies.js'
 import { requestWritePaths } from './entity-layout.js'
 import { requestRuntimePaths } from './request-writes.js'
-export const creationRequestNames = new Set(['CSProtoTryCreateWorldObj', 'CSProtoClientCreateWorldItem'])
+export const creationRequestNames = new Set([
+    'CSProtoTryCreateWorldObj',
+    'CSProtoClientCreateWorldItem',
+    'CSProtoClientCreateMonster',
+])
 export const presenceRequestNames = new Set([
     ...creationRequestNames,
     'CSProtoTryDeleteWorldObj',
@@ -32,6 +36,8 @@ const worldRequestNames = new Set([...presenceRequestNames, 'CSProtoMapLoadFinis
 // through the existing Store draft adapter. Only row-reactive scene commands
 // need the row-work program below.
 export function trySceneCommand(game, session, entry, frame, request, handler, now, ms, isCurrent) {
+    // First-time playable rosters allocate a container in the store transaction.
+    if (entry.name === 'CSProtoClientCreateMonster' && request.play_id) return
     if (worldRequestNames.has(entry.name))
         return tryWorldCommand(game, session, entry, frame, request, handler, now, ms, isCurrent)
 }

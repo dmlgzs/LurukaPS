@@ -1,4 +1,5 @@
 import {
+    createClientMonster,
     createClientWorldItem,
     createWorldObjectAoi,
     deleteWorldObjectAoi,
@@ -7,7 +8,8 @@ import {
 import { publishRemoteMap } from '../world-daily-collections.js'
 import { worldGridQuery } from '../world-object-grids.js'
 
-export function registerWorldObjectAoi(on, tables) {
+export function registerWorldObjectAoi(on, tables, playableRoster) {
+    on('ClientCreateMonster', (c, r) => createClientMonster(c, r, playableRoster), { kernel: 'scene' })
     on('ClientQueryGridObjs', worldGridQuery(tables))
     on('ClientQueryObjInfo', (c, request) => queryWorldObjectStates(tables, c.state, request.obj_id ?? []))
     on('TryCreateWorldObj', createWorldObjectAoi, { kernel: 'scene' })
