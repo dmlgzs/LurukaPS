@@ -38,7 +38,7 @@ import {
     clearArenaTrialTrainer,
     expireArenaTrialTrainer,
     arenaTrainerInfo,
-    arenaTrainerEnergy,
+    arenaTrainerVitals,
 } from '../npc-kibo-trainer.js'
 import { trialPayload } from './trial-groups.js'
 import { currentMapMember } from '../current-map-member.js'
@@ -239,7 +239,7 @@ function preparedFormation(row, slot, saved, initial) {
         hero_skills: saved.hero_skills?.length ? saved.hero_skills.slice(0, row.skillNumber) : initial.hero_skills,
     }
 }
-export function arenaAttributePayload(tables, state) {
+export function arenaAttributePayload(tables, state, trainerModules) {
     const group = selectedArenaGroup(state) ?? state.kiboDuelGroups?.[arenaLockedSlot]
     ensure(group?.pet_guids?.length === 8, 'Arena formation unavailable')
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
@@ -272,7 +272,7 @@ export function arenaAttributePayload(tables, state) {
     }
     return {
         infos,
-        hero_info: arenaTrainerInfo(tables, state, hero, group.hero_skills ?? []),
+        hero_info: arenaTrainerInfo(tables, state, hero, group.hero_skills ?? [], trainerModules),
     }
 }
 function saveArenaGroup(arena, protocol, group, state) {
@@ -503,7 +503,8 @@ export function registerKiboDuel(on, tables, protocol) {
         const { duel_id, arena_status, formation_slot, ...info } = c.state.multiCampaign
         const hero = prepareArenaTrainer(tables, c.state, duel, formation)
         if (!petGuids.includes(c.state.kiboDuelFirstGuid)) c.state.kiboDuelFirstGuid = petGuids[0]
-        const selfAttributes = arenaAttributePayload(tables, c.state)
+        const trainerModules = heroModules(tables, c.state, hero)
+        const selfAttributes = arenaAttributePayload(tables, c.state, trainerModules)
         initializeNpcDuelBattle(tables, c.state, selfAttributes, c.now)
         c.state.combat.npcDuel = {
             ...c.state.combat.npcDuel,
@@ -542,7 +543,11 @@ export function registerKiboDuel(on, tables, protocol) {
             })
             c.pushBefore('CSProtoObjBattleInfoSync', {
                 infos: [
-                    { uuid: run.trainer_guid, sp: arenaTrainerEnergy(tables, selfAttributes.hero_info), reason: 0 },
+                    {
+                        uuid: run.trainer_guid,
+                        ...arenaTrainerVitals(tables, selfAttributes.hero_info, trainerModules),
+                        reason: 0,
+                    },
                 ],
             })
         }

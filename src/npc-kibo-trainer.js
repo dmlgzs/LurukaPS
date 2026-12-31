@@ -6,15 +6,36 @@ import { mainHeroConfigId } from './main-hero.js'
 import { retireTrialActors, temporaryHeroes } from './trial-actors.js'
 import { heroModules } from './battle.js'
 import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
+import policy from '../configs/npc-duel-trainer-vitals.json' with { type: 'json' }
 
-export function arenaTrainerEnergy(tables, info) {
-    const sp = Math.trunc(arenaBasePropertyValue(tables, arenaBaseProperties(tables, info.attrs), 6))
+// 10009 is a display projection only. Keep the complete 11801 attribute
+// sum (including the soul and its modifiers) for the duel simulation.
+export function arenaTrainerVitals(tables, info, actor) {
+    let soulBase = 0n
+    if (policy.excludeSoulBaseHp) {
+        for (const module of actor.modules) {
+            if (module.module_type !== 1) continue
+            for (const sub of module.sub_modules)
+                for (const attr of sub.attrs?.attrs ?? []) if (attr.attr_id === 5) soulBase += BigInt(attr.attr_val)
+        }
+    }
+    const attrs = soulBase
+        ? {
+              attrs: info.attrs.attrs.map((row) =>
+                  row.attr_id === 5 ? { ...row, attr_val: String(BigInt(row.attr_val) - soulBase) } : row,
+              ),
+          }
+        : info.attrs
+    const bases = arenaBaseProperties(tables, attrs)
+    const hp = arenaBasePropertyValue(tables, bases, 5)
+    const sp = Math.trunc(arenaBasePropertyValue(tables, bases, 6))
+    ensure(Number.isSafeInteger(hp) && hp > 0 && hp <= 0xffffffff, 'Invalid arena trainer health', ErrorCode.GameConfig)
     ensure(
         Number.isSafeInteger(sp) && sp >= 0 && sp <= 0xffffffff,
         'Invalid arena trainer energy',
         ErrorCode.GameConfig,
     )
-    return sp
+    return { hp, sp, alive_state: 0 }
 }
 
 export function arenaNpcUnitId(tables, duel) {
@@ -24,9 +45,8 @@ export function arenaNpcUnitId(tables, duel) {
     return unit.id
 }
 
-export function arenaTrainerInfo(tables, state, hero, selectedSkills) {
-    const info = heroModules(tables, state, hero),
-        attrs = new Map(),
+export function arenaTrainerInfo(tables, state, hero, selectedSkills, info = heroModules(tables, state, hero)) {
+    const attrs = new Map(),
         skills = new Map()
     for (const module of info.modules)
         for (const sub of module.sub_modules) {

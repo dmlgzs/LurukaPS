@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { npcArenaFixture } from './npc-arena-501-fixture.js'
 import { combatState } from '../src/combat-state.js'
 import { createPets } from '../src/pets.js'
+import { arenaTrainerVitals } from '../src/npc-kibo-trainer.js'
 
 test('9602 publishes both loading stages and a single timed first hand only after both rosters', (t) => {
     const f = npcArenaFixture('duel-ready-1003', 1003)
@@ -53,6 +54,46 @@ test('9602 publishes both loading stages and a single timed first hand only afte
     assert.equal(f.state().combat.npcDuel.first_until, until)
 })
 
+test('arena trainer HP matches the two observed bars without removing soul modifiers from the roster', (t) => {
+    const f = npcArenaFixture('trainer-bars-samples', 1003)
+    t.after(() => f.close())
+    const actor = {
+        modules: [
+            {
+                module_type: 1,
+                sub_modules: [
+                    {
+                        attrs: {
+                            attrs: [
+                                { attr_id: 5, attr_val: '2710000' },
+                                { attr_id: 1005, attr_val: '493' },
+                                { attr_id: 2005, attr_val: '1542' },
+                            ],
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+    for (const [total, hp] of [
+        ['18703653', 3219],
+        ['19090650', 3260],
+    ]) {
+        const info = {
+            attrs: {
+                attrs: [
+                    { attr_id: 5, attr_val: total },
+                    { attr_id: 6, attr_val: '100' },
+                    { attr_id: 1005, attr_val: '493' },
+                    { attr_id: 2005, attr_val: '1542' },
+                ],
+            },
+        }
+        assert.deepEqual(arenaTrainerVitals(f.tables, info, actor), { hp, sp: 100, alive_state: 0 })
+        assert.equal(info.attrs.attrs[0].attr_val, total)
+    }
+})
+
 test('9510 and 11850 publish arena trainer bars after the new scene and restore world vitals on 9511', (t) => {
     const f = npcArenaFixture('trainer-bars-current', 1003)
     t.after(() => f.close())
@@ -81,7 +122,8 @@ test('9510 and 11850 publish arena trainer bars after the new scene and restore 
             [run.enemy_attributes.hero_info.hero_guid, hero],
         )
         assert.deepEqual([bars[0].hp, bars[0].sp, bars[0].alive_state], [1, 1, 0])
-        assert.equal(bars[1].sp, 100)
+        assert.ok(bars[1].hp > 153)
+        assert.deepEqual([bars[1].sp, bars[1].alive_state], [100, 0])
         checkWorld()
     }
     const checkLeave = (frames) => {
