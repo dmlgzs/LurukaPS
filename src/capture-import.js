@@ -39,6 +39,7 @@ import { battlePassSnapshot } from './battle-pass.js'
 import { capturedBattlePass } from './battle-pass-capture.js'
 import { activeCatalogue, initialActiveSnapshot, observeActiveSession } from './daily-active.js'
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
+import { abyssHeroGuid, rotationTeam } from './abyss-roster.js'
 import { bossFirstChestCatalogue, bossFirstChestInfo } from './boss-first-chests.js'
 import { repeatSnapshot } from './repeat-event.js'
 import { capturedRepeatEvent, restoreCapturedRepeatTasks } from './capture-repeat-event.js'
@@ -445,7 +446,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     }))
     part(
         '深渊',
-        () => ({ abyss: abyss(first('SCProtoAbyssData')) }),
+        () => ({ abyss: capturedAbyss(list('SCProtoAbyssData').at(-1), state, ids) }),
         (draft) => abyssWireData(abyssDataSnapshot(tables, draft, at)),
     )
     const instances = byKey(rows('CSProtoInstanceInfoSync', 'infos'), 'ins_id'),
@@ -1319,8 +1320,20 @@ function dailyActive(tables, login, at) {
     }
     return { dailyActive: ledger }
 }
-function abyss(data) {
-    if (!data) return
+// AbbysLevelData.Populate clears the level, reward and prior-team caches
+// on each complete 11450. Never merge across rotations or start a live run.
+function capturedAbyss(snapshot, state, heroIds) {
+    if (!snapshot) return
+    const identities = new Map(heroIds)
+    // Captured heroes use running numbers. A copy retains the same low 56
+    // bits, so it must follow the permanent hero's configuration-based GUID.
+    for (const [before, after] of heroIds) identities.set(abyssHeroGuid(before), abyssHeroGuid(after))
+    const data = owned(snapshot, identities)
+    const teams = data.last_rotation_heros ?? []
+    const lastTeam = rotationTeam(
+        state,
+        teams.map((row) => ({ ...row, heros: row.heros ?? [] })),
+    )
     const levels = (rows) =>
             byKey(
                 (rows ?? []).filter((row) => row.passed || row.star_num),
@@ -1333,7 +1346,15 @@ function abyss(data) {
         })
     return {
         modes: { 1: mode('newer'), 2: mode('persistent') },
-        ...(data.rotation_id && { rotation: { id: data.rotation_id, ...mode('rotation') } }),
+        ...(data.rotation_id && {
+            rotation: { id: data.rotation_id, ...mode('rotation') },
+            ...(lastTeam.length && { lastRotationHeroes: lastTeam }),
+            ...(data.inherit_notify_flag &&
+                data.rotation_mode_info?.some((row) => row.passed && row.inherited) && { inheritNotify: true }),
+            ...(data.rotation_remind_mail_sent_rotation_id && {
+                rotationRemindMailSentRotationId: data.rotation_remind_mail_sent_rotation_id,
+            }),
+        }),
         maxRotation3starCount: data.max_rotation_3star_count ?? 0,
         ...(data.last_challenge_mode && { lastChallengeMode: data.last_challenge_mode }),
     }
