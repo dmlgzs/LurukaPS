@@ -77,6 +77,46 @@ function fixture(file = ':memory:', layoutVersion) {
     }
 }
 fixture.counter = 0
+
+function unlockCardFeatures(f, ids) {
+    f.store.transact(f.id(0), 0, (state) => {
+        const progress = state.systemUnlockProgress
+        progress.unlocked = [...new Set([...progress.unlocked, ...ids])].sort((a, b) => a - b)
+        progress.revision++
+        const basic = state.player.basic_info
+        basic.lock_system = basic.lock_system.filter((id) => !ids.includes(id))
+    })
+}
+
+test('6148 saves pet and hero tabs and publishes the existing 5008 delta before ACK', () => {
+    const f = fixture(':memory:', 5)
+    try {
+        const card = (who) => f.query(who, { types: [0], player_ids: [f.id(0)] }).player_infos[0]
+        const select = (tab) => f.call(0, 'ChangePlayerCardTab', { tab })
+        assert.throws(() => select(1), { code: ErrorCode.SystemLock })
+        unlockCardFeatures(f, [190, 193])
+        const changed = select(1)
+        assert.deepEqual(
+            changed.map((p) => p.id),
+            [5008, 6148],
+        )
+        assert.equal(protocol.decode(protocol.byId.get(5008).rsp, changed[0].payload).basic_info.default_tab, 1)
+        assert.deepEqual(
+            select(1).map((p) => p.id),
+            [6148],
+        )
+        assert.equal(card(0).default_tab, 1)
+        assert.equal(card(1).default_tab, 1)
+        assert.throws(() => select(2), { code: ErrorCode.InvalidArgument })
+        assert.equal(card(1).default_tab, 1)
+        select(0)
+        assert.equal(f.state(0).player.basic_info.default_tab, 0)
+        assert.equal(card(1).default_tab, 0)
+        assert.equal(f.state(1).player.basic_info.default_tab, undefined)
+    } finally {
+        f.close()
+    }
+})
 test('v5 5100 batches basic profiles without loading collections and preserves peer privacy and pending data', (t) => {
     const f = fixture(':memory:', 5)
     try {

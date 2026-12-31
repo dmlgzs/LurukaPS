@@ -1029,7 +1029,7 @@
     "req": "cs.CSChangePlayerCardTab",
     "rsp": "cs.ProtoNullRsp",
     "desc": "设置名片默认展示页签",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6154,

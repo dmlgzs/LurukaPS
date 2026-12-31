@@ -19,6 +19,7 @@ export const profileKeys = [
     'scene_showcase',
     'show_case',
     'show_case_id',
+    'default_tab',
 ]
 export function publicProfile(basic) {
     return Object.fromEntries(profileKeys.filter((key) => basic[key] !== undefined).map((key) => [key, basic[key]]))

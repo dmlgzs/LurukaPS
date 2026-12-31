@@ -117,6 +117,19 @@ export function registerCore(on) {
         syncPlayer({ ...c, push: c.pushBefore }, { basic_info: c.state.player.basic_info })
         return {}
     })
+    on('ChangePlayerCardTab', (c, r) => {
+        // PagePlayerCard uses 0 for pets and 1 for heroes. Its success
+        // callback updates the local tab, including an explicit switch to 0.
+        const tab = r.tab ?? 0
+        ensure(tab === 0 || tab === 1, 'Unknown player card tab', ErrorCode.InvalidArgument)
+        ensure(
+            preparedSystemAccess(c.tables, c.state, tab === 1 ? 190 : 193) === true,
+            'Player card tab is locked',
+            ErrorCode.SystemLock,
+        )
+        if (c.state.player.basic_info.default_tab !== tab) c.state.player.basic_info.default_tab = tab
+        return {}
+    })
     on('ChangeBirthday', (c, r) => {
         ensure(
             preparedSystemAccess(c.tables, c.state, 194) === true,

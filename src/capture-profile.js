@@ -41,6 +41,7 @@ export function mergeCapturedBasic(basic, update) {
         'skip_guide',
         'show_case',
         'show_case_id',
+        'default_tab',
     ]) {
         if (update[field] !== undefined) basic[field] = update[field]
     }
