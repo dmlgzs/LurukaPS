@@ -2,71 +2,69 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
-import { Protocol } from '../src/protocol.js'
-import { Store } from '../src/store.js'
-import { Game } from '../src/game.js'
+import { npcArenaFixture } from './npc-arena-501-fixture.js'
+import { arenaElementPacket } from '../src/npc-kibo-controls.js'
 import fs from 'node:fs'
 import { npcDuelEntry } from '../src/npc-kibo-duel.js'
 
-const cfg = configuration(),
-    tables = new Tables(cfg.tables),
-    protocol = new Protocol(cfg.base)
-
+const tables = new Tables(configuration().tables)
 function fixture(duelId = 501) {
-    let now = 1800000000,
-        seq = 1,
-        session = {}
-    const store = new Store(':memory:'),
-        game = new Game(protocol, store, tables, {
-            clock: () => Math.floor(now),
-            arenaClockMs: () => Math.round(now * 1000),
-        }),
-        state = () => store.load(session.id).state,
-        decode = (packets) =>
-            packets.map((packet) => ({
-                id: packet.id,
-                data: protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
-            })),
-        call = (name, request = {}) => {
-            const e = protocol.byName.get('CSProto' + name)
-            return decode(game.dispatch(session, { id: e.id, seq: seq++, payload: protocol.encode(e.req, request) }))
-        }
-    call('EnterGame', { open_id: 'npc-buff-stage' })
-    call('KiboDuelGetGroup', { u32: duelId })
-    const duel = tables.find('kibo_duel', duelId),
-        group = structuredClone(state().kiboDuelGroups[0]),
-        used = new Set(group.pet_guids.filter((pet) => !pet.is_trial).map((pet) => pet.id)),
-        available = state().pets.filter((pet) => !used.has(pet.guid))
-    for (let i = 0; i < group.pet_guids.length; i++)
-        if (group.pet_guids[i].id === '0') group.pet_guids[i] = { id: available.shift().guid, is_trial: false }
-    call('KiboDuelGroupChange', { type: 6, group })
-    call('MultiCampaignCreate', { dungeon_id: duel.dungeonId })
-    call('StartDungeonClientOk')
-    call('MultiCampaignPlayerLoadFinish')
-    call('KiboDuelArenaFirstConfirmReq')
-    now = state().combat.npcDuel.intro_until
-    game.tickArena(session.id, session)
+    const f = npcArenaFixture('npc-buff-stage', duelId)
+    const decode = (packets) =>
+        packets.map((packet) => ({
+            id: packet.id,
+            data: f.protocol.decode(f.protocol.byId.get(packet.id).rsp, packet.payload),
+        }))
+    const call = (name, r) => decode(f.call(name, r))
+    const create = () => call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    f.prepare()
+    create()
+    f.ready()
     call('ControlMapAI', { control_type: 0, status: 1 })
     return {
-        store,
-        game,
-        state,
+        state: f.state,
+        store: f.store,
+        game: f.game,
         call,
-        run: () => state().combat.npcDuel,
-        set: (value) => {
-            now = value
-        },
-        tick: () => decode(game.tickArena(session.id, session)),
+        run: () => f.state().combat.npcDuel,
+        set: (now) => f.advance(Math.round(now * 1000) - f.nowMs),
+        tick: () => decode(f.tick()),
         reenter: () => {
-            session = {}
-            call('EnterGame', { open_id: 'npc-buff-stage' })
-            assert.equal(state().multiCampaign, undefined)
-            return call('MultiCampaignCreate', { dungeon_id: tables.find('kibo_duel', duelId).dungeonId })
+            const group = structuredClone(f.state().kiboDuelGroups[0])
+            f.coldLogin()
+            assert.equal(f.state().multiCampaign, undefined)
+            call('KiboDuelGetGroup', { u32: duelId })
+            // 10751 rebuilds the locked prefix. The current preparation UI
+            // must explicitly select the remaining owned slots again.
+            call('KiboDuelGroupChange', { type: 6, group })
+            return create()
         },
     }
 }
 
 function elements(packets, op = 10) {
+    if (op === 10)
+        return packets
+            .filter((p) => p.id === 9204)
+            .flatMap((p) =>
+                p.data.add_elements.map((row) => {
+                    assert.equal(row.element_guid, '0')
+                    assert.equal(row.verify_source_type, 13)
+                    assert.equal(row.attacker_id, row.creator_id)
+                    assert.equal(row.executor_id, row.source_id)
+                    return {
+                        tar_id: row.executor_id,
+                        buff: {
+                            cfg_id: row.element_conf_id,
+                            layer: row.number_layers,
+                            attacker_id: row.attacker_id,
+                            executor_id: row.executor_id,
+                            source_id: row.source_id,
+                            creator_id: row.creator_id,
+                        },
+                    }
+                }),
+            )
     return packets
         .filter((packet) => packet.id === 10706)
         .flatMap((packet) =>
@@ -115,7 +113,11 @@ test('all mapped NPC stage roots retain actual native buff roots and their child
             )
         }
     }
-    assert.equal(valid, 217)
+    const current = tables
+        .get('kibo_duel')
+        .filter((r) => r.type === 1 && r.duelMode === 1 && tables.find('dungeon', r.dungeonId)?.dungeonType === 400)
+    assert.equal(valid, current.length)
+    assert.ok(valid >= 217, 'include all previously supported NPC stages')
 })
 
 test('the first stage starts at table120 seconds, applies actual roots to both rosters and never to trainers', () => {
@@ -141,8 +143,9 @@ test('the first stage starts at table120 seconds, applies actual roots to both r
                     row.tar_id === row.buff.executor_id,
             ),
         )
-        assert.equal(new Set(rows.map((row) => row.uniqueId)).size, 16)
-        assert.ok(rows.every((row) => BigInt(row.uniqueId) > 2n ** 53n && BigInt(row.uniqueId) < 2n ** 64n))
+        assert.equal(packets.filter((p) => p.id === 9204).length, 16)
+        assert.ok(!packets.some((p) => p.id === 10706 && p.data.battle_info.some((r) => r.element_info?.op === 10)))
+        assert.ok(packets.findLastIndex((p) => p.id === 9204) < packets.indexOf(info))
         assert.equal(Object.keys(f.run().in_fight).length, 2, 'do not deploy hands to apply the native field-only buff')
         f.set(start + 121)
         assert.equal(elements(f.tick()).length, 0)
@@ -192,11 +195,19 @@ test('relogin starts a new challenge without prior Fever or stage roots; later r
         const rows = elements(f.tick())
         assert.equal(rows.length, 32)
         const login = f.reenter().filter((packet) => packet.id === 11800)
-        assert.ok(login.length && login.every((packet) => !packet.data.in_speed_stage))
+        assert.deepEqual(login, [], 'current 9510 waits for the entity-ready message')
+        assert.ok(!f.run().fever_sent)
         assert.equal(f.run().regular_started_at, undefined)
         assert.deepEqual(f.state().combat.elements, {})
         assert.equal(elements(f.call('StartDungeonClientOk')).length, 0)
-        assert.equal(elements(f.call('MultiCampaignPlayerLoadFinish')).length, 0)
+        const loaded = f.call('MultiCampaignPlayerLoadFinish')
+        assert.equal(elements(loaded).length, 0)
+        const stages = loaded.filter((packet) => packet.id === 11800)
+        assert.deepEqual(
+            stages.map((packet) => packet.data.status),
+            [1, 2, 3],
+        )
+        assert.ok(stages.every((packet) => !packet.data.in_speed_stage))
         f.call('KiboDuelArenaFirstConfirmReq')
         f.set(f.run().intro_until)
         f.tick()
@@ -204,7 +215,7 @@ test('relogin starts a new challenge without prior Fever or stage roots; later r
         f.set(f.run().regular_started_at + 185)
         const next = elements(f.tick())
         assert.equal(next.length, 32)
-        assert.ok(next.every((row) => !rows.some((old) => old.uniqueId === row.uniqueId)))
+        assert.ok(next.every((row) => !rows.some((old) => old.tar_id === row.tar_id)))
         assert.equal(elements(f.call('MultiCampaignPlayerLoadFinish')).length, 0)
         f.set(f.run().regular_started_at + 186)
         assert.equal(elements(f.tick()).length, 0)
@@ -243,8 +254,7 @@ test('failed root serialization rolls back all stage markers; retry remains dedu
             writes = f.store.db.prepare('SELECT total_changes() AS n').get().n,
             original = f.game.packet
         f.game.packet = function (name, data, ...rest) {
-            if (name === 'SCProtoBattleInfoReduceNtf' && data.battle_info?.some((row) => row.element_info?.op === 10))
-                throw Error('stage effect packet fault')
+            if (name === 'CSProtoElementSync' && data.add_elements?.length) throw Error('stage effect packet fault')
             return original.call(this, name, data, ...rest)
         }
         assert.throws(() => f.tick(), /stage effect packet fault/)
@@ -262,7 +272,16 @@ test('result and early quit remove roots; a new match cannot inherit the previou
         const f = fixture(1002)
         try {
             f.set(f.run().regular_started_at + 120)
-            const before = elements(f.tick())
+            // A saved pre-migration duel can still own explicit op10 roots.
+            const before = elements(f.tick()).map((row, i) => ({
+                ...row,
+                op: 10,
+                uniqueId: String((126n << 56n) + BigInt(i + 1)),
+            }))
+            assert.equal(before.length, 16)
+            f.store.transact(1, 0, (state) => {
+                state.combat.npcDuel.stage_buffs = Object.fromEntries(before.map((row) => [row.uniqueId, row]))
+            })
             const ended = f.call(end)
             assert.deepEqual(
                 new Set(elements(ended, 2).map((row) => row.uniqueId)),
@@ -282,7 +301,7 @@ test('result and early quit remove roots; a new match cannot inherit the previou
             f.set(f.run().regular_started_at + 120)
             const after = elements(f.tick())
             assert.equal(after.length, 16)
-            assert.ok(after.every((row) => !before.some((old) => old.uniqueId === row.uniqueId)))
+            assert.ok(after.every((row) => !before.some((old) => old.tar_id === row.tar_id)))
         } finally {
             f.store.close()
         }
@@ -293,19 +312,24 @@ test('client root echoes do not mint another buff, and settlement clears echoed 
     const f = fixture()
     try {
         f.set(f.run().regular_started_at + 120)
-        const packet = f
-            .tick()
-            .find((packet) => packet.id === 10706 && packet.data.battle_info.some((row) => row.element_info?.op === 10))
-        const base = String((f.run().regular_started_at + 120) * 1000)
-        const echo = structuredClone(packet.data)
-        echo.base_time = base
-        for (const { element_info: row } of echo.battle_info) {
-            row.op = 1
-            row.buff.begin_time = String(BigInt(base) - BigInt(row.buff.begin_time))
-            row.verify_info.op_time = '0'
-        }
-        const roots = elements([packet])
+        const roots = elements(f.tick()).map((row, i) => ({
+            ...row,
+            op: 1,
+            uniqueId: String((88n << 56n) + BigInt(i + 1)),
+            parentUniqueId: '0',
+            verify_info: { source_type: 13, op_time: '0', source_id: '0' },
+        }))
+        assert.equal(roots.length, 16)
+        assert.equal(new Set(roots.map((row) => row.uniqueId)).size, 16)
+        assert.ok(roots.every((row) => BigInt(row.uniqueId) > 2n ** 53n && BigInt(row.uniqueId) < 2n ** 64n))
+        const echo = arenaElementPacket(roots)
+        echo.base_time = String(Math.round((f.run().regular_started_at + 120) * 1000))
         f.call('BattleInfoReduce', echo)
+        f.call('BattleInfoReduce', echo)
+        assert.deepEqual(
+            new Set(Object.values(f.run().stage_buffs).map((row) => row.uniqueId)),
+            new Set(roots.map((r) => r.uniqueId)),
+        )
         assert.ok(roots.every((row) => f.state().combat.elements[row.uniqueId]))
         f.set(f.run().regular_started_at + 121)
         assert.equal(elements(f.tick()).length, 0)
@@ -318,13 +342,16 @@ test('client root echoes do not mint another buff, and settlement clears echoed 
         const before = structuredClone(f.state().combat),
             original = f.game.packet
         f.game.packet = function (name, data, ...rest) {
-            if (name === 'SCProtoKiboDuelArenaResultInfoSync') throw Error('settlement after-buff-cleanup fault')
+            if (name === 'SCProtoKiboDuelArenaInfoSync' && data.status === 5)
+                throw Error('settlement after-buff-cleanup fault')
             return original.call(this, name, data, ...rest)
         }
         assert.throws(() => f.call('KiboDuelSurrender'), /after-buff-cleanup fault/)
         f.game.packet = original
         assert.deepEqual(f.state().combat, before)
-        assert.equal(elements(f.call('KiboDuelSurrender'), 2).length, 16)
+        const ended = f.call('KiboDuelSurrender')
+        assert.equal(elements(ended, 2).length, 0, 'native roots must not receive legacy remote deletes')
+        assert.deepEqual(f.run().stage_buffs, {})
         assert.ok(roots.every((row) => !f.state().combat.elements[row.uniqueId]))
         assert.equal(f.state().combat.elements['901'], undefined)
         assert.equal(f.state().combat.elements['902'], undefined)

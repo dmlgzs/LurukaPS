@@ -76,6 +76,7 @@ import { settleWorldEnemyKills } from '../world-enemy-rewards.js'
 import { publishWorldEnemyFinish } from '../world-enemy-finish.js'
 import { currentServerTransform, inactivePlayerTransform, changePlayerTransformHp } from '../player-transform-vitals.js'
 import { recordArenaSkillOrigin, recordArenaBulletOrigin, recordArenaElementOrigin } from '../npc-kibo-origins.js'
+import { recordArenaStageRoot } from '../npc-kibo-stage-buffs.js'
 import { observeNpcWeatherExecution } from '../npc-weather-progress.js'
 import {
     recordArenaSkillStart,
@@ -1056,6 +1057,7 @@ export function registerCombat(on) {
                 else if ([1, 7, 10].includes(e.op)) {
                     ensure(id !== '0' && e.buff, 'Missing element data')
                     writeEffect(battle, id, { ...e, updated_at: c.now }, effectCursor)
+                    if (arena && e.op === 1 && e.verify_info?.source_type === 13) recordArenaStageRoot(c, e)
                 } else if (priorTeachingElement) {
                     const prev = priorTeachingElement
                     writeEffect(

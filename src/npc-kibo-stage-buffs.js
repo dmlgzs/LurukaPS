@@ -1,37 +1,32 @@
 import { npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
 import { ErrorCode } from './error-codes.js'
-import fs from 'node:fs'
 import { ensure } from './handlers/common.js'
-import { arenaContext, arenaMillis, arenaEffectiveEndSeconds, secondsToArenaMs } from './npc-kibo-time.js'
+import { arenaContext, arenaEffectiveEndSeconds, secondsToArenaMs } from './npc-kibo-time.js'
 import { arenaElementPacket } from './npc-kibo-controls.js'
 
-const { elements } = JSON.parse(
-    fs.readFileSync(new URL('../configs/npc-arena-stage-buffs.json', import.meta.url), 'utf8'),
-)
 const schedules = new WeakMap()
 
 export function arenaStageBuffSchedule(tables, duelId) {
     let cache = schedules.get(tables)
     if (!cache) schedules.set(tables, (cache = new Map()))
     if (!cache.has(duelId)) {
-        const schedule = String(tables.find('kibo_duel', duelId).buffTime ?? '')
+        const duel = tables.find('kibo_duel', duelId)
+        const schedule = String(duel.buffTime ?? '')
             .split('|')
             .filter(Boolean)
             .map((pair) => {
-                const [at, id] = pair.split('#').map(Number)
+                const [at, id, ...extra] = pair.split('#').map(Number)
                 ensure(
-                    Number.isFinite(at) && at >= 0 && elements[id],
+                    !extra.length && at > 0 && at < duel.time && Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff,
                     'Arena stage buff configuration unavailable',
                     ErrorCode.GameConfig,
                 )
                 return { at, id }
             })
             .sort((a, b) => a.at - b.at)
-        // Local element identity layout: account32, actor4, stage2, generation19,
-        // namespace6. This is a local namespace, not an official UID format.
         ensure(
-            schedule.length <= 4 && new Set(schedule.map((row) => row.id)).size === schedule.length,
-            'Arena stage buff identity capacity exceeded',
+            new Set(schedule.map((row) => row.id)).size === schedule.length,
+            'Duplicate arena stage effect',
             ErrorCode.GameConfig,
         )
         cache.set(duelId, schedule)
@@ -65,7 +60,7 @@ export function arenaFeverInfo(c) {
 
 export function publishArenaStageBuffs(c) {
     c = arenaContext(c)
-    let run = c.state.combat?.npcDuel
+    const run = c.state.combat?.npcDuel
     if (
         !run ||
         run.result ||
@@ -75,86 +70,96 @@ export function publishArenaStageBuffs(c) {
         c.state.kiboDuelLoadingCompleteAt === undefined
     )
         return
-    const stage = arenaFeverInfo(c)
-    if (!stage.in_speed_stage) return
-    const sent = {},
-        entries = {},
-        rows = []
-    const account = BigInt(c.state.player.basic_info.id)
-    for (const [index, segment] of arenaStageBuffSchedule(c.tables, run.duel_id).entries()) {
-        if (elapsed(c) < secondsToArenaMs(segment.at)) continue
-        for (const actor of Object.values(run.actors)) {
-            if (!(c.state.combat.entities[actor.uuid]?.hp > 0)) continue
-            const marker = `${index}:${actor.slot}`
-            if (run.stage_buffs_sent?.[marker]) continue
-            // All living roster entities already exist. Native kiBoApplyType1
-            // pauses the effect in hand and resumes it on field entry.
-            const uid = (
-                (0x3fn << 57n) |
-                (BigInt(run.generation) << 38n) |
-                (BigInt(index) << 36n) |
-                (BigInt(actor.slot - 1) << 32n) |
-                account
-            ).toString()
-            const row = run.stage_buffs?.[uid] ?? {
-                op: 10,
-                uniqueId: uid,
-                tar_id: actor.uuid,
-                buff: {
-                    cfg_id: segment.id,
-                    layer: 1,
-                    begin_time: String(secondsToArenaMs(run.regular_started_at + segment.at)),
-                    attacker_id: actor.uuid,
-                    executor_id: actor.uuid,
-                    source_id: actor.uuid,
-                    creator_id: actor.uuid,
-                },
-            }
-            rows.push({
-                ...row,
-                verify_info: {
-                    battle_index: '0',
-                    related_index: '0',
-                    source_type: 12,
-                    source_id: '0',
-                    op_time: String(arenaMillis(c)),
-                },
+    const schedule = arenaStageBuffSchedule(c.tables, run.duel_id)
+    let next = run.stage_buffs_sent ? (run.stage_buff_next ?? 0) : 0
+    if (next >= schedule.length) return
+    const time = elapsed(c)
+    if (time < secondsToArenaMs(schedule[next].at)) return
+    const sent = { ...run.stage_buffs_sent }
+    const actors = Object.values(run.actors)
+    // Current BuffService allocates the effect ID locally. The first
+    // 10705 echo, not the instruction, owns its lifetime identity.
+    for (; next < schedule.length && time >= secondsToArenaMs(schedule[next].at); next++) {
+        const segment = schedule[next]
+        for (const actor of actors) {
+            const id = actor.uuid,
+                marker = `${next}:${actor.slot}`
+            if (sent[marker] || !(c.state.combat.entities[id]?.hp > 0)) continue
+            c.pushBefore('CSProtoElementSync', {
+                add_elements: [
+                    {
+                        element_guid: '0',
+                        element_conf_id: segment.id,
+                        attacker_id: id,
+                        executor_id: id,
+                        source_id: id,
+                        creator_id: id,
+                        skill_id: 0,
+                        number_layers: 1,
+                        verify_source_id: 0,
+                        verify_source_type: 13,
+                    },
+                ],
+                del_elements: [],
+                force_flush_agent: '0',
+                reason: 0,
             })
-            entries[uid] = row
-            sent[marker] = true
+            sent[marker] = segment.id
         }
     }
-    if (!rows.length && run.fever_sent) return
     if (!run.fever_sent)
         c.pushBefore('SCProtoKiboDuelArenaInfoSync', {
             status: 4,
             status_endtime: npcArenaDeadlineSeconds(c, run.end_at),
             enter_type: 0,
-            ...stage,
+            ...arenaFeverInfo(c),
         })
-    if (rows.length) c.pushBefore('SCProtoBattleInfoReduceNtf', arenaElementPacket(rows))
-    run = c.state.combat.npcDuel
-    c.state.combat.npcDuel = {
-        ...run,
-        stage_buffs: { ...run.stage_buffs, ...entries },
-        stage_buffs_sent: { ...run.stage_buffs_sent, ...sent },
-        fever_sent: true,
-    }
+    c.state.combat.npcDuel = { ...run, stage_buff_next: next, stage_buffs_sent: sent, fever_sent: true }
+}
+
+export function recordArenaStageRoot(c, element) {
+    const run = c.state.combat.npcDuel
+    if (
+        !run?.stage_buffs_sent ||
+        run.result ||
+        element.verify_info?.source_type !== 13 ||
+        (element.parentUniqueId && element.parentUniqueId !== '0')
+    )
+        return
+    const { tar_id, uniqueId, buff } = element,
+        actor = run.actors[tar_id]
+    if (
+        !actor ||
+        buff.executor_id !== tar_id ||
+        buff.creator_id !== tar_id ||
+        buff.attacker_id !== tar_id ||
+        buff.source_id !== tar_id
+    )
+        return
+    const index = arenaStageBuffSchedule(c.tables, run.duel_id).findIndex((row) => row.id === buff.cfg_id)
+    const key = `${index}:${actor.slot}`
+    if (index < 0 || run.stage_buffs_sent[key] !== buff.cfg_id || run.stage_buffs?.[key]) return
+    c.state.combat.npcDuel = { ...run, stage_buffs: { ...run.stage_buffs, [key]: { uniqueId, tar_id } } }
 }
 
 export function clearArenaStageBuffs(c) {
     const run = c.state.combat?.npcDuel
-    if (!run?.stage_buffs) return
-    const rows = Object.values(run.stage_buffs).map((row) => ({
-        op: 2,
-        uniqueId: row.uniqueId,
-        tar_id: row.tar_id,
-        buff: { executor_id: row.tar_id, attacker_id: row.tar_id },
-    }))
+    if (!run?.stage_buffs && !run?.stage_buffs_sent) return
+    const roots = Object.values(run.stage_buffs ?? {})
+    // Old in-flight saves used server-allocated op10 roots. Only those need
+    // an explicit remote delete. Native roots retire with the arena actors.
+    const rows = roots
+        .filter((row) => row.op === 10)
+        .map((row) => ({
+            op: 2,
+            uniqueId: row.uniqueId,
+            tar_id: row.tar_id,
+            buff: { executor_id: row.tar_id, attacker_id: row.tar_id },
+        }))
     if (rows.length) c.pushBefore('SCProtoBattleInfoReduceNtf', arenaElementPacket(rows))
     // The native parent reset releases injected child elements. Drop echoed
     // parent/descendant receipts too; never overwrite unrelated elements.
-    const removed = new Set(rows.map((row) => row.uniqueId)),
+    const removed = new Set(roots.map((row) => row.uniqueId)),
         existing = c.state.combat.elements ?? {}
     let changed
     do {
@@ -166,5 +171,5 @@ export function clearArenaStageBuffs(c) {
             }
     } while (changed)
     c.state.combat.elements = Object.fromEntries(Object.entries(existing).filter(([id]) => !removed.has(id)))
-    c.state.combat.npcDuel = { ...run, stage_buffs: {}, stage_buffs_sent: {}, fever_sent: false }
+    c.state.combat.npcDuel = { ...run, stage_buffs: {}, stage_buffs_sent: {}, stage_buff_next: 0, fever_sent: false }
 }
