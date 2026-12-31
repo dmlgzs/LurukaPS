@@ -37,6 +37,15 @@ function sourceActor(state, source) {
     }
 }
 
+// A map item has no pet owner. Only the static FO_MapItem instance from
+// the current room can produce this presentation without a credited killer.
+function isArenaMapItem(tables, mapId, source) {
+    const guid = BigInt(source ?? 0)
+    if (guid >> 32n !== 26n << 24n) return false
+    const item = tables.find('worldmap_' + mapId, Number(guid & 0xffffffffn))
+    return item?.cityId === mapId && tables.find('world_spawner', item.spawnerId)?.objectType === 13
+}
+
 export function recordArenaHpStatistics(c, target, source, before, after, evidence) {
     c = arenaContext(c)
     const run = c.state.combat?.npcDuel,
@@ -72,8 +81,9 @@ export function recordArenaHpStatistics(c, target, source, before, after, eviden
     } else if (attacker) add(attacker.uuid, 'heal', after - before)
     else return
     c.state.combat.npcDuel = { ...run, statistics, statistics_revision: revision }
-    if (before > 0 && after === 0 && attacker && attacker.camp !== victim.camp) {
-        recordArenaKillEvent(c, victim, attacker, evidence)
+    if (before > 0 && after === 0 && attacker?.camp !== victim.camp) {
+        if (attacker) recordArenaKillEvent(c, victim, attacker, evidence)
+        else if (!isArenaMapItem(c.tables, run.map_id, source)) return
         const detail = (actor) => ({
             uuid: actor.uuid,
             conf_id: actor.config_id,
@@ -83,7 +93,10 @@ export function recordArenaHpStatistics(c, target, source, before, after, eviden
         })
         // Publish only after this request's accepted HP/score transitions.
         // Timing-goal evidence is independent of the confirmed kill notice.
-        return { from: detail(attacker), to: detail(victim) }
+        return {
+            from: attacker ? detail(attacker) : { uuid: '0', conf_id: 0, camp: 0, fo_type: 0, level: 0 },
+            to: detail(victim),
+        }
     }
 }
 

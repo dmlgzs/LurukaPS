@@ -56,6 +56,36 @@ test('accepted own death restores table PlayerCost immediately and atomically wi
     }
 })
 
+test('10757 reports a map item knockout exactly once with no pet kill credit', (t) => {
+    const { f, run, enemy, hurt } = ready('arena-map-item-ko', 1003)
+    t.after(() => f.close())
+    const item = f.tables
+        .get('worldmap_' + run().map_id)
+        .find((row) => f.tables.find('world_spawner', row.spawnerId)?.objectType === 13)
+    const source = { uuid: ((26n << 56n) | BigInt(item.id)).toString() }
+    const before = run().accepted_kill_events
+    const strike = () => hurt(source, enemy, 6883, enemy.max_hp)
+    const packets = strike()
+    const events = f.decode(packets, 'CSProtoKiboDuelKillEvent')
+    assert.equal(events.length, 1)
+    assert.deepEqual(events[0].from, { uuid: '0', conf_id: 0, camp: 0, fo_type: 0, level: 0 })
+    assert.deepEqual(events[0].to, {
+        uuid: enemy.uuid,
+        conf_id: enemy.config_id,
+        camp: 5,
+        fo_type: 20,
+        level: enemy.level,
+    })
+    const ids = packets.map((p) => p.id)
+    assert.ok(ids.includes(11805) && ids.indexOf(11805) < ids.indexOf(10757) && ids.indexOf(10757) < ids.indexOf(10706))
+    assert.equal(run().accepted_kill_events, before)
+    assert.deepEqual(Object.keys(run().statistics), [enemy.uuid])
+    assert.equal(run().statistics[enemy.uuid].take_damage, enemy.max_hp)
+    assert.equal(run().energy[2].points, f.duel.NpcCost * 100)
+    assert.ok(!strike().some((p) => p.id === 10757))
+    assert.ok(!hurt(source, enemy, 6884, enemy.max_hp).some((p) => p.id === 10757))
+})
+
 test('accepted enemy death restores NpcCost and enables a real replacement without sending NPC points as player points', () => {
     const { f, run, own, enemy, hurt } = ready('arena-npc-death-cost-current', 1003)
     try {
