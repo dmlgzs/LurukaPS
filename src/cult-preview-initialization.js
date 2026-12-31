@@ -1,3 +1,4 @@
+import { skillLogicIndex } from './skill-logic-index.js'
 import { checkedCultPreparation } from './cult-formation.js'
 import { heroModules, petModules } from './battle.js'
 import { ornamentSkills } from './hero-equipment.js'
@@ -9,7 +10,6 @@ import { cultAbilityMetadata, cultAbilityInjection, cultAbilityCopyTarget } from
 
 const catalogs = new WeakMap()
 const abilityCatalogs = new WeakMap()
-const initializationCatalogs = new WeakMap()
 
 // The native pre-examination page creates these entities before9610. They
 // may initialize visuals/passives, but are not active combat or owned actors.
@@ -42,18 +42,12 @@ export function cultPreviewRoster(c) {
 function passiveSkills(c, roster) {
     let cache = catalogs.get(roster.heroes)
     if (cache?.tables === c.tables) return cache.skills
-    let automatic = initializationCatalogs.get(c.tables)
-    if (!automatic) {
-        // Current ESkillType: Passive6 / ValuesChangeOnly7. The skill table's
-        // skillType and mapped slot classify different things and also include
-        // attacks. The actual logic table is keyed by skillId rather than id.
-        automatic = new Set(
-            c.tables
-                .get('skillsub_logic')
-                .filter((row) => [6, 7].includes(row.skillLogicType))
-                .map((row) => row.skillId),
-        )
-        initializationCatalogs.set(c.tables, automatic)
+    // ESkillType Passive6 / ValuesChangeOnly7 use the logic classification,
+    // independent of the slot and the presentation skillType.
+    const logic = skillLogicIndex(c.tables)
+    const automatic = (id) => {
+        const kind = logic.get(id)?.skillLogicType
+        return kind === 6 || kind === 7
     }
     const heroes = roster.heroes.map((hero) => heroModules(c.tables, c.state, hero)),
         modules = [...heroes, ...roster.pets.map((pet) => petModules(c.tables, c.state, pet, heroes))],
@@ -65,7 +59,7 @@ function passiveSkills(c, roster) {
                         .flatMap((m) => m.sub_modules)
                         .flatMap((m) => m.skills?.skills ?? [])
                         .map((s) => s.skill_id)
-                        .filter((id) => automatic.has(id)),
+                        .filter(automatic),
                 ),
             ]),
         )
@@ -73,7 +67,7 @@ function passiveSkills(c, roster) {
     // value skills after 10006 switched to sending their flat bonuses.
     for (const hero of roster.heroes)
         for (const { skill_id } of ornamentSkills(c.tables, c.state, hero))
-            if (automatic.has(skill_id)) skills.get(hero.guid).add(skill_id)
+            if (automatic(skill_id)) skills.get(hero.guid).add(skill_id)
     catalogs.set(roster.heroes, { tables: c.tables, skills })
     return skills
 }

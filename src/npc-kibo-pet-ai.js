@@ -1,3 +1,4 @@
+import { skillLogicIndex } from './skill-logic-index.js'
 import { beginArenaPetTimeline } from './npc-arena-summon-presentation.js'
 import { startArenaMove, stopArenaMove } from './npc-kibo-movement.js'
 import { arenaContext, arenaMillis, secondsToArenaMs } from './npc-kibo-time.js'
@@ -22,7 +23,7 @@ const flags = (text) =>
 export function arenaPetAIProfile(tables, petId) {
     let catalog = catalogs.get(tables)
     if (!catalog) {
-        catalog = { pets: new Map(), skills: new Map(tables.get('skillsub_logic').map((row) => [row.skillId, row])) }
+        catalog = { pets: new Map(), skills: skillLogicIndex(tables) }
         catalogs.set(tables, catalog)
     }
     if (catalog.pets.has(petId)) return catalog.pets.get(petId)

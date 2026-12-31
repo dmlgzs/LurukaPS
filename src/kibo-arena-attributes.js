@@ -1,3 +1,4 @@
+import { skillLogicIndex } from './skill-logic-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { pairs, specialAttributes } from './battle.js'
@@ -6,7 +7,6 @@ import { geneStartupSkills } from './pet-dna-skills.js'
 import { numericGeneAttributes } from './pet-gene-numeric.js'
 import { petSoulAttributes } from './pet-star-soul.js'
 import { arenaBaseProperties, arenaBasePropertyValue } from './npc-kibo-properties.js'
-const skillLogicIndices = new WeakMap()
 const childSkillIndices = new WeakMap()
 const individualIndices = new WeakMap()
 
@@ -56,9 +56,7 @@ export function arenaSkillLevels(tables, modules) {
     return levels
 }
 export function arenaSkillLogic(tables, skillId) {
-    if (!skillLogicIndices.has(tables))
-        skillLogicIndices.set(tables, new Map(tables.get('skillsub_logic').map((row) => [row.skillId, row])))
-    return skillLogicIndices.get(tables).get(skillId)
+    return skillLogicIndex(tables).get(skillId)
 }
 
 export function arenaPetSkills(tables, petId) {

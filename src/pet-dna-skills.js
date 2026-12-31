@@ -1,3 +1,4 @@
+import { skillLogicIndex } from './skill-logic-index.js'
 import policy from '../configs/pet-dna-skill-policy.json' with { type: 'json' }
 import { skillLevelIndex } from './skill-level-index.js'
 import { ErrorCode } from './error-codes.js'
@@ -40,7 +41,7 @@ function data(tables) {
     const result = {
         dna: unique(tables.get('pet_dna'), 'id'),
         skills: unique(tables.get('skill'), 'id'),
-        logic: unique(tables.get('skillsub_logic'), 'skillId'),
+        logic: skillLogicIndex(tables, 'Invalid effect DNA table index'),
         levelOne: skillLevelIndex(tables).get(1) ?? new Map(),
         numeric: new Set(tables.get('skillsub_attrup').map((row) => row.id)),
         unlock,

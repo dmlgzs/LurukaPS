@@ -1,9 +1,8 @@
+import { skillLogicIndex } from './skill-logic-index.js'
 import policy from '../configs/dungeon-entry-cooldown-policy.json' with { type: 'json' }
 import { readFormationManager } from './trial-actors.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-
-const logicIndices = new WeakMap()
 
 // LOCAL: called only by fresh single-player dungeon admission/transition.
 // Reuse the attribute snapshot so equipment, skin and DNA skills follow the
@@ -86,9 +85,7 @@ export function takeTrialCooldowns(c) {
 // Snapshot only the supplied actor. The arena trainer has its own skill
 // roster and must not clear the ordinary formation's cooldown ledger.
 export function readySkillSnapshot(tables, guid, skills) {
-    if (!logicIndices.has(tables))
-        logicIndices.set(tables, new Map(tables.get('skillsub_logic').map((row) => [row.skillId, row])))
-    const logic = logicIndices.get(tables)
+    const logic = skillLogicIndex(tables)
     ensure(
         [...skills].every((id) => Number.isSafeInteger(id) && id > 0 && id <= 0xffffffff),
         'Malformed dungeon entry skill identity',

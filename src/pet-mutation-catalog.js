@@ -1,3 +1,4 @@
+import { skillLogicIndex } from './skill-logic-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { mutationPolicy } from './pet-mutation-policy.js'
@@ -70,7 +71,7 @@ function shared(tables) {
     )
     const dna = unique(tables.get('pet_dna'), 'id', 'pet_dna'),
         skills = unique(tables.get('skill'), 'id', 'skill')
-    const logic = unique(tables.get('skillsub_logic'), 'skillId', 'skillsub_logic'),
+    const logic = skillLogicIndex(tables, 'Invalid mutation table key: skillsub_logic'),
         numeric = unique(tables.get('skillsub_attrup'), 'id', 'skillsub_attrup')
     const levels = new Map()
     for (const row of tables.get('skill_level')) {
