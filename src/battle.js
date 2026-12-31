@@ -129,7 +129,6 @@ function heroSkills(
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
     const battleInfo = heroBattleConfig(tables, hero)
     const selected = battleInfo || config
-    const permanent = !hero.trail && !hero.trial && !hero.is_trial && hero.type !== 2
     const skills = new Map()
     const published = new Set()
     const system = String(config.skillSystem || '')
@@ -140,7 +139,7 @@ function heroSkills(
         // 10006 module 0 lists executable skills. A level row alone may
         // describe a movement placeholder, and type 2 is not a cast skill.
         const definition = tables.find('skill', id)
-        if (permanent && definition?.skillType !== 1) return
+        if (definition?.skillType !== 1) return
         published.add(id)
         // Keep the actual skin and cast slot. Non-upgradable combo, aerial
         // and backup skills use their parent's level in 10006.

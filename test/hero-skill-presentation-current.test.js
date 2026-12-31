@@ -98,6 +98,34 @@ test('10006 permanent hero lists exclude level-only and non-cast entries and pre
     assert(other.some((row) => row.skill_id === 19900801 && row.skill_slot === 1))
 })
 
+test('10006 trial actors use executable slots only and preserve distinct slot bindings for one skill', () => {
+    const trial = (id) => {
+        const row = tables.find('hero_interim', id)
+        return {
+            ...heroData(row.heroId, 1),
+            guid: ((5n << 56n) | (BigInt(id) << 32n) | 1n).toString(),
+            trail: true,
+            type: row.heroType,
+            hero_lv: row.level,
+            hero_rank: row.rank,
+            system_skill_levels: row.skilllevel.split('|').map(Number),
+        }
+    }
+    const partner = trial(30007)
+    assert.equal(partner.conf_id, 199008)
+    const skills = heroPublishedSkills(tables, {}, partner)
+    assert.equal(skills.length, 35)
+    assert(!skills.some((s) => s.skill_id === 19900817 || s.skill_id === 19900842))
+    assert.deepEqual(
+        skills
+            .filter((s) => s.skill_id === 19900848)
+            .map((s) => s.skill_slot)
+            .sort((a, b) => a - b),
+        [0, 103],
+    )
+    assert(!heroSkillSlotBindings(tables, {}, partner).has(19900817))
+})
+
 test('10006 links combo, aerial and backup levels to their own parent without changing slot bindings', () => {
     const hero = { ...actor(), hero_rank: 1, rune_ids: [], system_skill_levels: [7, 5, 7, 5, 1, 1] }
     const skills = heroPublishedSkills(tables, {}, hero)
