@@ -38,6 +38,7 @@ import { activeCatalogue, initialActiveSnapshot, observeActiveSession } from './
 import { abyssDataSnapshot, abyssWireData } from './abyss-data.js'
 import { bossFirstChestCatalogue, bossFirstChestInfo } from './boss-first-chests.js'
 import { repeatSnapshot } from './repeat-event.js'
+import { capturedRepeatEvent } from './capture-repeat-event.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { firstShareSnapshot } from './activity-first-share.js'
 import { GachaCatalog } from './gacha.js'
@@ -746,27 +747,7 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     part(
         '活动副本',
-        () => {
-            const levels = rows('CSProtoRepeatEventSync', 'finished_level_data').map((row) => ({
-                ...row,
-                mode_save_data: (row.mode_save_data ?? []).map((mode) => ({
-                    ...mode,
-                    // One bit for each star of the best run.
-                    star_progress: {
-                        version: 1,
-                        best_count: [1, 2, 4].filter((bit) => mode.star_count & bit).length,
-                        best_mask: mode.star_count ?? 0,
-                    },
-                })),
-            }))
-            if (levels.length)
-                return {
-                    repeatEvent: {
-                        levels: Object.fromEntries(levels.map((row) => [`${row.event_id}:${row.level_id}`, row])),
-                        events: {},
-                    },
-                }
-        },
+        () => capturedRepeatEvent(tables, game.activities, capture.login, entry.time, skipped),
         (draft) => repeatSnapshot(draft, game.activities, at),
     )
     part(

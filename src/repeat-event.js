@@ -26,7 +26,8 @@ export function repeatDungeon(tables, dungeonId) {
 // older saves. Combine only same-day shares; no new migration or login writes.
 export function repeatExtraRewardData(state, calendar, now, eventId) {
     if (!calendar || now === undefined) return undefined
-    const levels = readDraftField(state, 'repeatEvent')?.levels
+    const repeat = readDraftField(state, 'repeatEvent')
+    const levels = repeat?.levels
     if (!levels) return undefined
     const events = calendar.tables?.get('repeat_event_activity')
     // Only one event fits the sync field. Prefer the run on entry and
@@ -37,8 +38,22 @@ export function repeatExtraRewardData(state, calendar, now, eventId) {
         (events?.length === 1 ? events[0].gameEventsId : undefined)
     if (!id) return undefined
     const day = calendar.day(now)
+    const opening = repeat.events?.[id]?.capturedExtra
     let daily_count = 0,
         last_time = 0
+    if (opening && calendar.day(opening.last_time) === day) {
+        ensure(
+            Number.isSafeInteger(opening.daily_count) &&
+                opening.daily_count > 0 &&
+                opening.daily_count <= 0xffffffff &&
+                Number.isSafeInteger(opening.last_time) &&
+                opening.last_time > 0,
+            'Invalid imported repeat bonus balance',
+            ErrorCode.GameConfig,
+        )
+        daily_count = opening.daily_count
+        last_time = opening.last_time
+    }
     for (const level of Object.values(levels)) {
         if (level.event_id !== id) continue
         for (const mode of level.mode_save_data) {
