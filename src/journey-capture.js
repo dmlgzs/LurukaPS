@@ -7,8 +7,9 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 
 // Each 11880 can update only a subset of targets. Do not lose a receipt
 // because the recorder included default zeroes on a later partial update.
-export function capturedJourney(tables, syncs, soulIds, skipped) {
-    const { byTarget, owner } = journeyModel(tables)
+export function capturedJourney(tables, syncs, soulIds, skipped, taskRecords, at) {
+    const { byTask, byTarget, owner } = journeyModel(tables)
+    const unlockedTasks = new Set()
     const ledger = { version: 1, targets: {}, tasks: {}, traceId: 0, pointMask: 0, windowShow: 0 }
     for (const data of syncs) {
         if (uint(data.trace_id)) ledger.traceId = data.trace_id
@@ -16,6 +17,15 @@ export function capturedJourney(tables, syncs, soulIds, skipped) {
         if (uint(data.window_show)) ledger.windowShow = Math.max(ledger.windowShow, data.window_show)
         for (const row of data.journey_task ?? []) {
             if (row.task_reward_status === 2) ledger.tasks[row.task_id] = { complete: true, claimed: true }
+            if (row.task_is_unlock !== true) continue
+            const task = byTask.get(row.task_id)
+            if (
+                task?.ids.length === 1 &&
+                task.unlockRules.some(([kind]) => kind === 2008) &&
+                row.task_progress?.length === task.unlockRules.length &&
+                task.unlockRules.every(([kind], i) => row.task_progress[i].condition_id === kind)
+            )
+                unlockedTasks.add(task)
         }
         for (const row of data.journey_target ?? []) {
             const target = byTarget.get(row.target_id),
@@ -37,6 +47,31 @@ export function capturedJourney(tables, syncs, soulIds, skipped) {
                 complete: status > 0,
                 claimed: status === 2,
                 ...(status && raw > value ? { reportedValue: raw } : {}),
+            }
+        }
+    }
+    // 2008 observes an active quest. A capture after it finished can
+    // retain that gate only with an explicit unlocked card, its matching
+    // completed 2007 target and an independent quest completion record.
+    if (unlockedTasks.size && uint(at)) {
+        const completed = new Set(taskRecords.filter((r) => uint(r.count) && r.count > 0).map((r) => r.task_id))
+        for (const task of unlockedTasks) {
+            const target = byTarget.get(task.ids[0])
+            const [kind, quest] = target.tokens
+            if (
+                kind !== 2007 ||
+                !target.supported ||
+                !ledger.targets[target.id]?.complete ||
+                !completed.has(quest) ||
+                !task.unlockRules.some(([id, source]) => id === 2008 && source === quest)
+            )
+                continue
+            ;(ledger.tasks[task.id] ??= {}).unlock_receipt = {
+                version: 1,
+                origin: 'capture',
+                condition: task.unlockCondition,
+                time: at,
+                quest,
             }
         }
     }

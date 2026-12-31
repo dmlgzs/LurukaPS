@@ -296,7 +296,9 @@ export function captureState({ tables, game, capture, openId, now }) {
     )
     part(
         '旅程',
-        () => ({ journey: capturedJourney(tables, list('SCProtoJourneySync'), soulIds, skipped) }),
+        () => ({
+            journey: capturedJourney(tables, list('SCProtoJourneySync'), soulIds, skipped, state.taskRecords, at),
+        }),
         (draft) => [observeJourney(tables, draft, undefined, at), journeySnapshot(tables, draft, at)],
     )
     part(

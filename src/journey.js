@@ -567,8 +567,9 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
     }
     const threshold = ([kind, id, node]) =>
         kind === 2004 || kind === 15017 ? id : kind === 61001 || kind === 13044 ? node : 1
-    const rules = (list) =>
+    const rules = (list, capturedQuest) =>
         list.every((rule) => {
+            if (rule[0] === 2008 && rule[1] === capturedQuest && facts.completed.has(capturedQuest)) return true
             const current = value(rule)
             return current != null && current >= threshold(rule)
         })
@@ -590,7 +591,8 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
         if (receipt) {
             ensure(
                 receipt.version === 1 &&
-                    receipt.origin === 'LOCAL' &&
+                    (receipt.origin === 'LOCAL' ||
+                        (receipt.origin === 'capture' && uint(receipt.quest) && receipt.quest > 0)) &&
                     typeof receipt.condition === 'string' &&
                     uint(receipt.time),
                 'Journey unlock receipt is malformed',
@@ -598,7 +600,8 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
             )
             if (receipt.condition === row.unlockCondition) {
                 pendingUnlock.add(id)
-                const value = tabUnlocked(row.tabId)
+                const value =
+                    tabUnlocked(row.tabId) && (receipt.origin === 'LOCAL' || rules(row.unlockRules, receipt.quest))
                 pendingUnlock.delete(id)
                 unlocked.set(id, value)
                 return value
