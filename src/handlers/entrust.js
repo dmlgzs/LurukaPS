@@ -806,6 +806,8 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
         return {}
     // Award only the previous level's earned first pass. Opening its stamina
     // chest is a separate choice and must not be implied by transferring.
+    if (active && (settledSoloEntrust || nextRepeat || (directRetry && active.battle_complete)))
+        restoreWipedDungeonHeroes(c, active)
     if (nextRepeat) claimRepeatFirstPass(c)
     // ModuleDungeonMaterialDetail checks the equipment tab on solo entry.
     if (config.material && !restart && !deferPublish && materialClearCatalogue(tables).rows.get(id)?.tag === 3)

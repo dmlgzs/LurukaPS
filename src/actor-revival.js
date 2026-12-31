@@ -19,8 +19,7 @@ export function restoreWipedDungeonHeroes(c, run) {
     if (
         c.state.sharedTeamRun ||
         run.map_id !== c.state.world.map_id ||
-        run.status === 3 ||
-        run.battle_complete ||
+        ((run.status === 3 || run.battle_complete) && !rescuePolicy.restoreWipedOnVictoryExit) ||
         !rescuePolicy.restoreWipedOnSoloExit
     )
         return

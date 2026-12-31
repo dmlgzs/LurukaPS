@@ -109,6 +109,16 @@ test('3009 keeps victory when the final wave and last deployed hero die in the s
         assert.equal(f.state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid).hp, 0)
         assert.equal(f.run().status, 3)
         assert(f.run().battle_complete)
+        const vital = () => f.state().player.heros_info.battle_infos.find((h) => h.hero_id === hero.guid)
+        const sp = vital().sp
+        const settled = structuredClone(f.state().materialDungeonRecords)
+        f.call('MultiCampaignQuit')
+        assert.equal(vital().hp, heroBattleLimits(heroModules(f.tables, f.state(), hero)).hp)
+        assert.equal(vital().alive_state, 0)
+        assert.equal(vital().sp, sp)
+        assert.deepEqual(f.state().materialDungeonRecords, settled)
+        f.login()
+        assert(vital().hp > 0)
     } finally {
         f.close()
     }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { createCustomOrnaments } from '../src/ornaments.js'
+import { currentMapFormation } from '../src/current-map-member.js'
 
 function equipmentFixture(t, name) {
     const f = materialServerFixture(name)
@@ -112,6 +113,14 @@ test('9514 moves a paid solo commission victory to the next table entry without9
                 ),
             [[box.worldmapid, true]],
         )
+        // A settled victory with a simultaneous party wipe can enter 9514
+        // without ever visiting the ordinary quit handler.
+        const ids = new Set(currentMapFormation(f.state()).heroes.map((h) => h.guid))
+        assert(ids.size)
+        f.store.transact(row().account_id, 0, (state) => {
+            for (const v of state.player.heros_info.battle_infos)
+                if (ids.has(v.hero_id)) Object.assign(v, { hp: 0, alive_state: 1 })
+        })
         const paid = snapshot(),
             old = structuredClone(f.run()),
             encode = f.protocol.encode,
@@ -132,6 +141,10 @@ test('9514 moves a paid solo commission victory to the next table entry without9
         }
         const packets = f.call('EnterEntrust', { entrust_id: 5 })
         assert(packets.some((p) => p.id === 9514))
+        for (const id of ids) {
+            const v = f.state().player.heros_info.battle_infos.find((r) => r.hero_id === id)
+            assert(v.hp > 0 && v.alive_state === 0)
+        }
         assert.equal(f.run().entrust_id, 5)
         assert.equal(f.run().status, 2)
         assert.equal(f.run().instance_id, old.instance_id + 1)

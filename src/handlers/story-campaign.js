@@ -106,6 +106,7 @@ export function enterStoryCampaignScene(c, r) {
         )
         const config = storyCampaignConfig(c.tables, run.group_id, run.difficulty)
         const position = c.tables.position(config.scenes.find(({ scene }) => scene.id === requestedScene).point)
+        restoreWipedDungeonHeroes(c, run)
         party = detachSceneParty(c)
         switchStoryScene(run, requestedScene)
         Object.assign(c.state.world, position)
@@ -507,6 +508,8 @@ function restoreStoryExterior(c, run) {
 export function resumeWonTaskDungeon(c) {
     if (!canResumeTaskDungeonOutside(c.tables, c.state)) return
     const run = c.state.storyCampaign
+    // Cold login publishes the final vitals and buffs in its own snapshot.
+    restoreWipedDungeonHeroes({ ...c, pushBefore: () => {} }, run)
     const party = run.return_party ?? snapshotDungeonParty(c)
     restoreStoryExterior(c, run)
     delete c.state.combat
