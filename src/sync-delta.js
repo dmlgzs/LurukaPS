@@ -280,6 +280,9 @@ class Delta {
             if (guid.length) Object.assign(out, metadata)
             if (nonempty(value)) out[field] = value
         }
+        // A metadata delta can outlive every unchanged profile. Keep the
+        // 6517 container for SkillService without waking an empty update.
+        if (name === 'CSProtoPetInfoSync' && !out[field] && nonempty(out)) out[field] = {}
         if (eggScalars && nonempty(out)) {
             // OnSocket6518 calls SyncPetEggBaseInfo0601c51f even for metadata
             // changes; it dereferences the message before checking either list.

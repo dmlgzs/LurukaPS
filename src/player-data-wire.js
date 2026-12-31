@@ -61,6 +61,10 @@ function messageName(schema) {
 }
 export function playerDataWire(schema, value, context) {
     switch (messageName(schema)) {
+        case 'SCPetInfoSync':
+            // SkillService.PetInfoHandler reads petInfos.fightInfoes even on
+            // a box lock or collection-only update. An empty bag owns the list.
+            return value && value.pet_infos === undefined ? { ...value, pet_infos: {} } : value
         case 'CSTrialDatas': {
             if (!context?.tables || !value) return value
             const trial_heros = value.trial_heros?.map((hero) => {

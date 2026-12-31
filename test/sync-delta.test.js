@@ -23,6 +23,18 @@ const pets = () =>
         lv: 1,
         pet_name: Buffer.from('pet' + i).toString('base64'),
     }))
+test('6517 keeps an empty bag on a catalog-only delta after profile filtering', () => {
+    const session = { id: 1 }
+    const pet = pets()[0]
+    const send = (records) =>
+        optimize(session, [packet('CSProtoPetInfoSync', { pet_infos: { pets: [pet] }, record_pets: records })])
+    assert.equal(data(send([])[0]).pet_infos.pets.length, 1)
+    const update = data(send([pet.config_id])[0])
+    assert.deepEqual(update.record_pets, [pet.config_id])
+    assert.deepEqual(update.pet_infos.pets, [])
+    assert.deepEqual(update.pet_infos.fight_info, [])
+    assert.deepEqual(send([pet.config_id]), [])
+})
 test('219-pet snapshots become one changed GUID, delete invalidates the cache and re-add still sends', () => {
     const session = { id: 1 },
         rows = pets(),

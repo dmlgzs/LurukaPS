@@ -49,6 +49,13 @@ test('current pet box unlock accepts the omitted uint default, preserves explici
         const assets = { pets: structuredClone(state().pets), groups: structuredClone(state().player.group_mgrs) }
         const locked = call('PetBoxLock', { box_id: 1, lock_operate: 1 })
         assert.deepEqual(lockPacket(locked).lock_box_id, [1])
+        for (const frame of [locked.find((p) => p.id === sync.id), game.packet(sync.id, { lock_box_id: [1] })]) {
+            const update = protocol.decode(sync.rsp, frame.payload)
+            assert.deepEqual(update.pet_infos.pets, [])
+            assert.deepEqual(update.pet_infos.fight_info, [])
+            assert.deepEqual(update.pet_infos.guid, [])
+            assert.deepEqual(update.lock_box_id, [1])
+        }
         assert(locked.findIndex((p) => p.id === sync.id) < locked.findIndex((p) => p.id === entry.id))
         // Current petAction.req_lockPetBox removes an unlocked house locally
         // in the successful reply callback; an empty list push is optional.
