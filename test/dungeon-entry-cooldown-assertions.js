@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 
-export function assertDungeonCooldownReset(protocol, packets, actorIds, tables, requestName = 'CSProtoEnterEntrust') {
+export function assertDungeonCooldownReset(
+    protocol,
+    packets,
+    actorIds,
+    tables,
+    requestName = 'CSProtoEnterEntrust',
+    { suspended = false } = {},
+) {
     const decode = (packet) => protocol.decode(protocol.byId.get(packet.id).rsp, packet.payload),
         attributes = packets.filter((p) => p.id === 10006).flatMap((p) => decode(p).heros),
         entryIndex = packets.findIndex((p) => p.id === 9103 && [49, 256].includes(decode(p).cmd)),
@@ -69,7 +76,12 @@ export function assertDungeonCooldownReset(protocol, packets, actorIds, tables, 
             .flatMap((p) => decode(p).infos)
             .find((info) => info.uuid === row.hero_id && info.reason === 4)
         assert.equal(row.hp, destination.hp)
-        assert.equal(row.sp, destination.sp)
+        const source = before
+            .filter((p) => p.id === 10009)
+            .flatMap((p) => decode(p).infos)
+            .find((info) => info.uuid === row.hero_id)
+        assert.equal(row.sp, source.sp)
+        assert.equal(destination.sp, suspended ? 0 : row.sp)
         assert.equal(row.alive_state, destination.alive_state)
     }
     assert(

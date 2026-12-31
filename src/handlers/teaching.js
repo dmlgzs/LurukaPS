@@ -59,7 +59,7 @@ export function registerTeaching(on, tables) {
         const party =
             !c.campaignRestart &&
             config.scenes.every(({ trialGroupId }) => tables.find('heropet_interim_group', trialGroupId)?.force === 1)
-                ? snapshotDungeonParty(c)
+                ? snapshotDungeonParty(c, false, { suspendEnergy: true })
                 : undefined
         const run = (c.state.storyCampaign = {
             ...(party ? { return_party: party } : {}),

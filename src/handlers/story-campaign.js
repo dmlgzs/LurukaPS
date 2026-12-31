@@ -743,7 +743,10 @@ export function registerStoryCampaign(register, tables) {
         const suspended = config.scenes.every(
             ({ scene }) => scene.trialsId > 0 && tables.find('heropet_interim_group', scene.trialsId)?.force === 1,
         )
-        const party = snapshotDungeonParty(c, false, { includeCooldowns: suspended })
+        const party = snapshotDungeonParty(c, false, {
+            includeCooldowns: suspended,
+            suspendEnergy: suspended && !c.campaignRestart,
+        })
         const w = c.state.world
         const run = (c.state.storyCampaign = {
             ...(suspended && party ? { return_party: party } : {}),

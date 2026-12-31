@@ -51,7 +51,9 @@ test('9500 primes the active story party around CutWorld and does not reset on 9
     const ack = frames.findIndex((p) => p.id === 9500)
     assert(quit >= 0 && quit < task && task < info && info < ack)
     assert.equal(decode(frames[quit]).map_id, 100)
-    assertDungeonCooldownReset(f.protocol, frames, [hero, pet.guid], f.tables, 'CSProtoCampaignCreate')
+    assertDungeonCooldownReset(f.protocol, frames, [hero, pet.guid], f.tables, 'CSProtoCampaignCreate', {
+        suspended: true,
+    })
     const instance = f.state().storyCampaign.instance_id
     const replay = f.call('EnterDungeonScene', { scene_id: 6242 })
     assert(!replay.some((p) => p.id === 10800 || (p.id === 9103 && decode(p).cmd === 6)))

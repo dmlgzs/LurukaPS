@@ -131,7 +131,23 @@ test('9503 restores a suspended permanent partner and cooldowns after the forced
             },
         }
     })
-    f.call('CampaignCreate', { group_id: 230, difficulty: 1 })
+    const entry = f.call('CampaignCreate', { group_id: 230, difficulty: 1 })
+    const vitals = entry
+        .filter((p) => p.id === 10009)
+        .flatMap((p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload).infos)
+    assert.deepEqual(
+        vitals.filter((row) => row.uuid === hero).map((row) => row.sp),
+        [51, 0],
+    )
+    assert.deepEqual(
+        vitals.filter((row) => row.uuid === pet.guid).map((row) => [row.hp, row.sp]),
+        [
+            [192, 37],
+            [192, 0],
+        ],
+    )
+    assert.equal(f.state().player.heros_info.battle_infos.find((row) => row.hero_id === hero).sp, 51)
+    assert.equal(f.state().combat.petSp[pet.guid], 37)
     assert.equal(f.state().combat.heroCooldowns, undefined)
     f.call('TrialGroupChange', { open: true, trial_id: 6242 })
     const trial = f.state().trialGroup.heroes[0].guid

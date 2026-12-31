@@ -4,6 +4,7 @@ import { friendlyPetLife, friendlyPetSp } from './friendly-pet-state.js'
 import { dungeonReturnCooldowns, publishHeroCooldowns } from './hero-cooldowns.js'
 import { heroView, petView } from './roster-draft.js'
 import { findActor } from './roster-index.js'
+import forcedTrial from '../configs/forced-trial-energy-policy.json' with { type: 'json' }
 
 function permanentParty(state) {
     const { slots } = currentMapFormation(state)
@@ -37,10 +38,15 @@ export function leaveSoloDungeonParty(c) {
 
 // Cultivation replaces the whole roster until the trial ends. Keep only the
 // permanent actors' combat data, never the outgoing encounter or trial copies.
-export function snapshotDungeonParty(c, notify = false, { includeCooldowns = true } = {}) {
+export function snapshotDungeonParty(c, notify = false, { includeCooldowns = true, suspendEnergy = false } = {}) {
     const state = c.state
-    if (state.combat?.map_id !== state.world.map_id || state.sharedTeamRun) return
+    if (state.sharedTeamRun) return
+    const suspend = suspendEnergy && forcedTrial.zeroSuspendedEnergy
+    const current = state.combat?.map_id === state.world.map_id
+    if (!current && !suspend) return
     const ids = permanentParty(state)
+    const display = suspend ? { suspended_energy_ids: [...ids] } : undefined
+    if (!current) return { pets: [], ...display }
     const cooldowns = includeCooldowns ? dungeonReturnCooldowns(c, ids) : undefined
     const infos = notify ? [] : null,
         pets = []
@@ -58,8 +64,8 @@ export function snapshotDungeonParty(c, notify = false, { includeCooldowns = tru
     }
     if (notify && cooldowns) publishHeroCooldowns(c)
     if (infos?.length) c.push('CSProtoObjBattleInfoSync', { infos })
-    if (!cooldowns && !pets.length) return
-    return { pets, cooldowns }
+    if (!cooldowns && !pets.length && !display) return
+    return { pets, cooldowns, ...display }
 }
 
 export function restoreDungeonParty(returning, saved, notify = true) {

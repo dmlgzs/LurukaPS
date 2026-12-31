@@ -716,6 +716,13 @@ export function syncBattle(
         publishDungeonScene()
         for (const row of cooldowns) c.push('CSProtoSkillChgNtf', row)
     }
+    // The original party is suspended only on the destination HUD. Never
+    // write the projected values back to profiles, pet state or the exit snapshot.
+    const run = c.state.storyCampaign
+    const suspended = run?.map_id === c.state.world.map_id && run?.return_party?.suspended_energy_ids
+    if (suspended?.length) {
+        for (const [index, row] of infos.entries()) if (suspended.includes(row.uuid)) infos[index] = { ...row, sp: 0 }
+    }
     c.push('CSProtoObjBattleInfoSync', { infos })
 }
 
