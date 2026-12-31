@@ -61,3 +61,45 @@ test('6558 keeps omitted settings and 6517 completes only the login snapshot', (
         f.store.close()
     }
 })
+
+test('6559 persists the complete display order while physical boxes, locks and pets stay put', () => {
+    const f = petModelFixture('box-order-11')
+    try {
+        assert.ok(f.owned(500126))
+        const count = petBoxCount(f.tables)
+        const ids = Array.from({ length: count }, (_, i) => i + 1)
+        const swapped = [...ids]
+        swapped[0] = count
+        swapped[count - 1] = 1
+        const name = Buffer.from('森林').toString('base64')
+        f.call('SetPetBoxSetting', { box_id: 1, box_name: name, special_flag: 4, lock_operate: 1 })
+        const before = f.state()
+        const sort = (box_ids) => f.call('SetPetBoxOrder', { box_ids })
+        assert.throws(() => sort(ids.slice(1)), { code: ErrorCode.PetBoxNumLimimt })
+        assert.throws(() => sort(ids.with(0, 2)), { code: ErrorCode.PetBoxIdIsExist })
+        assert.throws(() => sort(ids.with(0, count + 1)), { code: ErrorCode.PetBoxNotExist })
+        assert.deepEqual(f.state().petBoxes, before.petBoxes)
+        const sorted = sort(swapped)
+        assert.ok(sorted.some((p) => p.id === 6559))
+        assert.ok(!sorted.some((p) => p.id === 6517 || p.id === 6572))
+        const after = f.state()
+        assert.deepEqual(after.pets, before.pets)
+        assert.deepEqual(after.lockedPetBoxes, before.lockedPetBoxes)
+        sort(swapped)
+        assert.deepEqual(f.state().petBoxes, after.petBoxes)
+        const login = f.call('EnterGame', { open_id: f.name }, {})
+        const rows = read(f, login, 6547).box_infos
+        assert.deepEqual(
+            rows.find((r) => r.id === 1),
+            { id: 1, box_name: name, special_flag: 4, display_pos: count },
+        )
+        assert.equal(rows.find((r) => r.id === count).display_pos, 1)
+        const positions = new Map(rows.map((row) => [row.id, row.display_pos]))
+        assert.deepEqual(
+            ids.toSorted((a, b) => (positions.get(a) || a) - (positions.get(b) || b)),
+            swapped,
+        )
+    } finally {
+        f.store.close()
+    }
+})

@@ -20,7 +20,7 @@ import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
 import { prepareFormationPets } from '../formation-pet-transfer.js'
-import { setPetBoxSetting } from '../pet-box-settings.js'
+import { setPetBoxOrder, setPetBoxSetting } from '../pet-box-settings.js'
 import { validateLabelBytes } from '../player-text.js'
 
 function ownedPet(state, guid) {
@@ -345,6 +345,7 @@ export function registerCollection(on) {
     })
     on('PetBoxRename', (c, r) => setPetBoxSetting(c, r, true))
     on('SetPetBoxSetting', (c, r) => setPetBoxSetting(c, r))
+    on('SetPetBoxOrder', setPetBoxOrder)
     on('ExchangePetBoxId', (c, r) => {
         const a = ownedPet(c.state, r.guid),
             b = ownedPet(c.state, r.target_guid)

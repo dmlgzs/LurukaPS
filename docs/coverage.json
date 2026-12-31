@@ -1767,7 +1767,7 @@
     "req": "cs.CSSetPetBoxOrder",
     "rsp": "cs.ProtoNullRsp",
     "desc": "设置奇波小屋完整展示顺序",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6560,
