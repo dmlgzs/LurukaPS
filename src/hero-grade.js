@@ -11,10 +11,48 @@ const compiled = new WeakMap()
 const rootSets = new WeakMap()
 
 // TDHeroTable.HasActivatedGradeUp checks every unlocked tier, not only the last one.
+function activated(tiers, grade) {
+    return tiers?.some((row) => row.grade > 0 && row.grade <= grade && row.isGradeUp === 1)
+}
 export function mainHeroRarity(config, grade, tiers = grades.get(config.id)) {
-    if (config.grade_up_rarity > 0 && tiers?.some((row) => row.grade > 0 && row.grade <= grade && row.isGradeUp === 1))
-        return config.grade_up_rarity
+    if (config.grade_up_rarity > 0 && activated(tiers, grade)) return config.grade_up_rarity
     return config.rarity
+}
+
+// The active form keeps its identity, learned slots and equipment. Only
+// definitions explicitly supplied by the promoted tier replace base data.
+const gradeTiers = new WeakMap()
+export function heroCombatConfig(tables, hero, config = tables.find('hero', hero.conf_id)) {
+    if (!(hero.hero_grade > 0) || !(config?.grade_up_id > 0 || config?.grade_up_battleinfo_id > 0)) return config
+    let index = gradeTiers.get(tables)
+    if (!index) {
+        index = new Map()
+        gradeTiers.set(tables, index)
+    }
+    let entry = index.get(config.id)
+    if (!entry) {
+        entry = { tiers: tables.get('hero_grade').filter((row) => row.heroId === config.id) }
+        index.set(config.id, entry)
+    }
+    if (!activated(entry.tiers, hero.hero_grade)) return config
+    if (!entry.upgraded) {
+        const battle =
+            config.grade_up_battleinfo_id > 0
+                ? tables.find('hero_battle_info', config.grade_up_battleinfo_id)
+                : undefined
+        ensure(
+            !(config.grade_up_battleinfo_id > 0) || battle,
+            'Missing upgraded hero battle configuration',
+            ErrorCode.HeroGradeConfigInvalid,
+        )
+        entry.upgraded = {
+            ...config,
+            propertyId: config.grade_up_id > 0 ? config.grade_up_id : config.propertyId,
+            skillSystem: battle?.skillSystem || config.skillSystem,
+            gradeBattleInfo: battle,
+        }
+    }
+    return entry.upgraded
 }
 
 export function heroGradeRows(heroId) {

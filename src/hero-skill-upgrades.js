@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { parseRewards } from './rewards.js'
+import { heroCombatConfig } from './hero-grade.js'
 
 const indices = new WeakMap()
 function levelsFor(tables, skill) {
@@ -18,7 +19,7 @@ function levelsFor(tables, skill) {
     return indices.get(tables).get(skill)
 }
 export function heroSkillUpgrade(tables, hero, slot) {
-    const config = tables.find('hero', hero.conf_id)
+    const config = heroCombatConfig(tables, hero)
     ensure(config, 'Hero skill owner configuration unavailable', ErrorCode.GameConfig)
     const system = String(config.skillSystem || '')
         .split('|')

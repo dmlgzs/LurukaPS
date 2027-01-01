@@ -1,4 +1,5 @@
 import { heroTrialOrnaments } from './trial-equipment.js'
+import { heroCombatConfig } from './hero-grade.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { pairs } from './battle.js'
@@ -94,7 +95,7 @@ function cultivationTrial(tables, hero) {
 }
 export function cultivationTrialLevels(tables, hero, bonuses) {
     if (!cultivationTrial(tables, hero)) return
-    const system = tables.find('hero', hero.conf_id)?.skillSystem
+    const system = heroCombatConfig(tables, hero)?.skillSystem
     if (!system) return
     bonuses ??= runeBonuses(tables, hero).skills
     return system.split('|').map((_, slot) => 1 + (bonuses.get(slot) ?? 0))
@@ -104,7 +105,7 @@ export function cultivationTrialLevels(tables, hero, bonuses) {
 export function heroSystemSkillLevels(tables, hero, bonuses = runeBonuses(tables, hero).skills) {
     const trial = cultivationTrialLevels(tables, hero, bonuses)
     if (trial) return trial
-    const count = String(tables.find('hero', hero.conf_id)?.skillSystem ?? '')
+    const count = String(heroCombatConfig(tables, hero)?.skillSystem ?? '')
             .split('|')
             .filter(Boolean).length,
         saved = hero.system_skill_levels ?? []

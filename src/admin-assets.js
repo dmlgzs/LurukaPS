@@ -5,7 +5,7 @@ import { upgradeInventory } from './inventory.js'
 import { pruneAutoCropShortcuts } from './home.js'
 import { heroSkillUpgrade } from './hero-skill-upgrades.js'
 import { currentRunes, heroSystemSkillLevels } from './hero-equipment.js'
-import { heroGradeRows } from './hero-grade.js'
+import { heroCombatConfig, heroGradeRows } from './hero-grade.js'
 import { syncBattle } from './battle.js'
 import { petGrade } from './pets.js'
 import { gmPetAppearanceOptions } from './gm-pet-appearance.js'
@@ -325,7 +325,7 @@ export class AdminAssets {
                     grades = heroGradeRows(row.conf_id).map((r) => r.grade)
                 if (ranks.length) add(numberField('rank', '突破阶数', 1, Math.max(...ranks)), row.hero_rank)
                 if (grades.length) add(numberField('grade', '定弦', 0, Math.max(...grades)), row.hero_grade ?? 0)
-                const skills = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+                const skills = String(heroCombatConfig(this.tables, row)?.skillSystem ?? '')
                     .split('|')
                     .filter(Boolean)
                     .map(Number)
@@ -367,7 +367,7 @@ export class AdminAssets {
             fields,
             ...(skillLevels
                 ? {
-                      skillLevels: String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+                      skillLevels: String(heroCombatConfig(this.tables, row)?.skillSystem ?? '')
                           .split('|')
                           .filter(Boolean)
                           .map(Number)
@@ -710,7 +710,7 @@ export class AdminAssets {
             )
                 row.grade = petGrade(this.tables, row)
         } else {
-            const count = String(this.tables.find('hero', row.conf_id)?.skillSystem ?? '')
+            const count = String(heroCombatConfig(this.tables, row)?.skillSystem ?? '')
                 .split('|')
                 .filter(Boolean).length
             if (Object.keys(changes).some((key) => key.startsWith('skill')))

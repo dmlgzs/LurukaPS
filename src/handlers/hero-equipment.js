@@ -15,7 +15,7 @@ import { currentRunes, runeSkillPairs } from '../hero-equipment.js'
 import { parseRewards, grantRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
 import { heroSkillUpgrade } from '../hero-skill-upgrades.js'
-import { nextHeroGrade } from '../hero-grade.js'
+import { heroCombatConfig, nextHeroGrade } from '../hero-grade.js'
 import { nextHeroRank } from '../hero-rank.js'
 import { nextSoulRank } from '../soul-rank.js'
 import { soulExperienceCurve, soulLevelLimit } from '../soul-level.js'
@@ -467,7 +467,7 @@ export function registerHeroEquipment(on) {
         spend(c.state, bag, 0, c.now)
         for (const slot of fresh) h.rune_ids[slot] = runes[slot].id
         c.heroGrowth = { owners: new Set([h.guid]), attributesChanged: true }
-        const system = String(c.tables.find('hero', h.conf_id).skillSystem).split('|').map(Number)
+        const system = String(heroCombatConfig(c.tables, h).skillSystem).split('|').map(Number)
         return {
             atrrs: [...attrs].map(([attr_id, attr_val]) => ({ attr_id, attr_val })),
             skills: [...skills].map(([slot, add_level]) => ({ skill_id: system[slot], add_level })),

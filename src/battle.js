@@ -19,7 +19,7 @@ import { soulEssenceGrade } from './equipment.js'
 import { soulSkillsAtGrade } from './skills.js'
 import soulPolicy from '../configs/soul-profession-policy.json' with { type: 'json' }
 import { petWorldSkills } from './pet-world-skills.js'
-import { heroGradeEffects } from './hero-grade.js'
+import { heroGradeEffects, heroCombatConfig } from './hero-grade.js'
 import { soulEssenceValue, soulRankRows } from './soul-values.js'
 import { petHandbookAttributes, preparePetHandbook } from './pet-handbook.js'
 import { currentHeroAvailable } from './hero-compatibility.js'
@@ -103,7 +103,11 @@ function wireAttributes(map) {
     return ordered ? rows : rows.sort((a, b) => a.attr_id - b.attr_id)
 }
 const clothingById = new WeakMap()
-export function heroBattleConfig(tables, hero) {
+export function heroBattleConfig(tables, hero, config) {
+    if (hero.hero_grade > 0) {
+        const upgraded = (config ?? heroCombatConfig(tables, hero))?.gradeBattleInfo
+        if (upgraded) return upgraded
+    }
     const rows = tables.get('hero_clothing')
     let index = clothingById.get(rows)
     if (!index) {
@@ -128,7 +132,7 @@ function heroSkills(
 ) {
     const levels = heroSystemSkillLevels(tables, hero, runeSkills)
     const gradeSources = new Map([...grade.switches].map(([source, target]) => [target, source]))
-    const battleInfo = heroBattleConfig(tables, hero)
+    const battleInfo = heroBattleConfig(tables, hero, config)
     const selected = battleInfo || config
     const skills = new Map()
     const published = new Set()
@@ -185,7 +189,7 @@ function heroSkills(
 export function heroPublishedSkills(tables, state, hero, grade = heroGradeEffects(hero)) {
     return hero.abyss
         ? heroModules(tables, state, hero).modules.flatMap((m) => m.sub_modules.flatMap((s) => s.skills?.skills ?? []))
-        : heroSkills(tables, requireRow(tables, 'hero', hero.conf_id), hero, grade)
+        : heroSkills(tables, heroCombatConfig(tables, hero, requireRow(tables, 'hero', hero.conf_id)), hero, grade)
 }
 export function heroSkillSlotBindings(tables, state, hero) {
     const grade = heroGradeEffects(hero),
@@ -329,7 +333,7 @@ export function heroModules(tables, state, hero, readOnlyBase = false, pet = car
         if (!data) throw Error('Abyss hero attribute snapshot unavailable')
         return data
     }
-    const config = requireRow(tables, 'hero', hero.conf_id)
+    const config = heroCombatConfig(tables, hero, requireRow(tables, 'hero', hero.conf_id))
     const property = requireRow(tables, 'unit_property', config.propertyId)
     // CBT3 Lua selects template_hero by level; rank is not part of that lookup.
     const growth = requireRow(tables, 'template_hero', hero.hero_lv)
