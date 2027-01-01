@@ -1,4 +1,5 @@
 {
+    "additions": { "version": "1.1.0-3689332", "origin": "COMPILED_FROM_TABLE", "ids": [124] },
     "schema": 1,
     "origin": "CURRENT_CLIENT_SERIALIZED_RPN",
     "source": {
@@ -29,6 +30,7 @@
     "generator_sha256": "627fad839fbbe23f4ba95c3feca7c1763e37bd4e7cf638a43970255b9dfe864d",
     "collector_sha256": "c6ca344aa0734673b73af39f818f53273fe800944da464be1332f1d1c24f5f1a",
     "formulas": {
+        "124": {"display":"target.ELEMENT_LAYERS[H]*self.ATK[0]*I/10000","items":[{"kind":1,"target":2,"operation":-1,"prefix":1,"custom_int":-7,"constant_q16":"0","filter":false},{"kind":1,"target":1,"operation":1,"prefix":1,"custom_int":0,"constant_q16":"0","filter":false},{"kind":2,"target":0,"operation":8,"prefix":0,"custom_int":0,"constant_q16":"0","filter":false},{"kind":3,"target":1,"operation":8,"prefix":1,"custom_int":0,"constant_q16":"0","filter":false},{"kind":2,"target":0,"operation":8,"prefix":0,"custom_int":0,"constant_q16":"0","filter":false},{"kind":4,"target":0,"operation":0,"prefix":0,"custom_int":0,"constant_q16":"655360000","filter":false},{"kind":2,"target":0,"operation":9,"prefix":0,"custom_int":0,"constant_q16":"0","filter":false}],"used_properties":[1],"stack_valid":true},
         "1": {
             "display": "G/10000",
             "items": [

@@ -1,4 +1,5 @@
 {
+    "additions": { "version": "1.1.0-3689332", "count": {"elements":1} },
     "schema": 1,
     "origin": "CURRENT_CLIENT_STATIC",
     "sources": {
@@ -23,6 +24,7 @@
         "ChangeLockTargetElement.il": "a4f99731a3bb9adac1626c82b2038a3d53a9287642be69a9bb06482ea1323612"
     },
     "elements": {
+        "500097009": {"source":"Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_500097009.asset","kind":"control","apply_to":1,"flags":8200,"preset":0,"frozen_cd":0,"taunt":true,"block_move":false,"block_skill":false,"blocked_slots":[]},
         "394": {
             "source": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_394.asset",
             "kind": "control",

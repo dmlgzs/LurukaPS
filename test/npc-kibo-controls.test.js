@@ -100,7 +100,7 @@ function context() {
 }
 
 test('compiled control and target selectors cover the actual MMap classes and preserve native slot mapping', () => {
-    assert.equal(Object.values(catalog).filter((spec) => spec.kind === 'control').length, 124)
+    assert.equal(Object.values(catalog).filter((spec) => spec.kind === 'control').length, 125)
     assert.equal(Object.values(catalog).filter((spec) => spec.kind === 'lock').length, 9)
     assert.deepEqual(catalog[50300011].blocked_slots, [1, 2, 3, 4])
     assert.equal(catalog[50300011].block_skill, true)

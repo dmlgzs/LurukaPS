@@ -45,7 +45,7 @@ test('current serialized formula source evaluates newly configured health predic
             table = fs.readFileSync(path.join(f.tables.dir, 'element_formula.json'))
         assert.equal(catalogue.origin, 'CURRENT_CLIENT_SERIALIZED_RPN')
         assert.equal(catalogue.table_sha256, createHash('sha256').update(table).digest('hex'))
-        assert.equal(Object.keys(catalogue.formulas).length, 266)
+        assert.equal(Object.keys(catalogue.formulas).length, 266 + catalogue.additions.ids.length)
         f.call('MultiCampaignQuit')
         assert.equal(f.state().multiCampaign, undefined)
     } finally {
