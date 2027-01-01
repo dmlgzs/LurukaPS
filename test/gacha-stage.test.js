@@ -34,6 +34,10 @@ test('9702 grants only achieved unclaimed table stages, synchronizes currency be
             first = decode(packets)
         assert.equal(first.rewards.src, 139)
         assert.equal(first.rewards.rewards[0].itemnum, 150)
+        assert.deepEqual(
+            first.rewards.rewards[0].display_items.map((r) => [r.itemtype, r.itemid, r.itemnum]),
+            [[10, 1, 150]],
+        )
         assert.equal(state().gacha.pools[1001].gacha_pool.received_stage_count, 1)
         assert.equal(first.gachaPool.received_stage_count, 10)
         const canClaim = (pool) =>

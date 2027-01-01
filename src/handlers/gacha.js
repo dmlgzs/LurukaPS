@@ -5,6 +5,7 @@ import { ErrorCode } from '../error-codes.js'
 import { ensure } from './common.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
+import { displayRewards } from '../reward-display.js'
 import { gachaTables } from '../gacha-tables.js'
 import { gachaHistoryPage } from '../gacha-history.js'
 import { GachaDrawEngine } from '../gacha-draw.js'
@@ -148,7 +149,7 @@ export function registerGacha(on, tables, options = {}) {
             syncBattle({ ...c, push: c.pushBefore })
         }
         return {
-            rewards: { rewards: delivered, src: rewardSource(tables, 'gachaSelfChooseReward') },
+            rewards: { rewards: displayRewards(tables, delivered), src: rewardSource(tables, 'gachaSelfChooseReward') },
             gachaPool: data().snapshot(c.state, config.gachaId).gacha_pool,
         }
     })
@@ -217,7 +218,10 @@ export function registerGacha(on, tables, options = {}) {
         )
         if (fresh.length) pool[spec.receipt] = fresh.at(-1)[spec.order]
         return {
-            rewards: { rewards, ...(rewards.length ? { src: rewardSource(tables, spec.source) } : {}) },
+            rewards: {
+                rewards: displayRewards(tables, rewards),
+                ...(rewards.length ? { src: rewardSource(tables, spec.source) } : {}),
+            },
             gachaPool: catalog.snapshot(c.state, id).gacha_pool,
         }
     }

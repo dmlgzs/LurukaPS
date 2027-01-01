@@ -76,6 +76,10 @@ test('9704 fills the last obtainable grade then converts overflow in one multi-s
         assert.deepEqual(f.state(), before)
         const { data, packets } = f.dispatch(frame)
         assert.equal(f.count(1100015), 5)
+        assert.deepEqual(
+            data.rewards.rewards.map((r) => r.display_items.map((card) => [card.itemid, card.itemnum])),
+            [[[1100015, 1]], [[502001, 50]], [[502001, 50]]],
+        )
         assert.equal(f.count(502001), 100)
         assert.deepEqual(
             data.rewards.rewards.map((r) => [r.itemid, r.itemnum]),
@@ -170,6 +174,11 @@ test('earned self-choice remains claimable after closure and a new hero is synch
             { packets, data } = f.claim(109001)
         assert.equal(randomCalls, before)
         assert(data.rewards.rewards.some((i) => i.itemtype === 1 && i.itemid === 109001 && i.itemnum === 1))
+        const hero = data.rewards.rewards.find((i) => i.itemtype === 1 && i.itemid === 109001)
+        assert.equal(hero.first_get, true)
+        assert.equal(hero.display_items.length, 1)
+        assert.equal(hero.display_items[0].first_get, true)
+        assert.equal(hero.full_resonance, undefined)
         assert(f.state().player.heros_info.heros.some((h) => h.conf_id === 109001 && !h.trail))
         const ack = packets.findIndex((p) => p.id === 9704),
             sync = f.protocol.byName.get('CSProtoSyncPlayerData').id

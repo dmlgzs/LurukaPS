@@ -135,7 +135,8 @@ export function grantGachaAcquisition(tables, state, item, { choice, extra = !ch
             if (transform) delivered.push(...grantRewards(tables, state, [transform]))
             recordHeroAcquisition(state, item.itemid, true)
         } else {
-            delivered.push(...grantRewards(tables, state, [item]))
+            // 9704 returns CommonItem cards directly, without 9701's main_item.
+            delivered.push(...grantRewards(tables, state, [choice ? { ...item, first_get: true } : item]))
             newHero = true
         }
         ensure(

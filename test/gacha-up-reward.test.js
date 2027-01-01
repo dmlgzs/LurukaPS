@@ -39,6 +39,13 @@ test('9703 uses UP-hero acquisitions instead of total draws and persists once-on
         })
         const first = claim()
         assert.equal(first.rewards.src, 140)
+        assert.deepEqual(
+            first.rewards.rewards.flatMap((row) => row.display_items).map((r) => [r.itemtype, r.itemid, r.itemnum]),
+            [
+                [10, 1, 150],
+                [10, 1, 150],
+            ],
+        )
         assert.equal(first.gachaPool.received_up_count, 2)
         assert.equal(first.gachaPool.received_stage_count, 0)
         assert.equal(state().player.basic_info.diamond, diamond + 300)
