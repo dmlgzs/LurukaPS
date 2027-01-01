@@ -36,6 +36,7 @@ export function npcArenaFixture(openId, duelId = 501, storeOptions) {
         const used = new Set(
             duel.kiboList
                 .split('|')
+                .filter(Boolean)
                 .map(Number)
                 .map((id) => tables.find('trial_pet', id).trialPet),
         )
@@ -47,6 +48,9 @@ export function npcArenaFixture(openId, duelId = 501, storeOptions) {
         call('GMCommands', { cmds: ids.map((id) => ({ command: Buffer.from(`give 5 ${id} 1`).toString('base64') })) })
         call('KiboDuelGetGroup', { u32: duel.id })
         const formation = structuredClone(state().kiboDuelGroups[0])
+        // Ordinary NPCs use the selected editor preset, not the locked projection.
+        if (!duel.kiboLock && duel.levelType === 0)
+            formation.slot = state().player.group_mgrs.find((manager) => manager.type === 6).cur_group
         const selected = new Set(formation.pet_guids.filter((pet) => !pet.is_trial).map((pet) => pet.id))
         const owned = state().pets.filter((pet) => !selected.has(pet.guid))
         for (const slot of formation.pet_guids)

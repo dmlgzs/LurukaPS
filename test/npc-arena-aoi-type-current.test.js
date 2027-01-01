@@ -1,6 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { npc501Fixture } from './npc-arena-501-fixture.js'
+import { npc501Fixture, npcArenaFixture } from './npc-arena-501-fixture.js'
+
+test('ordinary NPC duel publishes the selected permanent roster before the first hand', (t) => {
+    const f = npcArenaFixture('duel-ordinary-aoi', 2)
+    t.after(() => f.close())
+    f.prepare()
+    f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    const frames = f.call('MultiCampaignPlayerLoaded')
+    const appearances = f.decode(frames, 'SCProtoBatchObjAppearNtf')[0].obj
+    const state = f.state()
+    const roster = state.kiboDuelGroups[state.multiCampaign.formation_slot].pet_guids
+    assert.ok(state.multiCampaign.formation_slot > 0)
+    assert.ok(roster.every((p) => !p.is_trial))
+    const guids = roster.map((p) => p.guid)
+    const visible = new Set(appearances.map((p) => p.obj.cli_battle_data.pet_base_data?.source_pet_guid))
+    assert.ok(guids.every((guid) => visible.has(guid)))
+    const hand = f.decode(f.call('MultiCampaignPlayerLoadFinish'), 'SCProtoKiboDuelArenaCardInfoSync')
+    assert.equal(hand.length, 1)
+    assert.deepEqual(hand[0].pet_guids, guids)
+})
 
 test('current11064 gives arena pets AgentType.Pet while preserving roster identity and local NPC cleanup', () => {
     const f = npc501Fixture('duel-aoi-type-current')
