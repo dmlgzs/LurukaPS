@@ -69,7 +69,7 @@ test('11701 and 9510 carry the submitted teaching templates into battle without 
     const second = [11085, 11260, 11518, 11035, 11068, 500048, 500004, 500093]
     save(503, second)
     f.call('SetKiboDuelCurGroup', { type: 6, cur_group: 98 })
-    f.call('MultiCampaignCreate', { dungeon_id: 40009 })
+    const entered = f.call('MultiCampaignCreate', { dungeon_id: 40009 })
     const state = f.state()
     assert.deepEqual(
         state.kiboDuelGroups[0].pet_guids.map((p) => Number(p.id)),
@@ -82,6 +82,33 @@ test('11701 and 9510 carry the submitted teaching templates into battle without 
     )
     assert.equal(infos[5].pet_lv, f.tables.find('trial_pet', 500048).trialPetLevel)
     assert.deepEqual(state.pets, old)
+    const read = (packets, id) =>
+        f.protocol.decode(f.protocol.byId.get(id).rsp, packets.find((p) => p.id === id).payload)
+    const templateRows = read(entered, 10007).infos
+    const cards = read(entered, 11801).attr.infos
+    const loaded = f.call('MultiCampaignPlayerLoaded')
+    const self = read(loaded, 11700).player_info.find((p) => p.player_camp === 1)
+    assert.deepEqual(self.attr.infos, cards)
+    const actors = read(loaded, 11064).obj.filter((a) => a.obj.obj_type === 20)
+    const hand = read(f.call('MultiCampaignPlayerLoadFinish'), 11804)
+    assert.deepEqual(
+        hand.pet_guids,
+        cards.map((p) => p.pet_guid.guid),
+    )
+    const entities = f.state().combat.entities
+    for (const [index, row] of cards.entries()) {
+        const template = templateRows[index]
+        assert.equal(Number(template.pet_guid.id), second[index])
+        assert.equal(row.pet_guid.id, template.pet_guid.guid)
+        assert.equal(row.pet_lv, infos[index].pet_lv)
+        assert.deepEqual(row.skills, template.skills)
+        const matches = actors.filter(
+            (a) => a.obj.obj_data[0].cli_battle_data.pet_base_data.source_pet_guid === row.pet_guid.guid,
+        )
+        assert.equal(matches.length, 1)
+        assert.equal(matches[0].lv, row.pet_lv)
+        assert.equal(entities[matches[0].agent_uid].level, row.pet_lv)
+    }
 })
 
 test('11701 checks trial-only lesson membership before saving the arena group', () => {
