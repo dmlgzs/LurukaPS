@@ -30,6 +30,8 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskNodeCompleted } from './tasks.js'
 import { conditionTimeValue } from './condition-time.js'
+import { journeyUnlockText } from './journey-unlock-text.js'
+import { worldMapUnlocked } from './world-map-unlocks.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssTables } from './abyss-catalog.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
@@ -240,7 +242,13 @@ export function journeyModel(tables) {
             'Invalid journey task configuration',
             ErrorCode.JourneyConfError,
         )
-        byTask.set(row.id, { ...row, ids, unlockRules: compileJourneyUnlocks(tables, row.unlockCondition) })
+        const unlockCondition = journeyUnlockText(row)
+        byTask.set(row.id, {
+            ...row,
+            ids,
+            unlockCondition,
+            unlockRules: compileJourneyUnlocks(tables, unlockCondition),
+        })
         for (const id of ids) {
             ensure(!owner.has(id), 'Journey target has multiple owners', ErrorCode.JourneyConfError)
             owner.set(id, row.id)
@@ -250,7 +258,7 @@ export function journeyModel(tables) {
     // auto-reward tutorial rows). They are not active tasks or free rewards.
     const compiledTabs = tabs.map((row) => ({
         ...row,
-        unlockRules: compileJourneyUnlocks(tables, row.unlockCondition),
+        unlockRules: compileJourneyUnlocks(tables, journeyUnlockText(row)),
     }))
     const regularStage = journeyRegularStage(tables)
     // Only task-to-task 12096 edges can be projected incrementally. Other
@@ -272,8 +280,10 @@ export function journeyModel(tables) {
         sourceReputations = new Set(),
         sourceSystems = new Set(),
         sourceTimes = new Set(),
+        sourceMaps = new Map(),
         sourceActiveTasks = new Set()
     const index = ([kind, id, node]) => {
+        if (kind === 2554) sourceMaps.set(id + ':' + node, [id, node])
         if (kind === 13044) sourceEntrusts.add(id)
         if (kind === 61001) sourceReputations.add(id)
         if (kind === 12042) sourceSystems.add(id)
@@ -313,6 +323,15 @@ export function journeyModel(tables) {
         sourceReputationIds: [...sourceReputations].sort((a, b) => a - b),
         sourceSystemIds: [...sourceSystems].sort((a, b) => a - b),
         sourceTimeIds: [...sourceTimes].sort((a, b) => a - b),
+        mapFacts: (state) =>
+            sourceMaps.size
+                ? new Map(
+                      [...sourceMaps].map(([key, [id, expected]]) => [
+                          key,
+                          Number(worldMapUnlocked(tables, state, id, expected)),
+                      ]),
+                  )
+                : null,
         sourceActiveTaskIds: [...sourceActiveTasks].sort((a, b) => a - b),
         timeFacts: (now) => new Map([...sourceTimes].map((id) => [id, conditionTimeValue(tables, id, now)])),
         systemFacts: (state) => journeySystemFacts(tables, model.sourceSystemIds, state),
@@ -506,6 +525,7 @@ function sourceFacts(model, state, now) {
         reputations = journeyReputationFacts(model, state),
         systems = model.systemFacts(state),
         activeTasks = activeTaskFacts(model, state),
+        maps = model.mapFacts(state),
         times = model.timeFacts(now)
     ensure(uint(homeLevel), 'Malformed journey home level', ErrorCode.GameConfig)
     const key = [
@@ -518,8 +538,9 @@ function sourceFacts(model, state, now) {
         ...model.sourceEntrustIds.map((id) => entrusts.get(id)),
         ...model.sourceActiveTaskIds.map((id) => Number(activeTasks.has(id))),
         ...model.sourceTimeIds.map((id) => Number(times.get(id))),
+        ...(maps?.values() ?? []),
     ].join(',')
-    return { completed, nodes, entrusts, level, homeLevel, reputations, systems, activeTasks, times, key }
+    return { completed, nodes, entrusts, level, homeLevel, reputations, systems, activeTasks, times, maps, key }
 }
 function syncKey(
     ledger,
@@ -559,6 +580,7 @@ function evaluation(model, state, now, facts = sourceFacts(model, state, now)) {
         if (kind === 2007) return Number(facts.completed.has(id))
         if (kind === 2008) return Number(facts.activeTasks.has(id))
         if (kind === 16075) return Number(facts.times.get(id) === true)
+        if (kind === 2554) return facts.maps?.get(id + ':' + node) ?? 0
         if (kind === 12045) return Number(facts.nodes.has(id + ':' + node))
         if (kind === 13044) return uint(id) && id > 0 && uint(node) && node > 0 ? (facts.entrusts.get(id) ?? 0) : null
         if (kind === 12096) return Number(isComplete(id))
@@ -963,6 +985,7 @@ function sourceRevisions(state, model, now) {
         abyssStars: model.abyssStarSignature(state, now),
         activeTasks: [...activeTaskFacts(model, state)].sort((a, b) => a - b).join(','),
         conditionTimes: [...model.timeFacts(now)].map(([id, open]) => `${id}:${Number(open)}`).join(','),
+        mapUnlocks: [...(model.mapFacts(state)?.values() ?? [])].join(','),
     }
 }
 // Requests whose name alone makes notifyJourney() look at some targets.
@@ -1045,6 +1068,7 @@ export function notifyJourney(c, protocolName, favorChanged = false, seen = {}) 
         if (ledger.observedSources?.petPuzzle !== revisions.petPuzzle) kinds.push(13110)
         if (ledger.observedSources?.captureTalent !== revisions.captureTalent) kinds.push(15040)
         const unlockChanged =
+            ledger.observedSources?.mapUnlocks !== revisions.mapUnlocks ||
             ledger.observedSources?.activeTasks !== revisions.activeTasks ||
             ledger.observedSources?.conditionTimes !== revisions.conditionTimes
         if (!kinds.length && !unlockChanged) {

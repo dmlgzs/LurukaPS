@@ -13,6 +13,15 @@ const parse = (text) =>
 export function compileJourneyUnlocks(tables, text) {
     return parse(text).map((rule) => {
         ensure(rule.every(uint), 'Malformed journey unlock configuration', ErrorCode.JourneyConfError)
+        if (rule[0] === 2554)
+            ensure(
+                rule.length === 3 &&
+                    rule[1] > 0 &&
+                    rule[2] <= 1 &&
+                    tables.find('common_condition', 2554)?.name === 'WorldMapUnlock',
+                'Invalid journey map selector',
+                ErrorCode.JourneyConfError,
+            )
         if (rule[0] === 16075)
             ensure(conditionTimeRule(tables, rule), 'Malformed journey time condition', ErrorCode.JourneyConfError)
         if (rule[0] === 2008)

@@ -5,7 +5,7 @@ import { Tables, seedPlayer } from '../src/player.js'
 import { Store } from '../src/store.js'
 import { Protocol } from '../src/protocol.js'
 import { Game } from '../src/game.js'
-import { journeyModel, journeyUnlocked } from '../src/journey.js'
+import { journeyModel, journeyUnlocked, journeySnapshot, journeyLedger } from '../src/journey.js'
 import { preparedSystemAccess } from '../src/system-access.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { savedRow } from './helpers/committed-player.js'
@@ -51,6 +51,43 @@ function fixture(legacy) {
     return { store, protocol, game, session, call, initial, state, decode }
 }
 const card = (snapshot, id) => snapshot.journey_task.find((r) => r.task_id === id)
+
+test('journey prefers nonempty unlockConditionS and shares map eligibility with the world', () => {
+    const source = new Tables(config.tables)
+    const get = source.get.bind(source),
+        find = source.find.bind(source)
+    const tasks = get('journey_task').map((r) => {
+        const expression = {
+            30301: '',
+            30305: '2554#101#1',
+            40406: '2554#101#1&&12042#1732',
+            40008: '2007#102035&&16075#100013&&2008#600001',
+        }[r.id]
+        return expression === undefined ? r : { ...r, unlockConditionS: expression }
+    })
+    source.get = (name) => (name === 'journey_task' ? tasks : get(name))
+    source.find = (name, id) => {
+        if (name === 'common_condition' && id === 2554) return { id, name: 'WorldMapUnlock' }
+        const row = find(name, id)
+        return name === 'world_city' && id === 101 ? { ...row, WorldMapUnlock: '2004#20||2007#106023' } : row
+    }
+    const model = journeyModel(source)
+    assert.deepEqual(model.byTask.get(30301).unlockRules, [[2004, 15]])
+    assert.deepEqual(model.byTask.get(40406).unlockRules, [
+        [2554, 101, 1],
+        [12042, 1732],
+    ])
+    assert.equal(model.byTask.get(40008).unlockCondition, find('journey_task', 40008).unlockCondition)
+    const state = seedPlayer(source, 1, 'map-journey')
+    journeyLedger(state).tasks[20000] = { claimed: true }
+    state.player.basic_info.lv = 19
+    const snapshot = () => journeySnapshot(source, state, 1800000000)
+    assert.equal(card(snapshot(), 30305).task_is_unlock, false)
+    state.taskRecords = [{ task_id: 106023, count: 1 }]
+    const open = card(snapshot(), 30305)
+    assert.equal(open.task_is_unlock, true)
+    assert.deepEqual(open.task_progress, [{ condition_id: 2554, condition_val: 1 }])
+})
 
 test('current journey12042 admits authoritative systems, preserves independent prerequisites and publishes unlock before a durable real claim', () => {
     const legacy = fixture(true),
@@ -107,6 +144,9 @@ test('current journey12042 admits authoritative systems, preserves independent p
             // Keep5004 locked until the ordinary dispatcher publishes the change.
             state.player.basic_info.lv = 20
             state.tasks = [{ task_id: 106002, finish_nodes: [56], nodes: [] }]
+            // Empty popup queries are read-only. A pending receipt exercises
+            // the transaction and must survive the injected encoding failure.
+            ;(state.mall ??= {}).pendingPopup = { popup_id: 0 }
         })
         assert.equal(preparedSystemAccess(tables, normal.state(), 5004), false)
         const priorUnlock = normal.store.load(normal.session.id),

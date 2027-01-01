@@ -4,6 +4,7 @@ import { activityWindow } from './activity-access.js'
 import { configTime, staticTimeRow, shopTimeDefinitions, mergeCommonTime } from './time-definitions.js'
 import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import { ErrorCode } from './error-codes.js'
+import { journeyUnlockText } from './journey-unlock-text.js'
 import { ensure } from './handlers/common.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
@@ -45,7 +46,9 @@ function referencedIds(tables) {
         ['journey_tab', 'unlockCondition'],
     ])
         for (const row of tables.get(name))
-            for (const token of String(row[field] ?? '').split('|')) {
+            for (const token of String(
+                field === 'unlockCondition' ? (journeyUnlockText(row) ?? '') : (row[field] ?? ''),
+            ).split('|')) {
                 const parts = token.split('#').map(Number)
                 if (parts[0] !== 16075) continue
                 ensure(
