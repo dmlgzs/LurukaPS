@@ -67,7 +67,20 @@ test('9161 binds map and playable objects by request context and can release the
             child = guid(6, 10039, 23)
         bound(create({}), item, 100002)
         f.call('PlayableStart', { u32: 10039 })
-        bound(create({ obj_id: 23, play_id: 10039 }), child, 23, 10039)
+        const index = f.tables.indexById('playable_object')
+        const key = 10039 * 0x100000000 + 23
+        assert.equal(index.get(key).objectId, 23)
+        const original = f.tables.get
+        f.tables.get = function (name) {
+            assert.notEqual(name, 'playable_object', 'a warm index must not rescan all playable items')
+            return original.call(this, name)
+        }
+        try {
+            bound(create({ obj_id: 23, play_id: 10039 }), child, 23, 10039)
+            assert.throws(() => create({ obj_id: 23, play_id: 0xffffffff }), { code: ErrorCode.InvalidTarget })
+        } finally {
+            f.tables.get = original
+        }
         const removed = f.call('ClientDeleteAgent', { uids: [item, child] })
         assert.deepEqual(
             removed.filter((p) => p.id === 11066).map((p) => f.decode(p).agent_uid),

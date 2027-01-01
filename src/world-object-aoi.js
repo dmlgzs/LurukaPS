@@ -428,12 +428,14 @@ function describe(c, id, deleting = false) {
         }
     }
     const run = c.state.playableRuns?.[id.objectId]
-    const row = c.tables
-        .get('playable_object')
-        .find((entry) => entry.playableId === id.objectId && entry.objectId === id.index)
+    // The playable_object primary key packs (playableId, objectId) in two
+    // uint32 halves, in the opposite order to the kind-6 agent GUID.
+    const key = id.objectId * 0x100000000 + id.index
+    const row = Number.isSafeInteger(key) && c.tables.find('playable_object', key)
     ensure(
         id.index > 0 &&
-            row &&
+            row?.playableId === id.objectId &&
+            row.objectId === id.index &&
             c.tables.find('playable', id.objectId) &&
             worldItemServerSpawner(c.tables, row.spawnerId),
         'Playable item is not in its current declared object catalog',
