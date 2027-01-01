@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { modelCommand } from './pet-model-fixture.js'
 import { worldMapUnlocked } from '../src/world-map-unlocks.js'
+import { worldSearchVisible } from '../src/world-search-visible.js'
+import { worldCondition } from '../src/handlers/world-objects.js'
 
 test('9123 publishes the current map set once on grid entry and again on level unlock', (t) => {
     const f = achievementFixture('grid-map-unlocks')
@@ -30,8 +32,15 @@ test('9123 follows WorldMapUnlock instead of recursing into area 2554 after tabl
         find: () => ({ WorldMapUnlock: '2004#20||2007#106023' }),
     }
     const state = { player: { basic_info: { lv: 19 } } }
+    const item = { id: 2500143, cityId: 101, appearCond: '2554#101#1' }
+    const visible = () => worldSearchVisible(item, undefined, state, { tables })
+    assert.equal(visible(), false)
+    assert.equal(worldCondition('2554#101#0', state, tables), true)
+    assert.equal(worldCondition('2554#204#0', state, tables), false)
     assert.equal(worldMapUnlocked(tables, state, 101), false)
     state.taskRecords = [{ task_id: 106023, count: 1 }]
+    assert.equal(visible(), true)
+    assert.equal(worldCondition('2554#101#0', state, tables), false)
     assert.equal(worldMapUnlocked(tables, state, 101), true)
     state.taskRecords = []
     state.player.basic_info.lv = 20

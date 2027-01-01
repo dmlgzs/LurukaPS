@@ -308,7 +308,7 @@ function worldSource(tables, state, objectId, deleting) {
         deleting ||
             worldSearchVisible(result.row, record, state, { tables }) ||
             (activeTaskWorldBattleSource(tables, state, result.row) &&
-                worldSearchVisible({ ...result.row, initStatus: 0 }, record, state)) ||
+                worldSearchVisible({ ...result.row, initStatus: 0 }, record, state, { tables })) ||
             (activation?.sourceKind === 'explicit' && activation.active),
         'World object is not available',
         ErrorCode.InvalidTarget,

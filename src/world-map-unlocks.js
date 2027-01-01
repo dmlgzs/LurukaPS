@@ -31,22 +31,28 @@ function catalogue(tables) {
     return maps
 }
 
-export function worldMapUnlocked(tables, state, id) {
+// MapUnlockCond compares the requested flag to the same set as 9123.
+// Missing maps cannot satisfy even a negative check on this server.
+export function worldMapUnlocked(tables, state, id, expected = 1) {
+    if (!tables || (expected !== 0 && expected !== 1)) return false
     const rule = catalogue(tables).get(id)
     if (!rule) return false
-    if (state.world?.unlockAllMaps || rule === true) return true
-    return evaluateConditionExpression(
-        rule,
-        ({ tokens: [kind, a, b] }) => {
-            if (kind === 2004) return Number(readDraftField(state.player, 'basic_info').lv >= a)
-            if (kind === 2007)
-                return Number(
-                    (readDraftField(state, 'taskRecords') ?? []).some((row) => row.task_id === a && row.count > 0),
-                )
-            return Number(taskNodeFinishedCurrentAttempt(state, a, b))
-        },
-        { readAll: false },
-    ).complete
+    if (state.world?.unlockAllMaps || rule === true) return expected === 1
+    return (
+        evaluateConditionExpression(
+            rule,
+            ({ tokens: [kind, a, b] }) => {
+                if (kind === 2004) return Number(readDraftField(state.player, 'basic_info').lv >= a)
+                if (kind === 2007)
+                    return Number(
+                        (readDraftField(state, 'taskRecords') ?? []).some((row) => row.task_id === a && row.count > 0),
+                    )
+                return Number(taskNodeFinishedCurrentAttempt(state, a, b))
+            },
+            { readAll: false },
+        ).complete ===
+        (expected === 1)
+    )
 }
 
 // 9123 is a presentation snapshot only. It never activates a world point.

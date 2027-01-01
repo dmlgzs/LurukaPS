@@ -1,4 +1,5 @@
 import { recordPetPuzzleWorldCompletion } from '../pet-puzzle-progress.js'
+import { worldMapUnlocked } from '../world-map-unlocks.js'
 import { recordCrisisTrigger } from '../crisis-surprise.js'
 import { worldView, editWorld, putWorld } from '../world-object-draft.js'
 import { ErrorCode } from '../error-codes.js'
@@ -83,6 +84,14 @@ export function worldCondition(value, state, tables) {
                 'Invalid world object condition',
                 ErrorCode.GameConfig,
             )
+            if (kind === 2554) {
+                ensure(
+                    a > 0 && (b === 0 || b === 1) && !part.endsWith('#'),
+                    'Invalid map unlock condition',
+                    ErrorCode.GameConfig,
+                )
+                return worldMapUnlocked(tables, state, a, b)
+            }
             if (kind === 2010) {
                 ensure(
                     [a, b].every((hour) => Number.isInteger(hour) && hour >= 0 && hour <= 24),

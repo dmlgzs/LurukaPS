@@ -29,12 +29,19 @@ function condition(tables, text, state) {
               .map((term) => term.split('#').map(Number))
         : [String(text).split('|').map(Number)]
     return terms.every(([kind, ...args]) => {
+        if (kind === 2554) {
+            ensure(
+                args.length === 2 && Number.isSafeInteger(args[0]) && args[0] > 0 && [0, 1].includes(args[1]),
+                'Invalid collection map condition',
+                ErrorCode.GameConfig,
+            )
+            return worldMapUnlocked(tables, state, args[0], args[1])
+        }
         ensure(
             args.length > 0 && args.every((n) => Number.isSafeInteger(n) && n > 0),
             'Invalid collection unlock condition',
             ErrorCode.GameConfig,
         )
-        if (kind === 2554 && args.length === 2 && args[1] === 1) return worldMapUnlocked(tables, state, args[0])
         if (kind === 2007) {
             ensure(args.length === 1, 'Invalid completed-task collection condition', ErrorCode.GameConfig)
             return (state.taskRecords || []).some((row) => row.task_id === args[0] && row.count > 0)
