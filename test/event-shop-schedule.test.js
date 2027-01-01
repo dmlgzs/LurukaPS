@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configuration } from '../src/config.js'
 import { Tables, seedPlayer } from '../src/player.js'
-import { ShopCatalog, configTime } from '../src/shops.js'
+import { ShopCatalog, configTime, refreshWindow } from '../src/shops.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
@@ -75,7 +75,8 @@ test('current complete export without a static calendar uses explicit dates and 
         [end, false],
     ])
         assert.equal(catalog.shop(source.shopId, state, now).open, expected)
-    assert.throws(() => catalog.schedule({ timelimit: 999999, launchType: 1 }), { code: ErrorCode.GameConfig })
+    // The client shows and sells goods whose time it does not know.
+    assert.deepEqual(catalog.schedule({ timelimit: 999999, launchType: 1 }), { start: 0, end: 0 })
     // These isolated negative source views are not restored/overlaid old tables.
     // Unclassified absence or a corrupt optional provider must stay strict even
     // when the calling row also carries otherwise valid explicit dates.
@@ -100,7 +101,6 @@ test('shop schedule distinguishes invalid fields from unsupported launch modes a
     fails(() => catalog.schedule({ launchType: -1 }), ErrorCode.GameConfig)
     fails(() => catalog.schedule({ launchType: 2 }), ErrorCode.InvalidLogic)
     fails(() => catalog.schedule({ timelimit: 'bad' }), ErrorCode.GameConfig)
-    fails(() => catalog.schedule({ timelimit: 999999, launchType: 1 }), ErrorCode.GameConfig)
     fails(() => catalog.schedule({ startTime: '20261021-100000', endTime: '20261020-100000' }), ErrorCode.GameConfig)
     fails(() => catalog.schedule({ startTime: '20261021-100065' }), ErrorCode.GameConfig)
     fails(() => catalog.info(0xffffffff, {}, 1791824493), ErrorCode.ShopConfNotExist)
@@ -175,3 +175,22 @@ for (const [mode, code] of [
         }
     })
 }
+
+test('goods without a date stay on sale in the exchange shops', () => {
+    const catalog = new ShopCatalog(tables),
+        state = seedPlayer(tables, 1, 'undated-goods'),
+        now = configTime('20270110-120000')
+    state.player.basic_info.lv = 60
+    for (const id of [502, 504]) {
+        const { shop_items } = catalog.info(id, state, now)
+        assert.equal(shop_items.length, catalog.members(catalog.shops.get(id)).ids.length)
+        assert(shop_items.every((item) => item.begin_time === 0 && item.end_time === 0))
+    }
+    // Type 2 runs in fixed periods, 42 days for the only current row.
+    const period = { refreshType: 2, refreshTypeParam: '60480' },
+        first = { start: configTime('20270105-040000'), end: configTime('20270216-040000') }
+    assert.deepEqual(refreshWindow(period, first.start), first)
+    assert.deepEqual(refreshWindow(period, first.end - 1), first)
+    assert.equal(refreshWindow(period, first.end).start, first.end)
+    assert.equal(refreshWindow(period, first.start - 1).end, first.start)
+})

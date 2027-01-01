@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 
-test('missing goods calendar isolates one slot in shop queries, refresh and purchase', (t) => {
-    const f = achievementFixture('missing-slot-calendar', ':memory:', {
+test('goods whose time has no date are listed and sold under their other limits', (t) => {
+    const f = achievementFixture('undated-slot', ':memory:', {
         now: 1800000000,
         prepareTables(tables) {
             tables.cache.set(
@@ -28,15 +28,25 @@ test('missing goods calendar isolates one slot in shop queries, refresh and purc
     const { infos } = f.protocol.decode('SCListShopItemsArray', packet.payload)
     assert.deepEqual(
         infos[0].shop_items.map((item) => item.goods_id),
-        [502001],
+        [502001, 502002],
     )
     assert.ok(infos[1].shop_items.length)
-    const before = structuredClone(f.state().shopPurchases)
-    assert.throws(
-        () => f.call('ShopBuyItems', { shop_id: 502, items: [{ slot_id: 502002, goods_id: 502002, times: 1 }] }),
-        { code: ErrorCode.GameConfig },
-    )
-    assert.deepEqual(f.state().shopPurchases, before)
+    const level = (lv) =>
+        f.store.transact(f.session.id, 0, (state) => {
+            state.player.basic_info.lv = lv
+            const attrs = state.player.attr_infos.attrs.filter((row) => row.attr_id !== 413)
+            state.player.attr_infos.attrs = [...attrs, { attr_id: 413, attr_val: '2000' }]
+        })
+    const buy = (times) =>
+        f.call('ShopBuyItems', { shop_id: 502, items: [{ slot_id: 502002, goods_id: 502002, times }] })
+    const eggs = () => f.state().petEggs?.length ?? 0
+    level(24)
+    assert.throws(() => buy(1), { code: ErrorCode.ShopItemUnlock })
+    level(25)
+    const before = eggs()
+    buy(12)
+    assert.equal(eggs(), before + 12)
+    assert.throws(() => buy(1), { code: ErrorCode.ShopGoodsConfLimit })
 })
 
 test('6073 and 6072 preserve unlimited stock while keeping timed availability and real purchases', (t) => {

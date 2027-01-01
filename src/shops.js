@@ -1,5 +1,6 @@
 import { ordinaryGoodsPricing } from './shop-pricing.js'
 import ptShop from '../configs/pt-shop-availability.json' with { type: 'json' }
+import refreshPolicy from '../configs/shop-refresh-policy.json' with { type: 'json' }
 import { activityWindow } from './activity-access.js'
 import { jiyiOperations } from './jiyi-pavillion.js'
 import { completedGrowupEndingCount } from './shop-conditions.js'
@@ -18,6 +19,15 @@ export function refreshWindow(goods, now, hour = 4) {
     switch (goods.refreshType) {
         case 1:
             return { start: 0, end: 0 }
+        // Fixed periods of the given number of minutes.
+        case 2: {
+            const period = Number(goods.refreshTypeParam) * 60,
+                anchor = configTime(refreshPolicy.periodAnchor)
+            ensure(Number.isSafeInteger(period) && period > 0, 'Invalid shop refresh period', ErrorCode.GameConfig)
+            start = anchor + Math.floor((now - anchor) / period) * period
+            end = start + period
+            break
+        }
         case 3: {
             const day = Number(goods.refreshTypeParam)
             ensure(
@@ -95,7 +105,6 @@ function conditionProgress(text, state) {
     }
     return { open: checks.every(Boolean), values }
 }
-const warnedMissingCalendar = new WeakSet()
 // LOCAL: the new PT shop has no dates of its own and follows its activity,
 // including an opening set in the panel. Dates in the tables come first.
 function ptShopWindow(tables, limitId, now) {
@@ -225,18 +234,11 @@ export class ShopCatalog {
         if (limitId && !startText && !endText) {
             const followed = ptShopWindow(this.tables, limitId, now)
             if (followed) return followed
-            // SyncListShopItems consumes the supplied slots independently.
-            // Missing dates exclude this offer only. Purchases still require dates.
-            ensure(allowMissing && !limit, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
-            if (!warnedMissingCalendar.has(row)) {
-                warnedMissingCalendar.add(row)
-                console.warn('[shop-schedule]', {
-                    shopId: row.shopId,
-                    goodsId: row.goodsId,
-                    limitId,
-                    reason: 'missing-calendar',
-                })
-            }
+            // PageNPCShop.CheckCanShow and ShopStore.OnCheckLockStatus show and
+            // sell goods whose time is unknown, so there is no limit to enforce.
+            // The PT shop button does need its time and stays closed without one.
+            if (!ptShop.schedule.timeIds.includes(limitId)) return { start: 0, end: 0 }
+            ensure(allowMissing, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
             return null
         }
         const start = configTime(startText),
