@@ -1,3 +1,4 @@
+import { homeHallDue, homeHallSnapshot, refreshHomeHall, registerHomeHall } from './home-hall.js'
 import { jiyiDue, jiyiSnapshot, refreshJiyi } from './jiyi-pavillion.js'
 import { registerJiyiPavillion } from './handlers/jiyi-pavillion.js'
 import { massKiboDue, massKiboSnapshot, refreshMassKibo } from './mass-kibo.js'
@@ -1378,6 +1379,7 @@ export class Game {
         registerKiboDuel(on, tables, protocol)
         registerEntrust(on, tables)
         registerJiyiPavillion(on)
+        registerHomeHall(on)
         registerStoryCampaign(on, tables)
         registerProfileQueries(on, tables, store)
         this.teamV2 = registerTeamV2(on, store, tables, {
@@ -4264,7 +4266,8 @@ export class Game {
             normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now),
             rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now),
             massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now),
-            jiyiReady = !!session?.entered && jiyiDue(this.tables, current, now)
+            jiyiReady = !!session?.entered && jiyiDue(this.tables, current, now),
+            homeHallReady = !!session?.entered && homeHallDue(this.tables, current)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 !sleeping &&
@@ -4307,6 +4310,7 @@ export class Game {
                 rareReady ||
                 massKiboReady ||
                 jiyiReady ||
+                homeHallReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -4356,6 +4360,7 @@ export class Game {
             rareReady,
             massKiboReady,
             jiyiReady,
+            homeHallReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4444,6 +4449,7 @@ export class Game {
             rareReady,
             massKiboReady,
             jiyiReady,
+            homeHallReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4610,6 +4616,12 @@ export class Game {
                         arena_now_ms: arenaNowMs,
                         randomInt: this.rng,
                         combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (homeHallReady)
+                    refreshHomeHall({
+                        state,
+                        tables: this.tables,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })
                 if (jiyiReady)
@@ -5434,8 +5446,10 @@ export class Game {
             this.packet('CSProtoStorySync', { infos: { infos: state.storyIds || [] } }),
         )
         yield
+        const homeHall = homeHallSnapshot(this.tables, state)
         packets.push(
             this.packet('CSProtoHomeSync', homePayload(this.tables, state, now)),
+            ...(homeHall ? [this.packet('SCProtoHomeHallSync', homeHall)] : []),
             this.packet('CSProtoReputationInfo', reputationSnapshot(this.tables, state)),
         )
         yield

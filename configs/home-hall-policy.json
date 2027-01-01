@@ -1,0 +1,18 @@
+{
+    "version": 1,
+    "approved": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "initialLayout": "grant-and-place-once",
+    "resetShortage": "skip-missing",
+    "placementCheck": "structure-only",
+    "buildAreaLimit": "reject-new-only",
+    "approval": "用户 2027-01-01 选择全部按推荐：首次解锁主宅时赠送并摆好默认布局，只发一次；恢复初始布局时库存够多少摆多少；摆放只核对数值、表面类型和父摆件；建造区超过 HOME_BUILDING_LOAD_COST 时拒绝新放置，旧家园保留",
+    "TODO": [
+        "解锁时直接赠送默认家具由客户端恢复布局检查玩家库存推断，待官服核对发放时点和数量。",
+        "赠送不计入制作、获得类进度，也不加入建造快捷栏。",
+        "碰撞、可摆放范围和家具层数由客户端判断，服务端没有几何数据。",
+        "导入 1.1 抓包时不读取 7704，已有主宅的账号按库存重摆默认布局，原布局丢失。",
+        "HomeHallResetNotPos 的官方触发条件未知，仅在默认布局表为空时使用。"
+    ]
+}

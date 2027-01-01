@@ -2251,7 +2251,7 @@
     "req": "cs.CSHomeHallOperate",
     "rsp": "cs.SCHomeHallOperateRsp",
     "desc": "主宅建筑批量操作(新增/移动/删除)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7702,
@@ -2259,7 +2259,7 @@
     "req": "cs.CSHomeHallClear",
     "rsp": "cs.SCHomeHallClearRsp",
     "desc": "清空主宅建筑(默认建筑也不要)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7703,
@@ -2267,7 +2267,7 @@
     "req": "cs.CSHomeHallReset",
     "rsp": "cs.SCHomeHallResetRsp",
     "desc": "重置主宅建筑(默认建筑摆放回来)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7704,
@@ -2283,7 +2283,7 @@
     "req": "cs.CSHomeHallEditMode",
     "rsp": "cs.SCHomeHallEditModeRsp",
     "desc": "申请进入/退出主宅编辑模式",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 8500,

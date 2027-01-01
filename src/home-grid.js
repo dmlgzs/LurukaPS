@@ -72,6 +72,16 @@ export function buildingRect(tables, buildId, locate) {
     const pos = gridPosition(locate.anchor)
     return { x: pos.x, y: pos.y, w: size[0], h: size[1] }
 }
+// 1.1 lists the areas of each building. Without the column all are outdoors.
+export const buildableOutdoors = (config) => !config?.place || String(config.place).split('|').includes('1')
+// LOCAL: an area already over the limit keeps its buildings and may move them.
+function requireBuildAreaLoad(tables, state, buildId) {
+    const limit = Number(tables.get('game').find((row) => row.title === 'HOME_BUILDING_LOAD_COST')?.value)
+    if (!limit) return
+    const cost = (id) => tables.find('home_object', tables.find('home_building', id)?.objId)?.loadCost ?? 0
+    const load = state.home.builds.reduce((sum, build) => sum + cost(build.build_id), cost(buildId))
+    ensure(load <= limit, 'Building area load limit reached', ErrorCode.HomeBuildLoadLimit)
+}
 export function validatePlacement(tables, state, buildId, locate, ignoreGuid = 0, { checkLimit = true } = {}) {
     ensure(locate, 'Missing building placement')
     for (const field of ['position', 'rotation', 'scale', 'center'])
@@ -96,6 +106,11 @@ export function validatePlacement(tables, state, buildId, locate, ignoreGuid = 0
         start.length === 2 && end.length === 2 && [...start, ...end].every(Number.isFinite),
         'Missing home block bounds',
         ErrorCode.GameConfig,
+    )
+    ensure(
+        buildableOutdoors(tables.find('home_building', buildId)),
+        'Furniture belongs in the main house',
+        ErrorCode.HomeBuildCannotLocate,
     )
     const rect = buildingRect(tables, buildId, locate)
     ensure(
@@ -125,5 +140,6 @@ export function validatePlacement(tables, state, buildId, locate, ignoreGuid = 0
         (b) => b.guid !== ignoreGuid && tables.find('home_building', b.build_id)?.groupId === group.groupId,
     ).length
     ensure(used < limit, 'Building group limit reached', ErrorCode.HomeBuildLocateNumMax)
+    if (!ignoreGuid) requireBuildAreaLoad(tables, state, buildId)
     return group
 }

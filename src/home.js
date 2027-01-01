@@ -1,3 +1,4 @@
+import { buildableOutdoors } from './home-grid.js'
 import { homeWishlistPresentation } from './home-wishlist.js'
 import { initializeHomeClock } from './home-time.js'
 import { productionFormulas } from './production-limits.js'
@@ -294,7 +295,8 @@ export function reconcileHomeBuildShortcuts(tables, state) {
         if (
             building.unlock &&
             building.total_num > building.used_num &&
-            tables.find('home_building', building.build_id)
+            tables.find('home_building', building.build_id) &&
+            buildableOutdoors(tables.find('home_building', building.build_id))
         )
             refreshAutoBuildShortcut(home, building.build_id)
     home.buildShortcutVersion = 2
@@ -313,6 +315,6 @@ export function addHomeBuildings(tables, state, id, count) {
     ensure(row.total_num + count <= 0xffffffff, 'Building quantity overflow')
     row.total_num += count
     if (count > 0) row.unlock = true
-    if (count > 0) refreshAutoBuildShortcut(home, id)
+    if (count > 0 && buildableOutdoors(config)) refreshAutoBuildShortcut(home, id)
     state.homeRevision = (state.homeRevision || 0) + 1
 }

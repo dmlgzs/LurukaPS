@@ -1064,6 +1064,8 @@ function buildHome(tables, state, capture, ids, part, skipped, at) {
         if (builds.size || home.worldCollections)
             restoreHomeHubOrder(tables, home, homes.findLast((data) => data.home_hub)?.home_hub)
         if (head.builds?.length) {
+            // The imported stock no longer counts the previous indoor layout.
+            delete draft.homeHall
             home.inventory = head.builds.map(({ level_counts, build_bag_item, ...row }) => ({ ...row, unlock: true }))
             restoreStoredTotems(tables, draft, head.builds.map(capturedBuildingLevels), skipped)
         }
