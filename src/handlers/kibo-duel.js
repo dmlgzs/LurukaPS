@@ -251,8 +251,10 @@ function preparedFormation(row, slot, saved, initial) {
 }
 export function arenaAttributePayload(tables, state, trainerModules) {
     const group = selectedArenaGroup(state) ?? state.kiboDuelGroups?.[arenaLockedSlot]
-    ensure(group?.pet_guids?.length === 8, 'Arena formation unavailable')
+    ensure(group, 'Arena formation unavailable', ErrorCode.KiboDuelCurGroupNotSet)
+    ensure(group.pet_guids?.length === 8, 'Invalid saved arena pet slots', ErrorCode.GameConfig)
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
+    ensure(duel, 'Unknown Kibo duel', ErrorCode.KiboDuelConfNotExist)
     const hero = arenaTrainer(tables, state, duel, group)
     const trials = duelTrials(tables, duel, group.pet_guids)
     const infos = []
@@ -306,7 +308,7 @@ export function registerKiboDuel(on, tables, protocol) {
     registerNpcArenaResults(on, tables)
     const prepare = (c, r) => {
         const row = tables.find('kibo_duel', r.u32)
-        ensure(row, 'Unknown Kibo duel')
+        ensure(row, 'Unknown Kibo duel', ErrorCode.KiboDuelConfNotExist)
         const trials = duelTrials(tables, row, r.lessonPets, c.worldGridActive)
         for (const [id, trial] of trials) {
             ensure(trial, 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
@@ -365,7 +367,7 @@ export function registerKiboDuel(on, tables, protocol) {
         )
         ensure(Array.isArray(r.group.pet_guids) && r.group.pet_guids.length === 8, 'Invalid arena pet slots')
         const row = tables.find('kibo_duel', r.group.duel_id)
-        ensure(row, 'Unknown Kibo duel')
+        ensure(row, 'Unknown Kibo duel', ErrorCode.KiboDuelConfNotExist)
         // CheckPetValid accepts empty slots during editing. For a trial-only
         // lesson, validate the other slots before writing either saved copy.
         const trials =
@@ -489,12 +491,11 @@ export function registerKiboDuel(on, tables, protocol) {
                 !c.state.multiCampaign && (duel.kiboLock || duel.levelType === 2)
                     ? c.state.kiboDuelGroups?.[arenaLockedSlot]
                     : selectedArenaGroup(c.state)
-        ensure(formation, 'Arena formation unavailable')
+        ensure(formation, 'Arena formation unavailable', ErrorCode.KiboDuelCurGroupNotSet)
         if ([arenaLockedSlot, lockedDuelSlot].includes(formation.slot))
             ensure(formation.duel_id === duel.id, 'Locked formation belongs to another duel')
         validateNpcDuelFormation(tables, c.state, duel, formation)
         const petGuids = formation.pet_guids.filter((p) => p.id !== '0').map((p) => p.guid)
-        ensure(petGuids.length >= Number(duel.minimumKibo), 'Not enough arena pets')
         const active = c.state.multiCampaign
         ensure(
             !active || (active.dungeon_id === dungeon.id && active.status >= 2 && active.status <= 3),

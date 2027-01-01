@@ -1,6 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { npc501Fixture, npcArenaFixture } from './npc-arena-501-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('NPC duel identifies unavailable challenges, missing presets and insufficient members before entry', (t) => {
+    const f = npcArenaFixture('duel-formation-errors', 2)
+    t.after(() => f.close())
+    const enter = () => f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    assert.throws(() => f.call('KiboDuelGetGroup', { u32: 0xffffffff }), { code: ErrorCode.KiboDuelConfNotExist })
+    f.call('KiboDuelGetGroup', { u32: f.duel.id })
+    assert.throws(enter, { code: ErrorCode.KiboDuelCurGroupNotSet })
+    f.prepare()
+    const group = structuredClone(f.state().kiboDuelGroups[1])
+    group.pet_guids[0] = { id: '0', is_trial: false }
+    f.call('KiboDuelGroupChange', { type: 6, group })
+    const before = f.state()
+    assert.throws(enter, { code: ErrorCode.KiboDuelCurGroupPetNumNotEnough })
+    assert.equal(f.state().multiCampaign, undefined)
+    assert.deepEqual(f.state().world, before.world)
+})
 
 test('ordinary NPC duel publishes the selected permanent roster before the first hand', (t) => {
     const f = npcArenaFixture('duel-ordinary-aoi', 2)

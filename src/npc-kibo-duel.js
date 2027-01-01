@@ -35,7 +35,8 @@ export function arenaRosterAttributes(attributes) {
 // The CBT3 preparation page validates trial membership and levelType through
 // petDuelState.checkPetCanUse: 0 = owned, 1 = mixed, 2 = trial-only.
 export function validateNpcDuelFormation(tables, state, duel, formation) {
-    ensure(formation?.pet_guids?.length === 8, 'Arena formation unavailable')
+    ensure(formation, 'Arena formation unavailable', ErrorCode.KiboDuelCurGroupNotSet)
+    ensure(formation.pet_guids?.length === 8, 'Invalid saved arena pet slots', ErrorCode.GameConfig)
     const allowedTrials = duelTrials(tables, duel, formation.pet_guids)
     const readPet = actorReader(petView(state))
     const seen = new Set()
@@ -57,7 +58,7 @@ export function validateNpcDuelFormation(tables, state, duel, formation) {
         }
         count++
     }
-    ensure(count >= duel.minimumKibo, 'Not enough arena pets')
+    ensure(count >= duel.minimumKibo, 'Not enough arena pets', ErrorCode.KiboDuelCurGroupPetNumNotEnough)
     const trainer = arenaTrainer(tables, state, duel, formation)
     if (duel.trialRole)
         ensure(
