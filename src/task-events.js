@@ -46,12 +46,17 @@ function ownsFractalPet(c, data) {
         petTables.pet_rank.some((r) => r.petId === p.config_id && r.petGroup === petGroup),
     )
 }
+// TaskDerivedIdUtility.ToServerId is used by active NPC, enemy group and
+// fractal capture senders. The enclosing task/node/index stays authoritative.
+function serverNpcId(id) {
+    return Number.isSafeInteger(id) && id > 999999999 ? id % 1000 : id
+}
 function scopedConditionMatches(condition, event, args) {
     if (condition.conditionId !== event.key) return false
     const base = condition.__type_TaskConditionBaseData
     if (event.key === 2508) return !!base?.__type_TaskCondOpenPageData
     const data = base?.__type_TaskCondFractalPetCatchData
-    return !!data && data.uniKey === args[2] && (data.enemyData?.createNpcId ?? 0) === args[1]
+    return !!data && data.uniKey === args[2] && serverNpcId(data.enemyData?.createNpcId ?? 0) === args[1]
 }
 function completedScopedEvent(state, task, graph, event, args) {
     const stage = event.key === 2526 ? args[3] : 1
@@ -311,7 +316,9 @@ function isLateOptionalNpc(condition, target, change) {
     const npc = base.__type_TaskCondNPCTriggerData
     const active = base.__type_TaskCondActiveNPCTriggerData ?? base.__type_TaskCondActiveSpecialNPCTriggerData
     const expected =
-        change?.target ?? npc?.npcId ?? (active?.isNowCreate ? active.npcData?.createNpcId : active?.createNpcId)
+        change?.target ??
+        npc?.npcId ??
+        serverNpcId(active?.isNowCreate ? active.npcData?.createNpcId : active?.createNpcId)
     return Number.isSafeInteger(expected) && expected > 0 && expected === target
 }
 export function recordTaskBehaviour(c, r) {
@@ -451,7 +458,8 @@ export function recordTaskBehaviour(c, r) {
                           : r.key === 2519 && data.isNowCreate
                             ? data.npcData?.createNpcId
                             : data.createNpcId)
-        ensure(Number.isSafeInteger(expected) && expected === target, 'Task event target mismatch')
+        const reportedId = activeNpc || base.__type_TaskCondEnemiesGroupData ? serverNpcId(expected) : expected
+        ensure(Number.isSafeInteger(reportedId) && reportedId === target, 'Task event target mismatch')
     }
     if (scan) validateTaskScanEvent(c, scan, c.state.taskEvents?.[deliveryKey(c.state, taskId, nodeId, index)] ?? 0)
     if (playable)

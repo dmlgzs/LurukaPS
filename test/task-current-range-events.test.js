@@ -130,6 +130,23 @@ function fixture(taskId, nodeId, map) {
     return { protocol, store, graph, call, state, edit, task, event, move }
 }
 
+test('9904 distinguishes all three local NPC numbers in the same large task', (t) => {
+    const f = fixture(100003500, 2, 6244)
+    t.after(() => f.store.close())
+    const conditions = nodeConditions(f.graph.nodes.get(2))
+    const ids = conditions.map(
+        (row) => row.__type_TaskConditionBaseData.__type_TaskCondActiveSpecialNPCTriggerData.createNpcId,
+    )
+    assert.deepEqual(ids, [100003500001, 100003500002, 100003500003])
+    assert.throws(() => f.event(2, 2, 0), /target mismatch/)
+    assert.throws(() => f.event(Number(BigInt.asUintN(32, BigInt(ids[0]))), 2, 0), /target mismatch/)
+    f.event(2, 2, 1)
+    assert.deepEqual(f.task().nodes[0].node_values, [0, 1, 0])
+    f.event(1, 2, 0)
+    f.event(3, 2, 2)
+    assert.deepEqual(f.task().nodes[0].node_values, [1, 1, 1])
+})
+
 test('9904 accepts a changed NPC step only on its own map and retains the original scene handshake', (t) => {
     const f = fixture(106015, 12, 200)
     t.after(() => f.store.close())
