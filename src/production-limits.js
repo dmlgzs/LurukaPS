@@ -75,7 +75,7 @@ export function requireBuildingOutputCapacity(tables, state, output, count) {
     )
 }
 
-export function requireProductionCapacity(tables, state, recipe, count) {
+export function requireProductionCapacity(tables, state, recipe, count, output) {
     ensure(Number.isInteger(count) && count > 0, 'Invalid production count', ErrorCode.HomeProductNotSendCount)
     ensure(
         Number.isSafeInteger(recipe.numberLimit) && recipe.numberLimit > 0,
@@ -100,8 +100,19 @@ export function requireProductionCapacity(tables, state, recipe, count) {
     }
     // Held across stations, including finished units waiting for 6111/6554.
     for (const queue of Object.values(readDraftField(home, 'productionJobs') ?? {}))
-        for (const job of queue)
-            if (job.productId === recipe.id && ordinary(job)) used += job.count - (job.claimed ?? 0)
+        for (const job of queue) {
+            if (!ordinary(job)) continue
+            const remaining = job.count - (job.claimed ?? 0)
+            if (job.productId === recipe.id) used += remaining
+            // HomeUtil.CheckProductInQueue also checks the saddle itself.
+            // Use the stored output even after its recipe has been retired.
+            else if (remaining > 0 && output?.itemtype === 25 && job.rewards?.[0]?.itemtype === 25)
+                ensure(
+                    job.rewards[0].itemid !== output.itemid,
+                    'Saddle already queued',
+                    ErrorCode.MountSaddleOverMaxNum,
+                )
+        }
     ensure(Number.isSafeInteger(used) && used >= 0, 'Invalid production count ledger', ErrorCode.GameConfig)
     ensure(used + count <= recipe.maxLimit, 'Production limit reached', ErrorCode.ProductNumOverLimit)
 }

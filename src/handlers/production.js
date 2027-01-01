@@ -103,13 +103,13 @@ export function registerProduction(on, tables) {
         ensure(!qualityProductionRecipe(tables, recipe.id), 'Quality production requires CookRequest materials')
         ensure(!recipe.isNeedPet, 'Pet-assisted production is not implemented', ErrorCode.FunctionClosed)
         ensure(!recipe.notReleased, 'Recipe not released', ErrorCode.ProductConfNotExist)
-        requireProductionCapacity(tables, c.state, recipe, r.count)
+        const rewards = parseRewards(recipe.rewardId)
+        requireProductionCapacity(tables, c.state, recipe, r.count, rewards[0])
         ensure(
             Number.isInteger(recipe.time) && recipe.time > 0,
             'Unsupported production duration',
             ErrorCode.HomeNoProductConf,
         )
-        const rewards = parseRewards(recipe.rewardId)
         ensure(rewards.length > 0, 'Recipe uses unresolved reward logic', ErrorCode.HomeNoProductConf)
         requireBuildingOutputCapacity(tables, c.state, rewards[0], r.count)
         // HomeUtil.CheckBuildCanProduct checks the saddle reward itself.

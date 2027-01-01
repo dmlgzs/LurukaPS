@@ -177,6 +177,34 @@ test('11010 shares the recipe limit with 6110 and syncs 6102 on payout without d
     }
 })
 
+test('6110 reserves the saddle output across different recipes until cancellation or claim', () => {
+    const f = fixture('production-saddle-alias')
+    try {
+        f.edit((s) => {
+            s.taskRecords = [...(s.taskRecords ?? []), { task_id: 206016, count: 1, time: 1 }]
+            s.player.sbag_infos.items.push(...bagItems([{ itemid: 302001, itemnum: 40 }]))
+            s.player.sbag_infos.items.find((i) => i.itemid === 317001).itemnum = 40
+        })
+        const start = (product_id) => f.call('ProductStart', { build_guid: 1, product_id, count: 1 })
+        start(600017)
+        const before = f.state()
+        assert.throws(() => start(600007), { code: ErrorCode.MountSaddleOverMaxNum })
+        assert.deepEqual(f.state(), before)
+        f.call('ProductCancel', { guid: 1, product_guids: [f.job().guid] })
+        start(600007)
+        f.advance(f.job().seconds)
+        assert.throws(() => start(600017), { code: ErrorCode.MountSaddleOverMaxNum })
+        assert.equal(f.bag(302001), 20)
+        f.call('ProductFinish', { guid: 1, is_all: true })
+        assert.deepEqual(
+            f.state().mountSaddles.filter((id) => id === 500022),
+            [500022],
+        )
+    } finally {
+        f.close()
+    }
+})
+
 test('6110 reserves one saddle across workbenches without taking the second set of materials', () => {
     const f = fixture('production-saddle-limit')
     try {
