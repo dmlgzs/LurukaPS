@@ -11,6 +11,37 @@ import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { assertCurrentTeachingProofCapabilities } from '../teaching-kill-conditions.js'
 import { activityTeachingCourse } from '../activity-teaching.js'
 
+// The regular course page passes zero, then DoStart fills in the first
+// type-110 event (1.1) or a visible one (1.0). This hint never grants a
+// non-member course event credit. Retries must keep their original binding.
+function teachingActivity(c, tables, train, id) {
+    if (!id) return 0
+    const catalog = c.activityCatalog
+    ensure(catalog, 'Activity catalog unavailable', ErrorCode.GameConfig)
+    const activity = catalog.rows.find((row) => row.id === id)
+    ensure(activity, 'Teaching activity configuration unavailable', ErrorCode.NoActivityConf)
+    ensure(activity.type === 110, 'Teaching activity type mismatch', ErrorCode.ActivityTypeNotEqual)
+    if (!activityTeachingCourse(tables, id, train.taskid)) {
+        ensure(
+            !c.campaignRestart &&
+                train.groupType === 2 &&
+                train.UnlockDefault === 1 &&
+                (catalog.rows.find((row) => row.type === 110) === activity || catalog.active(activity, c.state, c.now)),
+            'Teaching course does not belong to the activity',
+            ErrorCode.InvalidArgument,
+        )
+        return 0
+    }
+    const window = catalog.window(activity, c.now)
+    ensure(
+        c.now >= window.start_time && c.now <= window.end_time,
+        'Teaching activity is closed',
+        ErrorCode.ActivityNotOpen,
+    )
+    ensure(catalog.unlocked(activity, c.state), 'Teaching activity is locked', ErrorCode.TeachUnlock)
+    return id
+}
+
 export function registerTeaching(on, tables) {
     on('TeachStart', (c, r) => {
         const train = tables.get('train_task').find((row) => row.taskid === r.id)
@@ -36,24 +67,7 @@ export function registerTeaching(on, tables) {
         ensure(c.state.player.basic_info.lv >= level, 'Teaching task is locked', ErrorCode.TeachUnlock)
         const config = teachingConfig(tables, tables.find('dungeon', train.dungeonId))
         assertCurrentTeachingProofCapabilities(tables, config)
-        if (r.activity_id) {
-            ensure(c.activityCatalog, 'Activity catalog unavailable', ErrorCode.GameConfig)
-            const activity = c.activityCatalog.rows.find((row) => row.id === r.activity_id)
-            ensure(activity, 'Teaching activity configuration unavailable', ErrorCode.NoActivityConf)
-            ensure(activity.type === 110, 'Teaching activity type mismatch', ErrorCode.ActivityTypeNotEqual)
-            ensure(
-                activityTeachingCourse(tables, r.activity_id, train.taskid),
-                'Teaching course does not belong to the activity',
-                ErrorCode.InvalidArgument,
-            )
-            const window = c.activityCatalog.window(activity, c.now)
-            ensure(
-                c.now >= window.start_time && c.now <= window.end_time,
-                'Teaching activity is closed',
-                ErrorCode.ActivityNotOpen,
-            )
-            ensure(c.activityCatalog.unlocked(activity, c.state), 'Teaching activity is locked', ErrorCode.TeachUnlock)
-        }
+        const activityId = teachingActivity(c, tables, train, r.activity_id)
         // Only a forced roster suspends the whole permanent party. A retry
         // inherits the original snapshot in restartStoryCampaign.
         const w = c.state.world
@@ -69,7 +83,7 @@ export function registerTeaching(on, tables) {
             difficulty: config.dungeon.dungeonGroupOrder,
             instance_id: c.state.nextStoryCampaignInstanceId ?? 1,
             teaching_id: train.taskid,
-            teaching_activity: r.activity_id ?? 0,
+            teaching_activity: activityId,
             scenes: config.scenes.map((x) => x.scene.id),
             map_id: config.scenes[0].scene.id,
             task_ids: [],

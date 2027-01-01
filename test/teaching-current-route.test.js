@@ -183,6 +183,24 @@ test('actual TeachStart201 enters601, current5987 syncs its true trial group, re
     }
 })
 
+test('11002 ordinary hero course ignores an unrelated default trial without crediting the activity', (t) => {
+    const f = fixture('ordinary-hero-auto-event')
+    t.after(() => f.store.close())
+    const activity_id = f.tables.get('game_events').find((row) => row.type === 110).id
+    assert.equal(activity_id, 110001)
+    assert.throws(() => f.call('TeachStart', { id: 201, activity_id }), /does not belong/)
+    assert.throws(() => f.call('TeachStart', { id: 301, activity_id: 0xffffffff }), /configuration unavailable/)
+    const before = f.state()
+    const packets = f.call('TeachStart', { id: 301, activity_id })
+    assert.ok(packets.some((p) => p.id === 11002))
+    const after = f.state()
+    assert.equal(after.storyCampaign.teaching_id, 301)
+    assert.equal(after.storyCampaign.teaching_activity, 0)
+    assert.equal(after.world.map_id, 6251)
+    assert.deepEqual(after.activityTeachingRecords, before.activityTeachingRecords)
+    assert.deepEqual(after.teachingRecords, before.teachingRecords)
+})
+
 test('actual hero TeachStart301 uses both current scene groups and restores its owned formation on abort', () => {
     const f = fixture('teaching-current301')
     try {
