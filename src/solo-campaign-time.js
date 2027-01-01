@@ -1,6 +1,6 @@
 // Single-scene commissions and repeat events (scene_mode 28) also
 // consume the campaign mirror via BasePlayTimer.get_nowClockMS.
-export const singleScene = (kind) => kind === undefined || kind === 'entrust' || kind === 'repeat'
+export const singleScene = (kind) => kind === undefined || ['entrust', 'repeat', 'jiyi'].includes(kind)
 export const supportsPause = (kind) => singleScene(kind) || kind === 'material' || kind === 'weekly'
 
 // Keep seconds for account history, 9505 and chest windows. Use the same

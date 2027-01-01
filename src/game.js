@@ -1,3 +1,5 @@
+import { jiyiDue, jiyiSnapshot, refreshJiyi } from './jiyi-pavillion.js'
+import { registerJiyiPavillion } from './handlers/jiyi-pavillion.js'
 import { massKiboDue, massKiboSnapshot, refreshMassKibo } from './mass-kibo.js'
 import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
@@ -1375,6 +1377,7 @@ export class Game {
         registerCultTrialQuery(on)
         registerKiboDuel(on, tables, protocol)
         registerEntrust(on, tables)
+        registerJiyiPavillion(on)
         registerStoryCampaign(on, tables)
         registerProfileQueries(on, tables, store)
         this.teamV2 = registerTeamV2(on, store, tables, {
@@ -4260,7 +4263,8 @@ export class Game {
             bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now),
             normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now),
             rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now),
-            massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now)
+            massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now),
+            jiyiReady = !!session?.entered && jiyiDue(this.tables, current, now)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 !sleeping &&
@@ -4302,6 +4306,7 @@ export class Game {
                 normalRespawnReady ||
                 rareReady ||
                 massKiboReady ||
+                jiyiReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -4350,6 +4355,7 @@ export class Game {
             normalRespawnReady,
             rareReady,
             massKiboReady,
+            jiyiReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4437,6 +4443,7 @@ export class Game {
             normalRespawnReady,
             rareReady,
             massKiboReady,
+            jiyiReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4603,6 +4610,15 @@ export class Game {
                         arena_now_ms: arenaNowMs,
                         randomInt: this.rng,
                         combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (jiyiReady)
+                    refreshJiyi({
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
+                        randomInt: this.rng,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })
                 if (massKiboReady)
@@ -5449,7 +5465,8 @@ export class Game {
         yield
         // 1.1 hides inactive forms from the roster only after receiving this list.
         const heroForms = mainHeroFormSnapshot(this.tables, state),
-            massKibo = massKiboSnapshot(this.tables, state)
+            massKibo = massKiboSnapshot(this.tables, state),
+            jiyi = jiyiSnapshot(this.tables, state, now)
         packets.push(
             this.packet('CSProtoReadHandbookInfoSync', {
                 infos: Object.values(state.readingBooks ?? {}),
@@ -5469,6 +5486,7 @@ export class Game {
             ...friendLoginSnapshots(state).map((data) => this.packet('CSProtoFriendSync', data)),
             ...(heroForms ? [this.packet('SCProtoMainHeroFormSync', heroForms)] : []),
             ...(massKibo ? [this.packet('SCProtoMassKiboSync', massKibo)] : []),
+            ...(jiyi ? [this.packet('SCProtoJiyiPavillionSync', jiyi)] : []),
             this.packet('CSProtoChatEmojiSync', chatEmojiSnapshot(this.tables, state)),
             this.packet('SCProtoChatBubbleSync', chatBubbleSnapshot(this.tables, state)),
             this.packet('SCProtoChatBackgroundSync', chatBackgroundSnapshot(this.tables, state)),

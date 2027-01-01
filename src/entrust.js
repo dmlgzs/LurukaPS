@@ -30,6 +30,7 @@ import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
 import { requireCrisisChallenge } from './crisis-kind.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
+import { jiyiExploreRoute } from './jiyi-pavillion-tables.js'
 import { crisisOverStarRewardSnapshot, recordCrisisVictory } from './crisis-dungeons.js'
 import { campaignEpochMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
 import { soloTimeFields, commissionSeconds } from './solo-dungeon-history.js'
@@ -53,6 +54,7 @@ export class EntrustCatalog {
 
     get(id, kind) {
         ensure(Number.isInteger(id) && id > 0, 'Invalid entrust ID')
+        if (kind === 'jiyi') return jiyiExploreRoute(this.tables, id)
         if (kind === 'crisis') {
             const crisis = this.tables.find('dungeon_crisiscrusade', id),
                 dungeon = crisis && this.tables.find('dungeon', crisis.dungeonId)
@@ -156,7 +158,7 @@ export class EntrustCatalog {
             const { scene, crisis } = this.get(id, kind)
             return crisisBlueprintPlan(this.tables, scene, crisis).stages
         }
-        const key = `${kind === 'weekly' ? 'weekly' : 'legacy'}:${id}`
+        const key = `${['weekly', 'jiyi'].includes(kind) ? kind : 'legacy'}:${id}`
         if (!this.stageCache.has(key)) {
             const { scene, repeat, material } = this.get(id, kind)
             const source = repeat ? repeatEventTables(this.tables) : this.tables
@@ -299,7 +301,7 @@ export function settleEntrustVictory(
     const { scene, entrust, dungeon } = config
     // Repeat events evaluate dungeon.challenge in recordRepeatVictory.
     // Do not evaluate an unrelated scene challenge group first.
-    const goals = run.kind === 'repeat' ? [] : entrustChallengeGoals(tables, run, scene, dungeon)
+    const goals = ['repeat', 'jiyi'].includes(run.kind) ? [] : entrustChallengeGoals(tables, run, scene, dungeon)
     const elapsed = goals.length ? campaignElapsedMillis(run) / 1000 : 0
     const fresh = freshMaterialVictory || freshMainVictory || freshRepeatVictory || freshActiveDungeonVictory
     // Current parser retains the condition ID. SquadAlive.OnInit reads index1
@@ -345,6 +347,8 @@ export function settleEntrustVictory(
         )
         run.damage_recovered_from_hp = true
     }
+    // The pavilion owns this result; the campaign keeps no record of it.
+    if (run.kind === 'jiyi') return true
     if (run.kind === 'repeat') {
         const tuple = recordRepeatClear(tables, state, run, config, now, freshRepeatVictory)
         recordRepeatVictory(tables, state, run, { freshRepeatVictory, repeatDay: tuple ? repeatDay : undefined })
@@ -438,6 +442,7 @@ export function entrustChestGivenUp(tables, run) {
 export function updateChestPause(c, paused, atMs) {
     const run = c.state.entrust?.run
     if (!run?.battle_complete || c.state.sharedTeamRun || run.chest_claimed || run.chest_given_up) return
+    if (run.kind === 'jiyi') return
     if (paused) {
         if (run.chest_pause_at_ms !== undefined) return
         const chest = getEntrustCatalog(c.tables).chest(run.entrust_id, run.kind)
@@ -450,7 +455,7 @@ export function updateChestPause(c, paused, atMs) {
 }
 export function entrustChestSnapshot(tables, state, now) {
     const run = state.entrust?.run
-    if (!run?.battle_complete) return { boxes: [] }
+    if (!run?.battle_complete || run.kind === 'jiyi') return { boxes: [] }
     const chest = getEntrustCatalog(tables).chest(run.entrust_id, run.kind)
     const multiple = ['material', 'weekly', 'crisis'].includes(run.kind)
     const claimedAt = run.chest_claimed ? run.chest_claimed_at : undefined
@@ -767,6 +772,7 @@ export function ensureEntrustSceneObjects(
     const groupMembers = indexCombatGroupMembers(battle)
     const stagesById = new Map(stages.map((stage) => [stage.row.id, stage]))
     const hideChest =
+        run.kind === 'jiyi' ||
         entrustChestGivenUp(tables, run) ||
         (run.battle_complete &&
             !run.chest_claimed &&

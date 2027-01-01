@@ -8616,7 +8616,7 @@
     "req": "cs.CSJiyiPavillionOpReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "吉逸楼实体升级(主楼/菜品/员工/客人)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15933,
@@ -8624,7 +8624,7 @@
     "req": "cs.CSJiyiPavillionOpReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "吉逸楼实体激活(研发/招募)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15934,
@@ -8632,7 +8632,7 @@
     "req": "cs.CSJiyiPavillionSolt",
     "rsp": "cs.ProtoNullRsp",
     "desc": "槽位变更",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15935,
@@ -8640,7 +8640,7 @@
     "req": "cs.CSJiyiPavillionStoryRecordReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "记录活动剧情播放id",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15937,
@@ -8648,7 +8648,7 @@
     "req": "cs.CSJiyiPavillionIdleInfoReq",
     "rsp": "cs.SCJiyiPavillionIdleInfoRsp",
     "desc": "吉逸楼挂机收益信息查询",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15938,
@@ -8656,7 +8656,7 @@
     "req": "cs.CSJiyiPavillionIdleClaimReq",
     "rsp": "cs.SCJiyiPavillionIdleClaimRsp",
     "desc": "吉逸楼挂机收益领取",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15940,
@@ -8672,7 +8672,7 @@
     "req": "cs.CSJiyiPavillionOperateFinishReq",
     "rsp": "cs.SCJiyiPavillionOperateFinishRsp",
     "desc": "吉逸楼经营阶段订单完成结算",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15942,
@@ -8680,7 +8680,7 @@
     "req": "cs.CSJiyiPavillionSettleFinishReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "吉逸楼结算阶段完成, 进入下一回合",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15943,
@@ -8688,7 +8688,7 @@
     "req": "cs.CSJiyiPavillionDishTrackReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "设置追踪的菜品id,0为取消",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15944,
@@ -8696,7 +8696,7 @@
     "req": "cs.CSUint32",
     "rsp": "cs.CSUint32",
     "desc": "吉逸楼经营状态上报",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15985,
@@ -8704,7 +8704,7 @@
     "req": "cs.CSJiyiPavillionExploreChallengeReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "云游关卡挑战(PVE进入)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15986,
@@ -8712,7 +8712,7 @@
     "req": "cs.CSJiyiPavillionExploreHarvestReq",
     "rsp": "cs.SCJiyiPavillionExploreHarvestRsp",
     "desc": "云游关卡挂机收菜(收取积攒产出)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15987,
@@ -8720,7 +8720,7 @@
     "req": "cs.CSJiyiPavillionExploreUpgradeReq",
     "rsp": "cs.SCJiyiPavillionExploreUpgradeRsp",
     "desc": "云游关卡升级(逐关卡)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15988,
@@ -8736,7 +8736,7 @@
     "req": "cs.CSJiyiPavillionExploreSweepReq",
     "rsp": "cs.SCJiyiPavillionExploreSweepRsp",
     "desc": "云游关卡扫荡(按当前等级领取单次扫荡奖励)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15990,
@@ -8744,7 +8744,7 @@
     "req": "cs.CSJiyiPavillionExploreInviteReq",
     "rsp": "cs.SCJiyiPavillionExploreInviteRsp",
     "desc": "云游邀客(提交单个客人邀请结果)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15991,
@@ -8752,7 +8752,7 @@
     "req": "cs.CSJiyiPavillionExploreInviteAllReq",
     "rsp": "cs.SCJiyiPavillionExploreInviteAllRsp",
     "desc": "云游一键邀客(全部必然成功, 消耗2个时段)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15992,
@@ -8760,7 +8760,7 @@
     "req": "cs.CSJiyiPavillionExploreEventFinishReq",
     "rsp": "cs.SCJiyiPavillionExploreEventFinishRsp",
     "desc": "云游特殊事件完成(客户端上报)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 15993,
@@ -8768,7 +8768,7 @@
     "req": "cs.CSJiyiPavillionExploreHarvestInfoReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "云游挂机收益信息查询(整点刷新展示, 触发补算走sync, 不消耗时段)",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 16010,

@@ -2,6 +2,7 @@ import { publishMaterialCampaignClock, expireSoloCampaign } from '../material-ca
 import { retireScenePause } from '../world-campaign-clock.js'
 import { beginCampaignBattle, finishCampaignBattle, campaignReceiptMillis } from '../solo-campaign-time.js'
 import { requireCrisisOpening, crisisHistoryRow } from '../crisis-surprise.js'
+import { settleJiyiExplore } from '../jiyi-pavillion.js'
 import { clearMapObjects, worldView, hasWorldDraft } from '../world-object-draft.js'
 import { pushSceneMode } from '../scene-mode.js'
 import { publishCombatSceneSnapshot, sceneEnemyObject } from '../combat-scene-snapshots.js'
@@ -620,6 +621,7 @@ function pushStarRewards(c, stars) {
 }
 
 function syncVictoryChest(c, run) {
+    if (run.kind === 'jiyi') return
     if (run.kind === 'material') c.pushBefore('SCProtoDungeonMaterialInfoSync', materialDungeonSnapshot(c.state))
     else if (run.kind === 'repeat')
         c.pushBefore('CSProtoRepeatEventSync', repeatSnapshot(c.state, c.activityCatalog, c.now))
@@ -708,6 +710,7 @@ export function syncEntrust(c, run, entering = false, unlocked = false, timeChan
     if (c.state.sharedTeamRun && run.map_id === c.state.world.map_id)
         for (const option of c.sharedTeamRuns.settlementSnapshots(c))
             c.pushBefore('CSProtoMultiCampaignSetTeamOptionSync', option)
+    settleJiyiExplore(c, run)
 }
 
 export function exitEntrust(c, { multiQuit = false } = {}) {
@@ -897,7 +900,7 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     restoreDungeonParty(entryOutput, party, false)
     // Capture after worldSync restores an expired story/home trial formation.
     if (kind === 'repeat') entrust.run.repeat_formation = captureRepeatFormation(c.state, entrust.run, c.now)
-    else entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
+    else if (kind !== 'jiyi') entrust.run.favor_entry = captureDungeonFavorEntry(tables, c.state, entrust.run, c.now)
     beginSoloStats(c.state, entrust.run)
     const publishBattle = () => {
         if (deferPublish) syncBattle(entryOutput)
