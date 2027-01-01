@@ -143,15 +143,23 @@ function buffRows(tables, state, station, pet) {
     for (const row of data.technology) if (levels?.[row.type]?.level === row.level) rows.push(row)
     return rows
 }
+function selectionFor(tables, build) {
+    ensure(build?.build_type === 24, 'Missing home collection station', ErrorCode.CollectBuildNotExist)
+    return resolveCollectionPlan(compileCollectionPlans(tables), build)
+}
+
 export function collectionPlan(tables, state, build) {
-    const data = catalog(tables),
-        station = collectionStation(tables, build)
-    ensure(station, 'Missing home collection station', ErrorCode.CollectBuildNotExist)
+    return productionPlan(tables, state, build, selectionFor(tables, build))
+}
+
+function productionPlan(tables, state, build, { station, selected }) {
+    const data = catalog(tables)
     const guid = String(build.station_pet_guid ?? '0')
     const assigned = guid === '0' ? undefined : findActor(petView(state) ?? [], guid)
     const grade = collectionWorkerGrade(tables, station, build, assigned)
     const pet = grade ? assigned : undefined
-    const selected = resolveCollectionPlan(compileCollectionPlans(tables), build).selected
+    // Compiled leaves already validate plan ownership, product and drop.
+    // Start with every base product; live bonuses can only add streams.
     const rows = buffRows(tables, state, station, pet),
         ids = new Set(selected.leaves.map((leaf) => leaf.product.id))
     let slots = station.collectionlimit
@@ -236,15 +244,12 @@ export function collectionPlan(tables, state, build) {
     })
     return { station, pet, streams, slots, stack: station.collectionlatticelimit, planId: selected.id }
 }
-function preparePlanWire(tables, build) {
-    const selection = resolveCollectionPlan(compileCollectionPlans(tables), build)
+function preparePlanWire(build, selection) {
+    if (!selection.needsInitialization) return false
     const data = wire(build)
-    if (selection.needsInitialization) {
-        data.product_choose_id = selection.selected.id
-        data.choose_time ??= '0'
-        return true
-    }
-    return false
+    data.product_choose_id = selection.selected.id
+    data.choose_time ??= '0'
+    return true
 }
 export function selectHomeCollectionPlan(tables, state, request, now) {
     ensure(
@@ -258,81 +263,24 @@ export function selectHomeCollectionPlan(tables, state, request, now) {
         (row) => row.guid === request.build_guid && row.build_type === 24 && row.locate && [1, 4].includes(row.status),
     )
     ensure(build, 'Collection building is not owned or ready', ErrorCode.CollectBuildNotExist)
-    const entry = compileCollectionPlans(tables).get(build.build_id)
+    const plans = compileCollectionPlans(tables)
+    const entry = plans.get(build.build_id)
     ensure(entry, 'Missing home collection station', ErrorCode.GameConfig)
     ensure(
         entry.allowed.some((plan) => plan.id === request.product_choose_id),
         'Plan is not allowed for this station',
         ErrorCode.CollectProductnotMatch,
     )
-    const selected = resolveCollectionPlan(compileCollectionPlans(tables), build)
+    const selected = resolveCollectionPlan(plans, build)
     ensure(
         selected.selected.id === request.product_choose_id,
         'Changing to a different collection plan requires current multi-plan support',
         ErrorCode.FunctionClosed,
     )
-    const initialized = preparePlanWire(tables, build)
+    const initialized = preparePlanWire(build, selected)
     if (initialized) changed(state)
     retimeCollections(tables, state, now)
     return build
-}
-function requireExecutionPlan(tables, plan, build, job) {
-    const bound = plan.pet && plan.pet.work_build === build.guid && [1, 2].includes(plan.pet.work_status)
-    if (!bound && !job?.clocks?.length) return // Idle/unbound presentation is not an execution plan.
-    const raw = plan.station.planID
-    ensure(
-        typeof raw === 'string' && /^\d+(\|\d+)*$/.test(raw),
-        'Collection plan declaration is malformed',
-        ErrorCode.GameConfig,
-    )
-    const ids = raw.split('|').map(Number)
-    ensure(
-        ids.every((id) => Number.isSafeInteger(id) && id > 0) && new Set(ids).size === ids.length,
-        'Collection plan declaration has invalid identities',
-        ErrorCode.GameConfig,
-    )
-    const saved = build.collect_build_data?.product_choose_id ?? 0
-    ensure(
-        Number.isSafeInteger(saved) && saved >= 0 && (!saved || ids.includes(saved)),
-        'Saved collection plan is outside its declaration',
-        ErrorCode.GameConfig,
-    )
-    ensure(saved || ids.length === 1, 'Collection plan selection is not implemented', ErrorCode.FunctionClosed)
-    const selected = saved || ids[0]
-    const data = catalog(tables),
-        rows = tables.get('home_building_collectionplan')
-    const base = []
-    for (const id of ids) {
-        const matches = rows.filter((row) => row.id === id)
-        ensure(
-            matches.length === 1 && matches[0].groupId === plan.station.groupId,
-            'Declared collection plan is missing or belongs to another station',
-            ErrorCode.GameConfig,
-        )
-        const products = matches[0].products
-        ensure(
-            typeof products === 'string' && (!products || /^\d+(\|\d+)*$/.test(products)),
-            'Declared collection plan products are malformed',
-            ErrorCode.GameConfig,
-        )
-        for (const productId of list(products)) {
-            const product = data.products.get(productId)
-            ensure(product, 'Declared collection product is missing', ErrorCode.CollectProductConfNotFound)
-            ensure(
-                data.drops.has(product.homeDropId),
-                'Declared collection drop is missing',
-                ErrorCode.CollectDropConfNotFound,
-            )
-            if (id === selected) base.push(productId)
-        }
-    }
-    // Extra technology/world flows cannot stand in for unresolved basic plan outputs.
-    const parsed = new Set(plan.streams.map((stream) => stream.product))
-    ensure(
-        base.length > 0 && base.every((id) => parsed.has(id)),
-        'Current collection plan execution is not implemented',
-        ErrorCode.FunctionClosed,
-    )
 }
 function wire(build) {
     return (build.collect_build_data ??= {
@@ -459,10 +407,10 @@ export function retimeCollections(tables, state, now) {
     // Unplaced/orphaned saved work is retained, never deleted by a snapshot reconciliation.
     for (const build of builds) {
         if (build.build_type !== 24) continue
-        if (preparePlanWire(tables, build)) updated = true
-        const plan = collectionPlan(tables, state, build)
+        const selection = selectionFor(tables, build)
+        if (preparePlanWire(build, selection)) updated = true
+        const plan = productionPlan(tables, state, build, selection)
         let job = state.home.collectionProduction?.[build.guid]
-        requireExecutionPlan(tables, plan, build, job)
         if (job && prepareCollectionClocks(tables, job, plan.streams, now, wire(build).items, build.build_id))
             updated = true
         if (!build.collect_build_data) {
@@ -623,11 +571,12 @@ export function settleCollections(tables, state, now, rng = randomInt) {
     let updated = false
     // Preserve unmatched jobs for a later owned placement/explicit migration, not an implicit deletion.
     for (const build of state.home?.builds ?? []) {
-        if (build.build_type === 24 && preparePlanWire(tables, build)) updated = true
         const job = state.home?.collectionProduction?.[build.guid]
+        if (build.build_type !== 24 && !job) continue
+        const selection = selectionFor(tables, build)
+        if (preparePlanWire(build, selection)) updated = true
         if (!job) continue
-        const plan = collectionPlan(tables, state, build)
-        requireExecutionPlan(tables, plan, build, job)
+        const plan = productionPlan(tables, state, build, selection)
         if (prepareCollectionClocks(tables, job, plan.streams, now, wire(build).items, build.build_id)) updated = true
         if (job.pet === '0' || job.blocked || !job.clocks.some((c) => c.next <= now)) continue
         if (

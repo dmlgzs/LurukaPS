@@ -1,8 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, legacy, oldPeriods, extraSource, unchanged } from './helpers/collection-current-fixture.js'
-import { collectionPlan } from '../src/home-collection.js'
+import { collectionPlan, retimeCollections, settleCollections } from '../src/home-collection.js'
 import { ErrorCode } from '../src/error-codes.js'
+
+test('assigned collection clocks reuse the parsed plan on retime and settlement', (t) => {
+    const f = fixture('collection-cached-plan')
+    t.after(() => f.close())
+    f.assign()
+    const state = structuredClone(f.state())
+    const job = state.home.collectionProduction[f.build.guid]
+    const before = structuredClone(job.clocks)
+    const get = f.tables.get.bind(f.tables)
+    t.mock.method(f.tables, 'get', (name) => {
+        assert.notEqual(name, 'home_building_collectionplan')
+        return get(name)
+    })
+    retimeCollections(f.tables, state, job.started)
+    settleCollections(f.tables, state, job.started)
+    assert.deepEqual(job.clocks, before)
+    const build = state.home.builds.find((row) => row.guid === f.build.guid)
+    build.collect_build_data.product_choose_id = 0xffffffff
+    assert.throws(() => retimeCollections(f.tables, state, job.started), { code: ErrorCode.GameConfig })
+})
 
 test('current declared basic plan is executed by fresh6532 with selected plan on6102', () => {
     const f = fixture('collection-plan-safety-fresh')
