@@ -1237,6 +1237,7 @@ export class Game {
             arenaClockMs = clock === defaultGameClock ? Date.now : null,
             rng = randomInt,
             crcDelay = 0,
+            globalZoneId = 0,
             gmEnabled = true,
             starterProfile = 'normal',
             offlinePayments = true,
@@ -1285,6 +1286,10 @@ export class Game {
         this.arenaClockMs = arenaClockMs
         this.rng = rng
         this.crcDelay = crcDelay
+        // The client composes the display UID. Local player IDs stay uint32.
+        if (!Number.isInteger(globalZoneId) || globalZoneId < 0 || globalZoneId > 0xffffffff)
+            throw Error('Invalid global zone ID')
+        this.globalZoneId = globalZoneId
         this.releaseResetHour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
         this.protocol = protocol
         this.store = store
@@ -5475,6 +5480,7 @@ export class Game {
                 line_id: 0,
                 server_id: 'LurukaPS',
                 node_id: 'lurukaps-0',
+                ...(this.globalZoneId && { global_zone_id: this.globalZoneId }),
             },
             { seq: frame.seq, pushSeq: frame.pushSeq },
         )

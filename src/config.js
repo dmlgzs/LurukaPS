@@ -133,6 +133,7 @@ export function configuration({ adminByDefault = false, recordSlowRequests = fal
         ...discovery,
         serverTag: environment('AZUR_SERVER_TAG') || '2001',
         serverId: integer('AZUR_SERVER_ID', 320229),
+        globalZoneId: integer('AZUR_GLOBAL_ZONE_ID', 0),
         serverDescription: environment('AZUR_SERVER_DESC') || 'LurukaPS server',
         clientLogUrl: environment('AZUR_CLIENT_LOG') || '',
         maxConnections: 64,

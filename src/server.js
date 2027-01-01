@@ -140,6 +140,7 @@ export async function startServer(config, logger = console) {
         createGame = (database) =>
             new Game(protocol, database, tables, {
                 crcDelay: config.crcDelay ?? 0,
+                globalZoneId: config.globalZoneId,
                 gmEnabled: config.gmEnabled ?? true,
                 offlinePayments: config.offlinePayments ?? true,
                 gachaPolicy: config.gachaPolicy,
