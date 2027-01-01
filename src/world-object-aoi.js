@@ -234,13 +234,13 @@ function requestIds(values) {
     return ids
 }
 
-// Current0600932d override dictionary and06028a68 fallback. Only classes
-// deriving WorldItem can own WorldItemServerInstanceComponent. These are
-// object-type enums, not selected world IDs or a historical table override.
-const itemOverrides = new Set([601])
+// WorldObjectDefine (0600b306) resolves object type before the basic type
+// fallback in ProduceWorldUnit (0603a75d). Keep 311 for the old nest class.
+// FireworksItem and RebornDoor derive from WorldItem; party units do not.
+const itemOverrides = new Set([20, 601])
 const otherOverrides = new Set([
     50, 53, 51, 52, 12, 302, 74, 308, 307, 70, 71, 305, 301, 14, 310, 311, 251, 252, 253, 110, 114, 112, 113, 111, 117,
-    118, 119, 120, 122, 123, 116, 19, 164, 36, 82, 500, 600,
+    118, 119, 120, 122, 123, 116, 19, 164, 36, 82, 500, 600, 150, 151, 152, 153,
 ])
 export function worldItemServerSpawner(tables, spawnerId) {
     const spawner = tables.find('world_spawner', spawnerId)

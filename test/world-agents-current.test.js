@@ -3,6 +3,29 @@ import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { worldItemServerSpawner } from '../src/world-object-aoi.js'
+
+test('9161 uses the actual world unit class before falling back to basic item type', () => {
+    // In-memory projections of the new world_spawner rows. No new map is installed.
+    const rows = new Map([
+        [171302, 20],
+        [171314, 20],
+        [6501101, 150],
+        [6501105, 153],
+        [8001001, 601],
+    ])
+    const tables = {
+        find(name, id) {
+            assert.equal(name, 'world_spawner')
+            return { id, objectType: rows.get(id), basicType: 2 }
+        },
+    }
+    assert.equal(worldItemServerSpawner(tables, 6501101), false)
+    assert.equal(worldItemServerSpawner(tables, 6501105), false)
+    assert.equal(worldItemServerSpawner(tables, 171302), true)
+    assert.equal(worldItemServerSpawner(tables, 171314), true)
+    assert.equal(worldItemServerSpawner(tables, 8001001), true)
+})
 const guid = (type, id, index = 0) => ((BigInt(type) << 56n) | (BigInt(index) << 32n) | BigInt(id)).toString()
 function enter(name) {
     const f = petModelFixture(name)
