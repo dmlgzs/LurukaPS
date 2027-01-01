@@ -87,63 +87,68 @@ test('every connected range condition of the loaded tasks accepts its report', (
     assert(count > 0)
 })
 
-test('entering a polygon area and reporting it completes the task condition', () => {
-    const tables = withAreas(polygon),
-        graphs = new TaskGraphs(tables),
-        taskId = 202005,
-        nodeId = 8,
-        read = TaskGraphs.prototype.get,
-        graph = { ...graphs.get(taskId) },
-        node = structuredClone(graph.nodes.get(nodeId)),
-        [base] = nodeRanges(node),
-        map = base.mapData.sceneId
-    Object.assign(base.__type_TaskCondRangeTriggerData, range(polygon.id))
-    graph.nodes = new Map(graph.nodes).set(nodeId, node)
-    TaskGraphs.prototype.get = function (id) {
-        return id === taskId ? graph : read.call(this, id)
-    }
-    const protocol = new Protocol(config.base),
-        store = new Store(':memory:', { layoutVersion: 5 }),
-        session = {},
-        game = new Game(protocol, store, tables, { clock: () => 1800000000 })
-    let seq = 1
-    const call = (name, request = {}) => {
-        const entry = protocol.byName.get('CSProto' + name)
-        return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) })
-    }
-    try {
-        call('EnterGame', { open_id: 'task-range-area' })
-        const state = () => store.load(session.id).state
-        store.transact(session.id, 0, (s) => {
-            s.world.map_id = map
-            s.player.basic_info.lv = 30
-            s.taskEpochs = { ...s.taskEpochs, [taskId]: 1 }
-            s.tasks = [
-                {
-                    task_id: taskId,
-                    start_time: 1800000000,
-                    nodes: [makeNode(graph, nodeId, s)],
-                    finish_nodes: asList(graph.nodes.get(nodeId).prevNodeIdList),
-                    reward_nodes: [],
-                    client_trace: false,
-                },
-            ]
-        })
-        const s = state(),
-            manager = s.player.group_mgrs.find((row) => row.type === 1),
-            uuid = manager.groups.find((row) => row.id === manager.cur_group).control,
-            move = (pos) =>
-                call('StateUpdate', { move_msg: { map_id: map, move: [{ uuid, info: { pos, angle: 0 } }] } }),
-            accepted = () => state().taskEvents?.[deliveryKey(state(), taskId, nodeId, 0)] ?? 0
-        call('TaskClientBefore', { task_id: taskId, node_id: nodeId })
-        call('TaskClientTrace', { task_id: taskId, is_trace: true })
-        move(at(240, 36, 403))
-        call('ClientBehaviourRecord', { key: 2519, args: [0, taskId, nodeId, 0, 1] })
-        assert.equal(accepted(), 0, 'a report from outside waits')
-        move(at(210, 36, 403))
-        assert.equal(accepted(), 1)
-    } finally {
-        TaskGraphs.prototype.get = read
-        store.close()
-    }
-})
+for (const [name, sceneless] of [
+    ['entering a polygon area and reporting it completes the task condition', false],
+    ['a range without a scene is judged in the scene the player is in', true],
+])
+    test(name, () => {
+        const tables = withAreas(polygon),
+            graphs = new TaskGraphs(tables),
+            taskId = 202005,
+            nodeId = 8,
+            read = TaskGraphs.prototype.get,
+            graph = { ...graphs.get(taskId) },
+            node = structuredClone(graph.nodes.get(nodeId)),
+            [base] = nodeRanges(node),
+            map = base.mapData.sceneId
+        Object.assign(base.__type_TaskCondRangeTriggerData, range(polygon.id))
+        if (sceneless) base.mapData.sceneId = 0
+        graph.nodes = new Map(graph.nodes).set(nodeId, node)
+        TaskGraphs.prototype.get = function (id) {
+            return id === taskId ? graph : read.call(this, id)
+        }
+        const protocol = new Protocol(config.base),
+            store = new Store(':memory:', { layoutVersion: 5 }),
+            session = {},
+            game = new Game(protocol, store, tables, { clock: () => 1800000000 })
+        let seq = 1
+        const call = (name, request = {}) => {
+            const entry = protocol.byName.get('CSProto' + name)
+            return game.dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, request) })
+        }
+        try {
+            call('EnterGame', { open_id: 'task-range-area' })
+            const state = () => store.load(session.id).state
+            store.transact(session.id, 0, (s) => {
+                s.world.map_id = map
+                s.player.basic_info.lv = 30
+                s.taskEpochs = { ...s.taskEpochs, [taskId]: 1 }
+                s.tasks = [
+                    {
+                        task_id: taskId,
+                        start_time: 1800000000,
+                        nodes: [makeNode(graph, nodeId, s)],
+                        finish_nodes: asList(graph.nodes.get(nodeId).prevNodeIdList),
+                        reward_nodes: [],
+                        client_trace: false,
+                    },
+                ]
+            })
+            const s = state(),
+                manager = s.player.group_mgrs.find((row) => row.type === 1),
+                uuid = manager.groups.find((row) => row.id === manager.cur_group).control,
+                move = (pos) =>
+                    call('StateUpdate', { move_msg: { map_id: map, move: [{ uuid, info: { pos, angle: 0 } }] } }),
+                accepted = () => state().taskEvents?.[deliveryKey(state(), taskId, nodeId, 0)] ?? 0
+            call('TaskClientBefore', { task_id: taskId, node_id: nodeId })
+            call('TaskClientTrace', { task_id: taskId, is_trace: true })
+            move(at(240, 36, 403))
+            call('ClientBehaviourRecord', { key: 2519, args: [0, taskId, nodeId, 0, 1] })
+            assert.equal(accepted(), 0, 'a report from outside waits')
+            move(at(210, 36, 403))
+            assert.equal(accepted(), 1)
+        } finally {
+            TaskGraphs.prototype.get = read
+            store.close()
+        }
+    })

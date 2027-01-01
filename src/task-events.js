@@ -459,8 +459,9 @@ export function recordTaskBehaviour(c, r) {
             ErrorCode.GameConfig,
         )
         if (rangeTrigger) {
+            // Without a scene the client watches the coordinates wherever it is.
             ensure(
-                Number.isSafeInteger(base.mapData?.sceneId) && base.mapData.sceneId > 0,
+                Number.isSafeInteger(base.mapData?.sceneId) && base.mapData.sceneId >= 0,
                 'Task range scene configuration unavailable',
                 ErrorCode.GameConfig,
             )

@@ -35,7 +35,7 @@ function candidates(c) {
                     condition.conditionId !== 2519 ||
                     condition.contentType !== 16370 ||
                     !supported(data) ||
-                    base.mapData?.sceneId !== c.state.world.map_id ||
+                    !(base.mapData?.sceneId === 0 || base.mapData?.sceneId === c.state.world.map_id) ||
                     (c.state.taskEvents?.[key] ?? 0) >= 1
                 )
                     return
