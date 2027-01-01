@@ -263,6 +263,25 @@ test('9704 retry of a partial choice never consumes the next available selection
     }
 })
 
+test('9700 and 9704 preserve a legacy receipt even with a default zero count', (t) => {
+    const f = fixture('choice-zero-count')
+    t.after(() => f.store.close())
+    const current = () => f.call('GachaData').data.gacha_pools.find((p) => p.gacha_pool.pool_id === 9001).gacha_pool
+    current()
+    const set = (patch) =>
+        f.store.transact(f.session.id, 0, (s) => Object.assign(s.gacha.pools[9001].gacha_pool, patch))
+    set({ pool_draw_count: 50, received_self_choose: true, received_self_choose_count: 0 })
+    assert.equal(current().received_self_choose_count, 1)
+    const before = structuredClone(f.state().player)
+    assert.deepEqual(f.claim().data.rewards.rewards, [])
+    assert.deepEqual(f.state().player, before)
+    set({ pool_draw_count: 250 })
+    assert.equal(f.claim().data.gachaPool.received_self_choose_count, 2)
+    set({ received_self_choose: false })
+    assert.equal(current().received_self_choose, true)
+    assert.equal(current().received_self_choose_count, 2)
+})
+
 test('self-choice repeats every selfChooseLoop draws by cumulative count and legacy once-claimed saves keep counting as one', () => {
     const f = fixture('self-choice-loop'),
         config = f.tables.get('gacha').find((row) => row.gachaId === 9001),

@@ -11,8 +11,9 @@ function tableIndex(tables, name, key) {
     }
     return result
 }
-// 已领取的自选次数。旧存档只有 received_self_choose 布尔值，按已领 1 次处理。
-export const selfChooseClaimed = (pool) => pool.received_self_choose_count ?? (pool.received_self_choose ? 1 : 0)
+// 旧版已领取标志至少证明领过一次，即使导入时缺失的次数字段被展开为零。
+export const selfChooseClaimed = (pool) =>
+    Math.max(pool.received_self_choose_count ?? 0, pool.received_self_choose ? 1 : 0)
 // 按累计抽数计算已获得的自选次数：首次需 selfChoose 抽，之后每 selfChooseLoop 抽再得 1 次。
 export function selfChooseEarned(drawCount, config) {
     if (drawCount < config.selfChoose) return 0
@@ -143,12 +144,15 @@ export class GachaCatalog {
             }
             return { ...saved }
         })
+        const claimed = row.selfChoose > 0 ? selfChooseClaimed(pool) : undefined
         return {
             gacha_pool: {
                 ...pool,
                 received_stage_count: this.receivedStageDraws(row.stepId, pool.received_stage_count),
                 // 只有配置了自选的卡池才下发已领次数，其余卡池保持原有字段。
-                ...(row.selfChoose > 0 ? { received_self_choose_count: selfChooseClaimed(pool) } : {}),
+                ...(claimed === undefined
+                    ? {}
+                    : { received_self_choose_count: claimed, received_self_choose: claimed > 0 }),
                 triggered_special_rules: [...pool.triggered_special_rules],
                 aimed_item_ids: [...pool.aimed_item_ids],
             },
