@@ -1,4 +1,5 @@
 import { ordinaryGoodsPricing } from './shop-pricing.js'
+import ptShop from '../configs/pt-shop-availability.json' with { type: 'json' }
 import { completedGrowupEndingCount } from './shop-conditions.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -99,6 +100,33 @@ export class ShopCatalog {
         this.hour = Number(tables.get('game').find((x) => x.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
         this.refreshWarnings = new Set()
     }
+    // 6077 contains closed group IDs, not subshop IDs or personal unlocks.
+    // The table provider lives for the process. Resolve the linkage only once.
+    closedShopGroups() {
+        if (this.closedGroups) return this.closedGroups
+        const group = this.tables.get('shop_group').find((row) => row.shopGroupId === ptShop.group)
+        const shops = String(group?.shopList ?? '')
+            .split('|')
+            .map(Number)
+        const ready =
+            group &&
+            ptShop.shops.every((id) => shops.includes(id)) &&
+            shops.every((id) => {
+                const shop = this.shops.get(id)
+                if (shop?.groupId !== ptShop.group) return false
+                const { ids } = this.members(shop)
+                return (
+                    ids.length > 0 &&
+                    ids.every((slotId) => {
+                        const slot = this.slots.get(slotId)
+                        const goods = slot?.slotType === 1 && this.goods.get(slot.slotParam)
+                        return goods?.item && goods.costId
+                    })
+                )
+            })
+        this.closedGroups = Object.freeze(ready ? [] : [ptShop.group])
+        return this.closedGroups
+    }
     // 6076 registers the next stock boundary, independent of purchases and
     // personal unlocks. A mixed shop can have daily, weekly and monthly slots.
     refreshCalendar(now) {
@@ -180,6 +208,8 @@ export class ShopCatalog {
     }
     shop(id, state, now) {
         const shop = this.shops.get(id)
+        if (shop?.groupId === ptShop.group || ptShop.shops.includes(id))
+            ensure(!this.closedShopGroups().length, 'PT shop is not open', ErrorCode.ShopNotOpen)
         ensure(shop, 'Unknown shop', ErrorCode.ShopConfNotExist)
         ensure(conditionProgress(shop.unlockCondition, state).open, 'Shop is locked', ErrorCode.ShopNotOpen)
         const { start, end } = this.schedule(shop)

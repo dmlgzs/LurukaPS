@@ -1760,11 +1760,20 @@ export class Game {
                 clearThrowTimers(session)
                 session.requestProjections?.delete(lockProjection)
                 delete session.worldGridActive
+                delete session.shopSceneReady
+                delete session.shopSwitchSent
                 session.requestProjections?.delete(worldMapProjection)
             }
             this.abyssTickOwners.set(session.id, session)
         }
         const prepared = finishPreparedSync(this.protocol, session, packets, this.syncOptimization)
+        // Map loading and the first grid request may arrive in either order.
+        if (entry?.name === 'CSProtoMapLoadFinish') session.shopSceneReady = true
+        if (!session.shopSwitchSent && session.shopSceneReady && session.worldGridActive) {
+            const u32s = this.shops.catalog.closedShopGroups()
+            if (u32s.length) (prepared ?? packets).push(this.packet('SCProtoShopSwitchSync', { u32s }))
+            session.shopSwitchSent = true
+        }
         if (prepared) return prepared
         if (!this.syncOptimization) return packets
         const taskId = ['CSProtoTaskClientCondAfter', 'CSProtoTaskClientAfter', 'CSProtoTaskAccept'].includes(
