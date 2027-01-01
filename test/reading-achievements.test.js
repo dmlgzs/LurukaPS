@@ -27,6 +27,18 @@ const branchBooks = (tables) => {
     ].sort((a, b) => a - b)
 }
 
+test('reading branches skip absent series without crediting unlisted books', () => {
+    const data = {
+        library_readings: [{ id: 1 }, { id: 2 }],
+        library_series: [{ id: 10, subId: '1' }],
+        library_branch: [{ id: 3, seriesId: '10|11' }],
+    }
+    const tables = { get: (name) => data[name] }
+    const state = { readingBooks: { 1: { book_id: 1 }, 2: { book_id: 2 } } }
+    assert.equal(readingAchievementValue(tables, state, [13064, 0, 0, 2]), 1)
+    assert.equal(readingAchievementRule(tables, [15032, 11, 2]), false)
+})
+
 test('current reading catalogue and bounded AST admit only verified reading, boss and playable conjunctions', () => {
     const f = readingAchievementFixture('reading-ast-contract')
     try {

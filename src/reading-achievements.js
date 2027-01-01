@@ -47,11 +47,12 @@ function catalogue(tables) {
             .filter(Boolean)
             .map(Number)
         ensure(
-            positive(row.id) && ids.length > 0 && ids.every((id) => series.has(id)),
+            positive(row.id) && ids.length > 0 && ids.every(positive),
             'Invalid reading branch membership',
             ErrorCode.GameConfig,
         )
-        for (const id of ids) for (const book of series.get(id)) global.add(book)
+        // GetScrollViewData (0601df6b) skips series absent from the current catalogue.
+        for (const id of ids) for (const book of series.get(id) ?? []) global.add(book)
     }
     ensure(books.size > 0 && global.size > 0, 'Reading achievement catalogue is empty', ErrorCode.GameConfig)
     const result = { books, series, global }
