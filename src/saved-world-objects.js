@@ -3,7 +3,7 @@ import { worldView, removeWorld, hasWorldDraft } from './world-object-draft.js'
 import origins from '../configs/legacy-world-object-origins.json' with { type: 'json' }
 import { starterProfileMode } from './starter-profile.js'
 import { tableExportManifest } from './table-source.js'
-import { dynamicWorldObjectSnapshot } from './world-object-aoi.js'
+import { validateDynamicWorldObject } from './world-object-aoi.js'
 import { isCurrentSavedWorldObject } from './world-repairs.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -136,20 +136,21 @@ export function rebaseHistoricalWorldObjects(tables, state, now) {
 
 export function savedWorldObjectSnapshot(tables, state, map) {
     const current = state.sharedTeamRun || state.abyssRun?.map_id === map ? null : currentMap(tables, map)
-    // Explicit dynamic envelopes have their own current receiver path and
-    // spawner validation. Missing static IDs must not erase those actors.
-    if (current) dynamicWorldObjectSnapshot(tables, state, map)
-    const records = worldView(state) ?? {},
+    const records = worldView(state),
         prefix = map + ':',
         objects = []
-    for (const key of Object.keys(records)) {
-        if (!key.startsWith(prefix) || !isCurrentSavedWorldObject(tables, state, key)) continue
+    if (current) {
+        ensure(positive(map), 'Unknown dynamic-object map', ErrorCode.InvalidTarget)
+        valid(records === undefined || plain(records), 'Dynamic world-object storage is malformed')
+    }
+    for (const key of Object.keys(records ?? {})) {
+        if (!key.startsWith(prefix)) continue
         const record = records[key]
-        if (
-            current &&
-            !record?.expand_data?.dynamic_obj &&
-            current.get(Number(key.slice(prefix.length)))?.cityId !== map
-        ) {
+        // Validate in place without building a second, unused dynamic snapshot.
+        const dynamic = record?.expand_data?.dynamic_obj
+        if (current && dynamic) validateDynamicWorldObject(tables, Number(key.slice(prefix.length)), record)
+        if (!isCurrentSavedWorldObject(tables, state, key)) continue
+        if (current && !dynamic && current.get(Number(key.slice(prefix.length)))?.cityId !== map) {
             warn(tables, state, key, 'no-current-static-definition')
             continue
         }

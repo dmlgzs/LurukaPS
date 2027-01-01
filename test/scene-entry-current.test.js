@@ -168,6 +168,34 @@ test('checking the main hero copies nothing unless a type is wrong', async (t) =
     )
 })
 
+test('9103 visits the saved map once and still validates dynamic entries', () => {
+    const dynamic = {
+        obj_id: 19000001,
+        expand_data: { dynamic_obj: { spawner_id: 753014 } },
+        pos: { x: -16001, y: 0, z: -16000 },
+        claims: { private: true },
+    }
+    let scans = 0
+    const worldObjects = new Proxy(
+        { '100:19000001': dynamic, '101:19000002': { obj_id: 0, expand_data: { dynamic_obj: {} } } },
+        {
+            ownKeys(target) {
+                scans++
+                return Reflect.ownKeys(target)
+            },
+        },
+    )
+    const read = () => savedWorldObjectSnapshot(tables, { worldObjects }, 100)
+    const rows = read()
+    assert.equal(scans, 1)
+    assert.equal(rows.length, 1)
+    assert.equal(rows[0].obj_id, dynamic.obj_id)
+    assert(!Object.hasOwn(rows[0], 'claims'))
+    assert.equal(dynamic.claims.private, true)
+    dynamic.pos.x = NaN
+    assert.throws(read, /position is malformed/)
+})
+
 test('a map snapshot lists its own objects in order without private claims', () => {
     const map = 100,
         rows = tables

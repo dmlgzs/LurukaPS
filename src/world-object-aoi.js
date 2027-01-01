@@ -989,6 +989,31 @@ const worldFields = [
     'gm_dungeon_id',
     'gm_dungeon_group_idx',
 ]
+export function validateDynamicWorldObject(tables, id, record) {
+    const dynamic = record.expand_data.dynamic_obj
+    valid(
+        positive(id) &&
+            record.obj_id === id &&
+            object(dynamic) &&
+            positive(dynamic.spawner_id) &&
+            uint(dynamic.expand_id ?? 0),
+        'Saved dynamic world-object identity is malformed',
+    )
+    ensure(
+        tables.find('world_spawner', dynamic.spawner_id),
+        'Saved dynamic world-object spawner is missing',
+        ErrorCode.SpawnerConfIsNull,
+    )
+    if (record.pos !== undefined)
+        valid(
+            object(record.pos) && ['x', 'y', 'z'].every((axis) => Number.isFinite(record.pos[axis])),
+            'Saved dynamic world-object position is malformed',
+        )
+    for (const field of ['active', 'complete', 'across_day'])
+        if (record[field] !== undefined)
+            valid(typeof record[field] === 'boolean', 'Saved dynamic world-object flag is malformed')
+}
+
 export function dynamicWorldObjectSnapshot(tables, state, mapId) {
     ensure(positive(mapId) && tables.find('world_city', mapId), 'Unknown dynamic-object map', ErrorCode.InvalidTarget)
     const records = worldView(state)
@@ -999,29 +1024,7 @@ export function dynamicWorldObjectSnapshot(tables, state, mapId) {
         if (!key.startsWith(prefix)) continue
         const record = records[key]
         if (!record?.expand_data?.dynamic_obj) continue
-        const id = Number(key.slice(String(mapId).length + 1)),
-            dynamic = record.expand_data.dynamic_obj
-        valid(
-            positive(id) &&
-                record.obj_id === id &&
-                object(dynamic) &&
-                positive(dynamic.spawner_id) &&
-                uint(dynamic.expand_id ?? 0),
-            'Saved dynamic world-object identity is malformed',
-        )
-        ensure(
-            tables.find('world_spawner', dynamic.spawner_id),
-            'Saved dynamic world-object spawner is missing',
-            ErrorCode.SpawnerConfIsNull,
-        )
-        if (record.pos !== undefined)
-            valid(
-                object(record.pos) && ['x', 'y', 'z'].every((axis) => Number.isFinite(record.pos[axis])),
-                'Saved dynamic world-object position is malformed',
-            )
-        for (const field of ['active', 'complete', 'across_day'])
-            if (record[field] !== undefined)
-                valid(typeof record[field] === 'boolean', 'Saved dynamic world-object flag is malformed')
+        validateDynamicWorldObject(tables, Number(key.slice(prefix.length)), record)
         // Typed current WorldObj fields only; private claims remain untouched.
         objs.push(
             structuredClone(
