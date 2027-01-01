@@ -4,6 +4,42 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('indexed summon replacement clears only the previous slot and replays its original receipt', () => {
+    const f = petModelFixture('summon-index')
+    try {
+        f.store.transact(f.session.id, 0, (s) => {
+            qualifyCurrentCombatWorld(f.tables, s)
+            fundCurrentCombatActors(f.tables, s, { heroes: [101014] })
+        })
+        f.call('EnterWorldMap', { map_id: 100, point_id: 10045 })
+        f.call('MapLoadFinish')
+        const hero = f.state().player.heros_info.heros.find((h) => h.conf_id === 101014)
+        const entry = f.protocol.byName.get('SCProtoCreateSummon')
+        function create(battle_index, index) {
+            const packets = f.call('CreateSummon', {
+                unit_id: hero.guid,
+                summon_info: { summon_type: 2, config_id: 480141, skill_id: 10101412, lv: 1, unit_id: '0', index },
+                verify_info: { battle_index },
+            })
+            return f.protocol.decode(entry.rsp, packets.find((p) => p.id === entry.id).payload)
+        }
+        const first = create('101', 7),
+            second = create('102', 7)
+        assert.equal(first.index, 7)
+        assert.equal(second.override_unit_id, first.unit_id)
+        assert.deepEqual(create('102', 7), second)
+        assert.throws(() => create('102', 8), /Summon index reused/)
+        const summons = f.state().combat.summons
+        assert.equal(summons[first.unit_id].info.index, 0)
+        assert.equal(summons[second.unit_id].info.index, 7)
+        const legacy = create('103')
+        assert.equal(legacy.index, undefined)
+        assert.equal(legacy.override_unit_id, undefined)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('registered temporary actor presentations relay read-only, reject stale or damaged receipts and discard removed targets', () => {
     const f = petModelFixture('summon-presentation-current'),
         state = () => f.state(),

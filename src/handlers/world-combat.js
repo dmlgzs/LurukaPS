@@ -563,11 +563,18 @@ export function registerWorldCombat(on) {
                     previous.config_id === info.config_id &&
                     previous.summon_type === info.summon_type &&
                     (previous.skill_id ?? 0) === (info.skill_id ?? 0) &&
+                    (previous.index ?? 0) === (info.index ?? 0) &&
                     (u64(info.unit_id) === '0' || u64(info.unit_id) === previous.unit_id),
                 'Summon index reused for another object',
             )
             const retired = previous.removed || battle.summons[previous.unit_id]?.removal_reason
-            c.push('SCProtoCreateSummon', { unit_id: retired ? '0' : previous.unit_id, battle_index: index })
+            c.push('SCProtoCreateSummon', {
+                unit_id: retired ? '0' : previous.unit_id,
+                battle_index: index,
+                ...(!retired && previous.index
+                    ? { index: previous.index, override_unit_id: previous.override_unit_id }
+                    : {}),
+            })
             return
         }
         ensure(Object.keys(battle.summons).length < 256, 'Too many active summons')
@@ -616,6 +623,17 @@ export function registerWorldCombat(on) {
             delete battle.summonRequests[obsolete]
         }
         beforeEnemyItemSummon(c, record)
+        // EntityManager keeps one scene-wide handle per nonzero summon index.
+        // Replacing the index leaves the original entity alive until RemoveSummon.
+        const slot = {}
+        if (info.index) {
+            slot.index = info.index
+            const old = Object.values(battle.summons).find((s) => !s.removal_reason && s.info?.index === info.index)
+            if (old) {
+                slot.override_unit_id = old.unit_id
+                battle.summons[old.unit_id] = { ...old, info: { ...old.info, index: 0 } }
+            }
+        }
         battle.summons[id] = record
         battle.summonRequests[requestKey] = {
             unit_id: id,
@@ -623,8 +641,9 @@ export function registerWorldCombat(on) {
             config_id: info.config_id,
             summon_type: info.summon_type,
             skill_id: info.skill_id ?? 0,
+            ...slot,
         }
-        c.push('SCProtoCreateSummon', { unit_id: id, battle_index: index })
+        c.push('SCProtoCreateSummon', { unit_id: id, battle_index: index, ...slot })
     })
     on('RemoveSummon', (c, r) => {
         if (c.state.sharedTeamRun) return c.sharedTeamRuns.removeSummon(c, r)
