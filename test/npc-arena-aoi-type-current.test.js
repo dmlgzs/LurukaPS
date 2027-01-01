@@ -23,6 +23,16 @@ test('current11064 gives arena pets AgentType.Pet while preserving roster identi
         )
         assert.deepEqual(batches[0].del_data, [])
         assert.equal(new Set(appearances.map((p) => p.agent_uid)).size, 17)
+        const map = f.state().world.map_id
+        assert.equal(map, f.state().multiCampaign.map_id)
+        for (const { map_id, agent_uid, obj } of appearances) {
+            assert.equal(map_id, map)
+            assert.equal(obj.obj_index, 0)
+            assert.equal(obj.obj_data.length, 1)
+            assert.equal(obj.cli_battle_data.unit_id, agent_uid)
+            assert.deepEqual(obj.cli_battle_data, obj.obj_data[0].cli_battle_data)
+            assert.ok(obj.cli_battle_data.fobj_base_data.move_info.pos)
+        }
         for (const pet of pets) {
             const actor = run.actors[pet.obj.obj_data[0].cli_battle_data.unit_id]
             assert(actor)

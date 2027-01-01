@@ -3,9 +3,13 @@ import { combatEnemyRoot } from './combat-enemy-lifecycle.js'
 
 // Unsolicited scene appearances have no version-specific request. 1.0 reads
 // the indexed row, while 1.1 reads the same fields directly on ObjAppearData.
+export function sceneBattleObject(obj_id, obj_type, obj_index, cli_battle_data) {
+    const slot = { obj_index, cli_battle_data }
+    return { obj_id, obj_type, ...slot, obj_data: [slot] }
+}
+
 export function sceneEnemyObject(obj_id, cli_battle_data) {
-    const slot = { obj_index: Number((BigInt(cli_battle_data.unit_id) >> 32n) & 0xffffffn), cli_battle_data }
-    return { obj_id, obj_type: 3, ...slot, obj_data: [slot] }
+    return sceneBattleObject(obj_id, 3, Number((BigInt(cli_battle_data.unit_id) >> 32n) & 0xffffffn), cli_battle_data)
 }
 
 // Per-output-stream transport metadata only. Weak keys never become player

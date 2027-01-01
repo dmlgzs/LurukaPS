@@ -1,4 +1,5 @@
 import { stopArenaCasts } from './npc-kibo-interrupt.js'
+import { sceneBattleObject } from './combat-scene-snapshots.js'
 import { recordActiveProgress, notifyActive } from './daily-active.js'
 import { markArenaScoreMembership } from './npc-kibo-score.js'
 import { refundArenaDeathPoints } from './npc-kibo-death-cost.js'
@@ -284,17 +285,14 @@ export function npcArenaAppearances(state, tables) {
         return skin?.kiboId === actor.config_id && skin.isNormal === 0 ? skin.id : 0
     }
     const obj = (uuid, type, level, data) => ({
+        map_id: state.world.map_id,
         agent_uid: uuid,
         // Current AgentType.Pet=5. FO_Bot_Hero still needs the local Agent7
         // removal route until same-scene restart invokes the NPC-list clean;
         // Agent2 disappearance targets a Player, not this display-only actor.
         agent_type: type === 23 ? 7 : 5,
         lv: level,
-        obj: {
-            obj_id: Number(BigInt(uuid) & 0xffffffffn),
-            obj_type: type,
-            obj_data: [{ obj_index: 0, cli_battle_data: data }],
-        },
+        obj: sceneBattleObject(Number(BigInt(uuid) & 0xffffffffn), type, 0, data),
     })
     const trainer = npcTrainerGuid(run)
     const npc = obj(trainer, 23, run.enemy_attributes.hero_info.hero_lv, {
@@ -437,8 +435,7 @@ export function syncNpcArenaEntities(c, selfAttributes) {
     // published pets receive control here, never the display-only trainer.
     const add_data = []
     for (const { agent_uid, obj } of appearances.obj)
-        if (obj.obj_type === 20)
-            add_data.push({ agent_uid, cli_data: { uuid: obj.obj_data[0].cli_battle_data.unit_id } })
+        if (obj.obj_type === 20) add_data.push({ agent_uid, cli_data: { uuid: obj.cli_battle_data.unit_id } })
     if (add_data.length) c.pushBefore('SCProtoBatchControlOwnerChangeNtf', { add_data })
 }
 
