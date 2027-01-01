@@ -11,6 +11,7 @@ import { ensure } from './handlers/common.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { enemyDefinition } from './enemy-state.js'
+import { wildSlotAppearance } from './world-enemy-appearance.js'
 import { serverBreakSnapshot } from './combat-break.js'
 import { breakCombineSnapshot } from './combat-break-combine.js'
 import { combatState } from './combat-state.js'
@@ -678,7 +679,7 @@ export function createClientWorldItem(c, r) {
 // world, current task binding or playable roster, never from a client count.
 export function createClientMonster(c, r, playableRoster) {
     clientCreateIdentity(c, r)
-    let units
+    let units, groupId
     if (r.play_id) {
         ensure(!r.task_id, 'Ambiguous playable monster owner', ErrorCode.InvalidTarget)
         const run = c.state.playableRuns?.[r.play_id]
@@ -691,12 +692,16 @@ export function createClientMonster(c, r, playableRoster) {
                 ErrorCode.PlayableNotStart,
             )
         const roster = playableRoster(c, { obj_id: anchor, play_id: r.play_id }, true)
-        units = roster.monster_info.monsters.filter((member) => member.index === r.obj_id).map((member) => member.uuid)
-        ensure(units.length, 'Monster group does not belong to playable', ErrorCode.InvalidTarget)
+        const members = roster.monster_info.monsters.filter((member) => member.index === r.obj_id)
+        ensure(members.length, 'Monster group does not belong to playable', ErrorCode.InvalidTarget)
+        groupId = members[0].enemy_group
+        units = members.map((member) => member.uuid)
     } else {
         ensure(!r.play_obj_id, 'Unexpected playable anchor', ErrorCode.InvalidArgument)
         const root = ((r.task_id ? 4n : 3n) << 56n) | BigInt(r.obj_id)
-        const first = enemyDefinition(c.tables, c.state, String(root))
+        const source = {}
+        const first = enemyDefinition(c.tables, c.state, String(root), null, source)
+        groupId = source.groupId
         ensure(first && !first.npc_duel, 'Monster group unavailable', ErrorCode.InvalidTarget)
         if (r.task_id)
             ensure(
@@ -707,7 +712,7 @@ export function createClientMonster(c, r, playableRoster) {
         valid(positive(first.group_size) && first.group_size <= 256, 'Invalid monster group size')
         units = Array.from({ length: first.group_size }, (_, slot) => String(root | (BigInt(slot) << 32n)))
     }
-    const { objs } = createWorldObjectAoi(c, { objs: units }, r)
+    const { objs } = createWorldObjectAoi(c, { objs: units }, { ...r, groupId })
     return { cli_seq: r.cli_seq, uid: objs.map((o) => o.agent_uid) }
 }
 
@@ -827,6 +832,20 @@ export function createWorldObjectAoi(c, request, clientRequest) {
             data.mon_base_data = {
                 enemy_pack: descriptor.definition.pack_id,
                 mob_cfg_id: descriptor.definition.config_id,
+            }
+            // 1.1 applies the appearance at this slot *after* the map
+            // snapshot. Omitting special_type clears a previously visible variant.
+            if (clientRequest) {
+                data.mon_base_data.enemy_group_id = clientRequest.groupId
+                if (descriptor.kind === 3) {
+                    const look = wildSlotAppearance(c.tables, c.state, descriptor.definition)
+                    if (look)
+                        Object.assign(data.mon_base_data, {
+                            special_type: look.special,
+                            color: look.color,
+                            colorful: look.colorful,
+                        })
+                }
             }
             // EntityService caches op11 config IDs separately from ordinary
             // add/delete instances. The normal (non-simulator) monster init

@@ -78,6 +78,47 @@ test('9161 binds map and playable objects by request context and can release the
     }
 })
 
+test('9160 keeps a saved special appearance on its own member across repeated 11063 notifications', () => {
+    const f = enter('world-agent-look')
+    try {
+        const obj_id = 4500075
+        const group = {
+            monsters: [{}, {}],
+            world_indexes: [0, 1],
+            special_index: 1,
+            special_type: 5,
+            color: 0,
+            colorful: 1001,
+        }
+        f.store.transact(f.session.id, 0, (s) => {
+            s.worldObjects['100:' + obj_id] = {
+                obj_id,
+                active: true,
+                complete: false,
+                expand_data: { battle_group: group },
+            }
+        })
+        const create = (cli_seq) =>
+            f
+                .call('ClientCreateMonster', { map_id: 100, cli_seq, obj_id })
+                .filter((p) => p.id === 11063)
+                .map(f.decode)
+        const first = create(6)
+        assert.equal(first.length, 2)
+        const [one, two] = first.map((p) => p.obj.cli_battle_data.mon_base_data)
+        assert.equal(one.enemy_group_id, 5176)
+        assert.equal(one.special_type ?? 0, 0)
+        assert.deepEqual([two.enemy_group_id, two.special_type, two.color, two.colorful], [5176, 5, 0, 1001])
+        f.call('ClientDeleteAgent', { uids: first.map((x) => x.agent_uid) })
+        assert.deepEqual(
+            create(7).map((p) => p.obj.cli_battle_data.mon_base_data),
+            [one, two],
+        )
+        assert.deepEqual(f.state().worldObjects['100:' + obj_id].expand_data.battle_group, group)
+    } finally {
+        f.store.close()
+    }
+})
 test('9160 creates the declared group once and replies before the indexed 11063 data', () => {
     const f = enter('agent-monsters')
     try {
@@ -116,6 +157,7 @@ test('9160 creates the declared group once and replies before the indexed 11063 
             [0, 1, 2],
         )
         assert(appeared.every((m) => m.obj.play_id === 11015 && m.obj.obj_id === 1 && m.obj.obj_type === 7))
+        assert(appeared.every((m) => m.obj.cli_battle_data.mon_base_data.enemy_group_id === 5359))
         const prior = f.call('WorldObjEnemyInfo', { play_id: 11015, obj_id: 300414 })
         assert.deepEqual(
             f.decode(prior.find((p) => p.id === 9136)).monster_info.monsters.map((m) => m.uuid),

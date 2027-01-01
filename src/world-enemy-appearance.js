@@ -90,6 +90,8 @@ export function wildSlotAppearance(tables, state, actor, petId) {
     const special = group.special_type,
         color = group.color ?? 0,
         colorful = group.colorful ?? 0
+    petId ??= enemyBasePetId(tables, tables.find('enemy', actor.config_id))
+    if (!petId) return
     if (!captureAppearanceSnapshot({ config_id: petId, special, color, colorful })) return
     const pet = tables.find('pet', petId)
     if (color && !numbers(pet?.petSpecial).includes(color)) return

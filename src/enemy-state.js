@@ -284,6 +284,9 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
                     }
                 }
             }
+            // Report the resolved group (including habitat and door overrides)
+            // to the outgoing snapshot without persisting it on combat actors.
+            if (publication) publication.groupId = groupId
             const group = tables.find('world_enemy_group', groupId)
             camp = group?.campType
             const packs = taskGroup
