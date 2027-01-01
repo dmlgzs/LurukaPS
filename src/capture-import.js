@@ -1,5 +1,6 @@
 import { seedPlayer } from './player.js'
 import { capturedHomeClock } from './home-time.js'
+import { restoreRecentProduction } from './recent-production.js'
 import { capturedBuildingLevels, savedShortcut } from './home-building-bag.js'
 import { capturedAttendance } from './activity-version-sign.js'
 import { capturedTasks } from './capture-tasks.js'
@@ -1025,6 +1026,7 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         if (homeClock) home.clock = homeClock
         home.shortcuts = (head.shortcut_bars ?? []).map((bar) => savedShortcut(bar))
         home.craftCounts = Object.fromEntries((head.formula ?? []).map((row) => [row.product_id, row.craft_count]))
+        restoreRecentProduction(tables, home, builds, homes, skipped)
         // Only the unspent points are known. Those from levels that are missing
         // were spent; any beyond them were gained elsewhere.
         const point = head.technology?.point ?? 0,
