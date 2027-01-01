@@ -6,10 +6,22 @@ import { ErrorCode } from './error-codes.js'
 export function abyssBuffPlan(external, run) {
     const tables = abyssTables(external),
         level = tables.find('abbys_level', run.level_id),
-        ids = [level?.buffId ?? 0, run.challenges[run.part_index]?.buff_id ?? 0].filter(Boolean),
         monster = new Set(),
         hero = new Set()
     ensure(level, 'Abyss level buff configuration is missing', ErrorCode.AbyssInvalidLevel)
+    // OpenBuffInfoOnEnter (0603f5e6) reads the rotation buff instead of
+    // the permanent level buff. Use this run's rotation, never a new season.
+    let fixed = level.buffId
+    if (level.mode === 3) {
+        const rotation = tables.find('abbys_time', run.rotation_id)
+        ensure(
+            rotation && String(rotation.level).split('|').includes(String(level.id)),
+            'Abyss buff rotation does not contain the current level',
+            ErrorCode.AbyssRotationChange,
+        )
+        fixed = rotation.buff
+    }
+    const ids = [fixed, run.challenges[run.part_index]?.buff_id].filter(Boolean)
     for (const id of ids) {
         const row = tables.find('abbys_buff', id)
         ensure(

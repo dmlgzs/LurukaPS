@@ -413,15 +413,22 @@ test('current season enters both configured rooms and settles real deaths, one-t
         assert(run.heroes.every((h) => BigInt(h.guid) >> 56n === 30n))
         assert(run.pets.every((p) => BigInt(p.guid) >> 56n === 31n))
         const selected = f.tables.find('abbys_buff', f.request.challenge_list[0].buff_id)
-        assert.deepEqual(run.map_hero_element_ids, [selected.buffid])
+        const fixed = f.tables.find('abbys_buff', f.tables.find('abbys_time', run.rotation_id).buff)
+        assert.deepEqual(run.map_hero_element_ids, [fixed.buffid, selected.buffid])
+        assert.deepEqual(f.decode(packets, 'SCProtoAbyssDungeonMonsterBuffSync').buff_ids, [fixed.monsterbuffid])
         assert.deepEqual(f.state().player.heros_info.heros, before.player.heros_info.heros)
         assert.deepEqual(f.state().pets, before.pets)
         start(f)
         const first = completeRoom(f, true)
         assert.equal(f.decode(first, 'CSProtoAbyssDungeonEndSync').last_dungeon, false)
         assert.equal(f.state().abyss.rotation.levels[f.level.id].passed, false)
-        f.call('AbyssChallengeNext')
+        const secondRoom = f.call('AbyssChallengeNext')
         assert.equal(f.state().abyssRun.dungeon_id, 35130)
+        assert.deepEqual(f.state().abyssRun.map_hero_element_ids, [
+            fixed.buffid,
+            f.tables.find('abbys_buff', f.request.challenge_list[1].buff_id).buffid,
+        ])
+        assert.deepEqual(f.decode(secondRoom, 'SCProtoAbyssDungeonMonsterBuffSync').buff_ids, [fixed.monsterbuffid])
         start(f)
         const last = completeRoom(f)
         assert.equal(f.decode(last, 'CSProtoAbyssDungeonEndSync').last_dungeon, true)
@@ -449,7 +456,13 @@ test('current season enters both configured rooms and settles real deaths, one-t
             (e) => e.code === ErrorCode.AbyssPassedRewardAlready,
         )
         assert.deepEqual(f.state(), paid)
-        f.call('AbyssChallengeQuit')
+        const quit = f.call('AbyssChallengeQuit')
+        assert.deepEqual(f.decode(quit, 'SCProtoAbyssDungeonMonsterBuffSync').buff_ids, [])
+        const reset = quit
+            .filter((p) => p.id === 9103)
+            .map((p) => f.protocol.decode(f.protocol.byId.get(9103).rsp, p.payload))
+            .find((r) => r.cmd === 47)
+        assert.ok(reset.map_info.map_ele.hero_ele.del.includes(fixed.buffid))
         assert.equal(f.state().abyssRun, undefined)
         assert.equal(f.state().world.map_id, before.world.map_id)
         assert.deepEqual(

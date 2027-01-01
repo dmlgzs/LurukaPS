@@ -1,17 +1,18 @@
 {
     "schema": 1,
-    "clientVersion": "1.0.0",
+    "clientVersion": "1.1.0",
     "source": {
         "azurconfig": {
-            "packageVersion": "3217420",
-            "sha256": "c590dbb2720eb45d23d900734bcb4968f5139aeff41eb51e3c9b9832c0dafe87"
+            "packageVersion": "3689332",
+            "sha256": "b06bc1ad0977d35dbfdcc15f105bef59165c861c1b76c748e811da150ce3c690"
         },
         "vstring": {
-            "packageVersion": "3217420",
-            "sha256": "cf8b8516e6e98ee7ca860f189e9248538e9264a44c0d4c7598d0fbf5d7eaaac1"
+            "packageVersion": "3689332",
+            "sha256": "a0a82bef62ac8897107a9c9787d8f0de34a600f01980737d5ad7f854fde6b1f9",
+            "overlaySha256": "49c92febaf0d89e7325fea831c4af9f031e5235fef6d84f8687d004b64c015d5"
         },
-        "schemaSha256": "8aba8021b54b8f2d385489647939d9112a7b446a760d69e4dc5a847a168b6845",
-        "assemblySha256": "7caa834e06c6b4bdc6a2d0300f20cc88314102895a9abbfd5342c339b3d74ae0"
+        "schemaSha256": "047a27de4d8db9167b1c960d0fca6793835c625a7fb49bc5d68ec75bcaaaf0e9",
+        "assemblySha256": "24a8ccb35b721a5fec7532634d23fb4aad92a1a3da99c4183183aee9e0670bc8"
     },
     "elements": {
         "17001001": {
@@ -126,6 +127,22 @@
             "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17001107.asset",
             "local_id": "0"
         },
+        "17002000": {
+            "id": 17002000,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17002000.asset",
+            "local_id": "0"
+        },
+        "17002004": {
+            "id": 17002004,
+            "type": "Azur.Core.MMap.ConfigTChangePropertyElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17002004.asset",
+            "local_id": "0"
+        },
         "17002100": {
             "id": 17002100,
             "type": "Azur.Core.MMap.ConfigTBuffElementParams",
@@ -150,6 +167,22 @@
             "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17002300.asset",
             "local_id": "0"
         },
+        "17003000": {
+            "id": 17003000,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17003000.asset",
+            "local_id": "0"
+        },
+        "17003004": {
+            "id": 17003004,
+            "type": "Azur.Core.MMap.ConfigTChangePropertyElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17003004.asset",
+            "local_id": "0"
+        },
         "17003100": {
             "id": 17003100,
             "type": "Azur.Core.MMap.ConfigTBuffElementParams",
@@ -172,6 +205,126 @@
             "snapshot": false,
             "isLasting": false,
             "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17003300.asset",
+            "local_id": "0"
+        },
+        "17004000": {
+            "id": 17004000,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17004000.asset",
+            "local_id": "0"
+        },
+        "17004004": {
+            "id": 17004004,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17004004.asset",
+            "local_id": "0"
+        },
+        "17004100": {
+            "id": 17004100,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17004100.asset",
+            "local_id": "0"
+        },
+        "17004200": {
+            "id": 17004200,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17004200.asset",
+            "local_id": "0"
+        },
+        "17004300": {
+            "id": 17004300,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17004300.asset",
+            "local_id": "0"
+        },
+        "17005000": {
+            "id": 17005000,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17005000.asset",
+            "local_id": "0"
+        },
+        "17005004": {
+            "id": 17005004,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17005004.asset",
+            "local_id": "0"
+        },
+        "17005100": {
+            "id": 17005100,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17005100.asset",
+            "local_id": "0"
+        },
+        "17005200": {
+            "id": 17005200,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17005200.asset",
+            "local_id": "0"
+        },
+        "17005300": {
+            "id": 17005300,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17005300.asset",
+            "local_id": "0"
+        },
+        "17006000": {
+            "id": 17006000,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17006000.asset",
+            "local_id": "0"
+        },
+        "17006004": {
+            "id": 17006004,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17006004.asset",
+            "local_id": "0"
+        },
+        "17006100": {
+            "id": 17006100,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17006100.asset",
+            "local_id": "0"
+        },
+        "17006200": {
+            "id": 17006200,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17006200.asset",
+            "local_id": "0"
+        },
+        "17006300": {
+            "id": 17006300,
+            "type": "Azur.Core.MMap.ConfigTBuffElementParams",
+            "snapshot": false,
+            "isLasting": false,
+            "asset": "Assets/ResourcesAssets/Config/Battle/Element/Assets/ast_17006300.asset",
             "local_id": "0"
         }
     }
