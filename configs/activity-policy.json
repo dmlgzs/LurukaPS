@@ -2,6 +2,11 @@
     "expiredEndTime": "20301231-235959",
     "missingTimeEndTime": "20301231-235959",
     "guideRetryRequiresOpen": true,
+    "doubleDrop": {
+        "paidStaminaOnly": true,
+        "extraRoll": "independent",
+        "todo": "LOCAL 仅实际耗体的主线委托、基础材料开箱参与，每个有效份额独立追加掉落，不放大星奖、首通、角色和玩家经验。待核对官服免费及多倍开箱。"
+    },
     "versionPointsPerDay": 1,
     "versionPointsTODO": "LOCAL 星途历练在活动开放且已解锁时，每日活跃首次达到表内门槛加 1 点，不追补历史。待官服跨日样本核对单日增量。",
     "directGuideSettlement": "current-task-only",

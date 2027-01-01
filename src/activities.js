@@ -13,6 +13,7 @@ import { TaskGraphs, nodeConditions, asList, acceptTask, taskUnlocked } from './
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { appShareRewardId } from './activity-app-share.js'
+import { doubleDropRules, doubleDropSnapshot } from './activity-double-drop.js'
 import { versionPointRules, versionPoints } from './activity-version-points.js'
 import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
@@ -72,6 +73,7 @@ export class ActivityCatalog {
             this.rewardsByGroup.get(row.groupId).push(row)
         }
         this.versionPoints = versionPointRules(tables, this.rows, this.rewardsByGroup)
+        this.doubleDrops = doubleDropRules(tables, this.rows)
         // LOCAL 15102 is a server removal, not a client progress threshold.
         const close = loginPolicy.rewardCardClose
         this.removableCards = new Set(
@@ -432,7 +434,8 @@ export class ActivityCatalog {
             )
         } else if (row.type === 30) {
             data.submit_item_task = activitySubmissionSnapshot(this, entry, row, now)
-        } else if (row.type === 40) data.double_drop = { data: [], reset_time: String(now) }
+        } else if (row.type === 40 && this.doubleDrops.has(row.id))
+            data.double_drop = doubleDropSnapshot(this, entry, this.doubleDrops.get(row.id), now)
         else if (row.type === 60) {
             const g = this.growup.ensure(entry, row.systemId)
             if (facts) data.grow_up = growupPresentation(this.tables, g, row.systemId, entry.growupArchive)
@@ -545,7 +548,7 @@ export class ActivityCatalog {
             )
                 continue
             // Do not dereference null subtype data in the client's specialized stores.
-            if ([8, 20, 40, 50].includes(row.type)) {
+            if ([8, 20, 50].includes(row.type) || (row.type === 40 && !this.doubleDrops.has(row.id))) {
                 this.prepareEntry(state, row, now)
                 continue
             }

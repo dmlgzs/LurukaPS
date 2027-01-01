@@ -29,6 +29,7 @@ import { ErrorCode } from '../error-codes.js'
 import { materialClearCatalogue } from '../material-clear-progress.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
+import { spendDoubleDrop } from '../activity-double-drop.js'
 import { soloDungeonMember } from '../current-map-attributes.js'
 import { soloDungeonHistory, commissionSeconds } from '../solo-dungeon-history.js'
 import { teachingGroupCompleted } from '../teaching-completion.js'
@@ -146,7 +147,21 @@ export function syncClosedChest(c, loadedChest, expired = false) {
     }
 }
 
+function rollChestShares(drops, drop, times, randomInt, budget) {
+    const merged = new Map()
+    for (let i = 0; i < times; i++) {
+        ensure(i < 4096, 'Drop roll limit', ErrorCode.GameConfig)
+        for (const reward of drops.drops(drop, randomInt, budget)) {
+            const key = `${reward.itemtype}:${reward.itemid}`
+            const old = merged.get(key)
+            if (old) old.itemnum += reward.itemnum
+            else merged.set(key, { ...reward })
+        }
+    }
+    return [...merged.values()]
+}
 function claimEntrustChest(c, times = 1, loadedChest) {
+    c.extraChestRewards = undefined
     const run = c.state.entrust?.run
     if (run?.kind === 'crisis') {
         const wasClaimed = run.chest_claimed
@@ -167,7 +182,7 @@ function claimEntrustChest(c, times = 1, loadedChest) {
         const wasClaimed = run.chest_claimed
         const result = claimRepeatChest(c, times)
         if (wasClaimed) return result.rewards
-        c.repeatExtraRewards = result.extra
+        c.extraChestRewards = result.extra
         syncClaimedChest(c, loadedChest, result.heroGuids)
         return result.rewards
     }
@@ -217,18 +232,18 @@ function claimEntrustChest(c, times = 1, loadedChest) {
     // budget. Costs, rewards and receipt commit atomically in dispatch.
     const drops = new WorldObjectCatalog(c.tables),
         budget = { count: 0 },
-        merged = new Map()
-    for (let i = 0; i < times; i++) {
-        ensure(i < 4096, 'Drop roll limit', ErrorCode.GameConfig)
-        for (const reward of drops.drops(chest.drop, c.randomInt, budget)) {
-            const key = `${reward.itemtype}:${reward.itemid}`,
-                old = merged.get(key)
-            if (old) old.itemnum += reward.itemnum
-            else merged.set(key, { ...reward })
-        }
-    }
-    const rewards = [...merged.values()]
+        rewards = rollChestShares(drops, chest.drop, times, c.randomInt, budget)
     run.rewards = grantStaminaChest(c, rewards, quotedCosts, personalFavor, experience)
+    const bonus = spendDoubleDrop(c, run, costs, times)
+    if (bonus) {
+        const extra = rollChestShares(drops, chest.dropUp || chest.drop, bonus, c.randomInt, budget)
+        ensure(
+            !extra.some((r) => r.itemtype === 10 && [10, 11].includes(r.itemid)),
+            'Unexpected bonus chest experience',
+            ErrorCode.GameConfig,
+        )
+        c.extraChestRewards = grantRewards(c.tables, c.state, extra, 0, { personalFavor })
+    }
     recordChestClaim(c, run, times)
     run.stage_index = catalog.stages(run.entrust_id, run.kind).at(-1).index + 1
     if (run.kind === 'material') notifySoloChestOpening(c, false)
@@ -507,7 +522,7 @@ export function completeEntrustObject(c, objectId, completing) {
     )
     c.interactionChestId = objectId
     const rewards = claimEntrustChest(c, 1, loadedSoloChestStage(c.tables, c.state))
-    return [...rewards, ...(c.repeatExtraRewards ?? [])]
+    return [...rewards, ...(c.extraChestRewards ?? [])]
 }
 
 export function advanceEntrustCombat(c, deadGroups, ownedDeaths) {
@@ -1277,7 +1292,7 @@ export function registerEntrust(on, tables) {
             rewards = claimEntrustChest(c, r.times, loadedChest)
         }
         const src = rewardSource(c.tables, 'staminaChest')
-        const extra = c.repeatExtraRewards ?? []
+        const extra = c.extraChestRewards ?? []
         return {
             reward: { rewards: displayRewards(tables, rewards), src },
             extra_reward: { rewards: displayRewards(tables, extra), ...(extra.length ? { src } : {}) },
