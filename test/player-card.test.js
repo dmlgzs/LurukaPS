@@ -12,6 +12,37 @@ import { modelCommand } from './pet-model-fixture.js'
 const fixture = (name, file) => chatShieldFixture('player-card-' + name, file)
 const stand = (f, who = f.a) => f.state(who).player.basic_info.stand_plates
 
+test('5100 reports owned special pets per instance, including both effects of mixed appearances', (t) => {
+    const f = fixture('special-counts')
+    t.after(() => f.store.close())
+    const counts = () => {
+        const id = f.protocol.byName.get('CSProtoPlayerInfo').id
+        const row = f.reply(f.call(f.b, 'PlayerInfo', { types: [15], player_ids: [f.a.id] }), id).player_infos[0]
+            .stand_plates
+        return [row.colorful_pet_count, row.flash_pet_count, row.color_pet_count]
+    }
+    const give = (special, n) => f.call(f.a, 'GMCommand', modelCommand('give', [5, 500023, n, special]))
+    const prior = stand(f).pet_count
+    give(3, 2)
+    assert.deepEqual(counts(), [0, 2, 2])
+    give(5, 1)
+    assert.deepEqual(counts(), [1, 3, 2])
+    assert.equal(stand(f).pet_count, prior + 1)
+    f.call(f.a, 'ChangeStandPlates', {
+        colorful_pet_count: 999,
+        flash_pet_count: 999,
+        color_pet_count: 999,
+        profile: 10101,
+    })
+    assert.deepEqual(counts(), [1, 3, 2])
+    f.game.dispatchAdminEdit(f.a, ({ state }) => {
+        state.pets = state.pets.map((pet) => ({ ...pet, special: 0, color: 0, colorful: 0 }))
+        state.petRevision++
+    })
+    assert.deepEqual(counts(), [0, 0, 0])
+    assert.equal(stand(f).pet_count, prior + 1)
+})
+
 test('public card counts follow real gains and achievement completion without trusting 6141 or counting duplicate pets', (t) => {
     const f = fixture('stats')
     t.after(() => f.store.close())

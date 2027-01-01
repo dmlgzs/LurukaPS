@@ -3528,6 +3528,8 @@ export class Game {
                     : progressOnly
                       ? battlePets.pets
                       : workProfiles
+                const petVisibilityChanged =
+                    !battleReport && petViewBefore !== hiddenTaskPetGuids(this.tables, state).join(',')
                 const petSync = profileDelta
                     ? [
                           this.packet(
@@ -3544,8 +3546,7 @@ export class Game {
                               ),
                           ),
                       ]
-                    : (state.petRevision || 0) !== petRevision ||
-                        (!battleReport && petViewBefore !== hiddenTaskPetGuids(this.tables, state).join(','))
+                    : (state.petRevision || 0) !== petRevision || petVisibilityChanged
                       ? [
                             this.packet(
                                 'CSProtoPetInfoSync',
@@ -3742,8 +3743,16 @@ export class Game {
                 const refreshPets = (state.petRevision ?? 0) !== petRevision
                 if (refreshHeroes || refreshPets) refreshPlayerShowcase(state, refreshHeroes, refreshPets)
                 const cardHeroesChanged = heroView(state).length !== heroCountBefore
-                if (cardPointsChanged || cardHeroesChanged || handbookPayload)
+                const cardAppearanceChanged =
+                    petVisibilityChanged ||
+                    (refreshPets &&
+                        !battleReport &&
+                        (!!gainedPets?.length ||
+                            roster.length !== petIdsBefore().length ||
+                            e.name === 'CSProtoGMCommand'))
+                if (cardPointsChanged || cardHeroesChanged || handbookPayload || cardAppearanceChanged)
                     refreshCardStats(this.tables, state, {
+                        appearances: cardAppearanceChanged,
                         points: cardPointsChanged,
                         heroes: cardHeroesChanged,
                         pets: !!handbookPayload,
@@ -5439,7 +5448,7 @@ export class Game {
         )
         // Login can itself complete achievements. Keep 5001 at its
         // original wire position but encode only after 9900 is settled.
-        refreshCardStats(this.tables, state)
+        refreshCardStats(this.tables, state, { appearances: true })
         packets[packets.indexOf(playerSlot)] = this.packet(
             id,
             {
