@@ -15,6 +15,7 @@ import { rollActivityRewardDrop } from '../activity-drop-currency.js'
 import { activityConditionUnlocked } from '../activity-access.js'
 import { claimAttendance } from '../activity-version-sign.js'
 import { claimActivityFollow } from '../activity-follow.js'
+import { appShareRewardId } from '../activity-app-share.js'
 import { repeatTaskSnapshot } from '../repeat-event.js'
 
 export function registerActivities(on, tables, options = {}) {
@@ -106,8 +107,17 @@ export function registerActivities(on, tables, options = {}) {
         publish(c)
         return {}
     })
-    const claimRewards = (c, r) => {
-        const { row: event, entry } = catalog.require(c.state, c.now, r.activity_id)
+    const claimRewards = (c, r, sharing = false) => {
+        const { row: event, entry } = catalog.require(c.state, c.now, r.activity_id, sharing ? [140] : undefined)
+        const share = appShareRewardId(event)
+        if (sharing) {
+            const row = catalog.rewardById.get(share)
+            ensure(
+                share && row?.groupId === event.id && row.dropId === String(share),
+                'Activity share reward configuration is unavailable',
+                ErrorCode.ActivityRewardConfNone,
+            )
+        }
         if (event.type === 100) {
             const prior = c.state.repeatEvent?.events?.[event.id]?.claimed_tasks ?? []
             ensure(
@@ -121,8 +131,9 @@ export function registerActivities(on, tables, options = {}) {
                 if (catalog.rewardById.get(id)?.groupId === event.id && !entry.claims.includes(id))
                     entry.claims.push(id)
         }
-        ensure(r.reward_id_list?.length > 0 && r.reward_id_list.length <= 100, 'Missing activity reward selection')
-        const rows = [...new Set(r.reward_id_list)].map((id) => {
+        const selection = sharing ? [share] : r.reward_id_list
+        ensure(selection?.length > 0 && selection.length <= 100, 'Missing activity reward selection')
+        const rows = [...new Set(selection)].map((id) => {
             const row = catalog.rewardById.get(id)
             ensure(row && row.groupId === r.activity_id, 'Reward does not belong to activity')
             return row
@@ -136,6 +147,10 @@ export function registerActivities(on, tables, options = {}) {
         const facts = new Map()
         for (const row of rows) {
             if (!entry.claims.includes(row.id)) {
+                if (row.id === share) {
+                    ensure(sharing, 'Activity share is required', ErrorCode.ActivityRewardStateError)
+                    if (!row.finishCondition) continue
+                }
                 const result = catalog.finishConditionResult(
                     row.finishCondition,
                     c.state,
@@ -207,9 +222,10 @@ export function registerActivities(on, tables, options = {}) {
                     },
                 }
             }
+            if (sharing) ensure(rewards.length > 0, 'Empty activity share drop', ErrorCode.ActivityRewardConfNone)
             entry.claims.push(row.id)
         }
-        if ([350, 110, 60].includes(event.type)) catalog.notifyOne(c, event)
+        if (sharing || [350, 110, 60].includes(event.type)) catalog.notifyOne(c, event)
         else publish(c)
         return {
             rewards: firstSouls ? cultivationRewardCards(tables, rewards, firstSouls) : rewards,
@@ -217,6 +233,7 @@ export function registerActivities(on, tables, options = {}) {
         }
     }
     catalog.claimRewards = claimRewards
+    on('ActivityRewardAppShare', (c, r) => claimRewards(c, { activity_id: r.u32 }, true))
     on('ActivityReward', (c, r) => {
         const result = claimRewards(c, r)
         if (catalog.rows.find((row) => row.id === r.activity_id)?.type === 100)

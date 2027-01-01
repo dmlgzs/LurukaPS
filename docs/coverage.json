@@ -4965,7 +4965,7 @@
     "req": "cs.CSUint32",
     "rsp": "cs.Rewards",
     "desc": "异业分享奖励领取",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 10433,

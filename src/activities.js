@@ -12,6 +12,7 @@ import { configTime } from './shops.js'
 import { TaskGraphs, nodeConditions, asList, acceptTask, taskUnlocked } from './tasks.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { appShareRewardId } from './activity-app-share.js'
 import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
@@ -479,7 +480,15 @@ export class ActivityCatalog {
                 teachingRewardSource(this.external, state, tokens[1], tokens[2], row.id) === 'course'
             return { id: x.id, val, state: status, flag: Number(direct) }
         })
-        return { id: row.id, time: entry.opened, data, rewards, quick_unlock_status: entry.quick_unlock_status ?? 0 }
+        const share = appShareRewardId(row)
+        return {
+            id: row.id,
+            time: entry.opened,
+            data,
+            rewards,
+            quick_unlock_status: entry.quick_unlock_status ?? 0,
+            ...(share && { app_share_reward_fetched: Number(entry.claims.includes(share)) }),
+        }
     }
     snapshot(state, now, context) {
         const rankFacts = this.rankFacts(
