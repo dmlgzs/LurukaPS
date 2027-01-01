@@ -19,11 +19,44 @@ test('9123 publishes the current map set once on grid entry and again on level u
         s.taskRecords = [...(s.taskRecords ?? []), { task_id: 106009, count: 1, time: 1 }]
     })
     const points = structuredClone(f.state().world.points)
-    assert.deepEqual(maps(grid()), [{ is_full: true, map_ids: [100] }])
+    const first = grid()
+    assert.deepEqual(maps(first), [{ is_full: true, map_ids: [100] }])
+    assert.deepEqual(
+        first.map((p) => p.id),
+        [9123, 9103, 9171],
+    )
     assert.deepEqual(maps(grid()), [])
     assert.deepEqual(maps(level(25)), [{ is_full: true, map_ids: [100, 101] }])
     assert.deepEqual(maps(level(26)), [])
     assert.deepEqual(f.state().world.points, points)
+})
+
+test('9171 failed grid encoding leaves the unlock snapshot pending on the transaction path', (t) => {
+    const f = achievementFixture('grid-unlock-retry')
+    t.after(() => f.store.close())
+    f.game.queryReadOptimization = false
+    f.store.transact(f.session.id, 0, (s) => {
+        s.world.map_id = 100
+        s.world.unlockAllMaps = true
+    })
+    const grid = () => f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    const encode = f.protocol.encode
+    try {
+        f.protocol.encode = function (type, ...args) {
+            if (type === this.byId.get(9103).rsp) throw Error('grid-encode')
+            return encode.call(this, type, ...args)
+        }
+        assert.throws(grid, /grid-encode/)
+    } finally {
+        f.protocol.encode = encode
+    }
+    assert(!f.session.worldGridActive)
+    const order = () =>
+        grid()
+            .map((p) => p.id)
+            .filter((id) => [9103, 9123, 9171].includes(id))
+    assert.deepEqual(order(), [9123, 9103, 9171])
+    assert.deepEqual(order(), [9103, 9171])
 })
 
 test('9123 follows WorldMapUnlock instead of recursing into area 2554 after table upgrade', () => {

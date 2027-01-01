@@ -4,6 +4,7 @@ import { WorldObjectCatalog } from './world-objects.js'
 import { savedWorldObjectSnapshot } from './saved-world-objects.js'
 import { worldView } from './world-object-draft.js'
 import { entrustCorpseSnapshot } from './entrust.js'
+import { syncWorldMapUnlocks } from './world-map-unlocks.js'
 
 // ServerMap.SetObjectQueryCenter sends the not-yet-synced subset of a 3x3
 // neighborhood. LOCAL: do not reject on a stale server movement sample.
@@ -77,6 +78,9 @@ export function worldGridQuery(tables) {
                 if (group) objs.push(...group)
             }
         }
+        // MapUnlockCond reads the 9123 cache while the first 9103 applies
+        // objects. Publish the set before releasing the grid waiters.
+        if (!c.worldGridActive) syncWorldMapUnlocks(tables, state, undefined, c.stageProjection, c.pushBefore)
         // RefreshMapInfo applies objects before marking even empty cells as
         // synced. The 9171 callback alone never releases the grid waiters.
         const update = {

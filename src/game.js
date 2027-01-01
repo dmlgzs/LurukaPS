@@ -3814,9 +3814,8 @@ export class Game {
                       ]
                     : []
                 if (
-                    !session.worldGridActive
-                        ? e.name === 'CSProtoClientQueryGridObjs'
-                        : taskVisibilityChanged || levelChanged
+                    (session.worldGridActive || e.name === 'CSProtoClientQueryGridObjs') &&
+                    (taskVisibilityChanged || levelChanged)
                 )
                     syncWorldMapUnlocks(
                         this.tables,

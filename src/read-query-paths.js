@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
 import { RequestProjections } from './request-projections.js'
-import { syncWorldMapUnlocks } from './world-map-unlocks.js'
 import { invokeResourceHandler } from './currency-spending-context.js'
 import { novicePackObservationDue } from './novice-pack.js'
 import { dailyQueryDue, needsMapEggs } from './world-daily-collections.js'
@@ -86,12 +85,18 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
             return null
         const state = mailbox ? mailboxDraft(base) : base
         if (!state && !historySource && !basicsOnly) return null
+        const gridPlan =
+            entry.name === 'CSProtoClientQueryGridObjs' && !session.worldGridActive
+                ? new RequestProjections(game, session, now, false)
+                : null
         const before = [],
             after = [],
             response = invokeResourceHandler(
                 game.handlers.get(entry.id),
                 {
                     id: session.id,
+                    worldGridActive: session.worldGridActive,
+                    ...(gridPlan && { stageProjection: (key, value) => gridPlan.set(key, value) }),
                     ...(skillFailure ? { readSkillFailure: true, activityCatalog: game.activities } : {}),
                     state,
                     historySource,
@@ -111,18 +116,7 @@ export function tryReadQuery(game, session, entry, request, { now, reply, pushSe
         // transaction, including achievement observation and codec rollback.
         if (mailbox && !isDeepStrictEqual(state.mailboxV1, base.mailboxV1)) return null
         const packets = [...before, ...(entry.rsp ? [reply(response || {})] : []), ...after]
-        if (entry.name === 'CSProtoClientQueryGridObjs' && !session.worldGridActive) {
-            const plan = new RequestProjections(game, session, now, false)
-            syncWorldMapUnlocks(
-                game.tables,
-                state,
-                undefined,
-                (key, value) => plan.set(key, value),
-                (name, value) => packets.push(game.packet(name, value)),
-            )
-            return plan.finish(packets)
-        }
-        return packets
+        return gridPlan ? gridPlan.finish(packets) : packets
     }
     if (projection) return invoke(projection)
     return historySource || basicsOnly ? invoke() : game.store.read(session.id, invoke, { cacheKey: session })
