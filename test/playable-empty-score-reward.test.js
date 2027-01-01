@@ -1,27 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { configuration } from '../src/config.js'
-import { Protocol } from '../src/protocol.js'
-import { Tables, seedPlayer } from '../src/player.js'
-import { Store } from '../src/store.js'
-import { Game } from '../src/game.js'
-const cfg = configuration(),
-    protocol = new Protocol(cfg.base),
-    tables = new Tables(cfg.tables)
+import { achievementFixture } from './achievement-fixture.js'
 test('confirmed no-reward Star Sand Scar claim syncs completion without loot and remains idempotent', () => {
-    const store = new Store(':memory:')
+    // The current tables no longer reference the missing drop in either row.
+    // Recreate the legacy positive and negative controls only in this fixture.
+    const { store, session, protocol, game, tables } = achievementFixture('empty-star-sand', ':memory:', {
+        prepareTables(t) {
+            const plays = t.indexById('playable')
+            for (const id of [62305, 62090]) plays.set(id, { ...plays.get(id), statusReward: '30', playScore: '' })
+        },
+    })
     try {
-        const a = store.login('empty-star-sand', (id, name) => seedPlayer(tables, id, name)),
-            game = new Game(protocol, store, tables),
-            session = { id: a.id },
+        const a = session,
             entry = protocol.byName.get('CSProtoPlayableScoreReward')
         store.transact(a.id, 0, (state) => {
             state.world.map_id = 100
-            state.tasks = []
-            state.taskRecords = tables
-                .get('task')
-                .filter((row) => row.type === 1)
-                .map((row) => ({ task_id: row.id, count: 1, time: 1 }))
+            // Only the completed playable is required. Fabricated story
+            // completions would trigger unrelated system and achievement updates.
             state.playableFinishes = { 62305: { play_id: 62305, map_id: 100, score: 0, reward_info: 0 } }
         })
         const before = store.load(a.id).state.player

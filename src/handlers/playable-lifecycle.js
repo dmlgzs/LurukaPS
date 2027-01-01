@@ -1,4 +1,5 @@
 import { petView } from '../roster-draft.js'
+import autoRewards from '../../configs/playable-auto-rewards.json' with { type: 'json' }
 import { restartPlayableEnemies } from '../playable-enemy-attempts.js'
 import { revokePlayableHeroPreparation } from '../playable-hero-preparation.js'
 import { currentAutoRunPlayableSources } from '../auto-run-playable-source.js'
@@ -26,6 +27,12 @@ import { grantRewards, parseRewards } from '../rewards.js'
 import { registerPlayableResetPosition } from '../playable-reset-position.js'
 import { requirePlayableEntryMount } from '../playable-mount.js'
 import { readDraftField } from '../dirty-rows.js'
+
+function autoFinishReward(row) {
+    if (row.statusRewardGrantMode !== undefined) return row.statusRewardGrantMode === 1
+    const drop = autoRewards.dropByPlayable[row.id]
+    return drop !== undefined && !row.playScore && String(drop) === row.statusReward
+}
 
 // Only confirmed empty rewards are listed here. Unknown missing drops still
 // fail; if the original table later supplies a group, its real rewards win.
@@ -408,6 +415,7 @@ export function registerPlayableLifecycle(on, tables) {
             }
             recordPetPuzzlePlayableCompletion(c, row, finished[row.id], r.ext_context)
             recordPlayableCompletion(c.tables, c.state, row, finished[row.id])
+            if (c.worldGridActive && autoFinishReward(row)) grantScore(c, row, finished[row.id])
         }
         run.status = 3
         acceptCampaignPlayableFinish(c.state, row.id, run, finished[row.id])
@@ -421,14 +429,15 @@ export function registerPlayableLifecycle(on, tables) {
         const row = config(r.play_id),
             finish = c.state.playableFinishes?.[row.id]
         ensure(finish && finish.map_id === c.state.world.map_id, 'Playable reward is not available')
-        const mask = BigInt(r.reward_info ?? '0'),
-            claimed = BigInt(finish.reward_info ?? 0),
+        return grantScore(c, row, finish, BigInt(r.reward_info ?? '0'))
+    })
+    function grantScore(c, row, finish, requested) {
+        const claimed = BigInt(finish.reward_info ?? 0),
             dropIds = String(row.statusReward || '').split('|'),
             scores = String(row.playScore || '')
                 .split('|')
                 .filter(Boolean)
                 .map(Number)
-        ensure(mask > 0n && mask < 1n << 32n && !(mask & 1n), 'Invalid playable reward mask')
         const available = dropIds.reduce(
             (bits, token, index) =>
                 token && Number(token) > 0 && (!scores.length || finish.score >= scores[index])
@@ -436,6 +445,9 @@ export function registerPlayableLifecycle(on, tables) {
                     : bits,
             0n,
         )
+        const mask = requested ?? available
+        if (requested === undefined && !mask) return
+        ensure(mask > 0n && mask < 1n << 32n && !(mask & 1n), 'Invalid playable reward mask')
         ensure((mask & ~available) === 0n, 'Playable reward tier not achieved')
         const fresh = mask & ~claimed,
             awarded = []
@@ -455,7 +467,8 @@ export function registerPlayableLifecycle(on, tables) {
         if (fresh) {
             finish.reward_info = Number(claimed | fresh)
             ;(c.state.playableScoreClaims ??= {})[row.id] = finish.reward_info
-            sync(c)
+            // Finish publishes its own snapshot after the grant.
+            if (requested !== undefined) sync(c)
         }
         const result = {
             play_id: row.id,
@@ -469,5 +482,5 @@ export function registerPlayableLifecycle(on, tables) {
         // and ORs the newly granted bits into its existing finish record.
         if (fresh && c.worldGridActive) c.push('CSProtoPlayableRewardNotify', { ...result, reward_info: String(fresh) })
         return result
-    })
+    }
 }
