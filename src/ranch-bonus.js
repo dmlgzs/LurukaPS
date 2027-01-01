@@ -306,6 +306,40 @@ export function validateRanchBonus(tables, ranch) {
     )
     return ledger
 }
+// A table update can change a technology's numbers. Move the saved record to
+// the current row and keep its progress, at most one unit short of an award.
+// Returns the new ledger, or nothing when the record is current.
+export function updatedRanchBonus(tables, ledger) {
+    const { byId } = ranchBonusCatalog(tables)
+    const current = (row, kind) => {
+        const definition = byId.get(row.technologyId)
+        return definition?.kind === kind ? definition : undefined
+    }
+    const stale = (row, kind) => !!row?.technologyId && current(row, kind)?.fingerprint !== row.paramsFingerprint
+    const { families, pendingBonus } = ledger
+    if (!kinds.some((kind) => stale(families?.[kind], kind)) && !pendingBonus?.some((row) => stale(row, row?.family)))
+        return
+    const renew = (row, kind) => {
+        if (!stale(row, kind)) return row
+        const definition = current(row, kind),
+            threshold = (row.lastThreshold && definition?.threshold) || 0
+        return {
+            technologyId: definition?.id ?? 0,
+            paramsFingerprint: definition?.fingerprint ?? '',
+            lastThreshold: threshold,
+            creditUnits: Math.min(row.creditUnits, Math.max(0, threshold - 1)),
+            active: !!definition && row.active,
+        }
+    }
+    return {
+        ...ledger,
+        families: Object.fromEntries(kinds.map((kind) => [kind, renew(families[kind], kind)])),
+        pendingBonus: pendingBonus.map((row) => {
+            const definition = current(row, row.family)
+            return definition ? { ...row, paramsFingerprint: definition.fingerprint } : row
+        }),
+    }
+}
 export function adoptRanchBonus(tables, state, ranch, now) {
     ensure(ranch.bonus === undefined && uint(now), 'Invalid ranch bonus adoption', ErrorCode.GameConfig)
     ranch.bonus = {

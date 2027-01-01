@@ -7,6 +7,7 @@ import {
     validateRanchBonus,
     adoptRanchBonus,
     reconcileRanchBonuses,
+    updatedRanchBonus,
     ranchProductionWriter,
 } from './ranch-bonus.js'
 import { ErrorCode } from './error-codes.js'
@@ -47,11 +48,18 @@ export function ensureRanches(tables, state) {
         // Current PageHomeCenter indexes the first ranch block unconditionally,
         // including below its level gate. Provide empty server metadata at login;
         // ranchAt still enforces unlockCondi before any ranch operation.
-        if (home.ranches?.[block.id]) continue
+        const saved = home.ranches?.[block.id],
+            bonus = saved?.bonus && updatedRanchBonus(tables, saved.bonus)
+        if (saved && !bonus) continue
         if (!copied) {
             state.home = { ...home, ranches: { ...home.ranches } }
             home = state.home
             copied = true
+        }
+        if (bonus) {
+            home.ranches[block.id] = { ...saved, bonus }
+            changed(state)
+            continue
         }
         const guid = allocateHomeGuid(home)
         ;(home.ranches ??= {})[block.id] = {
