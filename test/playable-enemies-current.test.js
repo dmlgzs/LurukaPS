@@ -41,6 +41,43 @@ function fixture(name, store = new Store(':memory:')) {
     return { store, session, call, query, state: () => store.load(session.id).state }
 }
 
+test('9160 accepts playable group zero only with an admitted playable roster', () => {
+    const f = fixture('playable-zero')
+    try {
+        const req = { map_id: 100, cli_seq: 11, obj_id: 0 }
+        assert.throws(
+            () => f.call('ClientCreateMonster', req),
+            (e) => e.code === ErrorCode.InvalidArgument,
+        )
+        const create = () => f.call('ClientCreateMonster', { ...req, play_id: 62043, play_obj_id: root.id })
+        assert.throws(create, (e) => e.code === ErrorCode.InvalidTarget)
+        // Anchor 3700019 requires completion of 107016 step 20.
+        f.store.transact(f.session.id, 0, (s) => {
+            s.taskRecords = [{ task_id: 107016, count: 1, time: 1 }]
+        })
+        const packets = create()
+        const decode = (p) => protocol.decode(protocol.byId.get(p.id).rsp, p.payload)
+        const ids = f
+            .query()
+            .monster_info.monsters.filter((m) => m.index === 0)
+            .map((m) => m.uuid)
+        assert.equal(ids.length, 4)
+        assert.deepEqual(decode(packets.find((p) => p.id === 9160)), { cli_seq: 11, uid: ids })
+        const notices = packets.filter((p) => p.id === 11063).map(decode)
+        assert.deepEqual(
+            notices.map((n) => n.agent_uid),
+            ids,
+        )
+        for (const [i, { obj }] of notices.entries()) {
+            assert.equal(obj.obj_id, 0)
+            assert.equal(obj.play_id, 62043)
+            assert.equal(obj.obj_index, i)
+        }
+    } finally {
+        f.store.close()
+    }
+})
+
 test('runtime playable enemies bind current source version,tables and all current pack references', () => {
     assert.equal(source.version, '3403586')
     assert.equal(source.clientVersion, '1.0.0')

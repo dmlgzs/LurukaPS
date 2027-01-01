@@ -656,8 +656,12 @@ function describeCreation(c, id) {
     }
 }
 
-function clientCreateIdentity(c, r) {
-    ensure(positive(r.cli_seq) && positive(r.obj_id), 'Missing scene creation identity', ErrorCode.InvalidArgument)
+function clientCreateIdentity(c, r, allowZeroIndex = false) {
+    ensure(
+        positive(r.cli_seq) && (positive(r.obj_id) || (allowZeroIndex && r.obj_id === 0)),
+        'Missing scene creation identity',
+        ErrorCode.InvalidArgument,
+    )
     ensure(r.map_id === c.state.world.map_id, 'Creation request is not in current map', ErrorCode.NotInMap)
     ensure(!c.state.sharedTeamRun, 'Shared agent creation is not supported', ErrorCode.FunctionClosed)
 }
@@ -678,7 +682,8 @@ export function createClientWorldItem(c, r) {
 // 9160 identifies a group. Slots and unit IDs must come from the admitted
 // world, current task binding or playable roster, never from a client count.
 export function createClientMonster(c, r, playableRoster) {
-    clientCreateIdentity(c, r)
+    // EnemyGroupUnit uses a zero-based local group index only for playable monsters.
+    clientCreateIdentity(c, r, positive(r.play_id))
     let units, groupId
     if (r.play_id) {
         ensure(!r.task_id, 'Ambiguous playable monster owner', ErrorCode.InvalidTarget)
