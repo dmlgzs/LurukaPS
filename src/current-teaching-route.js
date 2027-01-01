@@ -44,6 +44,14 @@ function roster(tables, scene) {
     teachingSceneVictory(tables, scene)
     return { counts, groups }
 }
+function twoRoomCourse([a, b], wanted) {
+    const same = (heroes) => heroes.length === wanted.length && heroes.every((id, index) => id === wanted[index])
+    for (const pair of [
+        [a, b],
+        [b, a],
+    ])
+        if (same(pair[0].heroes) && prefix(pair[0].heroes, pair[1].heroes)) return pair
+}
 // The mechanics preview describes the first team, but counts enemies across
 // the whole course. Only a verified LOCAL sequence may change trial teams.
 function courseRooms(tables, route, first) {
@@ -111,7 +119,8 @@ export function currentTeachingRoute(tables, dungeon, train) {
         expected.set(id, (expected.get(id) ?? 0) + count)
     }
     ensure(expected.size > 0, 'Teaching preview enemy roster is unavailable', ErrorCode.GameConfig)
-    const candidates = []
+    const candidates = [],
+        rooms = []
     for (const scene of tables.get('dungeon_scene')) {
         if (
             tables.find('world_city', scene.id)?.type !== 2 ||
@@ -127,7 +136,6 @@ export function currentTeachingRoute(tables, dungeon, train) {
         )
         if (tables.find('hero_interim', first)?.heroId !== wanted[0]) continue
         const enemies = roster(tables, scene)
-        if ([...enemies.counts].some(([id, count]) => !expected.has(id) || count > expected.get(id))) continue
         const current = currentSceneTrialRoster(tables, scene),
             heroes = identities(
                 tables,
@@ -138,7 +146,10 @@ export function currentTeachingRoute(tables, dungeon, train) {
             (heroes.length !== wanted.length || heroes.some((hero, index) => hero !== wanted[index]))
         )
             continue
-        candidates.push({ scene, current, heroes, ...enemies })
+        const room = { scene, current, heroes, ...enemies }
+        rooms.push(room)
+        if ([...enemies.counts].some(([id, count]) => !expected.has(id) || count > expected.get(id))) continue
+        candidates.push(room)
     }
     const merge = (rows) => {
         const out = new Map()
@@ -163,6 +174,11 @@ export function currentTeachingRoute(tables, dungeon, train) {
         )
         selected = [scripted[0]]
         routeModel = 'current-identities-and-fsm-palette'
+    } else if (!exact.length && rooms.length === 2 && twoRoomCourse(rooms, wanted)) {
+        // Some previews repeat another course's enemies. The character still
+        // owns a single solo room followed by a team room.
+        selected = twoRoomCourse(rooms, wanted)
+        routeModel = 'current-identities-and-only-room-pair'
     } else
         ensure(
             false,
