@@ -11,7 +11,7 @@ import { submitActivityItems } from '../activity-submit-items.js'
 import { rewardSource } from '../reward-source.js'
 import { firstSoulessenceAcquisition } from '../soulessence-acquisition.js'
 import { cultivationRewardCards } from '../reward-display.js'
-import { rollActivityRewardDrop } from '../activity-drop-currency.js'
+import { creditActivityCurrency, rollActivityRewardDrop } from '../activity-drop-currency.js'
 import { activityConditionUnlocked } from '../activity-access.js'
 import { claimAttendance } from '../activity-version-sign.js'
 import { claimActivityFollow } from '../activity-follow.js'
@@ -181,6 +181,11 @@ export function registerActivities(on, tables, options = {}) {
                 }
             }
             rewards.push(...grant(c, items))
+            // The card shows its own running total beside the spendable balance.
+            if (event.showPtMax === 1)
+                for (const { itemtype, itemid, itemnum } of items)
+                    if (itemtype === 10 && itemid === event.ptCurrencyId)
+                        creditActivityCurrency(c.state, event.id, itemid, itemnum)
         }
         for (const row of rows) {
             if (entry.claims.includes(row.id)) continue

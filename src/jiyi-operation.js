@@ -304,6 +304,9 @@ export function finishJiyiOperation(c, request) {
     operate.sales += sales
     operate.count++
     operate.recent = [...operate.recent, sales].slice(-recentSales)
+    operate.best = Math.max(operate.best ?? 0, sales)
+    if ([2, 3, 4].every((type) => !Object.keys(ledger.slots[type] ?? {}).length))
+        operate.chefRounds = [...(operate.chefRounds ?? []), ledger.round.id]
     ledger.round.step = SETTLE
     delete ledger.code
     const reply = {

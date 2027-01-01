@@ -1,6 +1,14 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
 import { massKiboCatchRule, massKiboCatchValue } from './mass-kibo.js'
-import { jiyiRewardKinds, jiyiRewardRule, jiyiRewardTarget, jiyiRewardValue } from './jiyi-pavillion.js'
+import {
+    jiyiAchievementKinds,
+    jiyiAchievementRule,
+    jiyiAchievementValue,
+    jiyiRewardKinds,
+    jiyiRewardRule,
+    jiyiRewardTarget,
+    jiyiRewardValue,
+} from './jiyi-pavillion.js'
 import { monumentLevelRule, monumentLevelValue } from './home-monument.js'
 import { readDraftField } from './dirty-rows.js'
 import { taskIdIndex } from './task-id-index.js'
@@ -200,6 +208,7 @@ function registry() {
         ['event-reward'],
         (c, l) => jiyiRewardValue(c.tables, c.state, l.tokens),
     )
+    bind('jiyi-achievement', jiyiAchievementKinds, jiyiAchievementRule, jiyiAchievementValue)
     bind('pet-handbook-count', [33001], handbookCountRule, handbookCountValue, tail, ['event-reward'])
     bind(
         'kibo-survey-score',

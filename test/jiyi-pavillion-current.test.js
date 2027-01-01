@@ -9,9 +9,13 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
+import { achievementCatalogue } from '../src/achievements.js'
+import { ActivityCatalog } from '../src/activities.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { grantRewards } from '../src/rewards.js'
 import { jiyiModel } from '../src/jiyi-pavillion-tables.js'
+import { OpeningSettings } from '../src/opening-settings.js'
+import { ShopCatalog } from '../src/shops.js'
 import { qualifyCurrentCombatWorld, fundCurrentCombatActors } from './combat-normal-current-fixture.js'
 
 const config = configuration()
@@ -45,6 +49,7 @@ function harness(t, source = tables) {
     const read = (packets, id) =>
         packets.filter((p) => p.id === id).map((p) => protocol.decode(protocol.byId.get(id).rsp, p.payload))
     const f = {
+        store,
         call,
         read,
         // The client reads only the newest full sync.
@@ -419,4 +424,100 @@ test('lasting guest skills follow the order of dishes and carry into later round
     f.ask('SettleFinish')
     const [kept] = f.sync(f.packets).buffs.buff_datas
     assert.deepEqual([kept.owner_id, kept.buff_id, kept.stack], [1005, 2100511, 1])
+})
+
+test('the token shop opens with the pavilion activity in every stage', { skip }, (t) => {
+    const f = harness(t),
+        ids = [100201, 100202, 100203]
+    f.start()
+    f.tick()
+    const catalog = new ShopCatalog(tables)
+    assert.deepEqual(catalog.closedShopGroups(), [])
+    const activity = tables.find('game_events', activity_id),
+        times = new ActivityCatalog(tables, {}).commonTimes(monday).data_list,
+        window = (id) => times.find((row) => row.time_id === id)
+    for (const id of [60021, 60022, 60023])
+        assert.deepEqual({ ...window(id), time_id: 0 }, { ...window(activity.timelimit), time_id: 0 })
+    const sync = protocol.byName.get('SCProtoShopInfoSync').id,
+        info = (shop_id) => f.read(f.call('ShopInfoReq', { shop_id }), sync)[0].shop_info
+    assert.deepEqual(
+        ids.map((id) => info(id).shop_items.length),
+        [19, 17, 19],
+    )
+
+    const buy = (shop_id, slot_id, times = 1) =>
+        f.call('ShopBuyItems', { shop_id, items: [{ slot_id, goods_id: catalog.slots.get(slot_id).slotParam, times }] })
+    f.grant([10, 10021, 1000])
+    // The hatchling items ask for one and two finished evenings.
+    const locked = { code: ErrorCode.ShopItemUnlock }
+    assert.throws(() => buy(100201, 1002512), locked)
+    f.operate([])
+    buy(100201, 1002512)
+    assert.deepEqual([f.item(2200024), f.money(10021)], [1, 600])
+    assert.throws(() => buy(100201, 1002513), locked)
+    const oil = f.money(1102)
+    buy(100203, 1002717, 2)
+    assert.deepEqual([f.money(1102), f.money(10021)], [oil + 2, 598])
+
+    // Switching the activity off in the panel closes the shop and keeps the tokens.
+    const openings = new OpeningSettings(f.store.db, tables)
+    openings.save('activity', activity_id, { enabled: false, starts_at: 0, ends_at: 0, revision: 1 })
+    assert.throws(() => buy(100203, 1002717), { code: ErrorCode.ShopNotOpen })
+    openings.save('activity', activity_id, null)
+    buy(100203, 1002717)
+    assert.equal(f.money(10021), 597)
+})
+
+test('claimed activity rewards also raise the total shown on the card', { skip }, (t) => {
+    const f = harness(t)
+    f.start()
+    f.tick()
+    f.edit((s) => Object.assign(s.jiyiPavillion, { level: 4 }))
+    f.call('ActivityReward', { activity_id, reward_id_list: [12001102, 12001103] })
+    const total = () => f.state().player.attr_infos.act_attrs.find((row) => row.event_id === activity_id).attr
+    assert.deepEqual([f.money(10021), Number(total().attr_val)], [1200, 1200])
+    f.edit((s) => grantRewards(tables, s, [{ itemtype: 10, itemid: 10021, itemnum: 5 }]))
+    assert.deepEqual([f.money(10021), Number(total().attr_val)], [1205, 1200])
+})
+
+test('pavilion achievements finish from lasting progress', { skip }, (t) => {
+    const f = harness(t),
+        rules = achievementCatalogue(tables).rules,
+        ids = [4040012, 4040013, 4040014, 4040015, 4040016, 4040019, 4040021, 4040022, 4040023]
+    for (const id of ids) assert.equal(rules.get(id).supported, true, String(id))
+    f.start()
+    f.tick()
+    const entry = (id) => f.state().achievements.entries[id]
+    // A waiter on duty, and a day too early, do not count.
+    f.edit((s) => {
+        const { slots } = s.jiyiPavillion
+        Object.assign(s.jiyiPavillion, {
+            round: { id: 10, step: 1 },
+            slots: { ...slots, 2: { 2001: 2002 } },
+            staffs: { ...s.jiyiPavillion.staffs, 2002: 1 },
+        })
+    })
+    f.operate([])
+    assert.equal(entry(4040023)?.finishTime ?? 0, 0)
+    f.edit((s) => {
+        const { slots, staffs, dishes, operate, explore } = s.jiyiPavillion
+        const all = (map, level) => Object.fromEntries([...map.keys()].map((id) => [id, level]))
+        Object.assign(s.jiyiPavillion, {
+            level: 40,
+            round: { id: 11, step: 1 },
+            slots: { ...slots, 2: {} },
+            staffs: { ...staffs, ...all(model.staffs, 5) },
+            dishes: { ...dishes, ...all(model.dishes, 1), 1001: 5 },
+            operate: { ...operate, sales: 1000000, best: 10000 },
+            explore: {
+                ...explore,
+                entries: Object.fromEntries(
+                    [...model.explores.keys()].map((id) => [id, { level: 5, passed: true, trips: 1 }]),
+                ),
+            },
+        })
+    })
+    f.operate([])
+    for (const id of ids) assert.ok(entry(id)?.finishTime > 0, String(id))
+    for (const id of [4040017, 4040018, 4040020]) assert.equal(rules.get(id).supported, false)
 })

@@ -1,5 +1,7 @@
 import { ordinaryGoodsPricing } from './shop-pricing.js'
 import ptShop from '../configs/pt-shop-availability.json' with { type: 'json' }
+import { activityWindow } from './activity-access.js'
+import { jiyiOperations } from './jiyi-pavillion.js'
 import { completedGrowupEndingCount } from './shop-conditions.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -76,6 +78,8 @@ function conditionProgress(text, state) {
             value = state.player.basic_info.lv
         else if (id === 2007 && parts.length === 2 && Number.isSafeInteger(target) && target > 0)
             value = (state.taskRecords || []).some((t) => t.task_id === target && t.count > 0) ? target : 0
+        else if (id === 16011 && parts.length === 2 && Number.isSafeInteger(target) && target > 0)
+            value = jiyiOperations(state)
         else if (
             id === 80003 &&
             parts.length === 3 &&
@@ -92,6 +96,21 @@ function conditionProgress(text, state) {
     return { open: checks.every(Boolean), values }
 }
 const warnedMissingCalendar = new WeakSet()
+// LOCAL: the new PT shop has no dates of its own and follows its activity,
+// including an opening set in the panel. Dates in the tables come first.
+function ptShopWindow(tables, limitId, now) {
+    if (!ptShop.schedule.timeIds.includes(limitId)) return null
+    const activity = tables.get('game_events')?.find((row) => row.id === ptShop.schedule.activity)
+    if (activity?.ptShopId !== ptShop.group) return null
+    const { start_time, end_time } = activityWindow(tables, activity, now)
+    return { start: start_time, end: end_time }
+}
+export function ptShopCommonTimes(tables, now) {
+    return ptShop.schedule.timeIds.flatMap((time_id) => {
+        const window = ptShopWindow(tables, time_id, now)
+        return window ? [{ time_id, start_time: String(window.start), end_time: String(window.end) }] : []
+    })
+}
 export class ShopCatalog {
     constructor(tables) {
         this.tables = tables
@@ -192,7 +211,7 @@ export class ShopCatalog {
         this.slotLists.set(shop, list)
         return list
     }
-    schedule(row, allowMissing = false) {
+    schedule(row, allowMissing = false, now = 0) {
         const launch = row.launchType ?? 0
         ensure(Number.isInteger(launch) && launch >= 0, 'Invalid shop launch type', ErrorCode.GameConfig)
         ensure([0, 1].includes(launch), 'Shop launch type is not supported', ErrorCode.InvalidLogic)
@@ -204,6 +223,8 @@ export class ShopCatalog {
         const startText = limit?.startTime || row.startTime
         const endText = limit?.endTime || row.endTime
         if (limitId && !startText && !endText) {
+            const followed = ptShopWindow(this.tables, limitId, now)
+            if (followed) return followed
             // SyncListShopItems consumes the supplied slots independently.
             // Missing dates exclude this offer only. Purchases still require dates.
             ensure(allowMissing && !limit, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
@@ -229,7 +250,7 @@ export class ShopCatalog {
             ensure(!this.closedShopGroups().length, 'PT shop is not open', ErrorCode.ShopNotOpen)
         ensure(shop, 'Unknown shop', ErrorCode.ShopConfNotExist)
         ensure(conditionProgress(shop.unlockCondition, state).open, 'Shop is locked', ErrorCode.ShopNotOpen)
-        const { start, end } = this.schedule(shop)
+        const { start, end } = this.schedule(shop, false, now)
         const open = (!start || now >= start) && (!end || now < end)
         return { config: shop, start, end, open }
     }
@@ -239,7 +260,7 @@ export class ShopCatalog {
         ensure(slot?.slotType === 1, 'Unsupported shop slot type', ErrorCode.InvalidProtoID)
         const goods = this.goods.get(slot.slotParam)
         ensure(goods, 'Missing shop goods', ErrorCode.ShopGoodsConfNotExist)
-        const schedule = this.schedule(goods, listing)
+        const schedule = this.schedule(goods, listing, now)
         if (!schedule) return null
         const pricing = ordinaryGoodsPricing(goods)
         const { start, end } = schedule

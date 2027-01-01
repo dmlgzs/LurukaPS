@@ -493,6 +493,7 @@ const notifiedSources = new Set([
     'home-orders',
     'capture-family',
     'capture-probability',
+    'jiyi-achievement',
     'pet-state',
     'reclaimed-fields',
     'dorm',

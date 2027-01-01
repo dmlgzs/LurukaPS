@@ -65,6 +65,7 @@ sources('petStarSoulProgress', 'pet-starsoul')
 sources('toolCollectionProgress', 'tool-collection')
 sources('combat', 'starter-formation')
 for (const [field, key] of [
+    ['jiyiPavillion', 'jiyi-achievement'],
     ['captureProbabilityProgress', 'capture-probability'],
     ['captureTalentProgress', 'capture-talent'],
     ['enemyBreakProgress', 'enemy-break'],

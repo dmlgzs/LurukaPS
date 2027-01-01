@@ -1,3 +1,4 @@
+import { ptShopCommonTimes } from './shops.js'
 import { massKiboCommonTimes } from './mass-kibo.js'
 import {
     compileCurrentFinishCondition,
@@ -413,6 +414,7 @@ export class ActivityCatalog {
         for (const row of mallCommonTimeDefinitions(this.tables)) mergeCommonTime(times, row)
         for (const row of conditionCommonTimes(this.tables, now)) mergeCommonTime(times, row)
         for (const row of massKiboCommonTimes(this.tables)) mergeCommonTime(times, row)
+        for (const row of ptShopCommonTimes(this.tables, now)) if (!times.has(row.time_id)) mergeCommonTime(times, row)
         // Unknown mall IDs still need explicit policy or authorized definitions.
         return { data_list: [...times.values()] }
     }

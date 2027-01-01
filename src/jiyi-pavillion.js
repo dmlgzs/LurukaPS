@@ -666,6 +666,41 @@ export function jiyiRewardValue(tables, state, tokens) {
     return ledger ? jiyiProgress(jiyiModel(tables), state, ledger, tokens)[0] : 0
 }
 
+export const jiyiOperations = (state) => jiyiLedger(state)?.operate.count ?? 0
+
+// Lifetime achievements. 81404 is not bound until its rule is approved.
+const lifetime = { 16001: 3, 16007: 2, 81401: 4, 81402: 4, 81403: 4, 81405: 3, 81406: 3, 81407: 4 }
+export const jiyiAchievementKinds = Object.keys(lifetime).map(Number)
+export function jiyiAchievementRule(tables, tokens) {
+    const model = jiyiModel(tables)
+    if (!model || tokens.length !== lifetime[tokens[0]]) return false
+    return tokens[0] === 16007 || tokens[1] === (tokens[0] === 16001 ? model.building : model.activity.id)
+}
+export function jiyiAchievementValue(tables, state, tokens) {
+    const ledger = jiyiLedger(state),
+        [kind, , level] = tokens
+    if (!ledger) return 0
+    const { dishes, staffs, explore, operate } = ledger,
+        reached = (levels) => levels.filter((value) => value >= level).length
+    switch (kind) {
+        case 81401:
+            return reached(Object.values(staffs))
+        case 81402:
+            return reached(Object.values(dishes))
+        case 81403:
+            return reached(Object.values(explore.entries).map((entry) => (entry.passed ? entry.level : 0)))
+        case 81405:
+            return Object.keys(dishes).length
+        case 81406:
+            return operate.best ?? 0
+        // One round is one day. Only evenings from the given day count.
+        case 81407:
+            return reached(operate.chefRounds ?? [])
+        default:
+            return jiyiProgress(jiyiModel(tables), state, ledger, tokens)[0]
+    }
+}
+
 export function invitedGuests(ledger) {
     return new Set(ledger.explore.invite.filter((row) => row.state === SUCCESS).map((row) => row.guest))
 }

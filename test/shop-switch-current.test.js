@@ -10,13 +10,16 @@ test('6077 closes only the unavailable PT group after map and grid readiness', (
     f.store.transact(f.session.id, 0, (s) => {
         s.world.map_id = 100
     })
+    // Tables with the pavilion open the group; its own test covers that.
+    const open = f.game.shops.catalog.closedShopGroups().length === 0
     const list = (frames) =>
         frames.filter((p) => p.id === 6077).map((p) => f.protocol.decode('cs.CSRepeatedUint32', p.payload).u32s)
     assert.deepEqual(list(f.call('MapLoadFinish')), [])
     const grid = () => f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
-    assert.deepEqual(list(grid()), [[1002]])
+    assert.deepEqual(list(grid()), open ? [] : [[1002]])
     assert.deepEqual(list(grid()), [])
     assert.deepEqual(list(f.call('MapLoadFinish')), [])
+    if (open) return
     assert.throws(() => f.call('ShopInfoReq', { shop_id: 100201 }), { code: ErrorCode.ShopNotOpen })
     assert.throws(() => f.call('ShopBuyItems', { shop_id: 100201, items: [] }), { code: ErrorCode.ShopNotOpen })
     assert.equal(f.game.shops.catalog.shop(100101, f.state(), 1800000000).config.groupId, 1001)

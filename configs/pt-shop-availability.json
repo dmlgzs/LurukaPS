@@ -1,6 +1,22 @@
 {
     "policy": "LOCAL: Close only the new PT shop while the active catalogue lacks its group, branches, slots or goods. Existing time and purchase rules still apply.",
     "group": 1002,
-    "shops": [100201, 100202, 100203],
-    "TODO": "Review after the shop_group, shop, shop_slot and goods tables are upgraded."
+    "shops": [
+        100201,
+        100202,
+        100203
+    ],
+    "schedule": {
+        "activity": 12001,
+        "timeIds": [
+            60021,
+            60022,
+            60023
+        ]
+    },
+    "approval": "用户 2027-01-02 选择推荐方案：三个阶段和灯油都跟随吉逸楼活动的开放窗口；活动结束后保留剩余的浮光花筹，商店关闭时不能兑换。",
+    "TODO": [
+        "60021–60023 在 1.1 样本中没有日期。表内有日期时以表为准，分阶段开放的天数待官服核对。",
+        "说明文字写明活动结束后清空浮光花筹，本地保留，避免管理面板临时关闭活动时误清。"
+    ]
 }
