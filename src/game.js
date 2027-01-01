@@ -1,3 +1,5 @@
+import { bonusAwardsDue, grantOwedBonusAwards } from './achievement-bonus-awards.js'
+import { registerHomeMonument } from './home-monument.js'
 import { homeHallDue, homeHallSnapshot, refreshHomeHall, registerHomeHall } from './home-hall.js'
 import { jiyiDue, jiyiSnapshot, refreshJiyi } from './jiyi-pavillion.js'
 import { registerJiyiPavillion } from './handlers/jiyi-pavillion.js'
@@ -1380,6 +1382,7 @@ export class Game {
         registerEntrust(on, tables)
         registerJiyiPavillion(on)
         registerHomeHall(on)
+        registerHomeMonument(on)
         registerStoryCampaign(on, tables)
         registerProfileQueries(on, tables, store)
         this.teamV2 = registerTeamV2(on, store, tables, {
@@ -4267,7 +4270,8 @@ export class Game {
             rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now),
             massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now),
             jiyiReady = !!session?.entered && jiyiDue(this.tables, current, now),
-            homeHallReady = !!session?.entered && homeHallDue(this.tables, current)
+            homeHallReady = !!session?.entered && homeHallDue(this.tables, current),
+            bonusAwardReady = !!session?.entered && bonusAwardsDue(this.tables, current)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 !sleeping &&
@@ -4311,6 +4315,7 @@ export class Game {
                 massKiboReady ||
                 jiyiReady ||
                 homeHallReady ||
+                bonusAwardReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -4361,6 +4366,7 @@ export class Game {
             massKiboReady,
             jiyiReady,
             homeHallReady,
+            bonusAwardReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4450,6 +4456,7 @@ export class Game {
             massKiboReady,
             jiyiReady,
             homeHallReady,
+            bonusAwardReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4616,6 +4623,12 @@ export class Game {
                         arena_now_ms: arenaNowMs,
                         randomInt: this.rng,
                         combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (bonusAwardReady)
+                    grantOwedBonusAwards({
+                        state,
+                        tables: this.tables,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })
                 if (homeHallReady)

@@ -1,6 +1,7 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
 import { massKiboCatchRule, massKiboCatchValue } from './mass-kibo.js'
 import { jiyiRewardKinds, jiyiRewardRule, jiyiRewardTarget, jiyiRewardValue } from './jiyi-pavillion.js'
+import { monumentLevelRule, monumentLevelValue } from './home-monument.js'
 import { readDraftField } from './dirty-rows.js'
 import { taskIdIndex } from './task-id-index.js'
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
@@ -345,6 +346,7 @@ function registry() {
     bind('material-clears', [15010], materialClearRule, materialClearValue)
     bind('production-category', [15021], productionCategoryRule, productionCategoryValue)
     bind('building-placement', [15020, 13096], buildingPlacementRule, buildingPlacementValue)
+    bind('home-monument', [16095], monumentLevelRule, monumentLevelValue)
     bind('cooking-variety', [12210], cookingVarietyRule, cookingVarietyValue)
     bind('card-stock', [15022], captureCardStockRule, captureCardStockValue)
     bind('home-orders', [15003], homeOrderProgressRule, homeOrderProgressValue)

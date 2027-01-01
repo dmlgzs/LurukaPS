@@ -8,6 +8,7 @@ import {
 } from './achievements.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
+import { bonusRewards, recordBonusAward } from './achievement-bonus-awards.js'
 
 const catalogues = new WeakMap()
 export function achievementPointCatalogue(tables) {
@@ -61,7 +62,8 @@ export function claimAchievementPointReward(c, request) {
             ErrorCode.AchievementCantReward,
         )
     }
-    const rewards = grantRewards(c.tables, c.state, parseRewards(row.reward))
+    const rewards = grantRewards(c.tables, c.state, [...parseRewards(row.reward), ...bonusRewards(row)])
+    recordBonusAward(c.state, row)
     ledger.lastAwardPoint = row.achiPoint
     notifyAchievementPointClaim(c, changed, newlyFinished)
     return { rewards, src: rewardSource(c.tables, 'achievementPointReward') }

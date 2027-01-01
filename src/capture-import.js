@@ -1,3 +1,4 @@
+import { monumentLevels } from './home-monument-levels.js'
 import { seedPlayer } from './player.js'
 import { capturedHomeClock } from './home-time.js'
 import { restoreRecentProduction } from './recent-production.js'
@@ -994,7 +995,8 @@ function restoreStoredTotems(tables, draft, rows, skipped) {
     if (!tiers.length) return
     const home = draft.home
     const levels = new Map()
-    for (const row of tables.get('home_totem')) {
+    const monuments = [...(monumentLevels(tables)?.values() ?? [])].flatMap((rows) => [...rows.values()])
+    for (const row of [...tables.get('home_totem'), ...monuments]) {
         let set = levels.get(row.build_id)
         if (!set) levels.set(row.build_id, (set = new Set()))
         set.add(row.lv)
@@ -1017,15 +1019,16 @@ function restoreStoredTotems(tables, draft, rows, skipped) {
             reserved + total > buildingGroupLimit(tables, draft, building.groupId) ||
             home.nextBuildGuid + upgraded > 0xffffffff
         ) {
-            skipped.push(`图腾 ${id}（等级或收纳数量与当前配置不符，仅保留库存数量）`)
+            skipped.push(`图腾或纪念碑 ${id}（等级或收纳数量与当前配置不符，仅保留库存数量）`)
             continue
         }
         imported.set(building.groupId, reserved + total)
-        const stored = (home.storedBuilds ??= [])
+        const stored = (home.storedBuilds ??= []),
+            build_type = homeBuildingGroup(tables, building.groupId).type
         for (const { level, count } of counts) {
             if (level <= base) continue
             for (let i = 0; i < count; i++)
-                stored.push({ guid: home.nextBuildGuid++, build_id: id, build_type: 65, build_level: level, status: 1 })
+                stored.push({ guid: home.nextBuildGuid++, build_id: id, build_type, build_level: level, status: 1 })
         }
     }
 }

@@ -22,7 +22,7 @@ sources(
 )
 sources(
     'home',
-    'home-state building-placement state-counter pet-labor production production-category cooking-variety canteen-food farm-harvest forge tool-collection reclaimed-fields home-precise-station world-collection-restore',
+    'home-state building-placement home-monument state-counter pet-labor production production-category cooking-variety canteen-food farm-harvest forge tool-collection reclaimed-fields home-precise-station world-collection-restore',
 )
 sources('world worldObjects', 'all-world-points state-counter world-collection-restore pet-area')
 sources('taskRecords tasks taskEpochs taskEvents taskFinishReceipts', 'completed-task completed-task-node')
@@ -171,7 +171,7 @@ const inputs = {
     home: {
         'home-state': (h) => h != null,
         'state-counter': (h) => h?.level,
-        'building-placement home-precise-station': (h) => readDraftField(h, 'builds'),
+        'building-placement home-monument home-precise-station': (h) => readDraftField(h, 'builds'),
         'home-precise-station': (h) => readDraftField(h, 'ranches'),
         'world-collection-restore': (h) => readDraftField(h, 'worldCollections'),
         'reclaimed-fields': (h) => readDraftField(h, 'reclamationProgress'),

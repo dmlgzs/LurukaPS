@@ -510,6 +510,7 @@ const notifiedSources = new Set([
     'completed-task-node',
     'ui-event',
     'building-placement',
+    'home-monument',
     'world-collection-restore',
     'all-world-points',
     'astraxiom-level',
@@ -596,6 +597,7 @@ const affected = new Map([
         'home-state',
         [
             'building-placement',
+            'home-monument',
             'world-collection-restore',
             'home-precise-station',
             'home-empty-work',

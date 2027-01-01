@@ -1173,7 +1173,7 @@
     "req": "cs.CSHomeBuildAchievementUpgrade",
     "rsp": "cs.SCHomeBuildAchievementUpgradeRsp",
     "desc": "成就纪念碑升级",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6198,

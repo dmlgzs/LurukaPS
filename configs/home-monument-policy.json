@@ -1,0 +1,14 @@
+{
+    "version": 1,
+    "approved": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "claimedAwardBonus": "grant-once-into-bag",
+    "levelCount": "placed-and-stored",
+    "approval": "用户 2027-01-01 选择全部按推荐：已领过成就积分档位但没有拿到附加奖励的旧账号，直接入包补发一次；16095 计算已摆放和已收回的纪念碑，达成后永久完成",
+    "TODO": [
+        "补发只针对 achievement_award.rewardPlus。已持有该礼包或其中任一建筑的账号视为已领取，只记录不发放。",
+        "16095 客户端只显示服务端进度，是否计算收回的纪念碑待官服核对。",
+        "奖杯不足时使用 AchievementCantReward，官方错误码待核对。"
+    ]
+}
