@@ -1,3 +1,4 @@
+import { isPermanentHero } from './permanent-heroes.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { heroData } from './player.js'
@@ -46,6 +47,10 @@ function heroCatalogue(tables, cache) {
     for (const row of definitions(tables, 'hero')) {
         ensure([0, 1].includes(row.isUsable), 'GM hero usability is malformed', ErrorCode.GameConfig)
         if (row.isUsable !== 1) continue
+        if (!isPermanentHero(tables, row)) {
+            excludedHeroes.push(Object.freeze({ id: row.id, reason: 'no-permanent-progression' }))
+            continue
+        }
         const unit = units.get(row.unitId)
         const model = Array.isArray(unit?.model)
             ? unit.model[0]

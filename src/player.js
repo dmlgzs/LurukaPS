@@ -1,3 +1,4 @@
+import { isPermanentHero } from './permanent-heroes.js'
 import { newStarterProfile } from './starter-profile.js'
 import cooldownFruitPolicy from '../configs/pet-cooldown-fruit-policy.json' with { type: 'json' }
 import staminaItemPolicy from '../configs/stamina-item-expiry-policy.json' with { type: 'json' }
@@ -198,7 +199,7 @@ function seedSandboxAssets(tables, state, id) {
     const mainId = mainHeroConfigId(tables, 2)
     const heroes = tables
         .get('hero')
-        .filter((row) => row.isUsable === 1)
+        .filter((row) => isPermanentHero(tables, row))
         .map((row) => heroData(row.id, id, row.id === mainId ? 1 : 0))
     installStarterHeroes(state, heroes)
     const configs = tables

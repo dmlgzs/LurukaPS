@@ -1,3 +1,4 @@
+import { isPermanentHero } from './permanent-heroes.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { appearanceCatalog } from './appearance.js'
@@ -103,7 +104,7 @@ export function validateRewardDefinitions(tables, rewards, { channel = 'mail' } 
         }
         if (itemtype === 1) {
             ensure(
-                tables.find('hero', itemid)?.isUsable === 1,
+                isPermanentHero(tables, tables.find('hero', itemid)),
                 'Deferred hero definition is unavailable',
                 ErrorCode.GameConfig,
             )

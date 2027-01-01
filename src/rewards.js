@@ -1,3 +1,4 @@
+import { isPermanentHero } from './permanent-heroes.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { recordBattlePassAcquisition } from './battle-pass-tasks.js'
 import { starterEchoReward } from './starter-pet-choice.js'
@@ -82,7 +83,7 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
         }
         if (itemtype === 1) {
             ensure(
-                itemnum === 1 && tables.find('hero', itemid)?.isUsable === 1,
+                itemnum === 1 && isPermanentHero(tables, tables.find('hero', itemid)),
                 'Unknown or nonunique reward hero',
                 ErrorCode.GameConfig,
             )
