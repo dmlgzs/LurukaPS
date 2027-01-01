@@ -5,6 +5,74 @@ import { officialCapture } from './helpers/official-capture.js'
 import { readCapture } from '../src/capture-file.js'
 import { captureState } from '../src/capture-import.js'
 import { claimFarmStorage } from '../src/farm-storage.js'
+import { cropRipe, harvestField } from '../src/handlers/farming.js'
+import { prepareCropOutcomes } from '../src/crop-rewards.js'
+
+test('6102 import preserves annual crops without rerolling incomplete or conflicting results', (t) => {
+    const f = petModelFixture('crop-copy')
+    t.after(() => f.store.close())
+    const { game, tables, protocol } = f
+    const frames = f.call('EnterGame', { open_id: 'crop-source' }, {})
+    const at = game.clock() - 300
+    const field = (guid, details) => ({
+        guid,
+        build_id: 20161,
+        build_type: 15,
+        status: 1,
+        locate: { block_id: 101, anchor: guid },
+        crop_info: {
+            seed_id: 1,
+            state: 2,
+            state_start_time: at,
+            state_finish_time: at + 300,
+            grow_cost_time: 300,
+            pre_cost_time: 600,
+            water_pet: '111',
+            is_player_water: true,
+            ...details,
+        },
+    })
+    const result = (build_guid, itemnum) => ({
+        build_guid,
+        drop_ids: [1210011],
+        reward: {
+            rewards: [
+                { itemtype: 3, itemid: 400101, itemnum },
+                { itemtype: 10, itemid: 1003, itemnum: 16 },
+            ],
+        },
+    })
+    frames.push(
+        game.packet(6102, {
+            home_builds: [
+                field(5010, { drop_result: result(5010, 4) }),
+                field(5012, {}),
+                field(5014, { drop_result: result(5014, 400) }),
+                field(5016, { state: 1, state_finish_time: 0, grow_cost_time: 0, pre_cost_time: 0 }),
+            ],
+        }),
+    )
+    const capture = readCapture(protocol, officialCapture(protocol, frames).join('\n'))
+    const { state, skipped } = captureState({ tables, game, capture, openId: 'crop-copy', now: game.clock() })
+    const crop = (guid) => state.home.builds.find((b) => b.guid === guid)
+    assert(!crop(5012).crop_info.seed_id && !crop(5014).crop_info.seed_id)
+    for (const guid of [5012, 5014]) assert(skipped.some((text) => text.includes(String(guid))))
+    assert.equal(crop(5016).crop_info.state, 1)
+    assert.equal(crop(5010).crop_info.water_pet, '0')
+    const rng = () => assert.fail('unexpected reroll')
+    prepareCropOutcomes(tables, state, rng)
+    assert.equal(cropRipe(tables, state, crop(5010), at + 899), false)
+    const claim = () => harvestField(tables, { state, now: at + 900, randomInt: rng }, state.home, crop(5010))
+    assert.deepEqual(
+        claim().reward.rewards.map((r) => [r.itemid, r.itemnum]),
+        [
+            [400101, 4],
+            [1003, 16],
+        ],
+    )
+    assert.throws(claim, /empty/)
+    assert(!state.home.cropOutcomes[5010])
+})
 
 test('6102 farm import keeps the latest unclaimed stock and 6157 pays only once', (t) => {
     const f = petModelFixture('farm-copy')

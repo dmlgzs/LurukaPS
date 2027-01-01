@@ -23,6 +23,7 @@ import {
 } from './capture-pets.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { restoreFarmStorage } from './farm-storage.js'
+import { restoreCapturedCrops } from './capture-crops.js'
 import { restoreHomeHubOrder } from './home-hub.js'
 import { homeBuildingGroup } from './home-building-availability.js'
 import { readCanteenFoodLedger } from './canteen-food-ledger.js'
@@ -1107,6 +1108,7 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         }
         ensureHomeFarmHouses(tables, draft)
         restoreFarmStorage(tables, draft, builds, skipped)
+        restoreCapturedCrops(tables, draft, builds, skipped)
         technologyPayload(tables, draft)
         dormPayload(tables, draft)
         // Building a home also writes the wallet and a few markers beside it.
