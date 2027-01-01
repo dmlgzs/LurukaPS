@@ -1,4 +1,5 @@
 import { readDraftField } from './dirty-rows.js'
+import delayPolicy from '../configs/delay-break.json' with { type: 'json' }
 import { recordEnemyBreak } from './enemy-break-progress.js'
 import { notifyEnemyBreakAchievements } from './achievements.js'
 import model from '../configs/current-break-effects.json' with { type: 'json' }
@@ -24,6 +25,7 @@ import { combatSessionScope } from './combat-hurt-receipts.js'
 import {
     damageRecord,
     effectValues,
+    effectRecord,
     writeDamageRecord,
     ownDamageRecord,
     endDamageRecord,
@@ -416,7 +418,7 @@ export function observeServerBreakHurt(c, hurt, lethal = false) {
     const { record, config, eventTime } = matched
     // ControlProperty.get_inWeakState excludes little Break (3/4). Later
     // hits can still deplete the bar, including the second joint attack.
-    if ([5, 11].includes(config.damageType) || [1, 2].includes(points.weak_state)) return
+    if ([5, 11].includes(config.damageType) || [1, 2, 5].includes(points.weak_state)) return
     const attacker = breakActor(c, record.attacker)
     if (!attacker) return diagnostic('unavailable-break-attacker', record.attacker)
     const defender = breakActor(c, id)
@@ -565,14 +567,112 @@ function nextPoints(c, id, previous, delta, force) {
     if (!force && delta < 0 && floor > 0) return before > floor ? Math.max(requested, floor) : before
     return requested
 }
+const delayIds = new Set(delayPolicy.elementIds)
+function clientMonster(state, id, generation) {
+    const lease = readDraftField(state, 'worldObjectAoi')
+    const actor = lease?.agents?.[id]
+    return (
+        actor?.active &&
+        actor.client_monster &&
+        lease.scene?.runtime_epoch === state.combat.runtimeEpoch &&
+        actor.source_key.startsWith('enemy:' + generation + ':')
+    )
+}
+
+// Only mark an admitted live effect. The ordinary element journal owns its
+// lifetime, including removal and the replacement of a borrowed battle draft.
+export function markBreakDelay(c, e) {
+    if (
+        e.op !== 1 ||
+        !delayIds.has(e.buff.cfg_id) ||
+        !c.combatSessionId ||
+        c.state.sharedTeamRun ||
+        c.state.combat.npcDuel
+    )
+        return
+    const generation = c.state.combat.enemyActivations?.[combatEnemyRoot(e.tar_id)]?.generation
+    if (
+        generation &&
+        clientMonster(c.state, e.tar_id, generation) &&
+        combatEnemyReportIsCurrent(c.state, e.tar_id, e.verify_info?.op_time ?? c.arena_now_ms)
+    ) {
+        e.delay_scope = combatSessionScope(c)
+        e.delay_generation = generation
+    }
+}
+function blocker(c, id, record, uid) {
+    if (!c.combatSessionId || !clientMonster(c.state, id, record.generation)) return
+    const scope = combatSessionScope(c)
+    const matches = (row) =>
+        row?.tar_id === id && row.delay_generation === record.generation && row.delay_scope === scope
+    if (uid) return matches(effectRecord(c.state.combat, uid))
+    return effectValues(c.state.combat, {}).rows.find(matches)
+}
+// A live pending effect needs no periodic write. Recheck the journal only
+// when the remembered UID disappears, the lease ends or this actor retires.
+function heldByEffect(state, record) {
+    const { uid, scope, target } = record.pending
+    const row = effectRecord(state.combat, uid)
+    return (
+        row?.tar_id === target &&
+        row.delay_scope === scope &&
+        readDraftField(state, 'worldObjectAoi')?.connection_hash === scope &&
+        row.delay_generation === record.generation &&
+        clientMonster(state, target, record.generation) &&
+        current(state, target, record)
+    )
+}
+function reconcilePending(c, id, record) {
+    const delay = blocker(c, id, record)
+    if (!delay) finishPending(c, id, record)
+    else if (record.pending.uid !== delay.uniqueId)
+        saveRecord(c, id, { ...record, pending: { ...record.pending, uid: delay.uniqueId } })
+}
+function finishPending(c, id, record) {
+    const { pending, ...base } = record
+    const next = enterBreaking(c, id, base, c.arena_now_ms, pending.oneBreak)
+    saveRecord(c, id, next)
+    if (recordEnemyBreak(c.tables, c.state, id, { ...base, value: pending.before }, next))
+        notifyEnemyBreakAchievements(c)
+    publish(c, id, next, 1, 0, c.arena_now_ms, next.oneBreak, next.attacker)
+}
+export function confirmWeakState(c, r) {
+    const id = r.guid
+    ensure(
+        id && id !== '0' && typeof r.enter === 'boolean',
+        'Missing weak state confirmation',
+        ErrorCode.InvalidArgument,
+    )
+    const record = c.state.combat?.serverBreaks?.[id]
+    // Removals can precede this ordered acknowledgement.
+    if (
+        !record?.pending ||
+        !current(c.state, id, record) ||
+        !clientMonster(c.state, id, record.generation) ||
+        record.pending.scope !== combatSessionScope(c)
+    )
+        return
+    if (!r.enter) {
+        ensure(r.element_uid && r.element_uid !== '0', 'Missing delay element', ErrorCode.InvalidArgument)
+        if (!blocker(c, id, record, r.element_uid) || record.pending.confirmed === r.element_uid) return
+        saveRecord(c, id, { ...record, pending: { ...record.pending, confirmed: r.element_uid } })
+    } else if (!blocker(c, id, record)) finishPending(c, id, record)
+}
 function changePoints(c, id, previous, delta, force, attacker, oneBreak = false, littleMs = 0) {
+    if (previous.pending) return
     const ms = c.arena_now_ms,
         before = previous.value ?? 0,
         value = nextPoints(c, id, previous, delta, force)
     let record = { ...previous, value, attacker, last_tick_ms: ms }
     if (delta < 0) record.last_damage_ms = ms
-    if (value <= 0 && ![1, 2].includes(record.weak_state)) record = enterBreaking(c, id, record, ms, oneBreak)
-    else if (record.weak_state === 0) {
+    if (value <= 0 && ![1, 2].includes(record.weak_state)) {
+        const delay = before > 0 && blocker(c, id, record)
+        if (delay) {
+            record.weak_state = 5
+            record.pending = { scope: delay.delay_scope, uid: delay.uniqueId, target: id, before, oneBreak }
+            record.next_ms = ms + 1000
+        } else record = enterBreaking(c, id, record, ms, oneBreak)
+    } else if (record.weak_state === 0) {
         // Select the final state before emitting 10797. The first accepted
         // pair hit opens this interval once; subsequent hits retain its end.
         if (oneBreak && !force && littleMs > 0 && consumeJointStrikeHit(c, id, attacker)) {
@@ -597,6 +697,10 @@ export function observeServerBreakElement(c, e, previous) {
         prior = damageRecord(battle, id),
         cfg = e.buff?.cfg_id ?? prior?.config_id ?? previous?.buff?.cfg_id,
         config = configFor(cfg)
+    if (e.op === 2 && previous?.delay_scope) {
+        const waiting = battle.serverBreaks?.[e.tar_id]
+        if (waiting?.pending?.uid === id && current(c.state, e.tar_id, waiting)) reconcilePending(c, e.tar_id, waiting)
+    }
     if (config?.canBreak === false) c.unrestrictedElements = undefined
     if (config?.family === 'ConfigTSpecialElementParams' && [1, 2].includes(e.op)) {
         // Native setter is last-write; reset writes0 instead of restoring an
@@ -697,7 +801,9 @@ export function serverBreakDue(state, ms) {
     return (
         jointStrikeDue(state, ms) ||
         breakCombineDue(state, ms) ||
-        Object.values(state.combat?.serverBreaks ?? {}).some((r) => ms >= r.next_ms)
+        Object.values(state.combat?.serverBreaks ?? {}).some(
+            (r) => ms >= r.next_ms && (!r.pending || !heldByEffect(state, r)),
+        )
     )
 }
 export function holdServerBreakUntil(c, id, ms, generation) {
@@ -714,6 +820,7 @@ export function holdServerBreakUntil(c, id, ms, generation) {
     saveRecord(c, id, next)
 }
 function projected(record, ms) {
+    if (record.pending) return { value: 0, state: 5 }
     if ([1, 2].includes(record.weak_state)) {
         if (ms >= record.finish_ms) return { value: record.max, state: 0 }
         if (ms >= record.end_ms) return { value: record.max, state: 2 }
@@ -730,7 +837,7 @@ function projected(record, ms) {
 export function serverBreakSnapshot(c, id) {
     if (c.state.sharedTeamRun || c.state.combat?.npcDuel) return null
     const record = breakRecord(c, id)
-    if (!record) return null
+    if (!record || (record.pending && !heldByEffect(c.state, record))) return null
     const ms = c.arena_now_ms ?? c.now * 1000,
         value =
             c.state.world.pause?.operate || isBreakCombineHeld(c.state, id)
@@ -757,7 +864,7 @@ export function tickServerBreaks(c, force = false) {
     for (const id in records) {
         if (!Object.hasOwn(records, id)) continue
         const record = records[id]
-        if (!force && ms < record.next_ms) continue
+        if ((!force && ms < record.next_ms) || (record.pending && heldByEffect(c.state, record))) continue
         timers ??= writableRecordMap(c, 'serverBreaks').map
         if (!current(c.state, id, record)) {
             delete timers[id]
@@ -774,6 +881,10 @@ export function tickServerBreaks(c, force = false) {
             for (const key of ['start_ms', 'end_ms', 'finish_ms'])
                 if (record[key] !== undefined) shifted[key] += elapsed
             timers[id] = shifted
+            continue
+        }
+        if (record.pending) {
+            reconcilePending(c, id, record)
             continue
         }
         const view = projected(record, ms),

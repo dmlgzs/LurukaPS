@@ -4623,6 +4623,9 @@ export class Game {
                 if (breakReady)
                     tickServerBreaks({
                         state,
+                        tables: this.tables,
+                        combatSessionId: session?.token,
+                        pushBefore: (name, value) => packets.push(this.packet(name, value)),
                         now,
                         arena_now_ms: arenaNowMs,
                         push: (name, value) => packets.push(this.packet(name, value)),

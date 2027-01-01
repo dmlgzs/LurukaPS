@@ -110,7 +110,7 @@ import { advanceCultTrialCombat, expireCultTrialRequest } from '../cult-trial.js
 import { admitAbyssReport, advanceAbyssCombat, abyssPetVitals, updateAbyssPetHealth } from '../abyss-battle.js'
 import { isRetiredTrialActor, temporaryHeroes, temporaryPets, activeFormationManager } from '../trial-actors.js'
 import { ensure } from './common.js'
-import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks } from '../combat-break.js'
+import { observeServerBreakElement, observeServerBreakHurt, tickServerBreaks, markBreakDelay } from '../combat-break.js'
 import { observeBreakProperties } from '../combat-break-properties.js'
 import { registerBreakCombine, recordBreakCombineDamage, observeBreakCombineCast } from '../combat-break-combine.js'
 import { beginJointStrike, endJointStrike } from '../combat-joint-strike.js'
@@ -1079,7 +1079,9 @@ export function registerCombat(on) {
                 if (e.op === 2) writeEffect(battle, id, undefined, effectCursor)
                 else if ([1, 7, 10].includes(e.op)) {
                     ensure(id !== '0' && e.buff, 'Missing element data')
-                    writeEffect(battle, id, { ...e, updated_at: c.now }, effectCursor)
+                    const effect = { ...e, updated_at: c.now }
+                    markBreakDelay(c, effect)
+                    writeEffect(battle, id, effect, effectCursor)
                     if (arena && e.op === 1 && e.verify_info?.source_type === 13) recordArenaStageRoot(c, e)
                 } else if (priorTeachingElement) {
                     const prev = priorTeachingElement

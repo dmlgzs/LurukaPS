@@ -5892,7 +5892,7 @@
     "name": "CSProtoWeakStateConfirm",
     "req": "cs.CSWeakStateConfirm",
     "desc": "击破状态确认",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 10802,

@@ -1,0 +1,8 @@
+{
+    "policy": "LOCAL: wait only for active tag 205 effects on current 9160 agents. Resume after the last effect leaves. No timeout guessed.",
+    "source": "ConfigTElementParams.types / ElementProperty.GetDelayBreakElement",
+    "elementIds": [
+        310951102, 310951401, 310951402, 400011255, 400070012, 400070129, 400070150, 400070151, 400070152, 400070401,
+        400070418, 400070540, 400075812, 400085055, 400086071, 400093894, 400108999
+    ]
+}

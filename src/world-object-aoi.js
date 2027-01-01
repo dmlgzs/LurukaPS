@@ -909,6 +909,7 @@ export function createWorldObjectAoi(c, request, clientRequest) {
         leases.agents[id] = {
             active: true,
             source_key: sourceKey,
+            ...(clientRequest && descriptor.definition ? { client_monster: true } : {}),
             ...(habitatScope ? { habitat_scope: habitatScope } : {}),
         }
         objs.push({ guid: id, agent_uid: id, is_new })

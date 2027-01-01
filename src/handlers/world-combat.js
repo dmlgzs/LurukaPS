@@ -21,7 +21,7 @@ import { beforeEnemyItemSummon, endEnemyItemSummons } from '../enemy-item-summon
 import { requirePetModel } from '../pet-model-eligibility.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
-import { serverBreakSnapshot } from '../combat-break.js'
+import { serverBreakSnapshot, confirmWeakState } from '../combat-break.js'
 import { noDamageBossRelationSnapshot, observeNoDamageBossRelations } from '../world-boss-no-damage.js'
 import {
     combatEntityStates,
@@ -658,6 +658,7 @@ export function registerWorldCombat(on) {
         clearHatredWithDeltas(c, battle, id)
         c.push('CSProtoRemoveSummonSync', { unit_id: id, op: r.op ?? 0, op_time: u64(r.op_time) })
     })
+    on('WeakStateConfirm', confirmWeakState)
     on('FightBreak', (c, r) => {
         const infos = r.infos ?? []
         ensure(infos.length <= 256, 'Too many break values')
