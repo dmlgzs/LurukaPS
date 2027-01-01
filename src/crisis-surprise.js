@@ -87,7 +87,7 @@ export function surpriseCatalogue(tables) {
 }
 // 9512 can retain a star mask and score after the timed instance is
 // gone. Neither value proves a completed local run or a paid chest.
-export function captureCrisisOpenings(tables, rows, at, now) {
+export function captureCrisisOpenings(tables, rows, at, now, gridQuery = false) {
     const { candidates, durations } = surpriseCatalogue(tables)
     const open = {},
         history = {}
@@ -99,7 +99,12 @@ export function captureCrisisOpenings(tables, rows, at, now) {
         if (!candidates.has(id) || !uint(end) || !uint(star) || star > 7 || !uint(score)) continue
         if (row.stage_id && row.stage_id !== candidates.get(id)) continue
         if (![0, 4].includes(row.status ?? 0)) continue
-        const duration = durations.get(id)
+        let duration = durations.get(id)
+        // Only widen the import bound for verified shared routes. Fresh
+        // openings always use the loaded trigger duration, even after import.
+        const compat = policy.gridCapture
+        if (gridQuery && compat && duration === compat.fromSeconds && compat.dungeonIds.includes(id))
+            duration = compat.maxSeconds
         // A copy may resume a live window but may never restart its duration.
         if (duration && end > at && end > now && end <= Math.min(at, now) + duration) open[id] = end
         if (!row.status && (star || score || (end && end <= now)))

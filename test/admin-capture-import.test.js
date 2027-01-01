@@ -778,6 +778,37 @@ test('5104 capture merges decorations and restores only evidenced permanent titl
     assert.equal(f.state(made.data.playerId).player.basic_info.preffix_title, 171003)
 })
 
+test('9512 grid capture preserves a longer observed crisis deadline without starting a new timer', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const at = lines.map((line) => JSON.parse(line)).find((r) => r.direction === 'receive' && r.msg.msgId === 5001).msg
+        .protoData.time
+    const end = at + 54000
+    const idx = lines.findIndex((line) => JSON.parse(line).msg.msgId === 9512)
+    const history = JSON.parse(lines[idx])
+    history.msg.protoData = {
+        camps: [
+            { dungeonId: 3024, status: 0, enableEndTime: end },
+            { dungeonId: 3204, status: 0, enableEndTime: at + 57601 },
+        ],
+    }
+    lines[idx] = JSON.stringify(history)
+    lines.push(JSON.stringify({ direction: 'send', msg: { msgId: 9171, protoData: { objIndexs: [{}] } } }))
+    const preview = await f.preview('grid-crisis-import', lines)
+    assert.equal(preview.status, 200)
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const state = f.state(made.data.playerId)
+    assert.deepEqual(state.crisisSurprise?.open, { 3024: end })
+    const client = await f.play('grid-crisis-import')
+    const camp = f.protocol.decode(
+        f.protocol.byId.get(9512).rsp,
+        client.trace.find((row) => row.id === 9512).payload,
+    ).camp
+    assert.equal(camp.find((row) => row.dungeon_id === 3024).enable_end_time, end)
+    assert(!client.trace.some((row) => row.id === 9555))
+})
+
 test('9512 import matches stage, dungeon and scene without converting historical times or scores to local claims', async (t) => {
     const f = await fixture(t)
     const history = (stageId, dungeonId, dungeonSceneId, clearanceTime, score = 0) => ({

@@ -466,7 +466,13 @@ export function captureState({ tables, game, capture, openId, now }) {
         ),
         camps = Object.values(wins)
     importCultInstances(game.activities, state.activities, instances)
-    const surprise = captureCrisisOpenings(tables, Object.values(byKey(campaignRows, 'dungeon_id')), at, now)
+    const surprise = captureCrisisOpenings(
+        tables,
+        Object.values(byKey(campaignRows, 'dungeon_id')),
+        at,
+        now,
+        capture.gridQuery,
+    )
     if (surprise) state.crisisSurprise = surprise
     // Stage numbers are reused across families. For materials, 11600 proves
     // the clear and 9512 adds only display fields. For weekly and crisis

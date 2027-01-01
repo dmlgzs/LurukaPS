@@ -300,6 +300,17 @@ export function readCapture(protocol, text, puzzleCaptures = []) {
     }
     const petFrames = loginPetFrames(login, later, missing)
     const capture = { missing, login, later, homes, mails, summary, petFrames }
+    // Only the selected login may establish grid usage. The request can
+    // follow world entry and its empty response may have no decoded body.
+    const grid = id('CSProtoClientQueryGridObjs')
+    for (let index = entered + 1; index < rows.length; index++) {
+        const row = rows[index]
+        if (row.id === enter) break
+        if (row.send && row.id === grid && !row.error) {
+            capture.gridQuery = true
+            break
+        }
+    }
     if (missing.length || !puzzleCaptures.length) return capture
     if (!player.time) throw new CaptureError('主抓包缺少登录时间，无法核对补充记录')
     const uid = player.data.basic_info.id,
