@@ -4,6 +4,30 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
+test('11703 checks trial-only lesson membership before saving the arena group', () => {
+    const f = petModelFixture('duel-lesson-members')
+    try {
+        const duel = f.tables.find('kibo_duel', 502)
+        const group = {
+            slot: 98,
+            duel_id: duel.id,
+            hero: String(f.tables.find('hero_interim', duel.trialRole).heroId),
+            pet_guids: duel.kiboList.split('|').map((id) => ({ id, is_trial: true })),
+        }
+        const save = () => f.call('KiboDuelGroupChange', { type: 6, group })
+        save()
+        const before = f.state()
+        group.pet_guids[0] = { id: '500518', is_trial: true }
+        assert.throws(save, { code: ErrorCode.TrialPetNotExist })
+        group.pet_guids[0] = group.pet_guids[1]
+        assert.throws(save, { code: ErrorCode.KiboDuelGroupSamePet })
+        assert.deepEqual(f.state().kiboDuelGroups, before.kiboDuelGroups)
+        assert.deepEqual(f.state().player.group_mgrs, before.player.group_mgrs)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('10751 projects the actual fixed prefix and active trainer slots for 501 and 1003', () => {
     const f = petModelFixture('duel-lock-prefix')
     try {

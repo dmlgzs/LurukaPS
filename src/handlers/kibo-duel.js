@@ -357,11 +357,27 @@ export function registerKiboDuel(on, tables, protocol) {
         ensure(Array.isArray(r.group.pet_guids) && r.group.pet_guids.length === 8, 'Invalid arena pet slots')
         const row = tables.find('kibo_duel', r.group.duel_id)
         ensure(row, 'Unknown Kibo duel')
-        const owned = actorReader(petView(c.state))
+        // CheckPetValid accepts empty slots during editing. For a trial-only
+        // lesson, validate the other slots before writing either saved copy.
+        const trials =
+            row.levelType === 2 && (slot === lockedDuelSlot || slot === arenaLockedSlot) ? ids(row.kiboList) : null
+        const seen = trials && new Set()
+        const owned = trials ? null : actorReader(petView(c.state))
         const pet_guids = r.group.pet_guids.map((p) => {
             const id = String(p.id ?? '0'),
                 is_trial = !!p.is_trial
-            if (id !== '0') ensure(is_trial ? !!tables.find('trial_pet', Number(id)) : !!owned(id), 'Invalid arena pet')
+            if (id !== '0' && trials) {
+                ensure(is_trial, 'This duel only permits trial pets', ErrorCode.LKiboDuelOnlyTrialPet)
+                const trialId = Number(id)
+                ensure(
+                    trials.includes(trialId) && tables.find('trial_pet', trialId),
+                    'Trial pet is not configured for this duel',
+                    ErrorCode.TrialPetNotExist,
+                )
+                ensure(!seen.has(trialId), 'Duplicate arena pet', ErrorCode.KiboDuelGroupSamePet)
+                seen.add(trialId)
+            } else if (id !== '0')
+                ensure(is_trial ? !!tables.find('trial_pet', Number(id)) : !!owned(id), 'Invalid arena pet')
             return { is_trial, id }
         })
         const existing = c.state.kiboDuelGroups?.[slot],
