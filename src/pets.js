@@ -11,7 +11,7 @@ import { pairs } from './battle.js'
 import { initialPetComprehension, repairPetComprehension } from './pet-comprehension.js'
 import { initialMountSpeed } from './mounts.js'
 import { refreshPetCaressPeriod } from './pet-caress.js'
-import { lockedPetBoxes } from './pet-box-locks.js'
+import { freePetSlots, lockedPetBoxes } from './pet-box-locks.js'
 import { initialPetSatiety } from './pet-initial-satiety.js'
 import { petStarSoulAllocationFloor } from './pet-star-soul-progress.js'
 import { planPetGuidAllocation, commitPetGuidAllocation } from './pet-guid.js'
@@ -321,12 +321,7 @@ function allocatePets(tables, state, configId, count, factory) {
     ensure(roster.length + count <= boxCount * boxSize, 'Pet boxes are full', ErrorCode.BagPetFullForAdd)
     const used = new Set(roster.map((p) => p.box_id)),
         locked = new Set(lockedPetBoxes(tables, state)),
-        slots = []
-    for (let box = 1; box <= boxCount && slots.length < count; box++)
-        for (let slot = 1; slot <= boxSize && slots.length < count; slot++) {
-            const id = box * 100 + slot
-            if (!locked.has(box) && !used.has(id)) slots.push(id)
-        }
+        slots = freePetSlots(boxCount, boxSize, used, locked, count)
     ensure(slots.length >= count, 'No free unlocked pet slot', ErrorCode.BagPetFullForAdd)
     // Validate retained attainment facts as well as reserving their identities.
     // The canonical allocator reads middle24, never the owner's low32 bits.

@@ -1,6 +1,6 @@
 import { parsePetGuid, petGuidAllocationFloor } from './pet-guid.js'
 import { ownedWirePet, restoreWirePet } from './pet-wire-profile.js'
-import { lockedPetBoxes, petBoxCount } from './pet-box-locks.js'
+import { freePetSlots, lockedPetBoxes, petBoxCount } from './pet-box-locks.js'
 import { hatchCardSyncFields } from './hatch-cards.js'
 import { GameError } from './handlers/common.js'
 import { releaseLedger } from './release-ledger.js'
@@ -93,7 +93,8 @@ export function restoreCapturedPetVitals(state, vitals, skipped) {
 export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
     const count = petBoxCount(tables)
     const named = new Map(),
-        occupied = new Set()
+        occupied = new Set(),
+        overflow = []
     const size = Number(tables.get('game').find((row) => row.title === 'PET_BOX_LIMIT')?.value)
     if (!Number.isInteger(size) || size <= 0 || size >= 100) throw new CaptureError('当前表格的奇波小屋容量无效')
     for (const row of boxes) if (Number.isInteger(row.id) && row.id >= 1 && row.id <= count) named.set(row.id, row)
@@ -104,18 +105,47 @@ export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
         if (!Number.isSafeInteger(pos) || id < 1 || pos % 100 < 1 || pos % 100 > size || occupied.has(pos))
             throw new CaptureError('奇波小屋位置无效或重复，请核对登录分包')
         occupied.add(pos)
-        if (id && !named.has(id)) named.set(id, { id, box_name: '' })
+        if (id > count) overflow.push(pet)
+        else if (!named.has(id)) named.set(id, { id, box_name: '' })
     }
-    state.petBoxes = [...named.values()].sort((a, b) => a.id - b.id)
     const locks = syncs.findLast((data) => data.lock_box_id !== undefined)?.lock_box_id
     if (locks?.length) {
+        const available = locks.filter((id) => id <= count)
+        if (available.length !== locks.length) skipped.push('超出当前容量的小屋锁定设置')
         try {
-            state.lockedPetBoxes = lockedPetBoxes(tables, { lockedPetBoxes: locks })
+            state.lockedPetBoxes = lockedPetBoxes(tables, { lockedPetBoxes: available })
         } catch (error) {
             if (!(error instanceof GameError)) throw error
+            if (overflow.length || new Set(available).size >= count)
+                throw new CaptureError('当前可用小屋全部锁定或锁定记录无效，无法安全导入')
             skipped.push('奇波小屋锁定列表（与当前小屋数量不符）')
         }
     }
+    // LOCAL: plan every move before editing a single destination. Original
+    // physical order, not the current UI permutation, determines priority.
+    if (overflow.length) {
+        const slots = freePetSlots(count, size, occupied, new Set(state.lockedPetBoxes), overflow.length)
+        if (slots.length < overflow.length)
+            throw new CaptureError(
+                `需安置 ${overflow.length} 只超出容量的奇波，前 ${count} 间未锁定小屋只有 ${slots.length} 个空位，未导入`,
+            )
+        overflow.sort((a, b) => a.box_id - b.box_id)
+        for (const [i, pet] of overflow.entries()) {
+            pet.box_id = slots[i]
+            const id = Math.floor(slots[i] / 100)
+            if (!named.has(id)) named.set(id, { id, box_name: '' })
+        }
+        skipped.push(`原小屋位置超出前 ${count} 间，已将 ${overflow.length} 只奇波按原顺序移入未锁定空位`)
+    }
+    // Dropping paid boxes can leave holes in the display permutation.
+    if (boxes.some((row) => row.id > count || row.display_pos > count)) {
+        const order = Array.from({ length: count }, (_, i) => i + 1).sort(
+            (a, b) => (named.get(a)?.display_pos || a) - (named.get(b)?.display_pos || b),
+        )
+        for (const [i, id] of order.entries())
+            if (named.has(id) || i + 1 !== id) named.set(id, { id, box_name: '', ...named.get(id), display_pos: i + 1 })
+    }
+    state.petBoxes = [...named.values()].sort((a, b) => a.id - b.id)
 }
 
 // The recorder also emits zero scalar defaults on profile-only changes.

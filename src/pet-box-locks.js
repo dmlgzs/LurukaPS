@@ -1,6 +1,18 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
+export function freePetSlots(boxCount, boxSize, used, locked, count) {
+    const slots = []
+    for (let box = 1; box <= boxCount && slots.length < count; box++) {
+        if (locked.has(box)) continue
+        for (let slot = 1; slot <= boxSize && slots.length < count; slot++) {
+            const pos = box * 100 + slot
+            if (!used.has(pos)) slots.push(pos)
+        }
+    }
+    return slots
+}
+
 export function petBoxCount(tables) {
     const count = Number(tables.get('game').find((row) => row.title === 'PET_BOX_NUM')?.value)
     ensure(Number.isInteger(count) && count > 0 && count <= 0xffffffff, 'Invalid pet box count', ErrorCode.GameConfig)
