@@ -10,8 +10,12 @@ test('6119 actual default-manual batch credits every mature root and actual prod
     try {
         f.grow(31, 100)
         f.grow(32, 101)
-        const result = f.call('FieldHarvestList', { build_guids: [100, 101] }).find((r) => r.id === 6119)
+        const result = f.call('FieldHarvestList', { build_guids: [101, 100] }).find((r) => r.id === 6119)
         assert.equal(f.protocol.decode(f.protocol.byId.get(6119).rsp, result.payload).results.length, 2)
+        assert.deepEqual(
+            f.protocol.decode(f.protocol.byId.get(6119).rsp, result.payload).results.map((row) => row.build_guid),
+            [101, 100],
+        )
         assert.equal(value(f, 15), 4)
         assert.equal(value(f, 19), 4)
         assert.deepEqual(f.state().home.farmHarvestProgress.roots, { '15:31': 1, '19:32': 1 })

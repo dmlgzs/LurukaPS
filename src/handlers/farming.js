@@ -61,12 +61,30 @@ function requireFieldAccess(tables, state, system) {
 function field(tables, home, guid, allowMissing = false) {
     const build = home.builds.find((item) => item.guid === guid)
     if (allowMissing && !build && guid > 0) return
+    return requireField(tables, build)
+}
+
+function requireField(tables, build) {
     ensure(
         build && tables.get('home_fieldtype').some((row) => row.homeBuildingId === build.build_id),
         'Farmland is not owned',
         ErrorCode.HomeFieldNotOpen,
     )
     return build
+}
+
+// Requests keep their own order. Only retain the requested rows, and never
+// cache mutable building references across home transactions.
+function batchFields(tables, home, guids) {
+    if (guids.length === 1) return [field(tables, home, guids[0])]
+    const pending = new Set(guids),
+        found = new Map()
+    for (const build of home.builds) {
+        if (!pending.delete(build.guid)) continue
+        found.set(build.guid, build)
+        if (!pending.size) break
+    }
+    return guids.map((guid) => requireField(tables, found.get(guid)))
 }
 
 function seed(tables, itemId, fieldType) {
@@ -315,10 +333,15 @@ export function registerFarming(on, tables, farmPolicy) {
     on('FieldPlant', (c, r) => {
         const home = homeInScene(tables, c.state)
         ensure(r.plant_info.length > 0 && r.plant_info.length <= 32, 'Invalid planting batch')
+        const roots = batchFields(
+            tables,
+            home,
+            r.plant_info.map((row) => row.build_guid),
+        )
         if (r.is_pet) {
             let sown = 0
-            for (const row of r.plant_info) {
-                const build = field(tables, home, row.build_guid)
+            for (const [index, row] of r.plant_info.entries()) {
+                const build = roots[index]
                 ensure(
                     !row.follower_build_guids?.length,
                     'Large crops cannot be planted by a farm worker',
@@ -332,8 +355,8 @@ export function registerFarming(on, tables, farmPolicy) {
         const seen = new Set(),
             costs = new Map(),
             plantings = []
-        for (const row of r.plant_info) {
-            const build = field(tables, home, row.build_guid)
+        for (const [index, row] of r.plant_info.entries()) {
+            const build = roots[index]
             const config = seed(tables, row.seed_id, build.crop_info.field_type)
             const fields = cropFootprint(home, build, config, row.follower_build_guids, seen)
             growthSeconds(config)
@@ -449,9 +472,9 @@ export function registerFarming(on, tables, farmPolicy) {
         )
         // OnPlayerAttackCrop sends every crop the swing touched without looking
         // at its growth, so unripe and empty fields are skipped, not refused.
-        const builds = r.build_guids
-            .map((guid) => field(tables, home, guid))
-            .filter((build) => cropRipe(tables, c.state, build, c.now))
+        const builds = batchFields(tables, home, r.build_guids).filter((build) =>
+            cropRipe(tables, c.state, build, c.now),
+        )
         return { results: builds.map((build) => harvestField(tables, c, home, build, r.is_pet)) }
     })
 }

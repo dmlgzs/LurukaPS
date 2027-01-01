@@ -2,7 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { gridPosition } from './home-grid.js'
 
-// CBT3 HomeModule_Interact.UpdateSelectGridOfCurSelectSeed divides the
+// HomeModule_Interact.UpdateSelectGridOfCurSelectSeed divides the
 // configured footprint by two: follower GUIDs reserve cells for ONE seed.
 export function cropFootprint(home, root, config, followerGuids, seen, owner = 0) {
     const size = String(config.homeItemSize).split('|').map(Number)
@@ -24,7 +24,7 @@ export function cropFootprint(home, root, config, followerGuids, seen, owner = 0
             ErrorCode.InvalidArgument,
         )
         seen.add(guid)
-        const build = home.builds.find((b) => b.guid === guid)
+        const build = guid === root.guid ? root : home.builds.find((b) => b.guid === guid)
         ensure(
             build?.crop_info && build.locate && build.status === 1,
             'Farmland is not owned/ready',
