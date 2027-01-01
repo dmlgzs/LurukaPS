@@ -1,0 +1,13 @@
+{
+    "version": 1,
+    "approved": true,
+    "origin": "LOCAL",
+    "officiallyVerified": false,
+    "grant": "when-system-45-condition-is-met",
+    "sharedOnSwitch": ["hero_lv", "hero_exp"],
+    "approval": "用户 2027-01-01 选择推荐方案：系统 45 解锁时发放第二形态，两形态共享等级与经验，其余养成独立",
+    "TODO": [
+        "1.1 表没有第二形态的发放记录，待官服抓包核对 6057 首次出现的时点。",
+        "客户端文案只写明装备与星赐独立。等级共享为本地推断，突破、定弦、技能是否共享待核对。"
+    ]
+}

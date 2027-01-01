@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { permanentHeroCount } from '../src/hero-count-progress.js'
+import { noviceTaskValue } from '../src/novice-tasks.js'
 import { tableExportManifest } from '../src/table-source.js'
 
 const forms = { 199011: 199002, 199012: 199001 }
@@ -25,7 +26,7 @@ function prepareTables(tables) {
                     .map((row) => ({ ...row, id: Number(id) * 100 + row.id, heroId: Number(id) })),
             ),
         )
-    extend('system_unlock', (rows) => [{ ...rows.find((row) => row.id === 34), id: 45, unlockCondi: '2004#1' }])
+    extend('system_unlock', (rows) => [{ ...rows.find((row) => row.id === 34), id: 45, unlockCondi: '2004#30' }])
     tableExportManifest(tables).names.add('hero_transformation')
     tables.cache.set('hero_transformation', [
         { id: 101, HeroID: '199001|199002' },
@@ -59,6 +60,7 @@ test('6056 swaps the owned protagonist form in every team and survives login', (
     assert.deepEqual(decode(granted[listed]), { form_guids: [base, wind], active_guid: base })
     assert.equal(permanentHeroCount(f.tables, f.state()), count, 'forms are one character')
 
+    f.store.transact(f.session.id, 0, (s) => void (s.player.basic_info.lv = 30))
     const packets = f.call('SwitchMainHeroForm', { u64: wind })
     const sync = packets.findIndex((p) => p.id === 6057)
     assert.equal(decode(packets[sync]).active_guid, wind)
@@ -89,6 +91,38 @@ test('6056 swaps the owned protagonist form in every team and survives login', (
     )
     assert.equal(decode(login.find((p) => p.id === 6057)).active_guid, wind)
     assert.equal(row(199012).type, 1, 'login repair keeps the chosen form')
+})
+
+test('system 45 grants the second form once and a switch carries level and experience', (t) => {
+    const f = achievementFixture('main-form-grant', ':memory:', { prepareTables })
+    t.after(() => f.store.close())
+    const decode = (p) => f.protocol.decode(f.protocol.byId.get(p.id).rsp, p.payload)
+    const heroes = () => f.state().player.heros_info.heros
+    const row = (id) => heroes().find((h) => h.conf_id === id)
+    const beat = () => f.call('GMCommand', { command: text('give'), args: [3, 1760000, 1].map(text) })
+    beat()
+    assert.equal(row(199012), undefined)
+    assert.throws(() => f.call('SwitchMainHeroForm', { u64: row(199001).guid }), { code: ErrorCode.FunctionClosed })
+    f.store.transact(f.session.id, 0, (s) => {
+        s.player.basic_info.lv = 30
+        Object.assign(
+            s.player.heros_info.heros.find((h) => h.conf_id === 199001),
+            { hero_lv: 20, hero_exp: 7 },
+        )
+    })
+    const packets = beat()
+    assert.deepEqual(
+        packets.filter((p) => p.id === 6057).map((p) => decode(p).form_guids),
+        [[row(199001).guid, row(199012).guid]],
+    )
+    assert.equal(row(199011), undefined, 'the other avatar stays unowned')
+    beat()
+    assert.equal(heroes().filter((h) => h.conf_id === 199012).length, 1)
+    const grade = row(199012).hero_grade
+    f.call('SwitchMainHeroForm', { u64: row(199012).guid })
+    assert.deepEqual([row(199012).hero_lv, row(199012).hero_exp, row(199012).hero_grade], [20, 7, grade])
+    const level = { finishCondition: '13002|20|1' }
+    assert.equal(noviceTaskValue(f.tables, f.state(), level), 1, 'one character reaches the level once')
 })
 
 test('1.0 tables keep the only protagonist and reject 6056 without changes', (t) => {

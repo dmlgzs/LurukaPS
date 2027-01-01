@@ -480,7 +480,8 @@ import {
     reconcileHomeCropShortcuts,
 } from './home.js'
 import { restoreLegacyHomeFormation, isHomeMap } from './home-formation.js'
-import { mainHeroFormSnapshot, repairMainHeroType } from './main-hero.js'
+import { grantRewards } from './rewards.js'
+import { mainHeroFormSnapshot, missingMainHeroForms, repairMainHeroType } from './main-hero.js'
 import { upgradeEggState } from './eggs.js'
 import { registerShops } from './handlers/shops.js'
 import { registerItems } from './handlers/items.js'
@@ -1907,6 +1908,8 @@ export class Game {
                 // Prepare a changed directory before that consumer; fresh
                 // profiles still initialize at the final cold-login snapshot.
                 if (state.systemUnlockProgress !== undefined) this.systemUnlocks.prepare(state)
+                const missingForms = missingMainHeroForms(this.tables, state)
+                if (missingForms.length) grantRewards(this.tables, state, missingForms, 0, { now })
                 this.activities.ensureGuideTasks(state, now)
                 if (
                     !state.storyCampaign &&
@@ -3482,6 +3485,10 @@ export class Game {
                 const boxMove = context.petBoxMove
                 const fed = context.fedMount && petByGuid(state, context.fedMount.guid)
                 const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
+                if (!battleReport) {
+                    const missing = missingMainHeroForms(this.tables, state)
+                    if (missing.length) grantRewards(this.tables, state, missing, 0, { now })
+                }
                 // A handbook level may affect multiple actors, but only the
                 // trained pet's 6517 profile changes. Scope 10006 separately.
                 const isolated =

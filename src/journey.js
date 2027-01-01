@@ -1,3 +1,4 @@
+import { inactiveMainHeroForms } from './main-hero.js'
 import { petView } from './roster-draft.js'
 import { readDraftField } from './query-draft.js'
 import { requestProgressWrite } from './request-writes.js'
@@ -461,7 +462,10 @@ export function journeyValue(tables, state, row, facts = new Map(), now) {
     if (kind === 2007)
         return readDraftField(state, 'taskRecords')?.some((r) => r.task_id === p[0] && r.count > 0) ? 1 : 0
     if (kind === 12045) return taskNodeCompleted(state, p[0], p[1]) ? 1 : 0
-    if (kind === 13002) return heroes().filter((h) => h.hero_lv >= p[0]).length
+    if (kind === 13002) {
+        const inactive = inactiveMainHeroForms(tables, state)
+        return heroes().filter((h) => !inactive.has(h.guid) && h.hero_lv >= p[0]).length
+    }
     if (kind === 13006)
         return readDraftField(state.player, 'soulessence_infos').soulessences.filter((s) => s.id > 0 && s.lv >= p[1])
             .length

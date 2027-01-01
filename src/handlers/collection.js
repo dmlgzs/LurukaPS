@@ -16,8 +16,8 @@ import { ensure, hero, manager, group, syncPlayer, syncGroupControl } from './co
 import { ErrorCode } from '../error-codes.js'
 import { moveHeroSoul } from '../hero-wear.js'
 import { playerIsInBattle, requirePlayerOutOfBattle } from '../player-battle-state.js'
-import { mainHeroForms } from '../main-hero.js'
-import { preparedSystemAccess } from '../system-access.js'
+import { mainHeroForms, mainHeroFormSystemOpen } from '../main-hero.js'
+import formPolicy from '../../configs/main-hero-form-policy.json' with { type: 'json' }
 import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
@@ -231,7 +231,7 @@ export function registerCollection(on) {
     on('SwitchMainHeroForm', (c, r) => {
         // heroTotalProperty 0601bdc0 checks system 45, battle and dungeon.
         ensure(
-            c.tables.find('system_unlock', 45) && preparedSystemAccess(c.tables, c.state, 45),
+            mainHeroFormSystemOpen(c.tables, c.state),
             'Protagonist form switching is locked',
             ErrorCode.FunctionClosed,
         )
@@ -247,11 +247,15 @@ export function registerCollection(on) {
         ensure(target !== active, 'Protagonist form is already active', ErrorCode.FormAlreadyActive)
         settleCombatEnergy(c)
         const from = active.guid,
-            to = target.guid
+            to = target.guid,
+            shared = { ...active }
         editHeroes(
             c.state,
             (h) => h.guid === from || h.guid === to,
-            (h) => (h.type = h.guid === to ? 1 : 0),
+            (h) => {
+                h.type = h.guid === to ? 1 : 0
+                if (h.guid === to) for (const key of formPolicy.sharedOnSwitch) h[key] = shared[key]
+            },
         )
         // A team holds one protagonist. Its partner follows the slot.
         for (const m of c.state.player.group_mgrs)
