@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import { duelTrials } from './duel-trials.js'
 import { actorReader } from './roster-index.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -35,7 +36,7 @@ export function arenaRosterAttributes(attributes) {
 // petDuelState.checkPetCanUse: 0 = owned, 1 = mixed, 2 = trial-only.
 export function validateNpcDuelFormation(tables, state, duel, formation) {
     ensure(formation?.pet_guids?.length === 8, 'Arena formation unavailable')
-    const allowedTrials = new Set(list(duel.kiboList))
+    const allowedTrials = duelTrials(tables, duel, formation.pet_guids)
     const readPet = actorReader(petView(state))
     const seen = new Set()
     let count = 0
@@ -47,11 +48,7 @@ export function validateNpcDuelFormation(tables, state, duel, formation) {
         seen.add(key)
         if (pet.is_trial) {
             ensure(duel.levelType !== 0 && allowedTrials.has(Number(id)), 'Trial pet is not allowed in this duel')
-            ensure(
-                tables.find('trial_pet', Number(id)),
-                'Trial pet configuration unavailable',
-                ErrorCode.TrialPetNotExist,
-            )
+            ensure(allowedTrials.get(Number(id)), 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
         } else {
             ensure(duel.levelType !== 2, 'This duel requires trial pets')
             const owned = readPet(id)

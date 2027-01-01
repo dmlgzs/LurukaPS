@@ -1,4 +1,5 @@
 import { campaignReceiptMillis } from '../solo-campaign-time.js'
+import { duelTrials } from '../duel-trials.js'
 import { heroView, petView } from '../roster-draft.js'
 import { actorReader, findActor } from '../roster-index.js'
 import { pushSceneMode } from '../scene-mode.js'
@@ -183,15 +184,9 @@ export function kiboDuelSnapshot(state, tables) {
         ...(tables ? duelProgressSnapshot(tables, state) : { area_infos: Object.values(state.kiboDuelAreas ?? {}) }),
     }
 }
-function lockedFormation(tables, state, row) {
-    const trialIds = ids(row.kiboList)
-    ensure(
-        trialIds.every((id) => tables.find('trial_pet', id)),
-        'Kibo duel trial pet unavailable',
-        ErrorCode.TrialPetNotExist,
-    )
-    const selected = trialIds.map((id) => ({ is_trial: true, id: String(id) }))
-    const usedConfigs = new Set(trialIds.map((id) => tables.find('trial_pet', id).trialPet))
+function lockedFormation(tables, state, row, trials) {
+    const selected = Array.from(trials.keys(), (id) => ({ is_trial: true, id: String(id) }))
+    const usedConfigs = new Set(Array.from(trials.values(), (trial) => trial.trialPet))
     const lockList = ids(row.kiboLockList)
     const owned = new Map()
     if (lockList.length) for (const pet of petView(state)) if (!owned.has(pet.config_id)) owned.set(pet.config_id, pet)
@@ -246,13 +241,14 @@ export function arenaAttributePayload(tables, state, trainerModules) {
     ensure(group?.pet_guids?.length === 8, 'Arena formation unavailable')
     const duel = tables.find('kibo_duel', state.multiCampaign?.duel_id ?? group.duel_id)
     const hero = arenaTrainer(tables, state, duel, group)
+    const trials = duelTrials(tables, duel, group.pet_guids)
     const infos = []
     const owned = actorReader(petView(state))
     for (const entry of group.pet_guids) {
         if (entry.id === '0') continue
         let profile
         if (entry.is_trial) {
-            const trial = tables.find('trial_pet', Number(entry.id))
+            const trial = trials.get(Number(entry.id))
             ensure(trial, 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
             // A configured trial is not the player's matching owned instance.
             // The arena roster carries its species/level and intrinsic skills;
@@ -298,8 +294,8 @@ export function registerKiboDuel(on, tables, protocol) {
     const prepare = (c, r) => {
         const row = tables.find('kibo_duel', r.u32)
         ensure(row, 'Unknown Kibo duel')
-        for (const id of ids(row.kiboList)) {
-            const trial = tables.find('trial_pet', id)
+        const trials = duelTrials(tables, row, r.lessonPets, c.worldGridActive)
+        for (const [id, trial] of trials) {
             ensure(trial, 'Trial pet configuration unavailable', ErrorCode.TrialPetNotExist)
             if (petView(c.state).some((p) => p.config_id === trial.trialPet) || c.state.kiboDuelTrialProfiles?.[id])
                 continue
@@ -318,7 +314,7 @@ export function registerKiboDuel(on, tables, protocol) {
         }
         const arena = ensureArenaFormationManager(c.state),
             groups = (c.state.kiboDuelGroups ??= {})
-        const initial = lockedFormation(tables, c.state, row)
+        const initial = lockedFormation(tables, c.state, row, trials)
         const group = preparedFormation(row, lockedDuelSlot, groups[lockedDuelSlot], initial)
         groups[lockedDuelSlot] = group
         const arenaGroup = preparedFormation(row, arenaLockedSlot, groups[arenaLockedSlot], group)
@@ -360,7 +356,9 @@ export function registerKiboDuel(on, tables, protocol) {
         // CheckPetValid accepts empty slots during editing. For a trial-only
         // lesson, validate the other slots before writing either saved copy.
         const trials =
-            row.levelType === 2 && (slot === lockedDuelSlot || slot === arenaLockedSlot) ? ids(row.kiboList) : null
+            row.levelType === 2 && (slot === lockedDuelSlot || slot === arenaLockedSlot)
+                ? duelTrials(tables, row, r.group.pet_guids)
+                : null
         const seen = trials && new Set()
         const owned = trials ? null : actorReader(petView(c.state))
         const pet_guids = r.group.pet_guids.map((p) => {
@@ -369,11 +367,7 @@ export function registerKiboDuel(on, tables, protocol) {
             if (id !== '0' && trials) {
                 ensure(is_trial, 'This duel only permits trial pets', ErrorCode.LKiboDuelOnlyTrialPet)
                 const trialId = Number(id)
-                ensure(
-                    trials.includes(trialId) && tables.find('trial_pet', trialId),
-                    'Trial pet is not configured for this duel',
-                    ErrorCode.TrialPetNotExist,
-                )
+                ensure(trials.get(trialId), 'Trial pet is not configured for this duel', ErrorCode.TrialPetNotExist)
                 ensure(!seen.has(trialId), 'Duplicate arena pet', ErrorCode.KiboDuelGroupSamePet)
                 seen.add(trialId)
             } else if (id !== '0')
@@ -456,7 +450,7 @@ export function registerKiboDuel(on, tables, protocol) {
         npcDuelEntry(tables, duel.id)
         if (!restarting && !c.state.multiCampaign) requireNpcDuelUnlocked(tables, c.state, duel)
         // Current teaching opens petDuelOutside/pagePetDuelMain, builds slot98
-        // locally, then sends11702/11703 and9510 without the10751 query. Only a
+        // locally, then sends 11701/11702 and 9510 without the 10751 query. Only a
         // fresh configured trial lesson needs the same authoritative profiles
         // and inside-arena slot0 projection as that optional query prepares.
         const lessons = tables.get('train_task').filter((row) => row.groupType === 3 && row.dungeonId === duel.id)
@@ -471,7 +465,8 @@ export function registerKiboDuel(on, tables, protocol) {
             )
             ensure(rule[0] === 2004, 'Duel teaching unlock model is not implemented', ErrorCode.FunctionClosed)
             ensure(c.state.player.basic_info.lv >= rule[1], 'Duel teaching is locked', ErrorCode.TeachUnlock)
-            prepare(c, { u32: duel.id })
+            const submitted = c.state.kiboDuelGroups?.[lockedDuelSlot]
+            prepare(c, { u32: duel.id, lessonPets: submitted?.duel_id === duel.id ? submitted.pet_guids : undefined })
         }
         // SceneData.Init(KiboArenaMapMono) takes the blue trainer position.
         // The generic dungeon.position is reused across different arenas.

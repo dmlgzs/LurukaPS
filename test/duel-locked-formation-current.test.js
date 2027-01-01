@@ -4,7 +4,65 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { ErrorCode } from '../src/error-codes.js'
 
-test('11703 checks trial-only lesson membership before saving the arena group', () => {
+import { arenaAttributePayload } from '../src/handlers/kibo-duel.js'
+
+test('10751 prepares lesson 502 from the current table unless grid trials are requested', (t) => {
+    const f = petModelFixture('lesson-prepare')
+    t.after(() => f.store.close())
+    const prepare = () => {
+        const packets = f.call('KiboDuelGetGroup', { u32: 502 })
+        return f.protocol
+            .decode(f.protocol.byId.get(10740).rsp, packets.find((p) => p.id === 10740).payload)
+            .groups.find((g) => g.slot === 98)
+            .pet_guids.slice(0, 3)
+            .map((p) => Number(p.id))
+    }
+    assert.deepEqual(prepare(), [10085, 500260, 500399])
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    assert.deepEqual(prepare(), [11085, 11260, 11399])
+    assert.equal(f.tables.find('trial_pet', 10085).trialPetLevel, 5)
+})
+test('11701 and 9510 carry the submitted teaching templates into battle without owning them', (t) => {
+    const f = petModelFixture('lesson-new-trials')
+    t.after(() => f.store.close())
+    assert.equal(f.protocol.byName.get('CSProtoKiboDuelGroupChange').id, 11701)
+    const old = structuredClone(f.state().pets)
+    const save = (id, ids) => {
+        const row = f.tables.find('kibo_duel', id)
+        const group = {
+            slot: 98,
+            duel_id: id,
+            index: 0,
+            hero: String(f.tables.find('hero_interim', row.trialRole).heroId),
+            pet_guids: ids.map((id) => ({ id: String(id), is_trial: true })),
+            hero_skills: row.skillList
+                .split('|')
+                .map((x, i) => ({ skill_id: Number(x), skill_slot: 701 + i, skill_lv: 1, type: 1 })),
+        }
+        f.call('KiboDuelGroupChange', { type: 6, group })
+    }
+    const first = [11085, 11260, 11399, 500065, 500026, 500001, 500035, 500093]
+    save(502, first)
+    assert.throws(() => save(502, [10085, ...first.slice(1)]), { code: ErrorCode.TrialPetNotExist })
+    const second = [11085, 11260, 11518, 11035, 11068, 500048, 500004, 500093]
+    save(503, second)
+    f.call('SetKiboDuelCurGroup', { type: 6, cur_group: 98 })
+    f.call('MultiCampaignCreate', { dungeon_id: 40009 })
+    const state = f.state()
+    assert.deepEqual(
+        state.kiboDuelGroups[0].pet_guids.map((p) => Number(p.id)),
+        second,
+    )
+    const infos = arenaAttributePayload(f.tables, state).infos
+    assert.deepEqual(
+        infos.slice(0, 5).map((p) => [p.pet_conf_id, p.pet_lv]),
+        [500085, 500260, 500518, 500035, 500068].map((id) => [id, 6]),
+    )
+    assert.equal(infos[5].pet_lv, f.tables.find('trial_pet', 500048).trialPetLevel)
+    assert.deepEqual(state.pets, old)
+})
+
+test('11701 checks trial-only lesson membership before saving the arena group', () => {
     const f = petModelFixture('duel-lesson-members')
     try {
         const duel = f.tables.find('kibo_duel', 502)
