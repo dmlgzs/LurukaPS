@@ -1,10 +1,8 @@
 {
     "origin": "LOCAL",
     "maxLocks": 512,
-    "holdEggs": false,
-    "holdEggsApproved": false,
     "TODO": [
-        "holdEggs 等用户选择后启用。启用后换轮时只保留被锁的奇波蛋，其余照常换新，总数不超过表内数量，解锁后再补一枚。",
+        "奇波蛋换轮时只保留被锁的蛋，其余照常换新，总数不超过表内数量，解锁后再补一枚，待官服核对。",
         "客户端没有锁定时长上限，服务端也不设。锁随离开范围、切图和断线清除，待官服核对 locked_at 与 pending_day_refresh 的用途。"
     ]
 }

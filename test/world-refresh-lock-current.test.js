@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import policy from '../configs/world-refresh-lock-policy.json' with { type: 'json' }
 import { ErrorCode } from '../src/error-codes.js'
 import { weeklyRareDue } from '../src/world-weekly-rare-kibo.js'
 import { petModelFixture } from './pet-model-fixture.js'
@@ -89,7 +88,6 @@ test('a locked weekly rare kibo stays into the next cycle until it is released',
 
 test('held eggs outlive their round without raising the number on the map', (t) => {
     const f = harness(t)
-    t.after(() => (policy.holdEggs = false))
     const eggs = () =>
         Object.values(f.state().worldObjects).filter(
             (row) => row.active && !row.complete && row.expand_data?.dynamic_obj?.refresh_id === 1501,
@@ -99,13 +97,7 @@ test('held eggs outlive their round without raising the number on the map', (t) 
         f.tick()
     }
     const count = eggs().length
-    let [egg] = eggs()
-    f.lock(egg.obj_id)
-    rotate()
-    assert(!eggs().some((row) => row.obj_id === egg.obj_id))
-
-    policy.holdEggs = true
-    ;[egg] = eggs()
+    const [egg] = eggs()
     const old = new Set(eggs().map((row) => row.obj_id))
     f.lock(egg.obj_id)
     rotate()

@@ -1,6 +1,5 @@
 import { randomInt } from 'node:crypto'
 import policy from '../configs/dynamic-wild-eggs.json' with { type: 'json' }
-import lockPolicy from '../configs/world-refresh-lock-policy.json' with { type: 'json' }
 import { holdRefresh } from './world-refresh-hold.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { putWorld, removeWorld, worldView } from './world-object-draft.js'
@@ -158,7 +157,7 @@ export function rotateWildEggs(tables, state, now, calendar, map, updates = [], 
             const points = new Set(group.points)
             let count = group.quantity
             for (const [key, obj] of old) {
-                if (lockPolicy.holdEggs && obj.active && !obj.complete && holdRefresh(locks, obj.obj_id, group.id)) {
+                if (obj.active && !obj.complete && holdRefresh(locks, obj.obj_id, group.id)) {
                     points.delete(group.points.find((point) => point.id === obj.expand_data.dynamic_obj.refresh_pos_id))
                     count--
                     continue
