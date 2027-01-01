@@ -160,6 +160,8 @@ function eligibleCheckpoints(c) {
             return false
         })
         if (eligible) {
+            // A table update can retire a checkpoint that an account still holds open.
+            if (!c.tables.find('world_borthpos', Number(id))) continue
             const point = taskBirthPoint(c.tables, Number(id), c.state.world.map_id)
             ensure(point.type === 4, 'Fall checkpoint configuration is not a checkpoint', ErrorCode.GameConfig)
             result.push(point)

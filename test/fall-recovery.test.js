@@ -219,6 +219,25 @@ test('without current ground, real opened checkpoints take precedence and a clos
     }
 })
 
+test('a saved checkpoint that the loaded tables no longer contain does not block the fall recovery', () => {
+    const f = fixture('fall-retired-checkpoint')
+    try {
+        f.edit((s) => {
+            delete s.world.fall_recovery
+            s.world.pos = { ...air }
+            s.worldCheckpoints = {
+                [s.world.map_id]: { 4294967295: { sources: { '0:0': { checkpoint_type: 0, args: [] } } } },
+            }
+        })
+        const map = f.state().world.map_id,
+            entry = tables.find('world_borthpos', f.state().world.point_id) ?? taskBirthPoint(tables, 0, map)
+        worldPacket(fall(f))
+        assert.deepEqual(f.state().world.pos, tables.position(entry).pos)
+    } finally {
+        f.store.close()
+    }
+})
+
 test('fall removes only the local player battle relations and never sends a global hatred reset or respawns opponents', () => {
     const f = fixture('fall-local-relations')
     try {
