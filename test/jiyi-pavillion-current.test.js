@@ -544,3 +544,25 @@ test('pavilion achievements finish from lasting progress', { skip }, (t) => {
     assert.deepEqual(guests(6, 6), [true, true, true])
     for (const id of ids) assert.ok(entry(id)?.finishTime > 0, String(id))
 })
+
+test('travelogue tasks follow the pavilion level', { skip }, (t) => {
+    const f = harness(t),
+        batch = protocol.byName.get('SCProtoBattlePassBatchTaskSync').id
+    const counts = () => {
+        const rows = f
+            .read(f.call('JiyiPavillionOperateState', { u32: 1 }), batch)
+            .flatMap((data) => data.one_task)
+            .filter((row) => [1001406, 1001407].includes(row.task_id))
+        return rows.map((row) => [row.curr_count, row.state])
+    }
+    f.start()
+    f.tick()
+    counts()
+    assert.deepEqual(counts(), [])
+    f.edit((s) => Object.assign(s.jiyiPavillion, { level: 15 }))
+    assert.deepEqual(counts(), [
+        [15, 1],
+        [15, 0],
+    ])
+    assert.deepEqual(counts(), [])
+})

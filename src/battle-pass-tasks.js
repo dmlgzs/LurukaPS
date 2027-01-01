@@ -34,6 +34,7 @@ import { battlePassAbyssRule, battlePassAbyssValue } from './battle-pass-abyss.j
 import { reconcileBattlePassGachaHistory } from './battle-pass-gacha-history.js'
 import { reconcileBattlePassOrderHistory } from './battle-pass-order-history.js'
 import { kiboSurveyPeriod, kiboSurveyTaskRule, kiboSurveyTaskValue } from './activity-kibo-survey.js'
+import { jiyiAchievementRule, jiyiAchievementValue } from './jiyi-pavillion.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { abyssTables } from './abyss-catalog.js'
 import {
@@ -147,6 +148,10 @@ export function battlePassTaskModel(tables) {
             const supported =
                 event ||
                 (row.type === 3 && tokens.at(-1) === row.param && kiboSurveyTaskRule(tables, tokens)) ||
+                (row.type === 3 &&
+                    kind === 16001 &&
+                    tokens.at(-1) === row.param &&
+                    jiyiAchievementRule(tables, tokens)) ||
                 battlePassAbyssRule(tables, row, tokens) ||
                 (row.type === 2 && tokens.at(-1) === row.param && materialClearRule(tables, tokens)) ||
                 (row.type === 2 && tokens.at(-1) === row.param && productionProgressRule(tables, tokens)) ||
@@ -206,6 +211,7 @@ export function battlePassTaskModel(tables) {
             endingRules,
             abyssLevelIds,
             surveyIds: [...surveyIds],
+            jiyiRules: rows.filter((row) => row.kind === 16001 && row.supported).map((row) => [row.kind, ...row.args]),
             timeIds: [...timeIds],
             systemIds: [...systemIds],
             visibilityTimes: rows
@@ -302,6 +308,7 @@ function value(tables, state, row, taskPeriod, now) {
     if (row.kind === 15009) return state.dailyActive?.week?.active ?? 0
     if (row.kind === 13111) return battlePassAbyssValue(tables, state, row.args[0], now)
     if (row.kind === 81012) return kiboSurveyTaskValue(tables, state, row.args[0], now)
+    if (row.kind === 16001) return jiyiAchievementValue(tables, state, [row.kind, ...row.args])
     if (row.kind === 2007)
         return Number(
             (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === row.args[0] && r.count > 0),
@@ -519,6 +526,7 @@ function taskSources(c, p) {
         ...model.endingRules.map((rule) => currentCultEndingCount(c.state, rule)),
         ...model.abyssLevelIds.map((id) => battlePassAbyssValue(c.tables, c.state, id, c.now)),
         ...model.surveyIds.map((id) => kiboSurveyTaskValue(c.tables, c.state, id, c.now)),
+        ...model.jiyiRules.map((rule) => jiyiAchievementValue(c.tables, c.state, rule)),
         ...[...model.resourceKeys].map((key) => c.state.battlePassResources?.[p.key]?.[key] ?? 0),
     ].join(':')
 }
