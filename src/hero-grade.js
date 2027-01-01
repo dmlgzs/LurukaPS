@@ -10,6 +10,13 @@ for (const rows of grades.values()) rows.sort((a, b) => a.grade - b.grade)
 const compiled = new WeakMap()
 const rootSets = new WeakMap()
 
+// TDHeroTable.HasActivatedGradeUp checks every unlocked tier, not only the last one.
+export function mainHeroRarity(config, grade, tiers = grades.get(config.id)) {
+    if (config.grade_up_rarity > 0 && tiers?.some((row) => row.grade > 0 && row.grade <= grade && row.isGradeUp === 1))
+        return config.grade_up_rarity
+    return config.rarity
+}
+
 export function heroGradeRows(heroId) {
     return grades.get(heroId)?.map((row) => ({ ...row })) ?? []
 }

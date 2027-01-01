@@ -2141,7 +2141,7 @@ export class Game {
                     !state.abyssRun
                 )
                     this.clearSoloCampaignMembers(entryContext)
-                refreshPlayerShowcase(state)
+                refreshPlayerShowcase(this.tables, state)
                 yield
                 const own = () => [
                     ...battle,
@@ -3741,7 +3741,7 @@ export class Game {
                 }
                 const refreshHeroes = !!playerDelta.heros_info || e.name === 'CSProtoHeroUpdateSkin'
                 const refreshPets = (state.petRevision ?? 0) !== petRevision
-                if (refreshHeroes || refreshPets) refreshPlayerShowcase(state, refreshHeroes, refreshPets)
+                if (refreshHeroes || refreshPets) refreshPlayerShowcase(this.tables, state, refreshHeroes, refreshPets)
                 const cardHeroesChanged = heroView(state).length !== heroCountBefore
                 const cardAppearanceChanged =
                     petVisibilityChanged ||

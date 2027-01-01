@@ -1,3 +1,4 @@
+import { mainHeroRarity } from './hero-grade.js'
 import { readDraftField } from './dirty-rows.js'
 import { sameData } from './plain-data.js'
 import { heroView, petByGuid } from './roster-draft.js'
@@ -19,7 +20,7 @@ export function shownPet(pet, pos) {
     }
 }
 
-export function shownHero(hero, pos) {
+export function shownHero(hero, pos, config) {
     return {
         id: hero.guid,
         config: hero.conf_id,
@@ -27,12 +28,14 @@ export function shownHero(hero, pos) {
         pos,
         star: hero.hero_star ?? 0,
         skin: hero.hero_skin ?? hero.conf_id,
+        // Without an override the viewer's own protagonist grade can change this frame.
+        ...(hero.type === 1 && config ? { rarity: mainHeroRarity(config, hero.hero_grade ?? 0) } : {}),
     }
 }
 
 // The card holds a copy of the selected actors, not live references.
 // Preserve explicit empty positions and unrelated selections such as achievements.
-export function refreshPlayerShowcase(state, heroes = true, pets = true) {
+export function refreshPlayerShowcase(tables, state, heroes = true, pets = true) {
     const info = readDraftField(state.player, 'basic_info')?.info
     if (!info) return
     let changed
@@ -46,7 +49,12 @@ export function refreshPlayerShowcase(state, heroes = true, pets = true) {
         const list = heroView(state)
         update('hero', (row) => {
             const hero = findActor(list, String(row.id))
-            return hero && !hero.trail && hero.type !== 2 && shownHero(hero, row.pos)
+            return (
+                hero &&
+                !hero.trail &&
+                hero.type !== 2 &&
+                shownHero(hero, row.pos, hero.type === 1 ? tables.find('hero', hero.conf_id) : undefined)
+            )
         })
     }
     if (pets)

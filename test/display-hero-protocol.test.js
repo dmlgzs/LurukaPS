@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mainHeroRarity } from '../src/hero-grade.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
@@ -7,6 +8,14 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { modelCommand } from './pet-model-fixture.js'
+
+test('6137 uses the owner grade threshold only where the loaded tables define it', () => {
+    const config = { id: 199001, rarity: 3, grade_up_rarity: 4 },
+        tiers = [{ grade: 6, isGradeUp: 1 }]
+    assert.equal(mainHeroRarity(config, 5, tiers), 3)
+    assert.equal(mainHeroRarity(config, 6, tiers), 4)
+    assert.equal(mainHeroRarity(config, 6, [{ grade: 6 }]), 3)
+})
 
 test('6137 stores the full one-based three-slot selection, syncs before callback and survives login', () => {
     const cfg = configuration(),
@@ -50,6 +59,10 @@ test('6137 stores the full one-based three-slot selection, syncs before callback
             ],
         )
         assert.equal(shown[0].config, heroes[0].conf_id)
+        assert.equal(shown[0].rarity, tables.find('hero', heroes[0].conf_id).rarity)
+        assert.equal(shown[1].rarity, undefined)
+        const wire = protocol.decode(sync.rsp, packets.find((p) => p.id === sync.id).payload)
+        assert.equal(wire.basic_info.info.hero[0].rarity, shown[0].rarity)
         assert.equal(shown[0].lv, heroes[0].hero_lv)
         assert.deepEqual(store.publicProfiles(-1).find((profile) => profile.id === session.id).info.hero, shown)
         assert.deepEqual(state().player.basic_info.info.achievement, [1])
@@ -87,6 +100,7 @@ test('6137 stores the full one-based three-slot selection, syncs before callback
             .map((p) => protocol.decode(sync.rsp, p.payload))
             .find((data) => data.basic_info?.info)
         assert.equal(delta.basic_info.info.hero.find((h) => h.pos === 3).skin, 1010101)
+        assert.equal(delta.basic_info.info.hero.find((h) => h.pos === 1).rarity, shown[0].rarity)
         assert.equal(state().player.basic_info.info.hero[1].skin, 1010101)
         call('ChangeShowHero', { hero: [] })
         assert.deepEqual(state().player.basic_info.info.hero, [])

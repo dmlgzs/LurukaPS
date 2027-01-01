@@ -72,10 +72,11 @@ export function registerProfileQueries(on, tables, store) {
                 )
                 const hero = findActor(heroView(c.state), guid)
                 ensure(hero && !hero.trail && hero.type !== 2, 'Displayed hero is not owned', ErrorCode.HeroNotExist)
-                ensure(tables.find('hero', hero.conf_id), 'Displayed hero configuration missing', ErrorCode.GameConfig)
+                const config = tables.find('hero', hero.conf_id)
+                ensure(config, 'Displayed hero configuration missing', ErrorCode.GameConfig)
                 positions.add(entry.pos)
                 guids.add(guid)
-                return shownHero(hero, entry.pos)
+                return shownHero(hero, entry.pos, config)
             })
             .sort((a, b) => a.pos - b.pos)
         const basic = c.state.player.basic_info
