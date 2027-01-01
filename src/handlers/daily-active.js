@@ -4,6 +4,7 @@ import { ErrorCode } from '../error-codes.js'
 import { grantRewards, parseRewards } from '../rewards.js'
 import { rewardSource } from '../reward-source.js'
 import { claimActiveValue } from '../daily-active-rewards.js'
+import { creditVersionPoints } from '../activity-version-points.js'
 
 export function registerDailyActive(on) {
     on('GetActiveValueReward', claimActiveValue)
@@ -44,6 +45,7 @@ export function registerDailyActive(on) {
             }
         }
         notifyActive(c)
+        creditVersionPoints(c, ledger.day.active, c.state.dailyActive.day)
         return { rewards, src: rewardSource(c.tables, 'dailyActiveTask') }
     })
 }

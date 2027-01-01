@@ -13,6 +13,7 @@ import { TaskGraphs, nodeConditions, asList, acceptTask, taskUnlocked } from './
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { appShareRewardId } from './activity-app-share.js'
+import { versionPointRules, versionPoints } from './activity-version-points.js'
 import { scopedCultRankSnapshot } from './cult-rank-context.js'
 import { activityTables } from './activity-tables.js'
 import { productionTables } from './production-tables.js'
@@ -70,6 +71,7 @@ export class ActivityCatalog {
             if (!this.rewardsByGroup.has(row.groupId)) this.rewardsByGroup.set(row.groupId, [])
             this.rewardsByGroup.get(row.groupId).push(row)
         }
+        this.versionPoints = versionPointRules(tables, this.rows, this.rewardsByGroup)
         // LOCAL 15102 is a server removal, not a client progress threshold.
         const close = loginPolicy.rewardCardClose
         this.removableCards = new Set(
@@ -250,8 +252,19 @@ export class ActivityCatalog {
                 cache.facts.set(id, scopedCultRankSnapshot(this.cultRankReader, c.state, c.id, id, c.now))
         return cache.facts
     }
-    resolveFinishLeaf(tokens) {
+    resolveFinishLeaf(tokens, activityId) {
         const kind = tokens[0]
+        if (kind === 81701) {
+            const rule = this.versionPoints.get(activityId)
+            return rule &&
+                tokens.length === 4 &&
+                tokens[1] === activityId &&
+                tokens[2] === rule.threshold &&
+                tokens[3] > 0 &&
+                tokens[3] <= rule.limit
+                ? { sourceKey: 'event-leaf', target: tokens[3] }
+                : null
+        }
         const shapes = { 16083: 3, 13123: 3, 81002: 3, 61014: 3, 80004: 3, 80006: 3, 13044: 3, 13025: 4 }
         if (tokens.length !== shapes[kind]) return null
         if (!tokens.slice(1).every((n) => Number.isSafeInteger(n) && n >= 0)) return null
@@ -263,7 +276,7 @@ export class ActivityCatalog {
             scope: 'event-reward',
             activityId,
             target,
-            resolveScoped: (tokens) => this.resolveFinishLeaf(tokens),
+            resolveScoped: (tokens) => this.resolveFinishLeaf(tokens, activityId),
         })
         const value = evaluateCurrentFinishCondition(program, {
             tables: this.external,
@@ -299,6 +312,7 @@ export class ActivityCatalog {
     }
     readFinishLeaf(tokens, state, activityId, rankFacts, now, strict = false) {
         const [kind, a, b] = tokens
+        if (kind === 81701) return versionPoints(state, this.versionPoints.get(activityId))
         if (kind === 16083) return activityLoginDayValue(this, state, tokens, activityId, now, strict)
         if (kind === 13123) return activityAbyssStarValue(this.external, state, tokens)
         if (kind === 81002) return activityRepeatStarValue(this.external, state, tokens, activityId)

@@ -2,6 +2,8 @@
     "expiredEndTime": "20301231-235959",
     "missingTimeEndTime": "20301231-235959",
     "guideRetryRequiresOpen": true,
+    "versionPointsPerDay": 1,
+    "versionPointsTODO": "LOCAL 星途历练在活动开放且已解锁时，每日活跃首次达到表内门槛加 1 点，不追补历史。待官服跨日样本核对单日增量。",
     "directGuideSettlement": "current-task-only",
     "directGuideTODO": "LOCAL 吉逸楼和雪球活动无敌群的对话引导按本局任务完成结算，保留自动退出，不发通用副本经验或掉落。待核对官服入场及退出奖励。",
     "guideRetryTODO": "LOCAL 活动引导副本重试视为新入场，保留当前局的结算与退出。待核对跨期重试样本。"
