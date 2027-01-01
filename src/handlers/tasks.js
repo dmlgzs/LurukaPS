@@ -396,6 +396,7 @@ export function registerTasks(register, tables) {
                 taskId: r.task_id,
                 nodeId: r.node_id,
                 index: i,
+                worldGridActive: c.worldGridActive,
             })
             ensure(conditionSatisfied(conditions[i], value), 'Server task condition not complete')
             node.node_values[i] = value
@@ -421,7 +422,13 @@ export function registerTasks(register, tables) {
         )
         const conditions = nodeConditions(config)
         node.node_values = conditions.map((q, index) =>
-            conditionValue(q, c.state, { taskId: r.task_id, nodeId: r.node_id, index, phase: 'after' }),
+            conditionValue(q, c.state, {
+                taskId: r.task_id,
+                nodeId: r.node_id,
+                index,
+                phase: 'after',
+                worldGridActive: c.worldGridActive,
+            }),
         )
         // TaskEntityCreatePlayerData.StepOver(1) reports After as soon as the
         // creation page opens. The actual PlayerCustomData request arrives later.
@@ -476,7 +483,7 @@ export function registerTasks(register, tables) {
         for (const id of next)
             if (!task.nodes.some((n) => n.node_id === id)) {
                 clearTaskRangeSignals(c.state, r.task_id, id)
-                task.nodes.push(makeNode(graph, id, c.state))
+                task.nodes.push(makeNode(graph, id, c.state, c.worldGridActive))
             }
         advancePetChoiceBranch(graph, task, c.state)
         deferTaskSyncUntilAfterStories(c.state, r.task_id, r.node_id, config)

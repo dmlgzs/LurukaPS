@@ -157,6 +157,20 @@ test('9904 accepts a changed NPC step only on its own map and retains the origin
     })
     assert.throws(() => f.event(target), /different map/)
     f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    f.edit((s) => {
+        s.world.map_id = 250
+    })
+    assert.throws(
+        () => f.call('TaskClientCondAfter', { task_id: 106015, node_id: 12, indexes: [0] }),
+        /Server task condition not complete/,
+    )
+    assert.throws(
+        () => f.call('TaskClientAfter', { task_id: 106015, node_id: 12 }),
+        /Server task conditions not complete/,
+    )
+    f.edit((s) => {
+        s.world.map_id = 200
+    })
     assert.throws(() => f.event(106015015), /target mismatch/)
     assert.equal(node().node_values[0], 0)
     f.edit((s) => {

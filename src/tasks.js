@@ -1,4 +1,5 @@
 import { clearTaskRangeSignals } from './task-range-signal-state.js'
+import { reportChange } from './task-report-change.js'
 import { unlockTriggeredTasks } from './task-triggers.js'
 import { requestRowWrite, requestStateWrite } from './request-writes.js'
 import { currentEmptyVictoryTaskChain } from './task-chain-completion.js'
@@ -243,7 +244,16 @@ export function conditionValue(condition, state, context) {
     if (condition.conditionId === 2519 && base.__type_TaskCondInSceneData) {
         const scene = base.__type_TaskCondInSceneData.sceneId
         if (!Number.isInteger(scene) || scene <= 0) return 0
-        if (state.world.map_id === scene) return 1
+        // For a scene condition replaced by an interaction, visiting the
+        // retired scene cannot substitute for the client's NPC receipt.
+        if (
+            state.world.map_id === scene &&
+            !(
+                context?.worldGridActive &&
+                reportChange(context, context.taskId, context.nodeId, context.index, condition)
+            )
+        )
+            return 1
         if (!context) return 0
         // The node's after-actions can immediately transfer out of the target
         // scene. Retain a server-validated event/CondAfter receipt, rather than
@@ -309,14 +319,14 @@ export function activeNode(task, id) {
     ensure(node, 'Task node is not active')
     return node
 }
-export function makeNode(graph, id, state) {
+export function makeNode(graph, id, state, worldGridActive = false) {
     const n = graph.nodes.get(id)
     ensure(n, 'Dangling task graph edge', ErrorCode.TaskNoNodeId)
     const conditions = nodeConditions(n)
     return {
         node_id: id,
         node_values: conditions.map((c, index) =>
-            conditionValue(c, state, { taskId: graph.config.id, nodeId: id, index, nodeConfig: n }),
+            conditionValue(c, state, { taskId: graph.config.id, nodeId: id, index, nodeConfig: n, worldGridActive }),
         ),
         client_before: false,
         client_cond_after: conditions.map(() => false),
@@ -853,7 +863,7 @@ function sameValues(values, saved) {
     if (values.length === saved?.length && values.every((value, i) => value === saved[i])) return true
     return JSON.stringify(values) === JSON.stringify(saved)
 }
-export function refreshTaskProgress(tables, state) {
+export function refreshTaskProgress(tables, state, worldGridActive = false) {
     let graphs = automaticGraphs.get(tables)
     if (!graphs) {
         graphs = new TaskGraphs(tables)
@@ -1012,6 +1022,7 @@ export function refreshTaskProgress(tables, state) {
                     nodeId: node.node_id,
                     index,
                     nodeConfig: node.client_before ? undefined : graph.nodes.get(node.node_id),
+                    worldGridActive,
                 }),
             )
             if (!sameValues(values, node.node_values)) {

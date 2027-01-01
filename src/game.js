@@ -3273,10 +3273,13 @@ export class Game {
                 syncCurrencyMirrors(state.player)
                 settleLinkPower()
                 let updatedTasks = []
-                if (watch) updatedTasks = check('task-progress', (c) => refreshTaskProgress(c.tables, c.state))
+                if (watch)
+                    updatedTasks = check('task-progress', (c) =>
+                        refreshTaskProgress(c.tables, c.state, session.worldGridActive),
+                    )
                 else
                     observeSettled(resident, 'task-progress', state, (view) => {
-                        const changed = refreshTaskProgress(this.tables, view)
+                        const changed = refreshTaskProgress(this.tables, view, session.worldGridActive)
                         if (view === state) updatedTasks = changed
                         return changed.length > 0
                     })
@@ -4769,7 +4772,7 @@ export class Game {
                 // consume the last qualifying meal. Publish the final state once.
                 const mealTaskChanged = (state.taskWorkFoodWitnessRevision ?? 0) !== mealTaskRevision
                 if (mealTaskChanged) {
-                    refreshTaskProgress(this.tables, state)
+                    refreshTaskProgress(this.tables, state, session?.worldGridActive)
                     const tasks = state.tasks.filter(
                         (task) =>
                             taskVisibleAtLevel(this.tables, state, task) &&
@@ -4914,7 +4917,7 @@ export class Game {
                                 simpleProductSnapshot(state, this.tables, settled),
                             ),
                         )
-                        const updated = refreshTaskProgress(this.tables, state)
+                        const updated = refreshTaskProgress(this.tables, state, session?.worldGridActive)
                         const visible = updated.filter(
                             (task) =>
                                 taskVisibleAtLevel(this.tables, state, task) &&
