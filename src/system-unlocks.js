@@ -9,6 +9,8 @@ import { projectCurrentHeroes } from './hero-compatibility.js'
 import { noticeSourceFingerprint } from './source-diagnostics.js'
 import { readDraftBranch, readDraftField } from './dirty-rows.js'
 const basicInfo = (state) => readDraftField(readDraftBranch(state, 'player'), 'basic_info')
+// HomeLevelCond reads the scene stage (SCHomeSync.home_lv), not cultivation level.
+const homeStage = (state) => readDraftBranch(state, 'home')?.stage ?? 1
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const positive = (n) => uint(n) && n > 0
@@ -63,6 +65,7 @@ function visit(tree, callback) {
 }
 function model(tables) {
     if (models.has(tables)) return models.get(tables)
+    let usesHomeStage = false
     const rows = tables.get('system_unlock'),
         byId = new Map(),
         nodes = new Map(),
@@ -77,7 +80,7 @@ function model(tables) {
     for (const row of byId.values())
         visit(row.tree, ([kind, ...p]) => {
             ensure(
-                [2004, 2007, 12045, 12042, 13044, 61009].includes(kind),
+                [2004, 2007, 11009, 12045, 12042, 13044, 61009].includes(kind),
                 'System unlock condition is not implemented: ' + kind,
                 ErrorCode.FunctionClosed,
             )
@@ -93,6 +96,7 @@ function model(tables) {
                     nodes.set(p.join(':'), p)
                 }
             }
+            if (kind === 11009) usesHomeStage = true
             if (kind === 12042) valid(byId.has(p[0]), 'System unlock dependency is missing')
             if (kind === 13044) {
                 valid(tables.find('dungeon_entrust', p[0]), 'System unlock commission configuration is missing')
@@ -120,6 +124,7 @@ function model(tables) {
         tasks: [...tasks],
         entrusts: [...entrusts],
         messages: [...messages],
+        usesHomeStage,
         hash: hash([...byId.values()].map((r) => [r.id, r.unlockCondi]).sort((a, b) => a[0] - b[0])),
     }
     models.set(tables, result)
@@ -158,6 +163,7 @@ function signature(m, state) {
     valid(positive(level), 'Saved system unlock player level is malformed')
     return hash({
         level,
+        homeStage: m.usesHomeStage ? homeStage(state) : undefined,
         nodes: m.nodes.map(([task, node]) => taskNodeFinishedCurrentAttempt(state, task, node)),
         tasks: m.tasks.map((id) => completedTask(state, id)),
         stars: m.entrusts.map((id) => star(state, id)),
@@ -180,6 +186,7 @@ function evaluate(m, state, existing) {
             const [kind, a, b] = tree.values
             if (kind === 2004) return state.player.basic_info.lv >= a
             if (kind === 2007) return completedTask(state, a)
+            if (kind === 11009) return homeStage(state) >= a
             if (kind === 12045) return taskNodeFinishedCurrentAttempt(state, a, b)
             if (kind === 12042) return unlock(a)
             if (kind === 13044) return star(state, a) >= b

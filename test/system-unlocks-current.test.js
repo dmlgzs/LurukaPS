@@ -24,6 +24,17 @@ const minimal = (mode, locks = []) => ({
     tasks: [],
     taskRecords: [],
 })
+test('system 11009 follows home scene stage independently of cultivation level', () => {
+    const source = new Tables(cfg.tables)
+    source.cache.set('system_unlock', [{ id: 708, unlockCondi: '11009#2' }])
+    const systems = new SystemUnlocks(source)
+    const state = { ...minimal('normal'), home: { stage: 1, level: 20 } }
+    systems.prepare(state)
+    assert.deepEqual(state.player.basic_info.lock_system, [708])
+    assert.equal(systems.observe(state), null)
+    state.home.stage = 2
+    assert.deepEqual(systems.observe(state).ids, [708])
+})
 test('unlock observation validates changed identities on every request without sharing a prior open set', () => {
     const systems = new SystemUnlocks(tables),
         s = minimal('normal')
