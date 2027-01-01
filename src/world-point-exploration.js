@@ -1,7 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
-import { completeExplorationMissions } from './exploration-progress.js'
+import { completeExplorationMissions, matchesExplorationRegion } from './exploration-progress.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const valid = (value, message) => ensure(value, message, ErrorCode.GameConfig)
@@ -23,7 +23,7 @@ function catalog(tables) {
                 row.id > 0 &&
                 !ids.has(row.id) &&
                 uint(row.exploreexp) &&
-                row.regionid === mapId &&
+                matchesExplorationRegion(tables, row, mapId) &&
                 object?.cityId === mapId &&
                 object.spawnerId === spawnerId &&
                 [21, 22].includes(spawner?.objectType),

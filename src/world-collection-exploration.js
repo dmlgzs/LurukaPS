@@ -1,7 +1,7 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { repairedWorldCollectionFacts } from './world-collection-progress.js'
-import { completeExplorationMissions } from './exploration-progress.js'
+import { completeExplorationMissions, matchesExplorationRegion } from './exploration-progress.js'
 
 const catalogs = new WeakMap()
 const positive = (n) => Number.isSafeInteger(n) && n > 0 && n <= 0xffffffff
@@ -23,7 +23,7 @@ function catalog(tables) {
         ensure(
             parts.length === 5 &&
                 parts.every(positive) &&
-                row.regionid === scene &&
+                matchesExplorationRegion(tables, row, scene) &&
                 row.areaid === areaId &&
                 area?.sceneId === scene,
             'Invalid resource exploration selectors',

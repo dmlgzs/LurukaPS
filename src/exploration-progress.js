@@ -5,6 +5,19 @@ import { ErrorCode } from './error-codes.js'
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const valid = (value, message) => ensure(value, message, ErrorCode.GameConfig)
 const catalogs = new WeakMap()
+// Event selectors locate the object. TDExplore.regionid owns the XP.
+export function matchesExplorationRegion(tables, goal, scene) {
+    if (goal.regionid === scene) return true
+    return tables
+        .get('area')
+        .some(
+            (area) =>
+                area.sceneId === scene &&
+                area.worldAreaId === goal.areaid &&
+                area.mainSceneId === goal.regionid &&
+                goal.regionid > 0,
+        )
+}
 function catalog(tables) {
     if (!catalogs.has(tables)) {
         const missions = new Map(),

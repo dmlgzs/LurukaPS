@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { declaredWorldAreas } from './world-area-membership.js'
-import { updateExplorationCounts } from './exploration-progress.js'
+import { updateExplorationCounts, matchesExplorationRegion } from './exploration-progress.js'
 
 const models = new WeakMap(),
     warned = new WeakMap()
@@ -42,7 +42,7 @@ function model(tables) {
         ensure(
             p.length === 4 &&
                 p.every(positive) &&
-                row.regionid === p[1] &&
+                matchesExplorationRegion(tables, row, p[1]) &&
                 row.areaid === p[2] &&
                 areas.get(p[2])?.sceneId === p[1],
             'Invalid regional playable selectors',

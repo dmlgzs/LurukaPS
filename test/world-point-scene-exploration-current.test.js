@@ -6,6 +6,24 @@ import { savedWorldObjectSnapshot } from '../src/saved-world-objects.js'
 import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 
+test('point receipt stays in its scene while exploration credits the configured parent region once', () => {
+    const tables = new Tables(configuration().tables)
+    const goal = { ...tables.find('explore', 100001101), regionid: 101, exploreexp: 15 }
+    tables.cache.set('explore', [goal])
+    tables.cache.set('area', [{ sceneId: 100, worldAreaId: goal.areaid, mainSceneId: 101 }])
+    const state = {
+        world: { points: [tables.find('worldmap_100', 200129).expandId] },
+        worldObjects: { '100:200129': { obj_id: 200129, active: true, complete: true, claims: { complete: true } } },
+        exploration: { map_info: [], mission_info: [] },
+    }
+    observeWorldPointExploration(tables, state, 1800000000)
+    assert.deepEqual(
+        state.exploration.map_info.map((r) => [r.map_id, r.exp]),
+        [[101, 15]],
+    )
+    assert.equal(observeWorldPointExploration(tables, state, 1800000001), null)
+})
+
 test('capture needs both point unlock and per-object mission credit, then publishes active scene objects without rewards', () => {
     const tables = new Tables(configuration().tables)
     const state = {

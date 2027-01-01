@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import source from '../configs/current-photo-exploration-sources.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { completeExplorationMissions } from './exploration-progress.js'
+import { completeExplorationMissions, matchesExplorationRegion } from './exploration-progress.js'
 import { worldInteractionRange } from './world-interaction-range.js'
 import { observeArtifactSource } from './source-diagnostics.js'
 
@@ -16,6 +16,49 @@ function warn(tables, key, reason) {
     if (warned.get(tables).has(key + ':' + reason)) return
     warned.get(tables).add(key + ':' + reason)
     console.warn('[photo-exploration] ' + JSON.stringify({ event: reason, key }))
+}
+// OnCaptured (06039bc8) reports the scene and playable root. Keep the
+// original asset evidence and receipt hashes for previously mapped roots.
+function* photoSources(tables) {
+    for (const p of source.sources) {
+        const graph = source.graphs.find((r) => r.id === p.blueprint_id)
+        ensure(
+            positive(p.blueprint_id) &&
+                hash(p.asset_sha256) &&
+                graph &&
+                hash(graph.sha256) &&
+                tables.find('world_blueprint', p.blueprint_id)?.path ===
+                    graph.path.replace('Assets/ResourcesAssets/', ''),
+            'Photo exploration blueprint is malformed',
+            ErrorCode.GameConfig,
+        )
+        yield [p, graph.sha256]
+    }
+    const mapped = new Set(source.sources.map((p) => p.mission_id))
+    for (const goal of tables.get('explore')) {
+        if (mapped.has(goal.id) || !String(goal.condition).startsWith('13059|')) continue
+        const [, map, id] = goal.condition.split('|').map(Number)
+        ensure(positive(map) && positive(id), 'Invalid photo exploration selector', ErrorCode.GameConfig)
+        const root = tables.find('worldmap_' + map, id)
+        const play = root && tables.find('playable', root.expandId)
+        ensure(
+            play && play.position === root.position && root.worldAreaIds === String(goal.areaid),
+            'Photo exploration root is not bound to its area and playable',
+            ErrorCode.GameConfig,
+        )
+        yield [
+            {
+                mission_id: goal.id,
+                map_id: map,
+                obj_id: id,
+                play_id: play.id,
+                spawner_id: root.spawnerId,
+                position: root.position,
+                world_area_ids: root.worldAreaIds,
+            },
+            null,
+        ]
+    }
 }
 function model(tables) {
     if (models.has(tables)) return models.get(tables)
@@ -37,17 +80,13 @@ function model(tables) {
     )
     const byKey = new Map(),
         missions = new Set()
-    for (const p of source.sources) {
+    for (const [p, graphHash] of photoSources(tables)) {
         const goal = tables.find('explore', p.mission_id),
             world = tables.find('worldmap_' + p.map_id, p.obj_id),
             play = tables.find('playable', p.play_id),
-            graph = source.graphs.find((r) => r.id === p.blueprint_id),
             key = p.map_id + ':' + p.obj_id
         ensure(
-            [p.mission_id, p.map_id, p.obj_id, p.play_id, p.spawner_id, p.blueprint_id].every(positive) &&
-                hash(p.asset_sha256) &&
-                graph &&
-                hash(graph.sha256) &&
+            [p.mission_id, p.map_id, p.obj_id, p.play_id, p.spawner_id].every(positive) &&
                 !byKey.has(key) &&
                 !missions.has(p.mission_id),
             'Photo exploration source identity is malformed',
@@ -56,7 +95,7 @@ function model(tables) {
         ensure(
             goal?.condition === `13059|${p.map_id}|${p.obj_id}|1` &&
                 goal.exploreType === 4 &&
-                goal.regionid === p.map_id &&
+                matchesExplorationRegion(tables, goal, p.map_id) &&
                 goal.kibo === String(p.obj_id) &&
                 world?.cityId === p.map_id &&
                 world.isstory === 0 &&
@@ -65,9 +104,7 @@ function model(tables) {
                 world.position === p.position &&
                 world.worldAreaIds === p.world_area_ids &&
                 tables.find('world_spawner', world.spawnerId)?.objectType === 101 &&
-                play?.type === 22 &&
-                tables.find('world_blueprint', p.blueprint_id)?.path ===
-                    graph.path.replace('Assets/ResourcesAssets/', ''),
+                play?.type === 22,
             'Photo exploration source no longer matches current tables',
             ErrorCode.GameConfig,
         )
@@ -83,19 +120,11 @@ function model(tables) {
             position: coords.map((n) => Math.round(n * 100)),
             range: range * 100,
             source_hash: createHash('sha256')
-                .update(JSON.stringify([p, graph.sha256]))
+                .update(JSON.stringify([p, graphHash]))
                 .digest('hex'),
         })
         missions.add(p.mission_id)
     }
-    ensure(
-        tables
-            .get('explore')
-            .filter((r) => String(r.condition).startsWith('13059|'))
-            .every((r) => missions.has(r.id)),
-        'Photo exploration definition has no current source',
-        ErrorCode.GameConfig,
-    )
     models.set(tables, byKey)
     return byKey
 }

@@ -3,7 +3,7 @@ import { worldView } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { declaredWorldAreas } from './world-area-membership.js'
-import { updateExplorationCounts } from './exploration-progress.js'
+import { updateExplorationCounts, matchesExplorationRegion } from './exploration-progress.js'
 import { isNormalStarterProfile } from './starter-profile.js'
 
 const models = new WeakMap(),
@@ -33,7 +33,7 @@ function model(tables) {
         ensure(
             p.length === 5 &&
                 p.every(positive) &&
-                row.regionid === p[1] &&
+                matchesExplorationRegion(tables, row, p[1]) &&
                 row.areaid === p[2] &&
                 areas.get(p[2])?.sceneId === p[1] &&
                 String(row.fillerspawner) === String(p[3]),
