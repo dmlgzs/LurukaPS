@@ -114,14 +114,14 @@ export class ShopCatalog {
             ptShop.shops.every((id) => shops.includes(id)) &&
             shops.every((id) => {
                 const shop = this.shops.get(id)
-                if (shop?.groupId !== ptShop.group) return false
+                if (shop?.groupId !== ptShop.group || !this.schedule(shop, true)) return false
                 const { ids } = this.members(shop)
                 return (
                     ids.length > 0 &&
                     ids.every((slotId) => {
                         const slot = this.slots.get(slotId)
                         const goods = slot?.slotType === 1 && this.goods.get(slot.slotParam)
-                        return goods?.item && goods.costId
+                        return goods?.item && goods.costId && this.schedule(goods, true)
                     })
                 )
             })
@@ -192,7 +192,7 @@ export class ShopCatalog {
         this.slotLists.set(shop, list)
         return list
     }
-    schedule(row, listing = false) {
+    schedule(row, allowMissing = false) {
         const launch = row.launchType ?? 0
         ensure(Number.isInteger(launch) && launch >= 0, 'Invalid shop launch type', ErrorCode.GameConfig)
         ensure([0, 1].includes(launch), 'Shop launch type is not supported', ErrorCode.InvalidLogic)
@@ -206,10 +206,15 @@ export class ShopCatalog {
         if (limitId && !startText && !endText) {
             // SyncListShopItems consumes the supplied slots independently.
             // Missing dates exclude this offer only. Purchases still require dates.
-            ensure(listing && row.goodsId && !limit, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
+            ensure(allowMissing && !limit, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
             if (!warnedMissingCalendar.has(row)) {
                 warnedMissingCalendar.add(row)
-                console.warn('[shop-schedule]', { goodsId: row.goodsId, limitId, reason: 'missing-calendar' })
+                console.warn('[shop-schedule]', {
+                    shopId: row.shopId,
+                    goodsId: row.goodsId,
+                    limitId,
+                    reason: 'missing-calendar',
+                })
             }
             return null
         }
