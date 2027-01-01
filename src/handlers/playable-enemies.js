@@ -1,23 +1,14 @@
 import { restartPlayableEnemies } from '../playable-enemy-attempts.js'
 import { ErrorCode } from '../error-codes.js'
-import fs from 'node:fs'
 import { ensure } from './common.js'
 import { WorldObjectCatalog } from '../world-objects.js'
 import { syncAIHeroBeforeCreate } from './ai-heroes.js'
-import { observeArtifactSource } from '../source-diagnostics.js'
+import { playableEnemyAsset } from '../playable-enemy-assets.js'
 import { playableHeroPreparationScope } from '../playable-hero-preparation.js'
 export function registerPlayableEnemies(on, tables, store) {
-    const file = new URL('../../configs/playable-enemies.json', import.meta.url),
-        source = JSON.parse(fs.readFileSync(file)),
-        assets = new Map(source.playables.map((p) => [p.id, p])),
-        world = new WorldObjectCatalog(tables)
-    ensure(
-        observeArtifactSource('handlers/playable-enemies.js:source', () => source),
-        'Playable enemy source metadata is malformed',
-        ErrorCode.GameConfig,
-    )
+    const world = new WorldObjectCatalog(tables)
     function roster(c, r, creating = false) {
-        const asset = assets.get(r.play_id)
+        const asset = playableEnemyAsset(tables, r.play_id)
         ensure(asset, 'Playable enemy configuration unavailable', ErrorCode.PlayableNoConf)
         if (r.obj_id) {
             const { row, spawner } = world.object(c.state.world.map_id, r.obj_id)
@@ -41,7 +32,7 @@ export function registerPlayableEnemies(on, tables, store) {
             ensure(monsters.length <= 4096, 'Playable enemy count exceeds limit', ErrorCode.GameConfig)
             entry = {
                 config_fingerprint: asset.fingerprint,
-                source_sha256: asset.source_sha256,
+                ...(asset.source_sha256 && { source_sha256: asset.source_sha256 }),
                 monsters,
                 entities,
                 created_at: c.now,

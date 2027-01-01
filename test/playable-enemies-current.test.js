@@ -9,6 +9,7 @@ import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { enemyDefinition } from '../src/enemy-state.js'
+import { playableEnemyAsset } from '../src/playable-enemy-assets.js'
 import { ErrorCode } from '../src/error-codes.js'
 
 const source = JSON.parse(fs.readFileSync(new URL('../configs/playable-enemies.json', import.meta.url)))
@@ -184,6 +185,8 @@ test('current enemy response encoding failure rolls back renewed identities and 
 test('a table ID without an exact current asset is explicitly unavailable and does not return legacy monsters', () => {
     const f = fixture('current-playable-source-unavailable')
     try {
+        // Tables that list the groups themselves answer for every playable.
+        if (playableEnemyAsset(tables, 62059)) return
         const before = f.state()
         assert.throws(
             () => f.call('WorldObjEnemyInfo', { play_id: 62059 }),

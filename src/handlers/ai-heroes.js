@@ -4,12 +4,10 @@ import { ensure } from './common.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { combatState } from '../combat-state.js'
 import { WorldObjectCatalog } from '../world-objects.js'
-import playableSource from '../../configs/playable-enemies.json' with { type: 'json' }
-import { observeArtifactSource } from '../source-diagnostics.js'
+import { playableEnemyAsset } from '../playable-enemy-assets.js'
 import { combatEntityStates } from '../combat-enemy-lifecycle.js'
 import { hasPlayableHeroPreparation } from '../playable-hero-preparation.js'
 
-const playableAssets = new Map(playableSource.playables.map((entry) => [entry.id, entry]))
 const preparingPlacements = new WeakMap()
 
 function preparationObjectId(tables, mapId, playId, objectId) {
@@ -27,8 +25,7 @@ function preparationObjectId(tables, mapId, playId, objectId) {
 }
 
 function declaredPlayableHeroGroup(tables, mapId, objectId, playId, entry, entity) {
-    observeArtifactSource('ai-heroes:playable-source', playableSource)
-    const asset = playableAssets.get(playId)
+    const asset = playableEnemyAsset(tables, playId)
     if (!asset || asset.fingerprint !== entry.config_fingerprint) return null
     const group = asset.groups.find(
         (group) => group.index === entity.index && group.enemies[entity.slot] === entity.config_id,
