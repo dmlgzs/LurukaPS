@@ -221,8 +221,9 @@ export function captureState({ tables, game, capture, openId, now }) {
     const heroes = known('角色', 'hero', player.heros_info.heros, 'conf_id')
     for (const hero of heroes) restoreBaseSkillLevels(tables, hero)
     const heroIds = new Set(heroes.map((hero) => hero.guid))
-    const petSyncs = messages('CSProtoPetInfoSync')
-    const petVitals = restoreCapturedPets(tables, state, petSyncs, uid, known)
+    const petFrames = capture.petFrames?.map((data) => owned(data, ids)) ?? messages('CSProtoPetInfoSync')
+    const petSyncs = petFrames.filter((data) => !data.positions)
+    const petVitals = restoreCapturedPets(tables, state, petFrames, uid, known)
     const petIds = new Map(state.pets.map((pet) => [pet.guid, pet]))
     // The hero names its partner; the other side must agree.
     for (const pet of state.pets) pet.hero_id = '0'

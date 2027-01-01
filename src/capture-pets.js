@@ -27,6 +27,12 @@ export function restoreCapturedPets(tables, state, syncs, uid, known) {
     const recorded = new Set()
     let nextIndex = 1
     for (const data of syncs) {
+        // 6572 moves existing pets only. Apply all destinations before checking
+        // occupancy so an exchange does not collide with its own source slots.
+        for (const { guid, box_id } of data.positions ?? []) {
+            const pet = pets.get(guid)
+            if (pet && box_id) pets.set(guid, { ...pet, box_id })
+        }
         for (const pet of data.pet_infos?.pets ?? []) {
             if (!ownedWirePet(pet, uid)) continue
             pets.set(pet.guid, pet)
@@ -86,10 +92,18 @@ export function restoreCapturedPetVitals(state, vitals, skipped) {
 
 export function restoreCapturedBoxes(tables, state, syncs, boxes, skipped) {
     const count = petBoxCount(tables)
-    const named = new Map()
+    const named = new Map(),
+        occupied = new Set()
+    const size = Number(tables.get('game').find((row) => row.title === 'PET_BOX_LIMIT')?.value)
+    if (!Number.isInteger(size) || size <= 0 || size >= 100) throw new CaptureError('当前表格的奇波小屋容量无效')
     for (const row of boxes) if (Number.isInteger(row.id) && row.id >= 1 && row.id <= count) named.set(row.id, row)
     for (const pet of state.pets) {
-        const id = Math.floor((pet.box_id ?? 0) / 100)
+        const pos = pet.box_id ?? 0
+        if (pos === 0) continue
+        const id = Math.floor(pos / 100)
+        if (!Number.isSafeInteger(pos) || id < 1 || pos % 100 < 1 || pos % 100 > size || occupied.has(pos))
+            throw new CaptureError('奇波小屋位置无效或重复，请核对登录分包')
+        occupied.add(pos)
         if (id && !named.has(id)) named.set(id, { id, box_name: '' })
     }
     state.petBoxes = [...named.values()].sort((a, b) => a.id - b.id)

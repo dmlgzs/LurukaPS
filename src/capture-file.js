@@ -9,6 +9,50 @@ const REOPEN = '保持抓包，打开游戏里的邮箱，把列表拉到底'
 
 export class CaptureError extends Error {}
 
+// PetStore.CollectPetInfoSync publishes a split roster only at full_end.
+// Keep positions in receive order. A late fragment can complete the login,
+// but later live-session changes cannot replace that login's snapshot.
+function loginPetFrames(login, later, missing) {
+    const frames = []
+    let pending
+    function append(data) {
+        if (data.full_begin) pending = []
+        if (!pending) {
+            frames.push(data)
+            return
+        }
+        pending.push(data)
+        if (!data.full_end) return
+        if (pending.length === 1) frames.push(data)
+        else {
+            const merged = {}
+            for (const part of pending) Object.assign(merged, part)
+            const bag = {}
+            for (const key of ['pets', 'guid', 'add_guid', 'fight_info', 'mutation_info']) {
+                bag[key] = pending.flatMap((part) => part.pet_infos?.[key] ?? [])
+            }
+            merged.pet_infos = bag
+            merged.record_pets = pending.flatMap((part) => part.record_pets ?? [])
+            frames.push(merged)
+        }
+        pending = undefined
+    }
+    for (const { name, data } of login) {
+        if (name === 'CSProtoPetInfoSync') append(data)
+        if (name === 'CSProtoPetBoxPositionSync') frames.push(data)
+    }
+    if (pending) {
+        for (const { name, data } of later) {
+            if (name !== 'CSProtoPetInfoSync') continue
+            if (data.full_begin) break
+            append(data)
+            if (!pending) break
+        }
+        if (pending) missing.push({ data: '奇波列表的结束分包', action: RELOGIN })
+    }
+    return frames
+}
+
 // Identities exceed 2^53, so long integers outside of texts become strings.
 function parseLine(line) {
     return JSON.parse(
@@ -254,7 +298,8 @@ export function readCapture(protocol, text, puzzleCaptures = []) {
         if (absent < 0 && summary.mailbox_version !== undefined)
             missing.push({ data: '与登录时邮箱概况一致的附件状态', action: REOPEN })
     }
-    const capture = { missing, login, later, homes, mails, summary }
+    const petFrames = loginPetFrames(login, later, missing)
+    const capture = { missing, login, later, homes, mails, summary, petFrames }
     if (missing.length || !puzzleCaptures.length) return capture
     if (!player.time) throw new CaptureError('主抓包缺少登录时间，无法核对补充记录')
     const uid = player.data.basic_info.id,
