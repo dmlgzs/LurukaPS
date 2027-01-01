@@ -16,6 +16,7 @@ import { recordCaptureProbability } from '../capture-probability-progress.js'
 import { notifyConditionAchievements } from '../achievements.js'
 import { ErrorCode } from '../error-codes.js'
 import { recordActiveProgress } from '../daily-active.js'
+import { recordBattlePassCapture } from '../battle-pass-tasks.js'
 import { ensure } from './common.js'
 import { enemyDefinition } from '../enemy-state.js'
 import { wildSlotAppearance } from '../world-enemy-appearance.js'
@@ -445,6 +446,7 @@ export function registerPetCatch(on, policy = catchPolicy) {
             capture_scope: captureSpawnScope(c.state, id),
         }
         recordCaptureTalent(c, pet, id)
+        recordBattlePassCapture(c.tables, c.state, petId, c.now)
         const retiredEnemy = { ...enemy, uuid: id, hp: 0, alive_state: 1, captured: true }
         const groupRetired =
             recordWorldEnemyRetirement(c.tables, c.state, retiredEnemy, c.now) ||

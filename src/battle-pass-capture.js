@@ -57,7 +57,7 @@ export function capturedBattlePass(tables, login, at) {
         if (!row.supported || item.state === 3) continue
         const count = item.state === 1 || item.state === 2 ? row.param : (item.curr_count ?? 0)
         if (!Number.isSafeInteger(count) || count <= 0 || count > row.param) continue
-        if (row.event) period.counts[row.kind] = Math.max(period.counts[row.kind] ?? 0, count)
+        if (row.event) period.counts[row.eventKey] = Math.max(period.counts[row.eventKey] ?? 0, count)
         else if ([15099, 12018, 15010, 12251, 81000].includes(row.kind)) {
             // Typed counters cannot be reconstructed from one aggregate.
             // Keep a task-local base until this period expires. New events

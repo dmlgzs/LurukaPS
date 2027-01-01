@@ -5,6 +5,7 @@ import {
     materialClearPeriodValue,
 } from './material-clear-progress.js'
 import { taskNodeCompleted } from './tasks.js'
+import { captureSpecificRule } from './capture-family-progress.js'
 import { compileCultCondition, currentCultEndingCount } from './cult-achievement-progress.js'
 import { requestStateWrite } from './request-writes.js'
 import { conditionTimeRule, conditionTimeValue } from './condition-time.js'
@@ -117,10 +118,12 @@ export function battlePassTaskModel(tables) {
                 'Invalid battle pass task configuration',
                 ErrorCode.BattlePassConfInvalid,
             )
+            const specificCatch = kind === 12014 && args.at(-1) === row.param && captureSpecificRule(tables, tokens)
             const event =
-                eventShapes.get(kind) === args.length &&
-                args.at(-1) === row.param &&
-                args.slice(0, -1).every((n) => n === 0)
+                specificCatch ||
+                (eventShapes.get(kind) === args.length &&
+                    args.at(-1) === row.param &&
+                    args.slice(0, -1).every((n) => n === 0))
             const visibility = showRules(tables, row.showCondition)
             const endings = kind === 80003 ? compileCultCondition(tables, tokens) : null
             const consumption =
@@ -150,12 +153,14 @@ export function battlePassTaskModel(tables) {
                 args,
                 endings,
                 event,
+                eventKey: specificCatch ? tokens.slice(0, 3).join(':') : kind,
                 supported: supported && visibility !== null,
                 showRules: visibility,
                 expRewards: parseRewards(row.exp),
             }
         })
         const byEventKind = new Map(),
+            catchKeys = new Map(),
             resourceKeys = new Set(),
             taskIds = [],
             endingRules = [],
@@ -169,8 +174,9 @@ export function battlePassTaskModel(tables) {
                 if (kind === 16075) timeIds.add(id)
             }
             if (row.event) {
-                if (!byEventKind.has(row.kind)) byEventKind.set(row.kind, [])
-                byEventKind.get(row.kind).push(row)
+                if (row.kind === 12014) catchKeys.set(row.args[1], row.eventKey)
+                if (!byEventKind.has(row.eventKey)) byEventKind.set(row.eventKey, [])
+                byEventKind.get(row.eventKey).push(row)
             }
             if (row.kind === 12029 && row.supported) resourceKeys.add(row.args[0] + ':' + row.args[1])
             if (row.kind === 2007 && row.supported) taskIds.push(row.args[0])
@@ -184,6 +190,7 @@ export function battlePassTaskModel(tables) {
             hour,
             weekday,
             byEventKind,
+            catchKeys,
             resourceKeys,
             taskIds,
             endingRules,
@@ -275,7 +282,7 @@ function period(tasks, type) {
 }
 function value(tables, state, row, taskPeriod, now) {
     if (!row.supported) return 0
-    if (row.event) return taskPeriod.counts[row.kind] ?? 0
+    if (row.event) return taskPeriod.counts[row.eventKey] ?? 0
     if (row.kind === 15099) return taskPeriod.counts[`spent:${row.args[0]}:${row.args[1]}`] ?? 0
     if (row.kind === 12018) return productionProgressPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
     if (row.kind === 15010) return materialClearPeriodValue(tables, taskPeriod.counts, [row.kind, ...row.args])
@@ -369,6 +376,10 @@ function eventAtCap(tables, state, model, rows, kind, now) {
         tasks.forever?.key === root.activeKey &&
         !!readBattlePass(tables, state, now)
     )
+}
+export function recordBattlePassCapture(tables, state, petId, now) {
+    const key = battlePassTaskModel(tables).catchKeys.get(petId)
+    return key !== undefined && recordBattlePassProgress(tables, state, key, 1, now)
 }
 export function recordBattlePassProgress(tables, state, kind, amount, now) {
     if (!readDraftField(state, 'battlePass')?.activeKey) return false

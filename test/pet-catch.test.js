@@ -14,9 +14,9 @@ import { TaskGraphs, makeNode } from '../src/tasks.js'
 const cfg = configuration(),
     tables = new Tables(cfg.tables),
     p = new Protocol(cfg.base)
-function fixture() {
+function fixture(source = tables) {
     const store = new Store(':memory:'),
-        game = new Game(p, store, tables, { clock: () => 1800000000 }),
+        game = new Game(p, store, source, { clock: () => 1800000000 }),
         session = {}
     let seq = 1
     const call = (name, r = {}) => {
@@ -26,7 +26,7 @@ function fixture() {
             .map((x) => ({ id: x.id, data: p.decode(p.byId.get(x.id).rsp, x.payload) }))
     }
     call('EnterGame', { open_id: 'pet-catch' })
-    const g = new TaskGraphs(tables).get(106002)
+    const g = new TaskGraphs(source).get(106002)
     store.transact(session.id, 0, (s) => {
         s.world.map_id = 102
         s.world.point_id = 102001
@@ -68,6 +68,45 @@ function assertHeldCardProgress(packets) {
     assert.equal(row.finish_time, '0')
     assert.equal(row.is_reward, false)
 }
+
+test('battle pass 12014 counts only a matching successful card capture once', (t) => {
+    const source = new Tables(cfg.tables)
+    const rows = source.get('battle_pass_task')
+    const task = {
+        ...rows.find((r) => r.type === 3),
+        id: 1001410,
+        teamId: 10013,
+        param: 2,
+        condition: '12014|99012|500297|2',
+        showCondition: '',
+        showTime: '',
+        endTime: '',
+    }
+    source.cache.set('battle_pass_task', [...rows, task, { ...task, id: 1001411, condition: '12014|55|500001|2' }])
+    const f = fixture(source)
+    t.after(() => f.store.close())
+    const target = ((4n << 56n) | 102056n).toString()
+    const progress = () =>
+        battlePassTaskSnapshot(source, f.state(), 1800000000)
+            .forever_task.filter((row) => row.task_id >= 1001410)
+            .map((row) => row.curr_count)
+    f.call('GetCatchPetInfo', { tar_id: [target], day_weather: 2, reason: 1, pet_len_id: 0 })
+    const card = f
+        .call('CatchPetCard', { item_id: 1000001, is_create: true, client_param: '1' })
+        .find((x) => x.id === 11223).data
+    assert.deepEqual(progress(), [0, 0])
+    const request = {
+        tar_id: target,
+        item_id: 1000001,
+        catch_key: card.catch_key,
+        day_weather: 2,
+        position: { x: 465.18, y: 104.53, z: 347.1 },
+    }
+    const response = f.call('CatchPet', request)
+    assert.equal(response.find((x) => x.id === 18006).data.one_task.find((r) => r.task_id === task.id).curr_count, 1)
+    f.call('CatchPet', request)
+    assert.deepEqual(progress(), [1, 0])
+})
 
 test('real prologue target102056 queries catch info, consumes one card, creates owned pet and advances objective', () => {
     const f = fixture(),
