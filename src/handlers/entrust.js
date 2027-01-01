@@ -220,7 +220,7 @@ function claimEntrustChest(c, times = 1, loadedChest) {
               times,
               costs,
           })
-        : undefined
+        : null
     for (const [index, cost] of costs.entries()) {
         if (cost.itemtype === 10) spendCurrency(c.state, cost.itemid, cost.itemnum)
         else {
