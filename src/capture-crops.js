@@ -1,5 +1,7 @@
 import { cropYield } from './crop-buffs.js'
 import { homeConstant } from './home-buffs.js'
+import { perennialDefinition } from './perennial-crops.js'
+import { GameError } from './handlers/common.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 
@@ -82,6 +84,103 @@ function growthClock(crop) {
     }
 }
 
+// Keep only the current fruit batch. The capture has no historical cycle
+// counter, surprise reservation or worker assignment to carry forward.
+function restoreTree(tables, state, build, seed, crop, base) {
+    const { definition, drops, water } = perennialDefinition(tables, seed)
+    const field = build.crop_info
+    const exp = crop.fruit_tree_exp ?? 0
+    if (!uint(exp)) return false
+    const marker = { version: 1, seed_id: seed.id, cycle: 0, water_reset_at: 0 }
+    if (crop.state === 1 && !crop.state_finish_time && !crop.drop_result) {
+        Object.assign(field, base, {
+            fruit_tree_exp: exp,
+            state_finish_time: 0,
+            grow_cost_time: 0,
+            pre_cost_time: 0,
+            fruit_grow_water_num: 0,
+            fruit_grow_finish_water_time: 0,
+        })
+    } else {
+        const {
+            state: stage,
+            state_start_time: started,
+            state_finish_time: finish,
+            pre_cost_time: pre,
+            grow_cost_time: grow = 0,
+            fruit_grow_water_num: amount = 0,
+            fruit_grow_finish_water_time: last = 0,
+            drop_result: result,
+        } = crop
+        if (
+            ![2, 3].includes(stage) ||
+            !uint(pre) ||
+            !pre ||
+            !uint(grow) ||
+            !uint(finish) ||
+            !uint(amount) ||
+            amount > water[1] ||
+            !uint(last) ||
+            (amount && !last)
+        )
+            return false
+        const growing = stage === 2
+        const ready = growing ? finish + pre : finish
+        if (!uint(ready) || (growing && !grow) || finish !== started + (growing ? grow : pre) || last > ready)
+            return false
+        const ids = result?.drop_ids,
+            items = result?.reward?.rewards
+        if (
+            result?.build_guid !== build.guid ||
+            !ids?.length ||
+            ids.length !== items?.length ||
+            new Set(ids).size !== ids.length
+        )
+            return false
+        if (seed.dropType === 1 ? ids.length !== 1 : drops.some((row) => row.rate === 10000 && !ids.includes(row.id)))
+            return false
+        const rewards = []
+        const { extraChance, extraCount } = cropYield(tables, state, seed)
+        for (const id of ids) {
+            const drop = drops.find((row) => row.id === id)
+            if (!drop?.rate) return false
+            const itemid = Number(drop.itemId)
+            const item = items.find((row) => row.itemtype === drop.itemType && row.itemid === itemid)
+            if (!item || item.deadtime || !uint(item.itemnum) || !item.itemnum) return false
+            const inRange = (n) => n >= drop.minValue && n <= drop.maxValue
+            if (!inRange(item.itemnum) && !(extraChance > 0 && inRange(item.itemnum - extraCount))) return false
+            rewards.push({ itemtype: drop.itemType, itemid, itemnum: item.itemnum })
+        }
+        marker.cycle = 1
+        const plan = {
+            version: 1,
+            kind: 'ordinary-perennial',
+            seed_id: seed.id,
+            cycle: marker.cycle,
+            started,
+            ready,
+            grow: growing ? grow : 0,
+            pre,
+            definition,
+            rewards,
+            drop_ids: ids.slice(),
+        }
+        ;(state.home.cropOutcomes ??= {})[build.guid] = plan
+        Object.assign(field, base, {
+            fruit_tree_exp: exp,
+            water_num: field.water_max,
+            state_finish_time: finish,
+            grow_cost_time: plan.grow,
+            pre_cost_time: pre,
+            fruit_grow_water_num: amount,
+            fruit_grow_finish_water_time: last,
+            drop_result: { build_guid: build.guid, reward: { rewards }, drop_ids: plan.drop_ids },
+        })
+    }
+    ;(state.home.perennialCrops ??= {})[build.guid] = marker
+    return true
+}
+
 export function restoreCapturedCrops(tables, state, builds, skipped) {
     for (const build of state.home.builds) {
         const field = build.crop_info
@@ -90,7 +189,7 @@ export function restoreCapturedCrops(tables, state, builds, skipped) {
         if (!crop?.seed_id) continue
         const seed = tables.find('home_seeds', crop.seed_id)
         if (
-            seed?.harvestType !== 1 ||
+            ![1, 2].includes(seed?.harvestType) ||
             seed.homeItemSize !== '2|2' ||
             crop.follower_build_guids?.length ||
             (crop.main_build_guid && crop.main_build_guid !== build.guid) ||
@@ -108,6 +207,15 @@ export function restoreCapturedCrops(tables, state, builds, skipped) {
             state_start_time: crop.state_start_time,
             water_pet: '0',
             is_player_water: false,
+        }
+        if (seed.harvestType === 2) {
+            try {
+                if (restoreTree(tables, state, build, seed, crop, base)) continue
+            } catch (error) {
+                if (!(error instanceof GameError)) throw error
+            }
+            skipped.push(`田地 ${build.guid}（果树轮次、浇水或产物无法核对，保留空田）`)
+            continue
         }
         if (crop.state === 1 && !crop.state_finish_time && !crop.drop_result) {
             Object.assign(field, base, { grow_cost_time: 0, pre_cost_time: 0, state_finish_time: 0 })
