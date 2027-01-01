@@ -144,9 +144,13 @@ export class KiboTourSystem {
         return Object.values(entry?.kiboTour?.runs ?? {}).some((r) => r?.state === 0 || r?.state === 1)
     }
     due(state, now) {
-        return Object.values(readDraftField(state, 'activities') ?? {}).some((e) =>
-            Object.values(e.kiboTour?.runs ?? {}).some((r) => r.state === 0 && now >= r.end_time),
-        )
+        // Every idle tick asks this. Walk the rows without building lists.
+        const activities = readDraftField(state, 'activities')
+        for (const id in activities) {
+            const runs = activities[id].kiboTour?.runs
+            for (const key in runs) if (runs[key].state === 0 && now >= runs[key].end_time) return true
+        }
+        return false
     }
     snapshot(entry, row, now) {
         this.requireActivity(row)

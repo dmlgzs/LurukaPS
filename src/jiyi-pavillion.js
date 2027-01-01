@@ -151,14 +151,17 @@ function grantLamps(c, model, ledger) {
     return added
 }
 
-// Read-only. The timer asks this on every tick.
+// Read-only. The timer asks this on every tick, so a running pavilion only
+// compares times. Requests and the refresh itself check the full admission.
 export function jiyiDue(tables, state, now) {
     const model = jiyiModel(tables)
     if (!model || state.sharedTeamRun) return false
     const ledger = jiyiLedger(state)
     if (!ledger) return guideDone(model, state) && opened(model, tables, state, now)
-    const open = opened(model, tables, state, now)
-    return open === !!ledger.closed || (open && ledger.fee.day < cycle(tables, now))
+    const { start_time, end_time } = activityWindow(tables, model.activity, now),
+        within = now >= start_time && now <= end_time
+    if (ledger.closed) return within && opened(model, tables, state, now)
+    return !within || ledger.fee.day < cycle(tables, now)
 }
 export function refreshJiyi(c) {
     const { tables, state, now } = c
