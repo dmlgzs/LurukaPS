@@ -1,4 +1,5 @@
 import { petView } from './roster-draft.js'
+import reportChanges from '../configs/task-report-changes.json' with { type: 'json' }
 import { deferTaskNpcRangeReport } from './task-npc-range-reports.js'
 import { receiveTaskRangeReport } from './task-range-signals.js'
 import { ErrorCode } from './error-codes.js'
@@ -289,12 +290,28 @@ export function recoverCachedTaskTimeEvent(c) {
 export function virtualStateReportTarget(data) {
     return data?.createNpcId > 0 ? data.createNpcId : data?.worldMapId
 }
-function isLateOptionalNpc(condition, target) {
+// Only adapt the client-owned 9904 tuple. Graph edges, completion receipts
+// and rewards continue to use the loaded task. A table update invalidates
+// the adaptation once the original condition is no longer present.
+function reportChange(c, task, node, index, condition) {
+    if (!c.worldGridActive || condition?.conditionId !== 2519) return
+    const rule = reportChanges[task + ':' + node + ':' + index]
+    if (!rule || rule.from.type !== condition.contentType) return
+    const base = condition.__type_TaskConditionBaseData
+    if (base?.conditionInfoId !== rule.info || !!base.unneedCompleted !== rule.optional) return
+    const scene = base.__type_TaskCondInSceneData
+    const npc = base.__type_TaskCondActiveNPCTriggerData
+    const target = scene?.sceneId ?? (npc?.isNowCreate ? npc.npcData?.createNpcId : npc?.createNpcId)
+    const map = scene?.sceneId ?? (base.mapData?.sceneId || npc?.npcData?.sceneId || 0)
+    if (target === rule.from.target && map === rule.from.map) return rule.to
+}
+function isLateOptionalNpc(condition, target, change) {
     const base = condition?.__type_TaskConditionBaseData
     if (![true, 1].includes(base?.unneedCompleted)) return false
     const npc = base.__type_TaskCondNPCTriggerData
     const active = base.__type_TaskCondActiveNPCTriggerData ?? base.__type_TaskCondActiveSpecialNPCTriggerData
-    const expected = npc?.npcId ?? (active?.isNowCreate ? active.npcData?.createNpcId : active?.createNpcId)
+    const expected =
+        change?.target ?? npc?.npcId ?? (active?.isNowCreate ? active.npcData?.createNpcId : active?.createNpcId)
     return Number.isSafeInteger(expected) && expected > 0 && expected === target
 }
 export function recordTaskBehaviour(c, r) {
@@ -316,7 +333,11 @@ export function recordTaskBehaviour(c, r) {
     if (!previousTask && c.state.taskRecords?.some((record) => record.task_id === taskId && record.count > 0)) {
         const completed = nodeConditions(graph.nodes.get(nodeId))[index]
         if (completed?.conditionId === r.key && skippedTaskReplay(c.state, taskId)) return true
-        if (completed?.conditionId === r.key && isLateOptionalNpc(completed, target)) return true
+        if (
+            completed?.conditionId === r.key &&
+            isLateOptionalNpc(completed, target, reportChange(c, taskId, nodeId, index, completed))
+        )
+            return true
     }
     const task = activeTask(c.state, taskId),
         node = task.nodes.find((n) => n.node_id === nodeId)
@@ -326,7 +347,7 @@ export function recordTaskBehaviour(c, r) {
             completed?.conditionId === r.key &&
                 ((c.state.taskEvents?.[deliveryKey(c.state, taskId, nodeId, index)] ?? 0) > 0 ||
                     !!completed.__type_TaskConditionBaseData?.__type_TaskCondInSceneData ||
-                    isLateOptionalNpc(completed, target) ||
+                    isLateOptionalNpc(completed, target, reportChange(c, taskId, nodeId, index, completed)) ||
                     (completed.__type_TaskConditionBaseData?.__type_TaskCondPlayableIsFinishData &&
                         conditionValue(completed, c.state, { taskId, nodeId, index }) > 0)),
             'Task event was not previously completed',
@@ -400,7 +421,9 @@ export function recordTaskBehaviour(c, r) {
     // field identifies a story, not a world map. Use only actual map fields.
     const npc = base.__type_TaskCondNPCTriggerData,
         activeNpc = base.__type_TaskCondActiveNPCTriggerData ?? base.__type_TaskCondActiveSpecialNPCTriggerData
+    const change = reportChange(c, taskId, nodeId, index, condition)
     const map =
+        change?.map ??
         area?.sceneId ??
         scene?.sceneId ??
         (playable?.sceneID ||
@@ -411,6 +434,7 @@ export function recordTaskBehaviour(c, r) {
     ensure(!map || map === c.state.world.map_id, 'Task event is in a different map')
     if (!photo) {
         const expected =
+            change?.target ??
             scene?.sceneId ??
             (playable || playableStep
                 ? (playable ?? playableStep).playableID

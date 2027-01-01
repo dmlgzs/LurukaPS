@@ -130,6 +130,44 @@ function fixture(taskId, nodeId, map) {
     return { protocol, store, graph, call, state, edit, task, event, move }
 }
 
+test('9904 accepts a changed NPC step only on its own map and retains the original scene handshake', (t) => {
+    const f = fixture(106015, 12, 200)
+    t.after(() => f.store.close())
+    const target = 106015009
+    const node = () => f.task().nodes.find((n) => n.node_id === 12)
+    f.edit((s) => {
+        s.tasks.find((r) => r.task_id === 106015).nodes[0].client_before = true
+    })
+    assert.throws(() => f.event(target), /different map/)
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    assert.throws(() => f.event(106015015), /target mismatch/)
+    assert.equal(node().node_values[0], 0)
+    f.edit((s) => {
+        s.world.map_id = 100
+    })
+    assert.throws(() => f.event(target), /different map/)
+    f.edit((s) => {
+        s.world.map_id = 200
+    })
+    f.event(target)
+    f.event(target)
+    assert.equal(node().node_values[0], 1)
+    f.call('TaskClientCondAfter', { task_id: 106015, node_id: 12, indexes: [0] })
+    assert.equal(node().client_cond_after[0], true)
+})
+test('9904 legacy scene and grid signal each retain their own exact target', (t) => {
+    const old = fixture(106016, 24, 250)
+    t.after(() => old.store.close())
+    old.event(250)
+    assert.equal(old.task().nodes[0].node_values[0], 1)
+    const f = fixture(216008, 25, 101)
+    t.after(() => f.store.close())
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    assert.throws(() => f.event(216008034), /target mismatch/)
+    f.event(0)
+    assert.equal(f.task().nodes[0].node_values[0], 1)
+})
+
 test('actual202005 range report needs traced active scope and accepted controlling movement; stale movement, wrong target and codec failures cannot finish it', () => {
     const f = fixture(202005, 8, 101),
         data = nodeConditions(f.graph.nodes.get(8))[0].__type_TaskConditionBaseData.__type_TaskCondRangeTriggerData

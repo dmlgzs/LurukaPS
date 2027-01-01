@@ -1,0 +1,114 @@
+{
+    "102033:14:1": {
+        "info": 0,
+        "optional": true,
+        "from": {
+            "type": 15950,
+            "map": 6216,
+            "target": 102021011
+        },
+        "to": {
+            "type": 15950,
+            "map": 6216,
+            "target": 102021018
+        }
+    },
+    "106015:8:1": {
+        "info": 0,
+        "optional": true,
+        "from": {
+            "type": 15950,
+            "map": 0,
+            "target": 106015033
+        },
+        "to": {
+            "type": 15950,
+            "map": 0,
+            "target": 106015001
+        }
+    },
+    "106015:12:0": {
+        "info": 1509,
+        "optional": false,
+        "from": {
+            "type": 16400,
+            "map": 250,
+            "target": 250
+        },
+        "to": {
+            "type": 15950,
+            "map": 200,
+            "target": 106015009
+        }
+    },
+    "106015:18:0": {
+        "info": 1515,
+        "optional": false,
+        "from": {
+            "type": 16400,
+            "map": 250,
+            "target": 250
+        },
+        "to": {
+            "type": 15950,
+            "map": 200,
+            "target": 106015015
+        }
+    },
+    "106015:19:0": {
+        "info": 1516,
+        "optional": false,
+        "from": {
+            "type": 15950,
+            "map": 250,
+            "target": 106015015
+        },
+        "to": {
+            "type": 15950,
+            "map": 200,
+            "target": 106015015
+        }
+    },
+    "106016:24:0": {
+        "info": 1610,
+        "optional": false,
+        "from": {
+            "type": 16400,
+            "map": 250,
+            "target": 250
+        },
+        "to": {
+            "type": 15950,
+            "map": 200,
+            "target": 106016016
+        }
+    },
+    "106016:33:0": {
+        "info": 1619,
+        "optional": false,
+        "from": {
+            "type": 16400,
+            "map": 250,
+            "target": 250
+        },
+        "to": {
+            "type": 15950,
+            "map": 200,
+            "target": 106016016
+        }
+    },
+    "216008:25:0": {
+        "info": 21600822,
+        "optional": false,
+        "from": {
+            "type": 15950,
+            "map": 101,
+            "target": 216008034
+        },
+        "to": {
+            "type": 16100,
+            "map": 101,
+            "target": 0
+        }
+    }
+}
