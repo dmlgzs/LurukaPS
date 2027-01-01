@@ -3,6 +3,7 @@ import { findActor } from '../roster-index.js'
 import { shownHero, shownPet } from '../player-showcase.js'
 import { markAchievementSource } from '../dirty-rows.js'
 import { queryPlayerInfo } from '../query-player-info.js'
+import { registerHomeVisitorQueries } from './home-visitors.js'
 import { ErrorCode } from '../error-codes.js'
 import { ensure, syncPlayer } from './common.js'
 import { abyssOverview } from '../abyss-global-view.js'
@@ -18,6 +19,7 @@ function charInfo(id, records) {
     }
 }
 export function registerProfileQueries(on, tables, store) {
+    registerHomeVisitorQueries(on, tables, store)
     on('PlayerInfo', (c, r) => queryPlayerInfo(c, r, store))
     on('ChangeShowPet', (c, r) => {
         // pageSelectPetDisplay saves all selected pets in four one-based slots.

@@ -778,6 +778,33 @@ test('5104 capture merges decorations and restores only evidenced permanent titl
     assert.equal(f.state(made.data.playerId).player.basic_info.preffix_title, 171003)
 })
 
+test('7612 import keeps the last own visit list without importing live visitors', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const response = (creatorId, visitorPid) =>
+        JSON.stringify({
+            direction: 'receive',
+            msg: {
+                msgId: 7612,
+                protoData: {
+                    creatorId,
+                    records: [
+                        { visitorPid, visitorName: Buffer.from('访客').toString('base64'), visitTime: 1700000000 },
+                    ],
+                },
+            },
+        })
+    lines.push(response(f.from, 42), response(f.from, 43), response(f.from + 1, 44))
+    const preview = await f.preview('visit-import', lines)
+    assert.equal(preview.status, 200)
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    assert.deepEqual(
+        f.state(made.data.playerId).homeVisitRecords.map((r) => r.visitor_pid),
+        [43],
+    )
+})
+
 test('9512 grid capture preserves a longer observed crisis deadline without starting a new timer', async (t) => {
     const f = await fixture(t)
     const lines = f.capture()

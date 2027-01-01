@@ -2120,7 +2120,7 @@
     "req": "cs.CSQueryHomeVisitorCount",
     "rsp": "cs.SCHomeVisitorCount",
     "desc": "查询家园内拜访玩家数量",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7611,
@@ -2135,7 +2135,7 @@
     "req": "cs.CSQueryHomeVisitRecord",
     "rsp": "cs.SCHomeVisitRecordList",
     "desc": "拉取自己家园的访客记录列表",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7613,
@@ -2150,7 +2150,7 @@
     "req": "cs.CSQueryHomeVisitorList",
     "rsp": "cs.SCHomeVisitorList",
     "desc": "查询家园当前在场访客列表",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 7615,

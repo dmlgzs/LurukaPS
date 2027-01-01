@@ -657,6 +657,15 @@ export function captureState({ tables, game, capture, openId, now }) {
         },
         (draft) => mountPayload(tables, draft),
     )
+    // The visit page replaces the owner's history, never the live roster.
+    // A recorded visitor PID is historical, not a local player reference.
+    const ownHistory = ({ name, data }) =>
+        (name === 'CSProtoQueryHomeVisitRecord' || name === 'SCProtoHomeVisitRecordList') && data.creator_id === uid
+    const visits = capture.later.findLast(ownHistory) ?? capture.login.findLast(ownHistory)
+    if (visits?.data.records?.length)
+        state.homeVisitRecords = visits.data.records.filter(
+            (row) => row.visitor_pid > 0 && row.visitor_pid !== uid && row.visit_time > 0,
+        )
     // Both stores replace the previous layout. Empty final packets also count.
     const bar = list('CSProtoShortcutDataSync').at(-1)
     if (bar) state.itemShortcuts = capturedShortcuts(state, bar.item_infos ?? [], now)
