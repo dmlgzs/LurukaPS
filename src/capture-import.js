@@ -4,6 +4,7 @@ import { restoreRecentProduction } from './recent-production.js'
 import { capturedBuildingLevels, savedShortcut } from './home-building-bag.js'
 import { capturedAttendance } from './activity-version-sign.js'
 import { capturedActivityClaims } from './activity-app-share.js'
+import { restoreVersionPoints } from './activity-version-points.js'
 import { capturedTasks } from './capture-tasks.js'
 import { capturedPlayables } from './capture-playables.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
@@ -1227,12 +1228,14 @@ function activities(game, syncs, daySyncs, trialSyncs, rosters, levels, at, uid,
             if (!config) continue
             const data = row.data ?? {},
                 sign = data.sign ?? data.daily_sign ?? data.version_sign
+            const previous = result[row.id]
             const entry = (result[row.id] = {
                 opened: row.time || at,
-                claims: capturedActivityClaims(config, row, result[row.id]),
+                claims: capturedActivityClaims(config, row, previous),
                 sign: { count: 0, time: 0, reward_count: 0 },
                 ...(row.quick_unlock_status && { quick_unlock_status: row.quick_unlock_status }),
             })
+            if (config.type === 300) restoreVersionPoints(catalog.versionPoints.get(row.id), entry, row, previous)
             if (config.type === 60) importGrowupBook(catalog.growup, entry, config.systemId, data.grow_up, uid, skipped)
             if (config.type === 150 && data.activity_follow)
                 entry.follow = {

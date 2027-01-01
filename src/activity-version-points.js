@@ -37,7 +37,7 @@ export function versionPointRules(tables, events, groups) {
                 !extra.length
             )
         })
-        if (valid) rules.set(event.id, { event, threshold, limit })
+        if (valid) rules.set(event.id, { event, threshold, limit, totalReward: tiers.at(-1).id })
     }
     return rules
 }
@@ -46,11 +46,22 @@ export function versionPoints(state, rule) {
     const progress = readDraftField(state, 'activities')?.[rule.event.id]?.versionPoints
     if (progress === undefined) return 0
     ensure(
-        positive(progress?.points) && Number.isSafeInteger(progress.day),
+        positive(progress?.points) && (progress.day === null || Number.isSafeInteger(progress.day)),
         'Invalid saved activity points',
         ErrorCode.ActivityDataNone,
     )
     return Math.min(rule.limit, progress.points)
+}
+
+// 10400 carries the total in the last tier. It has no date for the last
+// increment. Never infer one from the login date or replay daily rewards.
+export function restoreVersionPoints(rule, entry, row, previous) {
+    if (!rule) return
+    const total = row.rewards?.find((r) => r.id === rule.totalReward)?.val
+    if (previous) entry.claims = [...new Set([...previous.claims, ...entry.claims])]
+    if (positive(total) && total <= rule.limit && total > (previous?.versionPoints?.points ?? 0))
+        entry.versionPoints = { points: total, day: null }
+    else if (previous?.versionPoints) entry.versionPoints = previous.versionPoints
 }
 
 export function creditVersionPoints(c, before, day) {

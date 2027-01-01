@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { recordActiveProgress } from '../src/daily-active.js'
 import { creditVersionPoints } from '../src/activity-version-points.js'
+import { officialCapture } from './helpers/official-capture.js'
+import { readCapture } from '../src/capture-file.js'
+import { captureState } from '../src/capture-import.js'
 
 test('6600 grants one version point on crossing the daily threshold and 10405 uses the same counter', (t) => {
     const id = 300001,
@@ -70,6 +73,19 @@ test('6600 grants one version point on crossing the daily threshold and 10405 us
     reward()
     reward()
     assert.equal(money(), old + 30)
+    const sync = (rewards) => game.packet(10400, { activitys: [{ id, rewards }] })
+    const trace = [
+        ...f.entryPackets,
+        sync([
+            { id: id * 100 + 5, state: 2, val: 5 },
+            { id: id * 100 + 30, state: 0, val: 13 },
+        ]),
+        sync([{ id: id * 100 + 5, state: 2, val: 5 }]),
+    ]
+    const capture = readCapture(f.protocol, officialCapture(f.protocol, trace).join('\n'))
+    const imported = captureState({ tables, game, capture, openId: 'captured-event-points', now }).state.activities[id]
+    assert.deepEqual(imported.versionPoints, { points: 13, day: null })
+    assert.deepEqual(imported.claims, [id * 100 + 5])
     const state = structuredClone(f.state())
     const c = { activityCatalog: game.activities, state, now: now + 86400, pushBefore: () => {} }
     const day = { key: state.dailyActive.day.key + 1, active: 120 }
