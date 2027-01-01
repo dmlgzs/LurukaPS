@@ -1,5 +1,5 @@
 import { campaignReceiptMillis } from '../solo-campaign-time.js'
-import { duelTrials } from '../duel-trials.js'
+import { duelTrials, tableLessonGroup } from '../duel-trials.js'
 import { heroView, petView } from '../roster-draft.js'
 import { actorReader, findActor } from '../roster-index.js'
 import { pushSceneMode } from '../scene-mode.js'
@@ -175,6 +175,18 @@ export function ensureArenaFormationManager(state) {
     arena.groups ??= []
     if (arena.cur_group == null) arena.cur_group = 1
     return arena
+}
+export function prepareArenaLogin(tables, state, protocol) {
+    const arena = ensureArenaFormationManager(state)
+    if (state.combat?.npcDuel) return
+    for (const slot of [arenaLockedSlot, lockedDuelSlot]) {
+        const saved = state.kiboDuelGroups?.[slot]
+        if (!saved) continue
+        const group = tableLessonGroup(tables, saved)
+        if (group === saved) continue
+        state.kiboDuelGroups[slot] = group
+        saveArenaGroup(arena, protocol, group, state)
+    }
 }
 export function kiboDuelSnapshot(state, tables) {
     return {

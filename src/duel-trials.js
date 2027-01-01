@@ -25,3 +25,23 @@ export function duelTrials(tables, duel, entries, grid = false) {
     }
     return trials
 }
+
+// Before the first grid request login must be readable with the loaded
+// tables. Only undo our temporary IDs. Arena GUIDs are slot-based.
+export function tableLessonGroup(tables, group) {
+    const ids = teaching.lessons[group?.duel_id]
+    if (!ids || !group.pet_guids?.some((p) => p.is_trial && ids.includes(Number(p.id)))) return group
+    const duel = tables.find('kibo_duel', group.duel_id)
+    if (duel?.levelType !== 2) return group
+    const native = duelTrials(tables, duel)
+    let changed = false
+    const pet_guids = group.pet_guids.map((p) => {
+        const id = Number(p.id)
+        if (!p.is_trial || native.has(id) || !ids.includes(id)) return p
+        const [old, species] = teaching.templates[id]
+        if (native.get(old)?.trialPet !== species) return p
+        changed = true
+        return { ...p, id: String(old) }
+    })
+    return changed ? { ...group, pet_guids } : group
+}

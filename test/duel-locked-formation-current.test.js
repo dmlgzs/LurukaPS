@@ -6,6 +6,28 @@ import { ErrorCode } from '../src/error-codes.js'
 
 import { arenaAttributePayload } from '../src/handlers/kibo-duel.js'
 
+test('10740 cold login uses table-known teaching IDs in both formation copies', (t) => {
+    const f = petModelFixture('lesson-cross-login')
+    t.after(() => f.store.close())
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    f.call('KiboDuelGetGroup', { u32: 502 })
+    assert.equal(f.state().kiboDuelGroups[98].pet_guids[0].id, '11085')
+    const packets = f.call('EnterGame', { open_id: f.name }, {})
+    const snapshot = f.protocol.decode(f.protocol.byId.get(10740).rsp, packets.find((p) => p.id === 10740).payload)
+    const manager = f.state().player.group_mgrs.find((m) => m.type === 6)
+    for (const slot of [0, 98]) {
+        const group = snapshot.groups.find((g) => g.slot === slot)
+        const blob = manager.groups.find((g) => g.id === slot).pet_duel_group_info
+        assert.deepEqual(
+            group.pet_guids.map((p) => p.id),
+            f.tables.find('kibo_duel', 502).kiboList.split('|'),
+        )
+        assert.deepEqual(
+            f.protocol.decode('cs.PetDuelGroupInfo', Buffer.from(blob, 'base64')).pet_guids,
+            group.pet_guids,
+        )
+    }
+})
 test('10751 prepares lesson 502 from the current table unless grid trials are requested', (t) => {
     const f = petModelFixture('lesson-prepare')
     t.after(() => f.store.close())

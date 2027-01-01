@@ -366,7 +366,7 @@ import {
 } from './entrust.js'
 import {
     registerKiboDuel,
-    ensureArenaFormationManager,
+    prepareArenaLogin,
     repairPendingDuelEntry,
     arenaAttributePayload,
     kiboDuelSnapshot,
@@ -1926,7 +1926,7 @@ export class Game {
                 restoreLegacyHomeFormation(state)
                 repairMainHeroType(this.tables, state)
                 suspendUnavailableHeroFormations(this.tables, state)
-                ensureArenaFormationManager(state)
+                prepareArenaLogin(this.tables, state, this.protocol)
                 reconcileFormationPets(state)
                 yield
                 upgradeInventory(state)
