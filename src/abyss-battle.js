@@ -8,6 +8,7 @@ import { publishPartialDungeonDeaths } from './dungeon-enemy-visibility.js'
 import { abyssModeRecord, abyssDungeonInfo } from './abyss-run.js'
 import { abyssDataSnapshot, abyssLevelInfo, abyssWireData } from './abyss-data.js'
 import { rememberRotationWin } from './abyss-rotation-carry.js'
+import { recordBattlePassAbyssStars } from './battle-pass-tasks.js'
 import { completedEnemyGroup } from './enemy-group-completion.js'
 import { abyssPetHealth } from './battle.js'
 export { abyssPetVitals } from './battle.js'
@@ -142,7 +143,10 @@ function saveAbyssProgress(c) {
         star_num: Math.max(old.star_num ?? 0, stars),
         task_tags_list: passed && stars >= (old.star_num ?? 0) ? run.task_tags : old.task_tags_list,
     }
-    if (passed && run.mode === 3) rememberRotationWin(c.tables, s.abyss, activeAbyssRotation(c.tables, c.now))
+    if (passed && run.mode === 3) {
+        rememberRotationWin(c.tables, s.abyss, activeAbyssRotation(c.tables, c.now))
+        recordBattlePassAbyssStars(c.tables, s, run.mode, old.star_num ?? 0, stars, c.now)
+    }
     c.push('SCProtoAbyssLevelInfoUpdate', {
         mode: run.mode,
         level_info: abyssLevelInfo(abyssTables(c.tables), run.mode, run.level_id, saved.levels[run.level_id]),

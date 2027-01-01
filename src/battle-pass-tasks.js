@@ -6,6 +6,8 @@ import {
 } from './material-clear-progress.js'
 import { taskNodeCompleted } from './tasks.js'
 import { captureSpecificRule } from './capture-family-progress.js'
+import { journeyAbyssStarsRule } from './journey-abyss-stars.js'
+import abyssPolicy from '../configs/abyss-policy.json' with { type: 'json' }
 import { compileCultCondition, currentCultEndingCount } from './cult-achievement-progress.js'
 import { requestStateWrite } from './request-writes.js'
 import { conditionTimeRule, conditionTimeValue } from './condition-time.js'
@@ -119,8 +121,16 @@ export function battlePassTaskModel(tables) {
                 ErrorCode.BattlePassConfInvalid,
             )
             const specificCatch = kind === 12014 && args.at(-1) === row.param && captureSpecificRule(tables, tokens)
+            const abyssStars =
+                kind === 13124 &&
+                row.type === 3 &&
+                args[0] === 3 &&
+                args[1] === row.param &&
+                abyssPolicy.battlePassStars === 'earned-best-increase' &&
+                journeyAbyssStarsRule(tables, tokens)
             const event =
                 specificCatch ||
+                abyssStars ||
                 (eventShapes.get(kind) === args.length &&
                     args.at(-1) === row.param &&
                     args.slice(0, -1).every((n) => n === 0))
@@ -153,7 +163,7 @@ export function battlePassTaskModel(tables) {
                 args,
                 endings,
                 event,
-                eventKey: specificCatch ? tokens.slice(0, 3).join(':') : kind,
+                eventKey: specificCatch || abyssStars ? tokens.slice(0, -1).join(':') : kind,
                 supported: supported && visibility !== null,
                 showRules: visibility,
                 expRewards: parseRewards(row.exp),
@@ -376,6 +386,12 @@ function eventAtCap(tables, state, model, rows, kind, now) {
         tasks.forever?.key === root.activeKey &&
         !!readBattlePass(tables, state, now)
     )
+}
+// Only called for a won, non-expired final room. The stored best already
+// includes any inherited stars, so they never become a new pass gain.
+export function recordBattlePassAbyssStars(tables, state, mode, previous, stars, now) {
+    if (mode !== 3 || stars <= previous) return false
+    return recordBattlePassProgress(tables, state, `13124:${mode}`, stars - previous, now)
 }
 export function recordBattlePassCapture(tables, state, petId, now) {
     const key = battlePassTaskModel(tables).catchKeys.get(petId)

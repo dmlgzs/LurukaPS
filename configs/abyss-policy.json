@@ -2,6 +2,8 @@
     "equivalentScenes": "canonical",
     "expiredRotation": "activity_policy",
     "rotationStars": "best-single-season",
+    "battlePassStars": "earned-best-increase",
+    "battlePassStarsTODO": "LOCAL 游记 13124 在同一游记期内跨轮累计实际通关的最佳星数增量，不计自动继承，不补旧历史。待核对官服换轮、继承和重刷前后的 18000、18006。",
     "rotationFormation": "previous-highest-win",
     "rotationTODO": "LOCAL 换期按历次单期三星关数最高值套 abbys_direct_pass，仅预填紧邻上期最高实际获胜关的队伍。待核实官服跨期样本、自动通关提示顺序和阵容来源。",
     "randomSceneLayouts": "canonical_compatible",
