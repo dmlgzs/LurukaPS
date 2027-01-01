@@ -266,13 +266,27 @@ export function playableStarRule(tables, tokens) {
         )
     return starModels.get(tables).has(tokens[1])
 }
+// Task refreshes can revisit the same committed ledger on successive requests.
+// Only fully immutable snapshots may share the best score index across calls.
+const bestStars = new WeakMap()
 export function playableStarValue(tables, state, tokens, facts = new Map()) {
     if (!playableStarRule(tables, tokens)) return null
     const key = 'committed-playable-best-stars'
     if (!facts.has(key)) {
-        const best = new Map()
-        for (const row of Object.values(progress(state).entries))
-            if (row.star_result) best.set(row.type, Math.max(best.get(row.type) ?? 0, row.star_result.stars))
+        const root = state.playableCompletionProgress
+        let best = bestStars.get(root)
+        if (!best) {
+            const entries = progress(state).entries
+            let immutable = !!root && Object.isFrozen(root) && Object.isFrozen(entries)
+            best = new Map()
+            for (const row of Object.values(entries)) {
+                const result = row.star_result
+                immutable &&=
+                    Object.isFrozen(row) && (!result || (Object.isFrozen(result) && Object.isFrozen(result.thresholds)))
+                if (result) best.set(row.type, Math.max(best.get(row.type) ?? 0, result.stars))
+            }
+            if (immutable) bestStars.set(root, best)
+        }
         facts.set(key, best)
     }
     return facts.get(key).get(tokens[1]) ?? 0

@@ -347,13 +347,13 @@ export function registerTasks(register, tables) {
         const clearedCultivation = !node.client_before && clearTaskCultivationWitnesses(c.state, r.task_id, r.node_id)
         if (!node.client_before && (clearWorkFoodTaskWitnesses(c.state, r.task_id, r.node_id) || clearedCultivation)) {
             node.node_values = nodeConditions(config).map((condition, index) =>
-                conditionValue(condition, c.state, { taskId: r.task_id, nodeId: r.node_id, index }),
+                conditionValue(condition, c.state, { tables, taskId: r.task_id, nodeId: r.node_id, index }),
             )
         }
         applyTaskItemActions(tables, c.state, r.task_id, r.node_id, config, 'before')
         if (applyOrganActions(c, r, config, 'before')) {
             node.node_values = nodeConditions(config).map((condition, index) =>
-                conditionValue(condition, c.state, { taskId: r.task_id, nodeId: r.node_id, index }),
+                conditionValue(condition, c.state, { tables, taskId: r.task_id, nodeId: r.node_id, index }),
             )
         }
         if (node.client_before) {
@@ -393,6 +393,7 @@ export function registerTasks(register, tables) {
         )
         for (const i of new Set(r.indexes)) {
             const value = conditionValue(conditions[i], c.state, {
+                tables,
                 taskId: r.task_id,
                 nodeId: r.node_id,
                 index: i,
@@ -423,6 +424,7 @@ export function registerTasks(register, tables) {
         const conditions = nodeConditions(config)
         node.node_values = conditions.map((q, index) =>
             conditionValue(q, c.state, {
+                tables,
                 taskId: r.task_id,
                 nodeId: r.node_id,
                 index,

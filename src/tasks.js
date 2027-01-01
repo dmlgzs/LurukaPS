@@ -27,6 +27,7 @@ import { taskActionData, taskOverrideNodeIds } from './task-action-data.js'
 import { pendingTaskOrganReset } from './task-world-state-actions.js'
 import { currentTaskConfig, suspendedTaskIds } from './task-compatibility.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
+import { worldMapUnlocked } from './world-map-unlocks.js'
 import { taskAcceptStoryCompleted, taskAcceptOwnedPetGroup } from './task-acceptance.js'
 import { taskPackageEligible, taskPackageRestoreRequired, packageIsolatedTaskIds } from './task-package-scope.js'
 export const asList = (value) => (value == null ? [] : Array.isArray(value) ? value : [value])
@@ -138,6 +139,10 @@ export function conditionValue(condition, state, context) {
             deliveryKey(state, context.taskId, context.nodeId, context.index)
         ]
         if (override !== undefined) return override
+    }
+    if (condition.conditionId === 2554) {
+        const rule = base.__type_TaskCondMapUnlockData
+        return Number(rule?.count === 1 && worldMapUnlocked(context?.tables, state, rule.mapId))
     }
     if (condition.conditionId === 2004) {
         const level = base.__type_TaskCondLevelData?.level
@@ -326,7 +331,14 @@ export function makeNode(graph, id, state, worldGridActive = false) {
     return {
         node_id: id,
         node_values: conditions.map((c, index) =>
-            conditionValue(c, state, { taskId: graph.config.id, nodeId: id, index, nodeConfig: n, worldGridActive }),
+            conditionValue(c, state, {
+                tables: graphTables.get(graph),
+                taskId: graph.config.id,
+                nodeId: id,
+                index,
+                nodeConfig: n,
+                worldGridActive,
+            }),
         ),
         client_before: false,
         client_cond_after: conditions.map(() => false),
@@ -1018,6 +1030,7 @@ export function refreshTaskProgress(tables, state, worldGridActive = false) {
             const node = task.nodes[n]
             const values = nodeConditions(graph.nodes.get(node.node_id)).map((q, index) =>
                 conditionValue(q, state, {
+                    tables,
                     taskId: task.task_id,
                     nodeId: node.node_id,
                     index,

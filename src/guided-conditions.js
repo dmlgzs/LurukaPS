@@ -9,6 +9,7 @@ import { configuration } from './config.js'
 import { deliveryKey } from './task-delivery.js'
 import { homeGuidedConditionValue } from './home-guided-progress.js'
 import { homeKiboProgressValue } from './home-kibo-progress.js'
+import { playableStarValue } from './playable-completion-progress.js'
 
 const tableDir = configuration().tables
 const table = (name) => readTable(name, tableDir)
@@ -162,6 +163,12 @@ export function guidedConditionValue(id, state, context, providedRow) {
     const parts = String(row.condition || '')
         .split('|')
         .map(Number)
+    // The last parameter is a star threshold. The task counts a single
+    // satisfied condition, not one unit of progress for each star.
+    if (parts[0] === 15030 && context?.tables && row.param === 1) {
+        const stars = playableStarValue(context.tables, state, parts)
+        return Number(stars !== null && stars >= parts[2])
+    }
     const npcDuel = npcDuelConditionValue(parts, state)
     if (npcDuel !== null) return Math.min(parts.at(-1), npcDuel)
     const homeTransaction = homeGuidedConditionValue(parts, state)
