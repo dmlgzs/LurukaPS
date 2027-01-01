@@ -483,7 +483,9 @@ test('claimed activity rewards also raise the total shown on the card', { skip }
 test('pavilion achievements finish from lasting progress', { skip }, (t) => {
     const f = harness(t),
         rules = achievementCatalogue(tables).rules,
-        ids = [4040012, 4040013, 4040014, 4040015, 4040016, 4040019, 4040021, 4040022, 4040023]
+        ids = [
+            4040012, 4040013, 4040014, 4040015, 4040016, 4040017, 4040018, 4040019, 4040020, 4040021, 4040022, 4040023,
+        ]
     for (const id of ids) assert.equal(rules.get(id).supported, true, String(id))
     f.start()
     f.tick()
@@ -517,7 +519,28 @@ test('pavilion achievements finish from lasting progress', { skip }, (t) => {
             },
         })
     })
-    f.operate([])
+    // Guests use their stored level, one above the level on screen. Guest 1000
+    // has a short ladder and cannot stand in for a missing guest.
+    const favour = [4040017, 4040018, 4040020],
+        full = [...model.guests.keys()].filter((id) => id !== 1000),
+        done = () => favour.map((id) => entry(id)?.finishTime > 0),
+        guests = (level, last) => {
+            f.edit((s) => {
+                const rows = full.map((id) => [id, { level, exp: 0 }])
+                rows[0][1].level = last
+                s.jiyiPavillion = {
+                    ...s.jiyiPavillion,
+                    round: { ...s.jiyiPavillion.round, step: 1 },
+                    guests: Object.fromEntries([[1000, { level: 2, exp: 0 }], ...rows]),
+                }
+            })
+            f.operate([])
+            return done()
+        }
+    assert.equal(full.length, 24)
+    assert.deepEqual(guests(2, 1), [false, false, false])
+    assert.deepEqual(guests(5, 2), [false, false, true])
+    assert.deepEqual(guests(5, 6), [true, false, true])
+    assert.deepEqual(guests(6, 6), [true, true, true])
     for (const id of ids) assert.ok(entry(id)?.finishTime > 0, String(id))
-    for (const id of [4040017, 4040018, 4040020]) assert.equal(rules.get(id).supported, false)
 })

@@ -668,8 +668,8 @@ export function jiyiRewardValue(tables, state, tokens) {
 
 export const jiyiOperations = (state) => jiyiLedger(state)?.operate.count ?? 0
 
-// Lifetime achievements. 81404 is not bound until its rule is approved.
-const lifetime = { 16001: 3, 16007: 2, 81401: 4, 81402: 4, 81403: 4, 81405: 3, 81406: 3, 81407: 4 }
+// Lifetime achievements.
+const lifetime = { 16001: 3, 16007: 2, 81401: 4, 81402: 4, 81403: 4, 81404: 4, 81405: 3, 81406: 3, 81407: 4 }
 export const jiyiAchievementKinds = Object.keys(lifetime).map(Number)
 export function jiyiAchievementRule(tables, tokens) {
     const model = jiyiModel(tables)
@@ -689,6 +689,18 @@ export function jiyiAchievementValue(tables, state, tokens) {
             return reached(Object.values(dishes))
         case 81403:
             return reached(Object.values(explore.entries).map((entry) => (entry.passed ? entry.level : 0)))
+        // LOCAL: the parameter is the level on screen, one below the stored level
+        // that 16009 and 81410 compare. The task's wanted total is the guests with
+        // a full ladder. Guest 1000 stops at its first step and never counts.
+        case 81404: {
+            const { guestLevels } = jiyiModel(tables),
+                full = Math.max(...[...guestLevels.values()].map((levels) => levels.size))
+            return reached(
+                Object.entries(ledger.guests)
+                    .filter(([id]) => guestLevels.get(Number(id))?.size === full)
+                    .map(([, guest]) => guest.level - 1),
+            )
+        }
         case 81405:
             return Object.keys(dishes).length
         case 81406:
