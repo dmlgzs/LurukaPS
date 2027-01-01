@@ -7,6 +7,7 @@ import { captureState } from '../src/capture-import.js'
 import { claimFarmStorage } from '../src/farm-storage.js'
 import { cropRipe, harvestField } from '../src/handlers/farming.js'
 import { prepareCropOutcomes } from '../src/crop-rewards.js'
+import { cropStagePresentation } from '../src/home-automation.js'
 
 test('6102 import preserves annual crops without rerolling incomplete or conflicting results', (t) => {
     const f = petModelFixture('crop-copy')
@@ -42,6 +43,9 @@ test('6102 import preserves annual crops without rerolling incomplete or conflic
             ],
         },
     })
+    const grown = field(5018, { drop_result: result(5018, 4) })
+    const view = cropStagePresentation(tables, { home: { automation: { grown: { 5018: at } } } }, grown)
+    assert.equal(view.crop_info.state, 3)
     frames.push(
         game.packet(6102, {
             home_builds: [
@@ -49,6 +53,8 @@ test('6102 import preserves annual crops without rerolling incomplete or conflic
                 field(5012, {}),
                 field(5014, { drop_result: result(5014, 400) }),
                 field(5016, { state: 1, state_finish_time: 0, grow_cost_time: 0, pre_cost_time: 0 }),
+                view,
+                field(5020, { state: 3, drop_result: result(5020, 4) }),
             ],
         }),
     )
@@ -61,6 +67,12 @@ test('6102 import preserves annual crops without rerolling incomplete or conflic
     assert.equal(crop(5010).crop_info.water_pet, '0')
     const rng = () => assert.fail('unexpected reroll')
     prepareCropOutcomes(tables, state, rng)
+    assert.deepEqual(crop(5018).crop_info.drop_result, grown.crop_info.drop_result)
+    assert.equal(state.home.cropOutcomes[5018].started, at)
+    assert.equal(cropRipe(tables, state, crop(5018), at + 899), false)
+    assert.equal(cropRipe(tables, state, crop(5018), at + 900), true)
+    assert(!crop(5020).crop_info.seed_id)
+    assert(skipped.some((text) => text.includes('5020')))
     assert.equal(cropRipe(tables, state, crop(5010), at + 899), false)
     const claim = () => harvestField(tables, { state, now: at + 900, randomInt: rng }, state.home, crop(5010))
     assert.deepEqual(

@@ -49,11 +49,36 @@ function capturedOutcome(tables, state, build, seed, crop) {
     return {
         version: 1,
         seed_id: seed.id,
-        started: crop.state_start_time,
         branch: upgrade ? 'upgrade' : returned ? 'seed' : 'normal',
         golden,
         rewards,
         drop_ids: ids.slice(),
+    }
+}
+
+// Invert cropStagePresentation. State 3 already ends at harvest; the
+// internal growth clock ends one pre-harvest interval earlier.
+function growthClock(crop) {
+    const {
+        state,
+        state_start_time: start,
+        state_finish_time: finish,
+        grow_cost_time: grow,
+        pre_cost_time: pre = 0,
+    } = crop
+    if (!uint(grow) || !grow || !uint(pre) || !uint(finish)) return
+    if (state === 2) {
+        if (finish !== start + grow || !uint(finish + pre)) return
+    } else if (state === 3) {
+        if (!pre || finish !== start + pre || start <= grow) return
+    } else return
+    const grown = state === 3 ? start : finish
+    return {
+        state: 2,
+        state_start_time: grown - grow,
+        state_finish_time: grown,
+        grow_cost_time: grow,
+        pre_cost_time: pre,
     }
 }
 
@@ -88,25 +113,15 @@ export function restoreCapturedCrops(tables, state, builds, skipped) {
             Object.assign(field, base, { grow_cost_time: 0, pre_cost_time: 0, state_finish_time: 0 })
             continue
         }
-        const plan = crop.state === 2 && capturedOutcome(tables, state, build, seed, crop)
-        const pre = crop.pre_cost_time ?? 0
-        if (
-            !plan ||
-            !uint(crop.grow_cost_time) ||
-            !crop.grow_cost_time ||
-            !uint(pre) ||
-            crop.state_finish_time !== crop.state_start_time + crop.grow_cost_time ||
-            !uint(crop.state_finish_time + pre)
-        ) {
+        const clock = growthClock(crop)
+        const plan = clock && capturedOutcome(tables, state, build, seed, crop)
+        if (!plan) {
             skipped.push(`田地 ${build.guid}（缺少可核对的生长时间或收获结果，保留空田）`)
             continue
         }
-        ;(state.home.cropOutcomes ??= {})[build.guid] = plan
-        Object.assign(field, base, {
+        ;(state.home.cropOutcomes ??= {})[build.guid] = { ...plan, started: clock.state_start_time }
+        Object.assign(field, base, clock, {
             water_num: field.water_max,
-            state_finish_time: crop.state_finish_time,
-            grow_cost_time: crop.grow_cost_time,
-            pre_cost_time: pre,
             drop_result: { build_guid: build.guid, reward: { rewards: plan.rewards }, drop_ids: plan.drop_ids },
         })
     }
