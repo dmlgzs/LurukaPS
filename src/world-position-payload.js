@@ -5,7 +5,16 @@ const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 // Current SceneService060287e2 -> PositionManager06029ccd/ProxyManager060285ca:
 // WMCT_PLAYER19 + move_status1 transfers an existing actor in place. World
 // objects and formation data belong to their own lifecycle, not this payload.
-export function worldPositionPayload(c, clientTransData) {
+export function transferPresentation(clientTransData, pictures) {
+    // Only presentation 7 supplies the ordered picture list. This is an
+    // echo for the current cut, never a point unlock or persistent state.
+    return {
+        ...(clientTransData !== undefined && { client_trans_data: clientTransData }),
+        ...(clientTransData === 7 && pictures?.length && { client_trans_pictures: pictures }),
+    }
+}
+
+export function worldPositionPayload(c, clientTransData, pictures) {
     const w = c.state.world
     ensure(
         uint(c.id) &&
@@ -49,7 +58,7 @@ export function worldPositionPayload(c, clientTransData) {
         player_id: c.id,
         notify_id: c.id,
         zone_id: 0,
-        ...(clientTransData !== undefined ? { client_trans_data: clientTransData } : {}),
+        ...transferPresentation(clientTransData, pictures),
         map_info: { creator_id: c.id, map_id: w.map_id, exist: true, area_id: w.area_id, players: [player] },
     }
 }

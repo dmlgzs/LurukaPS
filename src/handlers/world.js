@@ -17,7 +17,7 @@ import { soloDungeonMember } from '../current-map-attributes.js'
 import { publishWorldCampaignClock, retireScenePause } from '../world-campaign-clock.js'
 import { pendingChargeActors, publishMountCooldowns, publishReadyChargeCooldowns } from '../hero-cooldowns.js'
 import { savedWorldObjectSnapshot } from '../saved-world-objects.js'
-import { worldPositionPayload } from '../world-position-payload.js'
+import { transferPresentation, worldPositionPayload } from '../world-position-payload.js'
 import {
     beginMountActionLifecycle,
     endMountActionLifecycle,
@@ -398,7 +398,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
             ...([WORLD_MAP_CMD_ENTER, 49].includes(cmd) && { ecology_lock_scope_id: startSceneEcology(c) }),
             boss_refresh_infos: worldBossDailySnapshot(c.tables, s, w.map_id, c.now),
             ...(cultivationExtra ? { extra_data: cultivationExtra } : {}),
-            client_trans_data: r.client_trans_data || 0,
+            ...transferPresentation(r.client_trans_data ?? 0, r.client_trans_pictures),
             map_info: {
                 creator_id: creator,
                 map_id: w.map_id,
@@ -705,7 +705,7 @@ export function registerWorld(on) {
             }
             delete c.state.mountNoFoodRuntime
             resetFallRecoveryScope(c.state)
-            c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0))
+            c.pushWorldPosition(worldPositionPayload(c, r.client_trans_data ?? 0, r.client_trans_pictures))
             return {}
         }
         // Current SceneService.OnPlayerRefresh060287e2 ignores19 for another

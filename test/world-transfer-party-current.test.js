@@ -52,6 +52,26 @@ function fixture(t, name) {
     return { ...f, edit, check, read }
 }
 
+test('9100 and 9132 return the current picture sequence to 9103 only for presentation 7', (t) => {
+    const f = fixture(t, 'world-transfer-pictures')
+    f.edit((s) => {
+        s.world.points = [10045, 20005]
+    })
+    const presentation = { client_trans_data: 7, client_trans_pictures: [21, 8, 21] }
+    const read = (name, request, cmd) => f.read(f.call(name, request), 9103).find((p) => p.cmd === cmd)
+    const local = read('WorldPoint', { point_id: 10045, ...presentation }, 19)
+    assert.deepEqual(local.client_trans_pictures, presentation.client_trans_pictures)
+    const village = read('WorldPoint', { point_id: 20005, ...presentation }, 256)
+    assert.equal(village.client_trans_data, 7)
+    assert.deepEqual(village.client_trans_pictures, presentation.client_trans_pictures)
+    const world = read('EnterWorldMap', { map_id: 100, point_id: 10045, ...presentation }, 256)
+    assert.deepEqual(world.client_trans_pictures, presentation.client_trans_pictures)
+    const ordinary = read('WorldPoint', { point_id: 10045, ...presentation, client_trans_data: 2 }, 19)
+    assert.deepEqual(ordinary.client_trans_pictures, [])
+    assert.deepEqual(read('EnterWorldMap', { map_id: 100, reconnect: true }, 256).client_trans_pictures, [])
+    assert.equal(f.state().world.client_trans_pictures, undefined)
+    assert.deepEqual(f.state().world.points, [10045, 20005])
+})
 test('9100 without a point uses the main birth across scenes but keeps the same-scene reconnect position', (t) => {
     const f = fixture(t, 'world-main-entry')
     const enter = (request) => f.call('EnterWorldMap', request)
