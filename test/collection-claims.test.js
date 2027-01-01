@@ -37,6 +37,33 @@ function seed(f, entries, guid = 100) {
     })
 }
 
+test('6106 leaves an overflowing altar placed, then claims all stock before storage', (t) => {
+    const f = fixture()
+    t.after(() => f.close())
+    const guid = f.state().home.builds.find((b) => b.build_id === 130041).guid
+    const balance = (s) => s.player.attr_infos.attrs.find((a) => a.attr_id === 700)
+    f.edit((s) => {
+        s.home.level = 1
+        const stock = s.home.inventory.find((row) => row.build_id === 130041)
+        if (stock) Object.assign(stock, { used_num: 1, total_num: 1, unlock: true })
+        else s.home.inventory.push({ build_id: 130041, used_num: 1, total_num: 1, unlock: true })
+        if (!balance(s)) s.player.attr_infos.attrs.push({ attr_id: 700, attr_val: '0' })
+        balance(s).attr_val = '5998'
+    })
+    seed(f, [[135000101, 5]], guid)
+    const store = () => f.call('BuildUnlocate', { guid, view_info: {} })
+    assert.throws(store, { code: ErrorCode.HomeBuildCannotUnlocate })
+    assert.equal(balance(f.state()).attr_val, '5998')
+    assert.equal(build(f.state(), guid).collect_build_data.items[0].item_num, 5)
+    f.edit((s) => {
+        balance(s).attr_val = '5995'
+    })
+    const frames = store()
+    assert.equal(balance(f.state()).attr_val, '6000')
+    assert.equal(frames.find((p) => p.id === 11932).data.src, 68)
+    assert.deepEqual(f.state().home.storedBuilds.find((b) => b.guid === guid).collect_build_data.items, [])
+})
+
 test('altar leaves overflow in stock and pays XP only on final 6554 collection after partial 6529', () => {
     const f = fixture()
     try {

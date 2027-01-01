@@ -250,6 +250,42 @@ async function temporary(run) {
     }
 }
 
+test('6106 auto-collects completed production once, with 11932 and atomic rollback', (t) => {
+    const f = open('store-finished', ':memory:')
+    t.after(() => f.close())
+    f.call('EnterHome')
+    const source = f.state().home.builds.find((b) => b.build_id === buildingId)
+    const guid = source.guid
+    const product = tables.find('products', 302001)
+    f.edit((state) => {
+        state.home.technology.levels[11005] = { level: 1, lastTime: 0, isOpened: true }
+        grantRewards(tables, state, productionMaterials(tables, product, []))
+    })
+    const total = () =>
+        f
+            .state()
+            .player.sbag_infos.items.filter((i) => i.itemid === 350000)
+            .reduce((sum, i) => sum + i.itemnum, 0)
+    const before = total()
+    f.call('ProductStart', { build_guid: guid, product_id: product.id, count: 1 })
+    const job = f.state().home.productionJobs[guid][0]
+    const store = () => f.call('BuildUnlocate', { guid, view_info: { view_dist: 5, view_angle: 45 } })
+    assert.throws(store, { code: ErrorCode.HomeBuildInvalidStatus })
+    f.setTime(job.start + job.seconds)
+    assert.throws(() => f.call('BuildUnlocate', { guid }), /Building is busy/)
+    failCodec(f, 'Rewards', store)
+    assert.equal(total(), before)
+    const packets = store()
+    const reward = f.protocol.decode('cs.Rewards', packets.find((p) => p.id === 11932).payload)
+    assert.equal(reward.src, 37)
+    assert.equal(reward.rewards.find((r) => r.itemid === 350000).itemnum, 1)
+    assert.equal(total(), before + 1)
+    assert.equal(f.state().home.productionJobs[guid].length, 0)
+    assert.equal(f.state().home.storedBuilds.find((b) => b.guid === guid).product.length, 0)
+    assert.throws(store, { code: ErrorCode.HomeNoBuild })
+    assert.equal(total(), before + 1)
+})
+
 test('current fresh type13 production respects one-slot cap and reuses the stored workbench GUID without losing owned stock', async () => {
     await temporary(async (file) => {
         let f = open('home-building-fresh', file)

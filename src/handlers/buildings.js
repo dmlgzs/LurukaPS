@@ -10,6 +10,11 @@ import { ErrorCode } from '../error-codes.js'
 import { syncElementStorage } from '../element-storage.js'
 import { petByGuid } from '../roster-draft.js'
 import { readCanteenFoodLedger } from '../canteen-food-ledger.js'
+import { claimProductionStock } from '../production-claims.js'
+import { completed } from '../production.js'
+import { claimCollectionStock, collectionClaimTargets } from '../collection-claims.js'
+import { displayRewards } from '../reward-display.js'
+import { rewardSource } from '../reward-source.js'
 
 function requireEmptyCanteen(c, home, build) {
     // PageHomePlayerEditNew checks stock and in-flight meals separately.
@@ -28,9 +33,10 @@ function requireEmptyCanteen(c, home, build) {
     ensure(!serving && !legacy, 'A pet is eating at this canteen', ErrorCode.CanteenIsRunning)
 }
 function inactive(build) {
+    return build.status === 1 && !build.product?.length && unoccupied(build)
+}
+function unoccupied(build) {
     return (
-        build.status === 1 &&
-        !(build.product || []).length &&
         ![build.auto_info?.plant_pet, build.auto_info?.water_pet, build.auto_info?.harvest_pet].some(
             (guid) => guid && guid !== '0',
         ) &&
@@ -38,6 +44,27 @@ function inactive(build) {
         !(build.hatch?.hatch_infos || []).some((x) => x.egg_guid) &&
         !(build.batch_hatch?.slots || []).some((x) => x.egg_guid)
     )
+}
+// 6106 can confirm completed work, never cancel unfinished work or hatch eggs.
+function collectBeforeStorage(c, build, type) {
+    const guid = build.guid
+    const jobs = c.state.home.productionJobs?.[guid] ?? []
+    if (jobs.length) {
+        ensure(
+            type !== 12 && jobs.every((job) => job.kind !== 'hatch' && completed(job, c.now) === job.count),
+            'Building is busy',
+            ErrorCode.HomeBuildInvalidStatus,
+        )
+        return claimProductionStock(c, { guid, is_all: true }).reward
+    }
+    if (type === 24) {
+        const stock = claimCollectionStock(c, collectionClaimTargets(c.state, [guid]), {
+            allowEmpty: true,
+            requireAll: true,
+        })
+        const rewards = stock.get(type)
+        if (rewards?.length) return { rewards, src: rewardSource(c.tables, 'collectionHarvest') }
+    }
 }
 export function registerBuildingPlacement(on, tables) {
     const placeBuild = (c, r) => {
@@ -93,13 +120,30 @@ export function registerBuildingPlacement(on, tables) {
     on('BuildLocate', placeBuild)
     on('BuildCreate', placeBuild)
     on('BuildUnlocate', (c, r) => {
-        const home = ensureHome(tables, c.state),
+        let home = ensureHome(tables, c.state),
             build = home.builds.find((b) => b.guid === r.guid)
-        ensure(build, 'Building instance not owned')
-        ensure(inactive(build), 'Building is busy')
-        const config = tables.find('home_building', build.build_id),
-            group = tables.get('home_building_group').find((g) => g.groupId === config.groupId)
+        ensure(build, 'Building instance not owned', ErrorCode.HomeNoBuild)
+        const config = tables.find('home_building', build.build_id)
+        ensure(config, 'Missing building configuration', ErrorCode.BuildConfNotFound)
+        const group = tables.get('home_building_group').find((g) => g.groupId === config.groupId)
         ensure(group?.isStorable === 1, 'Building cannot be stored', ErrorCode.HomeBuildCannotUnlocate)
+        ensure(
+            [1, 4].includes(build.status) && unoccupied(build) && !build.crop?.seed_id,
+            'Building is busy',
+            ErrorCode.HomeBuildInvalidStatus,
+        )
+        if (c.worldGridActive || r.view_info) {
+            const reward = collectBeforeStorage(c, build, group.type)
+            // Production work reconciliation can replace the entire home draft.
+            home = c.state.home
+            build = home.builds.find((b) => b.guid === r.guid)
+            if (reward?.rewards.length)
+                c.push('SCProtoHomeBuildUnlocateRewardNtf', {
+                    ...reward,
+                    rewards: displayRewards(tables, reward.rewards),
+                })
+        }
+        ensure(build && inactive(build), 'Building is busy', ErrorCode.HomeBuildInvalidStatus)
         if (group.type === 6) requireEmptyCanteen(c, home, build)
         ensure(activeDormVisit(tables, c.state)?.build_guid !== build.guid, 'Cannot store the dormitory being visited')
         const inventory = home.inventory.find((x) => x.build_id === build.build_id)

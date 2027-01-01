@@ -136,7 +136,7 @@ function planAltarClaims(c, targets, stock) {
 
 // Both 6529 and the home-centre aggregate claim use this stock transaction.
 // It does not send presentation notifications: each caller owns its reply.
-export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
+export function claimCollectionStock(c, targets, { allowEmpty = false, requireAll = false } = {}) {
     const rows = validateCollectionStock(c.tables, c.state, targets)
     const detached = targets
         .filter((target) => target.type === 24)
@@ -151,6 +151,13 @@ export function claimCollectionStock(c, targets, { allowEmpty = false } = {}) {
     ensure(rows.length + detached.length > 0 || allowEmpty, 'Collection storage is empty', ErrorCode.CollectRewardNull)
     const stock = [...rows, ...detached]
     planAltarClaims(c, targets, stock)
+    // A stored building cannot expose leftover altar stock for another claim.
+    if (requireAll)
+        ensure(
+            stock.every(({ take, item }) => take === undefined || take === item.item_num),
+            'Not enough elemental storage to collect before storing',
+            ErrorCode.HomeBuildCannotUnlocate,
+        )
     const eggs = stock.filter(({ item }) => item.item_type === 14).reduce((n, { item }) => n + item.item_num, 0)
     if (eggs) ensure(eggs <= eggBagSpace(c.tables, c.state), 'Pet egg inventory is full', ErrorCode.EggBagNumIsMax)
     const checkedBags = eggs > 1 ? new Set() : undefined
