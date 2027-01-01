@@ -205,6 +205,26 @@ export function arenaCardOrder(run, incoming, outgoing) {
     return order.map((id) => (id === incoming ? outgoing : id === outgoing ? incoming : id))
 }
 
+// A new scene proxy must restore the same attempt on login and 9510.
+export function arenaEntryStatus(c) {
+    const phase = c.state.multiCampaign.arena_status
+    const run = c.state.combat?.npcDuel
+    const deadline = run?.result ? run.exit_at : (run?.end_at ?? run?.first_until)
+    return {
+        // Rebuild entities before replaying a pending intro.
+        status: phase === 6 ? 2 : phase,
+        ...arenaFeverInfo(c),
+        status_endtime:
+            [3, 4].includes(phase) && !run?.result
+                ? npcArenaDeadlineSeconds(c, phase === 3 ? run.first_until : run.end_at)
+                : String(Math.ceil(deadline ?? c.now)),
+        enter_type: 0,
+    }
+}
+export function arenaEntryHand(state, guids) {
+    return state.combat?.npcDuel?.regular_started_at !== undefined ? arenaHand(state) : { pet_guids: guids }
+}
+
 export function arenaHand(state) {
     const run = state.combat.npcDuel
     // 11804 precedes the movie's delayed 11811. Preview the swap without

@@ -192,7 +192,7 @@ import { prepareAbyssRotation, rotationCarry, applyRotationCarry } from './abyss
 import { abyssRotationView } from './abyss-global-view.js'
 import { activeAbyssRotation, abyssRotationWatch } from './abyss-rotation.js'
 import { abyssClockSnapshot } from './abyss-clock.js'
-import { npcArenaClockSnapshot, npcArenaDeadlineSeconds } from './npc-kibo-campaign-clock.js'
+import { npcArenaClockSnapshot } from './npc-kibo-campaign-clock.js'
 import { registerAbyssChallenge } from './handlers/abyss-challenge.js'
 import { ensureAbyssScene } from './abyss-scene.js'
 import { recoverRetiredAbyssRun } from './abyss-source-recovery.js'
@@ -209,8 +209,7 @@ import { prepareCropOutcomes } from './crop-rewards.js'
 import { reconcileHomeStage } from './home-stage.js'
 import { arenaWallDeadline, npcArenaTickDue, forkNpcArenaRuntime, tickNpcArena } from './npc-kibo-service.js'
 import { secondsToArenaMs } from './npc-kibo-time.js'
-import { arenaHand } from './npc-kibo-clock.js'
-import { arenaFeverInfo } from './npc-kibo-stage-buffs.js'
+import { arenaEntryStatus, arenaEntryHand } from './npc-kibo-clock.js'
 import { npcArenaStatistics } from './npc-kibo-statistics.js'
 import { npcArenaOutcome } from './npc-kibo-result.js'
 import { arenaRosterAttributes, selectedArenaGroup } from './npc-kibo-duel.js'
@@ -2268,10 +2267,7 @@ export class Game {
                             }),
                         )
                         packets.push(this.packet('CSProtoKiboDuelAttrInfoSync', selfAttributes))
-                        const hand =
-                            activeState.combat?.npcDuel?.regular_started_at !== undefined
-                                ? arenaHand(activeState)
-                                : { pet_guids: guids }
+                        const hand = arenaEntryHand(activeState, guids)
                         packets.push(this.packet('SCProtoKiboDuelArenaCardInfoSync', hand))
                         if (activeState.kiboDuelFirstGuid)
                             packets.push(
@@ -2297,34 +2293,15 @@ export class Game {
                     packets.push(this.packet('SCProtoKiboDuelArenaResultInfoSync', activeState.combat.npcDuel.result))
                 }
                 packets.push(
-                    this.packet('SCProtoKiboDuelArenaInfoSync', {
-                        // Rebuild entities before replaying a pending intro.
-                        status: arena_status === 6 ? 2 : arena_status,
-                        ...arenaFeverInfo({
+                    this.packet(
+                        'SCProtoKiboDuelArenaInfoSync',
+                        arenaEntryStatus({
                             state: activeState,
                             tables: this.tables,
                             now,
                             arena_now_ms: this.arenaTime(now),
                         }),
-                        status_endtime:
-                            [3, 4].includes(arena_status) && !activeState.combat?.npcDuel?.result
-                                ? npcArenaDeadlineSeconds(
-                                      { state: activeState },
-                                      arena_status === 3
-                                          ? activeState.combat.npcDuel.first_until
-                                          : activeState.combat.npcDuel.end_at,
-                                  )
-                                : String(
-                                      Math.ceil(
-                                          activeState.combat?.npcDuel?.result
-                                              ? (activeState.combat.npcDuel.exit_at ?? now)
-                                              : (activeState.combat?.npcDuel?.end_at ??
-                                                    activeState.combat?.npcDuel?.first_until ??
-                                                    now),
-                                      ),
-                                  ),
-                        enter_type: 0,
-                    }),
+                    ),
                 )
             }
             return placeReply(packets)

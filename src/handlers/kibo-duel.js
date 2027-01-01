@@ -51,7 +51,8 @@ import { syncStoryCampaignEnemies } from './story-campaign.js'
 import { exitEntrust, syncEntrust, startMaterialDungeon, restartMaterialDungeon } from './entrust.js'
 import { acknowledgeAbyssSceneLoaded } from '../abyss-scene.js'
 import { publishAbyssClock } from '../abyss-clock.js'
-import { publishNpcArenaClock, npcArenaDeadlineSeconds } from '../npc-kibo-campaign-clock.js'
+import { publishNpcArenaClock } from '../npc-kibo-campaign-clock.js'
+import { arenaEntryHand, arenaEntryStatus } from '../npc-kibo-clock.js'
 import { publishAbyssEnemyPresence } from '../abyss-presence.js'
 import { publishAbyssIntro } from '../abyss-intro.js'
 
@@ -485,7 +486,7 @@ export function registerKiboDuel(on, tables, protocol) {
         const trainerSpawn = arenaPoint(tables, map, 'nestBorthPos1', 100)
         const arena = ensureArenaFormationManager(c.state),
             formation =
-                duel.kiboLock || duel.levelType === 2
+                !c.state.multiCampaign && (duel.kiboLock || duel.levelType === 2)
                     ? c.state.kiboDuelGroups?.[arenaLockedSlot]
                     : selectedArenaGroup(c.state)
         ensure(formation, 'Arena formation unavailable')
@@ -542,7 +543,7 @@ export function registerKiboDuel(on, tables, protocol) {
             syncBattle({ ...c, push: c.pushBefore })
         }
         const name = Buffer.from(c.state.player.basic_info.name, 'base64').toString('utf8')
-        c.pushBefore('CSProtoKiboDuelFightingInfoSync', { id: duel.id, status: 2, start_time: c.now })
+        c.pushBefore('CSProtoKiboDuelFightingInfoSync', { id: duel.id, status: 2, start_time: Number(info.start_time) })
         c.pushBefore('CSProtoMultiCampaignInfoSync', { camp: [info] })
         c.pushBefore('CSProtoCurMultiCampaignInfoSync', info)
         c.pushBefore('CSProtoMultiCampaignBaseInfoSync', {
@@ -588,19 +589,12 @@ export function registerKiboDuel(on, tables, protocol) {
         // The local hand and first pick depend on both 11700 rosters. Do
         // not publish them to a proxy still waiting for its 9602 callback.
         if (c.state.multiCampaign.arena_status === 2) return {}
-        c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', { pet_guids: petGuids })
+        c.pushBefore('SCProtoKiboDuelArenaCardInfoSync', arenaEntryHand(c.state, petGuids))
         c.pushBefore(
             'SCProtoKiboDuelArenaFirstInfoSync',
             arenaFirstCardInfo(tables, c.state, c.id, c.state.kiboDuelFirstGuid, true),
         )
-        const phase = c.state.multiCampaign.arena_status
-        const arenaInfo = {
-            status_endtime: [3, 4].includes(phase)
-                ? npcArenaDeadlineSeconds(c, phase === 3 ? run.first_until : run.end_at)
-                : String(c.now + Number(duel.time || 300)),
-            enter_type: 0,
-        }
-        c.push('SCProtoKiboDuelArenaInfoSync', { ...arenaInfo, status: c.state.multiCampaign.arena_status })
+        c.push('SCProtoKiboDuelArenaInfoSync', arenaEntryStatus(c))
         return {}
     }
     on('MultiCampaignCreate', (c, r) => (r.scene_type === 12 ? startMaterialDungeon(c, r) : createNpcArena(c, r)))
