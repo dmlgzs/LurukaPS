@@ -82,7 +82,8 @@ function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccept
             : null
     ensure(
         spawner?.basicType === 1 &&
-            spawner.objectType === 2 &&
+            // A playable character's model can also stand in as a task NPC.
+            [1, 2].includes(spawner.objectType) &&
             unit?.id === spawner.resourceId &&
             typeof unit.model === 'string' &&
             unit.model.length > 0,
@@ -92,6 +93,56 @@ function validateNpcRangeAuthority(c, task, data, context, policy, alreadyAccept
     // LOCAL compatibility: this verifies the registered metadata scope, not a
     // runtime UUID or NPC coordinate. The current client owns this NPC motion
     // and reports the scoped range crossing; no player/spawn pose substitutes it.
+}
+
+const areaShapes = new WeakMap()
+// A range without a shape of its own names a world_area_unit_define row. Row
+// types are 0 box, 1 polygon, 2 sphere and 3 cylinder, and their height rises
+// from the area position, while task shapes are centred on theirs.
+export function taskRangeShape(tables, data) {
+    if (data.shapeType !== 0 || !(data.areaId > 0)) return data
+    let shapes = areaShapes.get(tables)
+    if (!shapes) areaShapes.set(tables, (shapes = new Map()))
+    if (shapes.has(data.areaId)) return shapes.get(data.areaId)
+    const row = tables.find('world_area_unit_define', data.areaId),
+        point = (text) => {
+            const [x, y, z] = text.split(/[#|]/).map(Number)
+            return { x, y, z }
+        },
+        center = point(String(row?.areaPos)),
+        vertices = String(row?.vertices).split('|').map(point),
+        shapeType = [2, 4, 1, 3][row?.type]
+    ensure(
+        shapeType &&
+            Number.isFinite(row.height) &&
+            [center, ...vertices].every(vector) &&
+            (shapeType !== 4 || vertices.length > 2),
+        'Invalid task range area definition',
+        ErrorCode.GameConfig,
+    )
+    const shape = {
+        shapeType,
+        position: shapeType === 1 ? center : { ...center, y: center.y + row.height / 2 },
+        scale: { x: vertices[0].x, y: row.height, z: vertices[0].z },
+        vertices,
+    }
+    shapes.set(data.areaId, shape)
+    return shape
+}
+
+// Crossing count on the ground plane, widened by the position tolerance.
+function polygonContains(vertices, x, z, tolerance) {
+    let inside = false
+    for (let i = 0, j = vertices.length - 1; i < vertices.length; j = i++) {
+        const a = vertices[i],
+            b = vertices[j],
+            dx = b.x - a.x,
+            dz = b.z - a.z
+        if (a.z > z !== b.z > z && x < (dx * (z - a.z)) / dz + a.x) inside = !inside
+        const along = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)))
+        if (Math.hypot(a.x + along * dx - x, a.z + along * dz - z) < tolerance) return true
+    }
+    return inside
 }
 
 // Current TaskRangeAreaUtility0602e729 -> IsInArea06024849. Despite its
@@ -118,7 +169,7 @@ export function taskRangeContains(data, positionCm, toleranceMeters = 0) {
         radius = f(scale.x + tolerance)
     if (data.shapeType === 1) return f(f(f(dx * dx) + f(dy * dy)) + f(dz * dz)) < f(radius * radius)
     ensure(
-        [2, 3].includes(data.shapeType),
+        [2, 3, 4].includes(data.shapeType),
         'Task range shape requires an authoritative area definition',
         ErrorCode.FunctionClosed,
     )
@@ -127,6 +178,7 @@ export function taskRangeContains(data, positionCm, toleranceMeters = 0) {
         top = f(f(nativeBottom + scale.y) + tolerance)
     if (scale.y > 0 && (point.y < bottom || point.y > top)) return false
     if (data.shapeType === 3) return f(f(dx * dx) + f(dz * dz)) < f(radius * radius)
+    if (data.shapeType === 4) return polygonContains(data.vertices, dx, dz, tolerance)
     const halfX = f(f(scale.x / 2) + tolerance),
         halfZ = f(f(scale.z / 2) + tolerance)
     return (
@@ -207,7 +259,7 @@ export function validateTaskRangeEvent(c, task, data, alreadyAccepted, context, 
     acknowledgedRangeNode(task, context, false)
     // A far report is pending, not geometric completion. The event producer
     // combines it with a scoped accepted controlling-hero entry sample.
-    return taskRangeContains(data, c.state.world.pos, policy.player_position_tolerance_meters)
+    return taskRangeContains(taskRangeShape(c.tables, data), c.state.world.pos, policy.player_position_tolerance_meters)
 }
 
 export function validateTaskPlayableStepEvent(c, data, alreadyAccepted = 0) {

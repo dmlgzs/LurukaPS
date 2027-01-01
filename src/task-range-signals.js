@@ -3,7 +3,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { TaskGraphs, nodeConditions, conditionValue, taskVisibleAtLevel } from './tasks.js'
 import { deliveryKey } from './task-delivery.js'
-import { taskRangeContains } from './task-condition-events.js'
+import { taskRangeContains, taskRangeShape } from './task-condition-events.js'
 import policy from '../configs/task-condition-event-policy.json' with { type: 'json' }
 import { requestStateWrite, requestRowWrite } from './request-writes.js'
 
@@ -14,7 +14,7 @@ const supported = (data) =>
     data.listenOnlyOnceIN === true &&
     data.listenOnlyOnceOut === false &&
     data.softLockNotify === 0 &&
-    [1, 2, 3].includes(data.shapeType)
+    ([1, 2, 3].includes(data.shapeType) || (data.shapeType === 0 && data.areaId > 0))
 
 function candidates(c) {
     let graphs = catalogs.get(c.tables)
@@ -42,7 +42,7 @@ function candidates(c) {
                 const definition = createHash('sha256')
                     .update(JSON.stringify([base.mapData.sceneId, data, policy.player_position_tolerance_meters]))
                     .digest('hex')
-                active.set(key, { task, node, index, data, definition })
+                active.set(key, { task, node, index, shape: taskRangeShape(c.tables, data), definition })
             })
         }
     }
@@ -114,7 +114,7 @@ export function reconcileTaskRangeSignals(c, position) {
         changed = new Map()
     let events = c.state.taskEvents
     for (const [key, current] of active) {
-        const enters = position && taskRangeContains(current.data, position, policy.player_position_tolerance_meters)
+        const enters = position && taskRangeContains(current.shape, position, policy.player_position_tolerance_meters)
         const previous = value.entries[key]
         if (!enters && !previous?.entered) continue
         if (!previous?.reported || !current.node.client_before) {
