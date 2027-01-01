@@ -10,6 +10,7 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { ErrorCode, LocalErrorCode } from '../src/error-codes.js'
 import { parseRewards } from '../src/rewards.js'
+import { activeBattlePass } from '../src/battle-pass.js'
 import { battlePassPurchaseMode } from '../src/battle-pass-purchase.js'
 
 const config = configuration(),
@@ -228,9 +229,14 @@ test('compatible gift delivery codecs and SQL roll back complete state, popup, r
 test('current recharge, table-defined monthly bonus and both battle-pass product modes keep their non-gift receipt branches and idempotency', () => {
     const recharge = tables.get('mall_recharge_diamond').find((r) => r.rechargeDiamondNum === 6480)
     const monthly = tables.get('monthly_card').find((r) => r.id === r.purchaseSdkID) ?? tables.get('monthly_card')[0]
+    const season = activeBattlePass(tables, 1800000000).row
     const battle = tables
         .get('purchase_sdk')
-        .filter((r) => ['advanced', 'luxury'].includes(battlePassPurchaseMode(tables, r.id)))
+        .filter(
+            (r) =>
+                ['advanced', 'luxury'].includes(battlePassPurchaseMode(tables, r.id)) &&
+                [season.advancedSdkId, season.luxurySdkId].includes(r.id),
+        )
     assert(recharge && monthly && battle.length === 2)
     const inputs = [
         { sdk: recharge.purchaseSdkID, key: 'recharge', popup: 'recharge_diamond', count: 1 },

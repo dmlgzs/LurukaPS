@@ -1,37 +1,37 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { battlePassModel, requireBattlePass } from './battle-pass.js'
+import { requireBattlePass } from './battle-pass.js'
 import { activateBattlePassEntitlement } from './entitlement-benefits.js'
-const modes = [
-    ['BATTLEPASS_PURCHASE_SDK_ID_ADV', 'advanced'],
-    ['BATTLEPASS_PURCHASE_SDK_ID_LUXURY', 'luxury'],
-    ['BATTLEPASS_PURCHASE_SDK_ID_UP', 'upgrade'],
-]
+// The buy page sends the product of its own season row.
+const modes = { advancedSdkId: 'advanced', luxurySdkId: 'luxury', upgradeSdkId: 'upgrade' }
 const sdkModes = new WeakMap()
 export function battlePassPurchaseMode(tables, id) {
-    if (!sdkModes.has(tables)) {
-        const values = new Map(tables.get('mall_game').map((row) => [row.title, row.value]))
-        sdkModes.set(tables, new Map(modes.map(([name, mode]) => [Number(values.get(name)), mode])))
+    let products = sdkModes.get(tables)
+    if (!products) {
+        products = new Map()
+        // Unrelated monthly/recharge products only read these rows; the full
+        // season catalogue is compiled for a real match.
+        for (const row of tables.get('battle_pass'))
+            for (const field in modes) if (row[field] > 0) products.set(row[field], modes[field])
+        sdkModes.set(tables, products)
     }
-    // Unrelated monthly/recharge products do not load or depend on battle-pass
-    // season configuration; compile the full catalogue only for a real match.
-    return sdkModes.get(tables).get(id) ?? null
+    return products.get(id) ?? null
 }
 export function purchaseBattlePass(c, sdk, count, orderId) {
     const mode = battlePassPurchaseMode(c.tables, sdk.id)
     ensure(mode, 'Battle pass purchase product is not configured', ErrorCode.BattlePassConfInvalid)
     ensure(count === 1, 'Battle pass entitlement purchase count must be one')
-    const prepared = requireBattlePass(c),
-        { ledger } = prepared,
-        model = battlePassModel(c.tables),
-        ids = modes.map(([name]) => Number(model.constants.get(name)))
     ensure(
-        ids.every((n) => Number.isSafeInteger(n) && n > 0) &&
-            new Set(ids).size === ids.length &&
-            typeof sdk.itemId === 'string' &&
-            sdk.itemId.length > 0,
+        typeof sdk.itemId === 'string' && sdk.itemId.length > 0,
         'Invalid battle pass SDK configuration',
         ErrorCode.BattlePassConfInvalid,
+    )
+    const prepared = requireBattlePass(c),
+        { ledger, season } = prepared
+    ensure(
+        season.row[`${mode}SdkId`] === sdk.id,
+        'Battle pass product belongs to another season',
+        ErrorCode.BattlePassNotFond,
     )
     const result = activateBattlePassEntitlement(c, mode, prepared)
     ledger.premiumOrders ??= []
