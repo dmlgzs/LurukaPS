@@ -67,6 +67,10 @@ test('current building bag levels select the owned tier, preserve legacy instanc
             initial.home.storedBuilds,
             'projection must not rewrite old instances',
         )
+        const reorder = (item_id) => belt(f.call('HomeShortcutChange', { shortcut_bar: [{ type: 1, item_id }] }))
+        assert.deepEqual(reorder([0, id, id]).build_bag_item.slice(0, 3), [{}, level1, level2])
+        assert.deepEqual(reorder([id, 0, id]).build_bag_item.slice(0, 3), [level1, {}, level2])
+        assert.deepEqual(f.state().home.inventory, initial.home.inventory)
         assert.equal(f.state().home.storedBuilds.find((row) => row.guid === low).build_level, undefined)
         const block = f.tables.find('home_block', 101),
             start = block.blockStartPos.split('|').map(Number),

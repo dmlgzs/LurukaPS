@@ -13,8 +13,23 @@ export function savedShortcut(bar, previous) {
     const item_id = typed ? entries.map((item) => item.buildid ?? 0) : ids
     const source = typed ? entries : previous?.build_bag_item
     if (!source?.length) return { type, item_id }
+    // 1.0 swaps IDs without sending tiers. Match unchanged cells first,
+    // then transfer only a uniquely identifiable move of a given building.
+    const moved = new Map()
+    if (!typed) {
+        const targets = new Set()
+        for (const [i, id] of previous.item_id.entries()) {
+            if (id <= 0 || item_id[i] === id) continue
+            moved.set(id, moved.has(id) ? null : source[i])
+        }
+        for (const [i, id] of item_id.entries()) {
+            if (id <= 0 || previous.item_id[i] === id) continue
+            if (targets.has(id)) moved.delete(id)
+            targets.add(id)
+        }
+    }
     const build_bag_item = item_id.map((id, i) => {
-        const pref = source[i]
+        const pref = typed || previous.item_id[i] === id ? source[i] : moved.get(id)
         return id > 0 && pref?.buildid === id && pref.level > 0 ? { buildid: id, level: pref.level } : {}
     })
     return { type, item_id, build_bag_item }
