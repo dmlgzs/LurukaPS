@@ -201,6 +201,26 @@ test('11002 ordinary hero course ignores an unrelated default trial without cred
     assert.deepEqual(after.teachingRecords, before.teachingRecords)
 })
 
+test('11002 locked default trial opens only as a regular course after grid admission', (t) => {
+    const f = fixture('ordinary-hero-locked')
+    t.after(() => f.store.close())
+    f.edit((s) => {
+        s.taskRecords = []
+    })
+    const start = () => f.call('TeachStart', { id: 308, activity_id: 110001 })
+    assert.throws(start, /Teaching activity is locked/)
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    assert.throws(() => f.call('TeachStart', { id: 326, activity_id: 110002 }), /Teaching activity is locked/)
+    const before = f.state()
+    const packets = start()
+    assert(packets.some((p) => p.id === 11002))
+    const state = f.state()
+    assert.equal(state.storyCampaign.teaching_activity, 0)
+    assert.equal(state.storyCampaign.teaching_id, 308)
+    assert.deepEqual(state.activityTeachingRecords, before.activityTeachingRecords)
+    assert.deepEqual(state.teachingRecords, before.teachingRecords)
+})
+
 test('actual hero TeachStart301 uses both current scene groups and restores its owned formation on abort', () => {
     const f = fixture('teaching-current301')
     try {

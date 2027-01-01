@@ -21,24 +21,24 @@ function teachingActivity(c, tables, train, id) {
     const activity = catalog.rows.find((row) => row.id === id)
     ensure(activity, 'Teaching activity configuration unavailable', ErrorCode.NoActivityConf)
     ensure(activity.type === 110, 'Teaching activity type mismatch', ErrorCode.ActivityTypeNotEqual)
+    const normalCourse = !c.campaignRestart && train.groupType === 2 && train.UnlockDefault === 1
+    const defaultHint = normalCourse && catalog.rows.find((row) => row.type === 110) === activity
     if (!activityTeachingCourse(tables, id, train.taskid)) {
         ensure(
-            !c.campaignRestart &&
-                train.groupType === 2 &&
-                train.UnlockDefault === 1 &&
-                (catalog.rows.find((row) => row.type === 110) === activity || catalog.active(activity, c.state, c.now)),
+            defaultHint || (normalCourse && catalog.active(activity, c.state, c.now)),
             'Teaching course does not belong to the activity',
             ErrorCode.InvalidArgument,
         )
         return 0
     }
     const window = catalog.window(activity, c.now)
-    ensure(
-        c.now >= window.start_time && c.now <= window.end_time,
-        'Teaching activity is closed',
-        ErrorCode.ActivityNotOpen,
-    )
-    ensure(catalog.unlocked(activity, c.state), 'Teaching activity is locked', ErrorCode.TeachUnlock)
+    const open = c.now >= window.start_time && c.now <= window.end_time
+    const eligible = open && catalog.unlocked(activity, c.state)
+    // LOCAL: the grid client's regular page fills the same event ID even
+    // when the event cannot be entered. Only the ordinary lesson is allowed.
+    if (!eligible && defaultHint && c.worldGridActive) return 0
+    ensure(open, 'Teaching activity is closed', ErrorCode.ActivityNotOpen)
+    ensure(eligible, 'Teaching activity is locked', ErrorCode.TeachUnlock)
     return id
 }
 
