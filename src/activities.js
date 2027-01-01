@@ -104,6 +104,13 @@ export class ActivityCatalog {
         this.levelEvents = this.rows.filter((row) =>
             this.rewardsByGroup.get(row.id)?.some((reward) => finishConditionHasKind(reward.finishCondition, 2004)),
         )
+        this.levelGates = this.rows.filter(
+            (row) =>
+                !this.levelEvents.includes(row) &&
+                String(activityCondition(row) || '')
+                    .split('|')
+                    .some((term) => term.startsWith('2004#') || term.startsWith('2554#')),
+        )
         this.resetHour = Number(tables.get('game').find((r) => r.title === 'DAILY_REFRESH_TIME')?.value ?? 4)
         this.productionTargets = new Map()
         this.guideIssues = new Map()
@@ -616,10 +623,19 @@ export class ActivityCatalog {
             sent.add(row.id)
         }
     }
-    notifyLevelChange(c) {
+    notifyLevelChange(c, previousLevel) {
         if (this.due(c.state, c.now)) return this.notify(c, true)
         for (const row of this.levelEvents) {
             if (!this.guideIssues.has(row.id) && this.active(row, c.state, c.now)) this.notifyOne(c, row)
+        }
+        // A newly visible card may have no level-based rewards of its own.
+        // Compare the same predicates with only the player's level changed.
+        if (this.levelGates.length && Number.isSafeInteger(previousLevel)) {
+            const before = Object.create(c.state, { player: { value: { basic_info: { lv: previousLevel } } } })
+            for (const row of this.levelGates) {
+                if (this.guideIssues.has(row.id) || !this.active(row, c.state, c.now)) continue
+                if (!this.unlocked(row, before, () => true)) this.notifyOne(c, row)
+            }
         }
         this.nday(c.state, c.now, (snapshot) => c.pushBefore('SCProtoNDayInfoSync', snapshot))
     }

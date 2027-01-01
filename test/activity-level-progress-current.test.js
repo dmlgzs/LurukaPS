@@ -3,6 +3,42 @@ import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 
+test('6702 sends newly unlocked map and level cards after 9123 without refreshing unrelated cards', (t) => {
+    const f = achievementFixture('level-activity-gates', ':memory:', {
+        prepareTables(tables) {
+            const events = tables.get('game_events')
+            tables.cache.set('game_events', [
+                ...events,
+                { id: 800010, type: 210, conditionS: '2554#101#1' },
+                { id: 800011, type: 210, conditionS: '2004#25' },
+                { id: 800012, type: 210, conditionS: '2004#20' },
+            ])
+        },
+    })
+    t.after(() => f.store.close())
+    f.store.transact(f.session.id, 0, (s) => {
+        s.tasks = []
+        s.taskRecords = [{ task_id: 106010, count: 1 }]
+        s.world.map_id = 100
+        f.game.systemUnlocks.prepare(s)
+        Object.assign(s.player.basic_info, { lv: 24, exp: f.tables.find('player_level', 24).exp - 600 })
+    })
+    f.call('GetActiveReward', { u32s: [1] })
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    const packets = f.call('GetActiveValueReward', { u32: 1 })
+    const map = packets.findIndex((p) => p.id === 9123)
+    const ack = packets.findIndex((p) => p.id === 6702)
+    assert.ok(map >= 0 && ack > map)
+    const ids = packets
+        .slice(map + 1, ack)
+        .filter((p) => p.id === 10400)
+        .flatMap((p) => f.protocol.decode('ActivitySync', p.payload).activitys.map((row) => row.id))
+    assert.deepEqual(
+        ids.filter((id) => id >= 800010 && id <= 800012),
+        [800010, 800011],
+    )
+})
+
 test('battle reward level-up refresh is atomic with experience on a borrowed activity ledger', () => {
     const now = 1800000000
     const f = achievementFixture('battle-level-gain', ':memory:', { now })

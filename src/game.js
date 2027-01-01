@@ -3376,6 +3376,18 @@ export class Game {
                           gainedPets?.length ||
                           this.activities.due(state, now)
                         : e.name === 'CSProtoProductFinish'
+                // Map-gated activities query the client's 9123 cache on receipt.
+                if (
+                    (taskVisibilityChanged || levelChanged) &&
+                    (session.worldGridActive || e.name === 'CSProtoClientQueryGridObjs')
+                )
+                    syncWorldMapUnlocks(
+                        this.tables,
+                        state,
+                        context.readProjection(worldMapProjection),
+                        stageProjection,
+                        context.pushBefore,
+                    )
                 const stepUnlock =
                     notifySystems &&
                     ((e.name === 'CSProtoTaskClientAfter' &&
@@ -3410,7 +3422,8 @@ export class Game {
                     this.activities.notify(context)
                 // Player XP can cross a level on any reward request, even
                 // when that protocol normally has no activity side effects.
-                else if (levelChanged && !pendingDirectory) this.activities.notifyLevelChange(context)
+                else if (levelChanged && !pendingDirectory)
+                    this.activities.notifyLevelChange(context, playerLevelBefore)
                 else if (
                     !pendingDirectory &&
                     (ndaySourceChanged ||
@@ -3816,14 +3829,6 @@ export class Game {
                       ]
                     : []
                 if (taskVisibilityChanged || levelChanged) {
-                    if (session.worldGridActive || e.name === 'CSProtoClientQueryGridObjs')
-                        syncWorldMapUnlocks(
-                            this.tables,
-                            state,
-                            context.readProjection(worldMapProjection),
-                            stageProjection,
-                            context.pushBefore,
-                        )
                     const exploration = observeMapUnlockExploration(this.tables, state, now)
                     if (exploration) context.push('CSProtoWorldExplorationSync', exploration)
                 }
