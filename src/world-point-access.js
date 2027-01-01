@@ -271,7 +271,7 @@ export function currentCampaignTaskTransferPoint(tables, state, point) {
         return null
     const mappings = rows(tables, 'dungeon_task').filter((row) => row.dungeonId === run.dungeon_id)
     ensure(mappings.length <= 1, 'Campaign task point source is duplicated', ErrorCode.GameConfig)
-    if (!mappings.length) return null
+    if (!mappings.length || mappings[0].taskTeleportIds === '') return null
     const ids = String(mappings[0].taskIds).split('|').map(Number),
         points = String(mappings[0].taskTeleportIds).split('|').map(Number)
     ensure(

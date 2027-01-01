@@ -195,6 +195,33 @@ export function storyInstanceDungeons(tables) {
     return ids
 }
 
+// A task's map trigger may identify the entrance even when the dungeon
+// declares no stage teleports. Never promote it to a transfer permission.
+function taskSceneEntrance(tables, dungeon, graph) {
+    if (
+        graph.dungeonId !== dungeon.id ||
+        graph.config.type !== 11 ||
+        dungeon.victoryCondition !== `2007#${graph.config.id}`
+    )
+        return
+    let entrance
+    for (const node of graph.nodes.values()) {
+        for (const condition of nodeConditions(node)) {
+            const map = condition.__type_TaskConditionBaseData?.mapData
+            if (!map?.birthId) continue
+            if (entrance && entrance.id !== map.birthId) return
+            const point = entrance ?? tables.find('world_borthpos', map.birthId)
+            if (point?.mainPoint !== 1 || point.cityId !== map.sceneId) return
+            entrance = point
+        }
+    }
+    if (
+        entrance &&
+        String(tables.find('dungeon_scene', entrance.cityId)?.boolParam).split('|').includes('isTaskDungeon#true')
+    )
+        return entrance
+}
+
 export function storyCampaignConfig(tables, groupId, difficulty) {
     const matches = tables
         .get('dungeon')
@@ -205,13 +232,18 @@ export function storyCampaignConfig(tables, groupId, difficulty) {
         return teachingConfig(tables, dungeon)
     const taskMapping = tables.get('dungeon_task').find((row) => row.dungeonId === dungeon.id)
     const taskIds = taskMapping ? String(taskMapping.taskIds).split('|').map(Number) : []
-    const taskPoints = taskMapping
-        ? String(taskMapping.taskTeleportIds)
-              .split('|')
-              .map((id) => tables.find('world_borthpos', Number(id)))
-        : []
+    const graphs = taskMapping ? new TaskGraphs(tables) : null
+    const noTeleports = taskMapping?.taskTeleportIds === ''
+    const taskPoints =
+        taskMapping && !noTeleports
+            ? String(taskMapping.taskTeleportIds)
+                  .split('|')
+                  .map((id) => tables.find('world_borthpos', Number(id)))
+            : []
+    const entryPoints =
+        noTeleports && taskIds.length === 1 ? [taskSceneEntrance(tables, dungeon, graphs.get(taskIds[0]))] : taskPoints
     ensure(
-        !taskMapping || (taskIds.length === taskPoints.length && taskPoints.every(Boolean)),
+        !taskMapping || (taskIds.length === entryPoints.length && entryPoints.every(Boolean)),
         'Campaign task scene mapping unavailable',
         ErrorCode.InstanceSceneConfNotExist,
     )
@@ -224,7 +256,6 @@ export function storyCampaignConfig(tables, groupId, difficulty) {
               ? (tableWaveCampaignRoute(tables, dungeon) ?? localPlayableCampaignRoute(tables, dungeon))
               : savedRoute))
     ensure(taskMapping || route, 'Campaign group is not implemented', ErrorCode.InvalidProtoID)
-    const graphs = taskMapping ? new TaskGraphs(tables) : null
     const transferPoints = taskIds.flatMap((id) =>
         [...graphs.get(id).nodes.values()].flatMap((node) =>
             [...taskActions(node), ...taskActions(node, 'after')]
@@ -234,7 +265,7 @@ export function storyCampaignConfig(tables, groupId, difficulty) {
         ),
     )
     ensure(transferPoints.every(Boolean), 'Campaign task transfer point unavailable', ErrorCode.NotFoundBirthPoint)
-    const scenePoints = [...taskPoints, ...transferPoints]
+    const scenePoints = [...entryPoints, ...transferPoints]
     const sceneIds = taskMapping ? [...new Set(scenePoints.map((point) => point.cityId))] : route.scene_ids
     const scenes = sceneIds.map((id) => {
         const city = tables.find('world_city', id),

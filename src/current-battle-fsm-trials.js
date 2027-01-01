@@ -96,7 +96,7 @@ function inheritedDungeonScene(tables, state, taskId, row, activation) {
     if (!run.task_ids.includes(taskId) || !run.scenes.includes(run.map_id)) return false
     const mappings = tables.get('dungeon_task').filter((r) => r.dungeonId === run.dungeon_id)
     ensure(mappings.length <= 1, 'Battle-FSM dungeon task binding is ambiguous', ErrorCode.GameConfig)
-    if (!mappings.length) return false
+    if (!mappings.length || mappings[0].taskTeleportIds === '') return false
     const ids = String(mappings[0].taskIds).split('|').map(Number),
         points = String(mappings[0].taskTeleportIds).split('|').map(Number)
     ensure(
