@@ -480,7 +480,7 @@ import {
     reconcileHomeCropShortcuts,
 } from './home.js'
 import { restoreLegacyHomeFormation, isHomeMap } from './home-formation.js'
-import { repairMainHeroType } from './main-hero.js'
+import { mainHeroFormSnapshot, repairMainHeroType } from './main-hero.js'
 import { upgradeEggState } from './eggs.js'
 import { registerShops } from './handlers/shops.js'
 import { registerItems } from './handlers/items.js'
@@ -3772,6 +3772,11 @@ export class Game {
                         heroes: cardHeroesChanged,
                         pets: !!handbookPayload,
                     })
+                // HeroManager 06033c3e looks up each new form, so its roster row goes first.
+                if (cardHeroesChanged || context.mainHeroFormChanged) {
+                    const heroForms = mainHeroFormSnapshot(this.tables, state)
+                    if (heroForms) context.pushBefore('SCProtoMainHeroFormSync', heroForms)
+                }
                 // Keep map-change refunds in the same transaction and inventory delta.
                 if (state.world.map_id !== context.previousMapId) refundTransferredThrows(context)
                 if (snapshot) assetsBefore.delete(state)
@@ -5420,6 +5425,8 @@ export class Game {
             ),
         )
         yield
+        // 1.1 hides inactive forms from the roster only after receiving this list.
+        const heroForms = mainHeroFormSnapshot(this.tables, state)
         packets.push(
             this.packet('CSProtoReadHandbookInfoSync', {
                 infos: Object.values(state.readingBooks ?? {}),
@@ -5437,6 +5444,7 @@ export class Game {
             }),
             this.packet('CSProtoAnnouncementNotify', announcementSnapshot(this.announcementBaseUrl, now)),
             ...friendLoginSnapshots(state).map((data) => this.packet('CSProtoFriendSync', data)),
+            ...(heroForms ? [this.packet('SCProtoMainHeroFormSync', heroForms)] : []),
             this.packet('CSProtoChatEmojiSync', chatEmojiSnapshot(this.tables, state)),
             this.packet('SCProtoChatBubbleSync', chatBubbleSnapshot(this.tables, state)),
             this.packet('SCProtoChatBackgroundSync', chatBackgroundSnapshot(this.tables, state)),

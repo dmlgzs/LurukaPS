@@ -1,6 +1,6 @@
 import policy from '../configs/hero-count-policy.json' with { type: 'json' }
 import { permanentHeroFavorRecords } from './hero-favor-ownership.js'
-import { mainHeroConfigId } from './main-hero.js'
+import { mainHeroFormIds } from './main-hero.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
@@ -38,12 +38,12 @@ function catalogue(tables) {
         }
         let avatars
         try {
-            avatars = new Set([mainHeroConfigId(tables, 1), mainHeroConfigId(tables, 2)])
+            avatars = mainHeroFormIds(tables)
         } catch {
             ensure(false, 'Owned hero count avatar configuration unavailable', ErrorCode.GameConfig)
         }
         ensure(
-            avatars.size === 2 && [...avatars].every((id) => usable.has(id)),
+            avatars.size >= 2 && [...avatars].every((id) => usable.has(id)),
             'Owned hero count avatar configuration unavailable',
             ErrorCode.GameConfig,
         )

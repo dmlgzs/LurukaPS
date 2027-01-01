@@ -15,7 +15,9 @@ import { mountSelection, repairMountSelection, requireWheelPet, requireWheelSlot
 import { ensure, hero, manager, group, syncPlayer, syncGroupControl } from './common.js'
 import { ErrorCode } from '../error-codes.js'
 import { moveHeroSoul } from '../hero-wear.js'
-import { requirePlayerOutOfBattle } from '../player-battle-state.js'
+import { playerIsInBattle, requirePlayerOutOfBattle } from '../player-battle-state.js'
+import { mainHeroForms } from '../main-hero.js'
+import { preparedSystemAccess } from '../system-access.js'
 import { selectedSouls } from '../soul-materials.js'
 import { isHomeMap } from '../home-formation.js'
 import { petModelEligibility, requirePetModel, requireNormalFormationPetModels } from '../pet-model-eligibility.js'
@@ -224,6 +226,64 @@ export function registerCollection(on) {
         if (normal) c.heroGrowth.formation = { ...m, groups: [target] }
         reconcileMedicineContext(c.state, c.now)
         if (!normal) syncGroups(c)
+        return {}
+    })
+    on('SwitchMainHeroForm', (c, r) => {
+        // heroTotalProperty 0601bdc0 checks system 45, battle and dungeon.
+        ensure(
+            c.tables.find('system_unlock', 45) && preparedSystemAccess(c.tables, c.state, 45),
+            'Protagonist form switching is locked',
+            ErrorCode.FunctionClosed,
+        )
+        ensure(
+            c.tables.find('world_city', c.state.world.map_id)?.type !== 2,
+            'Cannot switch protagonist form in a dungeon',
+            ErrorCode.FormSwitchInDungeon,
+        )
+        ensure(!playerIsInBattle(c.state), 'Cannot switch protagonist form in battle', ErrorCode.FormSwitchInFight)
+        const { owned, active } = mainHeroForms(c.tables, c.state),
+            target = owned.find((row) => row.guid === r.u64)
+        ensure(active && target, 'Protagonist form is not owned', ErrorCode.FormNotExist)
+        ensure(target !== active, 'Protagonist form is already active', ErrorCode.FormAlreadyActive)
+        settleCombatEnergy(c)
+        const from = active.guid,
+            to = target.guid
+        editHeroes(
+            c.state,
+            (h) => h.guid === from || h.guid === to,
+            (h) => (h.type = h.guid === to ? 1 : 0),
+        )
+        // A team holds one protagonist. Its partner follows the slot.
+        for (const m of c.state.player.group_mgrs)
+            for (const g of m.groups ?? []) {
+                const slot = g.heros?.find((h) => h.hero_id === from)
+                if (!slot) continue
+                for (const other of g.heros)
+                    if (other.hero_id === to) Object.assign(other, { hero_id: '0', pet_id: '0' })
+                slot.hero_id = to
+                if (g.control === from) g.control = to
+            }
+        const m = manager(c.state, 1),
+            g = group(c.state, 1),
+            heroes = heroView(c.state)
+        const plan = planPets(
+            c,
+            g.heros.map((slot) => ({
+                hero_guid: slot.hero_id || '0',
+                // Older slots without a pet field inherit the worn partner.
+                pet_guid:
+                    slot.hero_id && slot.hero_id !== '0'
+                        ? (slot.pet_id ?? findActor(heroes, slot.hero_id === to ? from : slot.hero_id)?.pet_id ?? '0')
+                        : '0',
+            })),
+        )
+        g.control = livingControl(c, plan.byHero.keys(), g.control, ErrorCode.CurGroupAllDead)
+        assignPets(c, plan)
+        for (const slot of g.heros) slot.pet_id = plan.byHero.get(slot.hero_id) ?? '0'
+        for (const id of [from, to]) c.heroGrowth.owners.add(id)
+        reconcileControlReady(c.state)
+        reconcileMedicineContext(c.state, c.now)
+        c.mainHeroFormChanged = true
         return {}
     })
     on('SwitchWorldGroupControl', (c, r) => {

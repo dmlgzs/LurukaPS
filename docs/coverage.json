@@ -625,7 +625,7 @@
     "req": "cs.CSUint64",
     "rsp": "cs.ProtoNullRsp",
     "desc": "切换主角形态",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 6057,
