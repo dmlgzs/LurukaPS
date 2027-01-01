@@ -10,7 +10,8 @@ export const isGiftItem = (row) => giftTypes.has(row?.useType)
 // The talent material picker sends one [resource type, config ID] per
 // selectable box. Keep per-entry arguments: one box may be opened twice
 // with different selections in the same batch.
-export function itemGiftRewards(tables, item, request, randomInt) {
+// `allowance` keeps the misses of promised drops, by drop and group.
+export function itemGiftRewards(tables, item, request, randomInt, allowance) {
     ensure(isGiftItem(item), 'Unsupported item use type', ErrorCode.FunctionClosed)
     if ([3, 26, 28, 29].includes(item.useType)) {
         const choices = parseRewards(item.giftBagReward)
@@ -51,7 +52,7 @@ export function itemGiftRewards(tables, item, request, randomInt) {
     if (!catalogs.has(tables)) catalogs.set(tables, new WorldObjectCatalog(tables))
     const catalog = catalogs.get(tables),
         rewards = [],
-        budget = { count: 0 }
+        budget = { count: 0, allowance }
     // Reuse the table-driven drop-group/weight/range evaluator. Each box is
     // an independent draw; multiplying one random draw would correlate rolls.
     for (let index = 0; index < request.num; index++) rewards.push(...catalog.drops(dropId, randomInt, budget))

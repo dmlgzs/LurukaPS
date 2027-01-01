@@ -110,7 +110,10 @@ export class WorldObjectCatalog {
         const groups = new Map()
         for (const row of rows) {
             ensure(
-                !row.tacticsGroup && !row.tacticsWeight && !row.tacticsValue && !row.allowanceValue,
+                !row.tacticsGroup &&
+                    !row.tacticsWeight &&
+                    !row.tacticsValue &&
+                    (!row.allowanceValue || budget.allowance),
                 'World drop tactics are not implemented',
                 ErrorCode.FunctionClosed,
             )
@@ -118,7 +121,7 @@ export class WorldObjectCatalog {
             groups.get(row.dropGroupId).push(row)
         }
         const rewards = []
-        for (const choices of groups.values()) {
+        for (const [groupId, choices] of groups) {
             const total = choices.reduce((n, r) => n + r.weight, 0)
             ensure(
                 choices.every((r) => Number.isSafeInteger(r.weight) && r.weight >= 0) && Number.isSafeInteger(total),
@@ -133,6 +136,13 @@ export class WorldObjectCatalog {
                 )
                 continue
             }
+            const promised = choices.filter((row) => row.allowanceValue),
+                key = `${id}:${groupId}`
+            ensure(
+                promised.length <= 1 && promised.every((row) => Number.isSafeInteger(row.allowanceValue) && row.weight),
+                'Invalid drop allowance',
+                ErrorCode.GameConfig,
+            )
             let draw = randomInt(total),
                 selected
             for (const row of choices) {
@@ -141,6 +151,12 @@ export class WorldObjectCatalog {
                     selected = row
                     break
                 }
+            }
+            if (promised.length) {
+                // "Within six" makes the sixth draw certain after five misses.
+                const misses = budget.allowance[key] ?? 0
+                if (misses + 1 >= promised[0].allowanceValue) selected = promised[0]
+                budget.allowance[key] = selected === promised[0] ? 0 : misses + 1
             }
             if (selected.type === 0) continue
             ensure(

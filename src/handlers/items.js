@@ -1,3 +1,4 @@
+import { readDraftField } from '../dirty-rows.js'
 import { useHeroFood } from '../hero-food.js'
 import { requireGiftCapacity } from '../gift-capacity.js'
 import { ErrorCode } from '../error-codes.js'
@@ -120,7 +121,11 @@ export function registerItems(on, store) {
             rewards.push(...grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 205, itemnum: gain }]))
         }
         if (staminaItems.length) rewards.push(...stamina(c, staminaItems).rewards)
-        const giftPlans = gifts.map(({ item, request }) => itemGiftRewards(c.tables, item, request, c.randomInt))
+        const allowance = { ...readDraftField(c.state, 'dropAllowances') }
+        const giftPlans = gifts.map(({ item, request }) =>
+            itemGiftRewards(c.tables, item, request, c.randomInt, allowance),
+        )
+        if (Object.keys(allowance).length) c.state.dropAllowances = allowance
         if (giftPlans.length) requireGiftCapacity(c.tables, c.state, giftPlans)
         let newHero = false
         if (giftPlans.length > 1 && !gifts.some(({ item }) => item.useType === 29)) {
