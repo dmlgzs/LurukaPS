@@ -562,7 +562,8 @@ export function storySceneDefeated(tables, state) {
     const run = state.storyCampaign
     if (run?.task_ids?.length) {
         const dungeon = tables.find('dungeon', run.dungeon_id)
-        if (dungeon?.victoryCondition === '') return currentTaskChainFinished(tables, state, run)
+        if (dungeon?.victoryCondition === '' || dungeon?.victoryCondition?.startsWith('2500#'))
+            return currentTaskChainFinished(tables, state, run)
         const [kind, taskId] = String(dungeon.victoryCondition).split('#').map(Number)
         if (kind === 2506) return storyCampaignStorySatisfied(tables, state)
         return (

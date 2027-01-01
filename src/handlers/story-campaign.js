@@ -1,4 +1,5 @@
 import activityPolicy from '../../configs/activity-policy.json' with { type: 'json' }
+import { activityTaskDungeon } from '../activity-task-dungeons.js'
 import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { markAchievementSource, readDraftField } from '../dirty-rows.js'
 import { pushEnemyBattleInfo } from '../combat-hp-wire.js'
@@ -40,6 +41,7 @@ import { grantRewards, parseRewards } from '../rewards.js'
 import { worldSync, WORLD_MAP_CMD_ENTER, publishDungeonMapQuit } from './world.js'
 import {
     TaskGraphs,
+    activityEntryError,
     activityGuideError,
     nodeConditions,
     acceptTask,
@@ -386,7 +388,8 @@ function creditStoryCampaign(c, dungeonId) {
     const [kind, victoryTask] = String(c.tables.find('dungeon', dungeonId)?.victoryCondition ?? '')
         .split('#')
         .map(Number)
-    const currentChain = currentEmptyVictoryTaskChain(c.tables, dungeonId)
+    const guide = kind === 2500 && ids.length ? activityTaskDungeon(c.tables, dungeonId) : null
+    const currentChain = guide ? [guide.task] : currentEmptyVictoryTaskChain(c.tables, dungeonId)
     if (!clear.task_proof && currentChain && currentTaskChainFinished(c.tables, c.state, c.state.storyCampaign))
         clear.task_proof = { victory_task_id: currentChain.at(-1), task_ids: [...currentChain] }
     if (
@@ -403,6 +406,7 @@ function creditStoryCampaign(c, dungeonId) {
         for (const node of task.nodes) reconcileClearedDungeonBefore(c.tables, graphs.get(task.task_id), node, c.state)
     if (existing) return false
     syncStoryInstance(c, c.state.storyCampaign)
+    if (guide) return true
     const exp = c.tables.find('dungeon', dungeonId)?.userExp
     if (exp > 0) {
         const rewards = grantRewards(c.tables, c.state, [{ itemtype: 10, itemid: 10, itemnum: exp }])
@@ -723,26 +727,43 @@ export function registerStoryCampaign(register, tables) {
     )
     on('CampaignCreate', (c, r) => {
         const config = storyCampaignConfig(tables, r.group_id, r.difficulty)
+        const guide = config.taskMapping && activityTaskDungeon(tables, config.dungeon.id)
+        if (guide) {
+            const error = activityEntryError(guide.activity, c.state, c)
+            ensure(error === undefined, 'Activity guide is not open', error)
+            ensure(
+                !c.activityCatalog.taskDone(c.state, guide.task),
+                'Activity guide has already been completed',
+                ErrorCode.ActivityConditionNone,
+            )
+            ensure(
+                config.scenes.length === 1 && config.scenes[0].scene.id === guide.map,
+                'Activity guide scene mismatch',
+                ErrorCode.GameConfig,
+            )
+        }
         const graphs = new TaskGraphs(tables)
         // A hidden guide remains in the save to resume later. It cannot
         // authorize a fresh dungeon while closed. Another active task for
         // the same dungeon may independently qualify.
         let gateError
-        const requiredByTask = c.state.tasks?.some((task) => {
-            if (!task.nodes.length) return false
-            const graph = graphs.get(task.task_id)
-            const match = task.nodes.some((node) =>
-                nodeConditions(graph.nodes.get(node.node_id)).some(
-                    (condition) =>
-                        condition.__type_TaskConditionBaseData?.__type_TaskCondDungeonData?.dungeonId ===
-                        config.dungeon.id,
-                ),
-            )
-            if (!match) return false
-            if (c.campaignRestart && !activityPolicy.guideRetryRequiresOpen) return true
-            gateError = activityGuideError(graph, c.state, c)
-            return gateError === undefined
-        })
+        const requiredByTask =
+            !!guide ||
+            c.state.tasks?.some((task) => {
+                if (!task.nodes.length) return false
+                const graph = graphs.get(task.task_id)
+                const match = task.nodes.some((node) =>
+                    nodeConditions(graph.nodes.get(node.node_id)).some(
+                        (condition) =>
+                            condition.__type_TaskConditionBaseData?.__type_TaskCondDungeonData?.dungeonId ===
+                            config.dungeon.id,
+                    ),
+                )
+                if (!match) return false
+                if (c.campaignRestart && !activityPolicy.guideRetryRequiresOpen) return true
+                gateError = activityGuideError(graph, c.state, c)
+                return gateError === undefined
+            })
         ensure(requiredByTask || gateError === undefined, 'Guide activity is not open for dungeon entry', gateError)
         const [unlockKind, unlockLevel] = String(config.dungeon.unlockCondition).split('#').map(Number)
         ensure(

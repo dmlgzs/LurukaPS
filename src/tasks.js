@@ -392,8 +392,9 @@ export function taskUnlocked(graph, state, context) {
 // task conditions. These rows can have an empty task.unlockcondition.
 export function activityGuideError(graph, state, context) {
     if (graph.config.type !== 4) return
-    const { activityCatalog, now } = context
-    const activity = activityCatalog?.guideByTask.get(graph.config.id)
+    return activityEntryError(context.activityCatalog?.guideByTask.get(graph.config.id), state, context)
+}
+export function activityEntryError(activity, state, { activityCatalog, now }) {
     if (!activity) return ErrorCode.NoActivityConf
     if (!Number.isSafeInteger(now)) return ErrorCode.GameConfig
     if (!activityCatalog.active(activity, state, now)) {

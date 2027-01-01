@@ -2,5 +2,7 @@
     "expiredEndTime": "20301231-235959",
     "missingTimeEndTime": "20301231-235959",
     "guideRetryRequiresOpen": true,
+    "directGuideSettlement": "current-task-only",
+    "directGuideTODO": "LOCAL 吉逸楼和雪球活动无敌群的对话引导按本局任务完成结算，保留自动退出，不发通用副本经验或掉落。待核对官服入场及退出奖励。",
     "guideRetryTODO": "LOCAL 活动引导副本重试视为新入场，保留当前局的结算与退出。待核对跨期重试样本。"
 }

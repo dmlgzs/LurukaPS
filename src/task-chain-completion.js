@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { taskPackageEligible } from './task-package-scope.js'
+import { activityGuideFinished } from './activity-task-dungeons.js'
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0 && value <= 0xffffffff
 
@@ -33,6 +34,8 @@ export function currentEmptyVictoryTaskChain(tables, dungeonId) {
 }
 
 export function currentTaskChainFinished(tables, state, run) {
+    if (run && tables.find('dungeon', run.dungeon_id)?.victoryCondition?.startsWith('2500#'))
+        return activityGuideFinished(tables, state, run)
     const ids = currentEmptyVictoryTaskChain(tables, run?.dungeon_id)
     if (!ids || !Array.isArray(run?.task_ids) || run.task_ids.length !== ids.length) return false
     if (!ids.every((id, index) => id === run.task_ids[index])) return false
