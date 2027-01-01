@@ -290,6 +290,7 @@ add('taskItems', 'tasks', { array: true, identity: ['item_id'], integer: 'item_i
 add('taskEpochs', 'tasks', { wrap: 'epoch', integer: 'epoch' })
 for (const name of [
     'taskTraceChoices',
+    'taskLimitConfirmations',
     'taskEventRecoveries',
     'taskTimeReports',
     'taskGoalOverrides',

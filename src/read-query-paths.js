@@ -10,6 +10,7 @@ import { medicineDue } from './medicine.js'
 // queries on their existing transaction path.
 export const readOnlyQueryNames = new Set([
     'CSProtoPlayerInfo',
+    'CSProtoVerifyClientCondition',
     'CSProtoQueryHomeVisitorCount',
     'CSProtoQueryHomeVisitRecord',
     'CSProtoQueryHomeVisitorList',

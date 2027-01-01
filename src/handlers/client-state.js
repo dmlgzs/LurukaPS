@@ -12,6 +12,7 @@ import { recordPhotoExploration } from '../photo-exploration.js'
 import { recordHeroPhoto } from '../hero-photo-progress.js'
 import { recordDormClientBehaviour } from '../dorm-client-progress.js'
 import { recordUiClientBehaviour } from '../ui-client-progress.js'
+import { recordTaskLimit, taskLimitKey, verifyClientCondition } from '../task-limits.js'
 import { recordOpenPage } from '../open-page-progress.js'
 import { storyCampaignSnapshot, traceStoryCampaignTask } from '../story-campaign.js'
 import { endSceneTransition } from '../scene-transition.js'
@@ -123,7 +124,9 @@ export function registerClientState(on, store) {
         isolates: c.state.chatIsolation?.isolates ?? [],
         lists: c.state.chatIsolation?.lists ?? [],
     }))
+    on('VerifyClientCondition', verifyClientCondition)
     on('ClientBehaviourRecord', (c, r) => {
+        if (r.key === taskLimitKey) return recordTaskLimit(c, r)
         ensure((r.args ?? []).length <= 64, 'Too many telemetry arguments')
         if (recordOpenPage(c, r)) return {}
         if (recordDormClientBehaviour(c, r)) return {}

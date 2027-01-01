@@ -55,6 +55,7 @@ test('audited current query routes preserve ordered wire output on frozen pendin
                     },
                 ],
                 ['CharDataGetAll', {}],
+                ['VerifyClientCondition', { key: 1101, args: [330001, 1] }],
                 ['FriendRecommend', {}],
                 ['PlayableGetSaveData', { play_ids: [1] }],
                 ['GetMaxArealine', { area_id: current.world.map_id }],

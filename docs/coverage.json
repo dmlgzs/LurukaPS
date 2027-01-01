@@ -4364,7 +4364,7 @@
     "req": "cs.CSClientBehaviourRecord",
     "rsp": "cs.SCClientConditionVerifyRsp",
     "desc": "校验客户端条件记录",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9929,

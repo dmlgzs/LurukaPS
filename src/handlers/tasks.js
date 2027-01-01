@@ -7,6 +7,7 @@ import { ErrorCode } from '../error-codes.js'
 import { rewardSource } from '../reward-source.js'
 import { submitTaskItems, deliveryKey, deliveryComplete, instanceDeliveryReplay } from '../task-delivery.js'
 import { taskBranchExit } from '../task-branch-flow.js'
+import { requireTaskLimits } from '../task-limits.js'
 import { applyTaskItemActions } from '../task-items.js'
 import { applyTaskOrganStateActions } from '../task-world-state-actions.js'
 import { grantRewards, parseRewards } from '../rewards.js'
@@ -110,6 +111,7 @@ export function registerTasks(register, tables) {
         const graph = graphs.get(r.task_id),
             task = activeTask(c.state, r.task_id),
             node = activeNode(task, r.node_id)
+        if (graph.config.limitcondition_id) requireTaskLimits(tables, c.state, r.task_id)
         return { graph, task, node, config: graph.nodes.get(r.node_id) }
     }
     const applyOrganActions = (c, r, config, phase) => {
@@ -217,6 +219,7 @@ export function registerTasks(register, tables) {
     })
     on('TaskClientTrace', (c, r) => {
         const task = activeTask(c.state, r.task_id)
+        if (r.is_trace) requireTaskLimits(tables, c.state, r.task_id)
         task.client_trace = !!r.is_trace
         ;(c.state.taskTraceChoices ??= {})[`${r.task_id}:${c.state.taskEpochs?.[r.task_id] ?? 0}`] = !!r.is_trace
         sync(c, r.is_trace ? { trace_id: r.task_id } : { del_trace_list: [r.task_id] })
