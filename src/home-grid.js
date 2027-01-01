@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { homeBuildingGroup } from './home-building-availability.js'
 import { ensure } from './handlers/common.js'
 import { readDraftField } from './dirty-rows.js'
+import { ownedResourceCount } from './item-acquisition.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 export function gridPosition(anchor) {
     ensure(Number.isInteger(anchor) && anchor >= 0 && anchor <= 0xffffffff, 'Invalid home anchor')
@@ -23,7 +24,7 @@ export function homeCondition(text, state) {
               .split('|')
               .map((s) => s.split('#').map(Number))
         : [String(text).split('|').map(Number)]
-    return terms.every(([id, n, level]) => {
+    return terms.every(([id, n, level, count]) => {
         if (id === 2004) return readDraftField(state.player, 'basic_info').lv >= n
         if (id === 12045) return taskNodeFinishedCurrentAttempt(state, n, level)
         if (id === 11009) return (state.home?.stage || 1) >= n
@@ -31,6 +32,8 @@ export function homeCondition(text, state) {
         // 11009 is the separate legacy home stage condition.
         if (id === 15017) return Number.isSafeInteger(state.home?.level) && state.home.level >= n
         if (id === 11012) return (state.home?.technology?.levels[n]?.level || 0) >= (level || 1)
+        // A recipe is known while its formula item is in the bag.
+        if (id === 12081) return ownedResourceCount(state, n, level) >= count
         if (id === 61001) return (state.reputations?.[n]?.level ?? 0) >= level
         return false
     })
