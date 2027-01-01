@@ -12,8 +12,8 @@ export function worldSearchVisible(row, record, state, { ignoreCompletion = fals
         return false
     try {
         return (
-            worldCondition(row.appearCond, state, tables) &&
-            (!row.disappearCond || !worldCondition(row.disappearCond, state, tables))
+            worldCondition(row.appearCond, state, tables, row.cityId) &&
+            (!row.disappearCond || !worldCondition(row.disappearCond, state, tables, row.cityId))
         )
     } catch (error) {
         // An unimplemented appearance rule must not reveal a hidden target.

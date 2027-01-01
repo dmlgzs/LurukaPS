@@ -59,7 +59,7 @@ const collectionFinalDrops = new Map([
     [651013, 43011],
     [651014, 43011],
 ])
-export function worldCondition(value, state, tables) {
+export function worldCondition(value, state, tables, sceneId) {
     if (!value) return true
     return String(value)
         .split('|')
@@ -84,6 +84,21 @@ export function worldCondition(value, state, tables) {
                 'Invalid world object condition',
                 ErrorCode.GameConfig,
             )
+            if (kind === 2525) {
+                // TaskCheckGameStatusCond reads the playable ID. PlayableStore
+                // also treats the completed-step window before 9404 as done.
+                ensure(
+                    a > 0 && (b === undefined || (Number.isSafeInteger(b) && !part.endsWith('#'))),
+                    'Invalid playable appearance condition',
+                    ErrorCode.GameConfig,
+                )
+                const map = sceneId ?? state.world?.map_id
+                if (!map || !tables?.find('playable', a)) return false
+                const finish = readDraftField(state, 'playableFinishes')?.[a]
+                if (finish?.map_id === map) return true
+                const run = readDraftField(state, 'playableRuns')?.[a]
+                return run?.map_id === map && (run.status === 2 || run.status === 3)
+            }
             if (kind === 2554) {
                 ensure(
                     a > 0 && (b === 0 || b === 1) && !part.endsWith('#'),

@@ -59,6 +59,30 @@ test('9171 failed grid encoding leaves the unlock snapshot pending on the transa
     assert.deepEqual(order(), [9103, 9171])
 })
 
+test('2525 world objects follow scene-local playable completion before and after 9404', (t) => {
+    const f = achievementFixture('world-playable-visibility')
+    t.after(() => f.store.close())
+    const { tables } = f
+    const row = { cityId: 100, appearCond: '2525#10146#1' }
+    const visible = (state) => worldSearchVisible(row, undefined, state, { tables })
+    f.store.transact(f.session.id, 0, (state) => {
+        state.world.map_id = 100
+        state.playableRuns = {
+            10146: { play_id: 10146, map_id: 100, status: 2, finish_step: 10, sub_datas: [], time: 1800000000 },
+        }
+    })
+    const before = structuredClone(f.state())
+    assert.equal(visible(before), true)
+    before.playableRuns[10146].status = 1
+    assert.equal(visible(before), false)
+    f.call('PlayableFinish', { playId: 10146, score: 0 })
+    const saved = f.state()
+    assert.equal(visible(saved), true)
+    assert.equal(worldSearchVisible({ ...row, cityId: 101 }, undefined, saved, { tables }), false)
+    assert.equal(worldSearchVisible({ cityId: 100, disappearCond: '2525#10146' }, undefined, saved, { tables }), false)
+    assert.equal(worldCondition('2525#4294967295#1', saved, tables), false)
+})
+
 test('9123 follows WorldMapUnlock instead of recursing into area 2554 after table upgrade', () => {
     const tables = {
         get: () => [{ exploreMap: 1, sceneId: 101, unlockCondition: '2554#101#1' }],
