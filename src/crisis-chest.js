@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { requireChestMultiplier, requireChestTime, recordChestClaim } from './stamina-chest-rules.js'
+import { requireChestMultiplier, requireChestClaim, recordChestClaim } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { spendCurrency } from './inventory.js'
 import { prepareCrisisKeys } from './crisis-keys.js'
@@ -44,7 +44,7 @@ export function claimCrisisChest(c, request) {
         ErrorCode.GameConfig,
     )
     if (previous && policy.paidClaims === 'one-paid-claim') return []
-    requireChestTime(run, chest, c.now)
+    requireChestClaim(c, run, chest)
     const cost = config.costs[0].itemnum * request.times
     ensure(positive(cost), 'Crisis chest cost overflow', ErrorCode.GameConfig)
     // This is the configured411/412, not stamina3: no STAMINA_EXP quote, mutation-paid-stamina

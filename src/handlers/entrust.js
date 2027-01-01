@@ -26,7 +26,6 @@ import {
     replayMaterialStory,
 } from '../multiple-material-story.js'
 import { ErrorCode } from '../error-codes.js'
-import { giftBagSpace } from '../gift-capacity.js'
 import { materialClearCatalogue } from '../material-clear-progress.js'
 import { rewardSource } from '../reward-source.js'
 import { displayRewards } from '../reward-display.js'
@@ -55,6 +54,9 @@ import { leaveSoloDungeonParty, snapshotDungeonParty, restoreDungeonParty } from
 import {
     requireChestMultiplier,
     requireChestTime,
+    requireChestClaim,
+    requireEquipmentSpace,
+    previewsEquipment,
     recordChestClaim,
     finishChestPause,
     unclaimedChestExpired,
@@ -176,7 +178,7 @@ function claimEntrustChest(c, times = 1, loadedChest) {
         chest = catalog.chest(run.entrust_id, run.kind)
     requireChestMultiplier(c.tables, chest, times)
     if (run.chest_claimed) return []
-    requireChestTime(run, chest, c.now)
+    requireChestClaim(c, run, chest)
     // Fixed recipients come only from the genuinely captured entry, even when
     // type12 players change their current formation before claiming.
     const personalFavor = dungeonFavorRewardContext(c.tables, c.state, 'dungeon-chest')
@@ -897,17 +899,8 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
 function checksEquipmentBag(c, config, settlement) {
     const flag = config.dungeon.checkBagLimit
     if (flag !== undefined) return flag === 1
-    if (settlement || c.worldGridActive) return /(?:^|\|)(?:15|33)#/.test(config.entrust.rewardShow)
+    if (settlement || c.worldGridActive) return previewsEquipment(config.entrust.rewardShow)
     return config.material && materialClearCatalogue(c.tables).rows.get(config.entrust.id)?.tag === 3
-}
-
-function requireEquipmentSpace(c) {
-    // HasEnoughInventorySpace checks for one free slot, not room for every preview reward.
-    ensure(
-        giftBagSpace(c.tables, c.state, 'BAG_LIMIT_ACCESSORY').free > 0,
-        'Equipment inventory is full',
-        ErrorCode.OrnamentBagFull,
-    )
 }
 
 export function startMaterialDungeon(c, r) {

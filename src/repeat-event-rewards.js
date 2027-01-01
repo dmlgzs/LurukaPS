@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { requireChestMultiplier, requireChestTime, recordChestClaim } from './stamina-chest-rules.js'
+import { requireChestMultiplier, requireChestClaim, recordChestClaim } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { repeatDungeon, repeatModeRecord, repeatExtraRewardData, repeatLevelSnapshot } from './repeat-event.js'
 import { getEntrustCatalog } from './entrust.js'
@@ -96,7 +96,7 @@ export function claimRepeatChest(c, times = 1) {
     // Never reconstruct an old entry set from the current claim-time team.
     const baseFavor = repeatFavorRewardContext(c.tables, c.state, 'chest-base'),
         extraFavor = repeatFavorRewardContext(c.tables, c.state, 'chest-extra')
-    requireChestTime(run, chest, c.now)
+    requireChestClaim(c, run, chest)
     claimRepeatFirstPass(c)
     const record = c.state.repeatEvent.levels[key],
         mode = { ...record.mode_save_data.find((row) => row.mode === info.mode) }

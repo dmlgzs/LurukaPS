@@ -24,6 +24,26 @@ function equipmentFixture(t, name) {
     return { f, fill }
 }
 
+test('9974 checks the chest before spending, then permits a full-bag replay after payment', (t) => {
+    const { f, fill } = equipmentFixture(t, 'solo-claim-full')
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    f.begin(30803)
+    f.win()
+    fill()
+    const before = structuredClone(f.state()),
+        stamina = f.stamina()
+    const claim = () =>
+        f.reply('StaminaBoxGet', f.call('StaminaBoxGet', { box_id: f.chest().id, times: 1 })).reward.rewards
+    assert.throws(claim, { code: ErrorCode.OrnamentBagFull })
+    assert.deepEqual(f.state(), before)
+    const limit = f.tables.get('game').find((row) => row.title === 'BAG_LIMIT_ACCESSORY')
+    limit.value = '2'
+    assert(claim().some((r) => r.itemtype === 15))
+    assert(f.state().ornaments.length >= 2)
+    assert.deepEqual(claim(), [])
+    assert.equal(f.stamina(), stamina - f.tables.find('dungeon_material', 30803).stamina)
+})
+
 test('9510 grid crisis entry checks equipment space before switching maps', (t) => {
     const { f, fill } = equipmentFixture(t, 'grid-crisis-full')
     f.call('ClientQueryGridObjs', { obj_indexs: [{}] })

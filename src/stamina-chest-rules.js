@@ -1,4 +1,5 @@
 import { ErrorCode } from './error-codes.js'
+import { giftBagSpace } from './gift-capacity.js'
 import { campaignReceiptMillis } from './solo-campaign-time.js'
 import { ensure } from './handlers/common.js'
 
@@ -76,6 +77,25 @@ export function chestDeadline(run, chest, now) {
     )
     return start + chest.time + chestPausedSeconds(run, now)
 }
+export const previewsEquipment = (preview) => /(?:^|\|)(?:15|33)#/.test(preview)
+
+export function requireEquipmentSpace(c) {
+    // HasEnoughInventorySpace checks for one free slot, not room for every preview reward.
+    ensure(
+        giftBagSpace(c.tables, c.state, 'BAG_LIMIT_ACCESSORY').free > 0,
+        'Equipment inventory is full',
+        ErrorCode.OrnamentBagFull,
+    )
+}
+
+// Manual and automatic claims use the same chest preview. Keep this after
+// receipt lookup and separate from the deadline check used by give-up.
+export function requireChestClaim(c, run, chest) {
+    requireChestTime(run, chest, c.now)
+    if (c.state.sharedTeamRun) return
+    if ((chest.checkBagLimit ?? c.worldGridActive) && previewsEquipment(chest.rewardDisplay)) requireEquipmentSpace(c)
+}
+
 export function requireChestTime(run, chest, now) {
     ensure(Number.isSafeInteger(now) && now >= 0, 'Invalid stamina chest clock', ErrorCode.GameConfig)
     ensure(now < chestDeadline(run, chest, now), 'Stamina chest expired', ErrorCode.StaminaBoxExpired)

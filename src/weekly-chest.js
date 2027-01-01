@@ -1,5 +1,5 @@
 import { ErrorCode } from './error-codes.js'
-import { requireChestTime, recordChestClaim } from './stamina-chest-rules.js'
+import { requireChestClaim, recordChestClaim } from './stamina-chest-rules.js'
 import { ensure } from './handlers/common.js'
 import { getEntrustCatalog, entrustChestGivenUp } from './entrust.js'
 import { prepareWeeklyQuota, weeklyQuotaView } from './weekly-dungeons.js'
@@ -39,7 +39,7 @@ export function claimWeeklyChest(c, request) {
     // Existing local chest claims are replay-safe. A different request nonce
     // cannot charge or create another share from this completed instance.
     if (run.chest_claimed) return []
-    requireChestTime(run, chest, c.now)
+    requireChestClaim(c, run, chest)
     prepareWeeklyQuota(c.tables, c.state, c.now)
     const quota = weeklyQuotaView(c.tables, c.state, c.now),
         costs = parseRewards(chest.need)
