@@ -38,24 +38,30 @@ export function battlePassModel(tables) {
                 maxLevel: rewards.length,
             }
         })
+        seasons.sort((a, b) => a.start - b.start)
         catalogues.set(tables, { seasons, initial, constants })
     }
     return catalogues.get(tables)
 }
 export function activeBattlePass(tables, now) {
-    const rows = battlePassModel(tables)
-        .seasons.map((season) => ({
-            ...season,
-            // Existing offline activity policy extends expired CBT schedules. This
-            // is explicitly local and keeps the original start in the season key.
-            effectiveEnd:
-                season.end && season.end < now
-                    ? configTime(activityPolicy.expiredEndTime)
-                    : season.end || configTime(activityPolicy.missingTimeEndTime),
-        }))
-        .filter((season) => now >= season.start && now <= season.effectiveEnd)
-    ensure(rows.length <= 1, 'Ambiguous active battle pass seasons', ErrorCode.BattlePassConfInvalid)
-    return rows[0] ?? null
+    let current = null
+    const { seasons } = battlePassModel(tables)
+    for (const [i, season] of seasons.entries()) {
+        if (season.start > now) break
+        let effectiveEnd = season.end
+        if (!effectiveEnd || effectiveEnd < now) {
+            // LOCAL extensions stop before the next scheduled season. Real
+            // overlapping windows remain configuration errors.
+            const next = seasons[i + 1]
+            if (next && next.start <= now) continue
+            effectiveEnd = configTime(season.end ? activityPolicy.expiredEndTime : activityPolicy.missingTimeEndTime)
+            if (next) effectiveEnd = Math.min(effectiveEnd, next.start - 1)
+        }
+        if (now > effectiveEnd) continue
+        ensure(!current, 'Ambiguous active battle pass seasons', ErrorCode.BattlePassConfInvalid)
+        current = { ...season, effectiveEnd }
+    }
+    return current
 }
 const validLedger = (season, ledger) =>
     Number.isSafeInteger(ledger.level) &&
