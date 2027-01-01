@@ -126,12 +126,15 @@ export function registerBuildingPlacement(on, tables) {
         const config = tables.find('home_building', build.build_id)
         ensure(config, 'Missing building configuration', ErrorCode.BuildConfNotFound)
         const group = tables.get('home_building_group').find((g) => g.groupId === config.groupId)
+        // CheckUnLocate tests the crop before the general storage flag.
+        if (group?.type === 15)
+            ensure(
+                !build.crop_info?.seed_id && !build.crop_info?.main_build_guid,
+                'Planted farmland cannot be stored',
+                ErrorCode.HomeFieldHasCrop,
+            )
         ensure(group?.isStorable === 1, 'Building cannot be stored', ErrorCode.HomeBuildCannotUnlocate)
-        ensure(
-            [1, 4].includes(build.status) && unoccupied(build) && !build.crop?.seed_id,
-            'Building is busy',
-            ErrorCode.HomeBuildInvalidStatus,
-        )
+        ensure([1, 4].includes(build.status) && unoccupied(build), 'Building is busy', ErrorCode.HomeBuildInvalidStatus)
         if (c.worldGridActive || r.view_info) {
             const reward = collectBeforeStorage(c, build, group.type)
             // Production work reconciliation can replace the entire home draft.

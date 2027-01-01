@@ -250,6 +250,31 @@ async function temporary(run) {
     }
 }
 
+test('6106 refuses a planted field and its linked tiles before checking general storage', (t) => {
+    const f = open('store-field-guard', ':memory:')
+    t.after(() => f.close())
+    f.call('EnterHome')
+    f.edit((state) => {
+        const id = state.home.nextBuildGuid
+        const seed = tables.get('home_seeds')[0].id
+        for (let i = 0; i < 3; i++)
+            state.home.builds.push({
+                guid: id + i,
+                build_id: 20161,
+                build_type: 15,
+                status: 1,
+                crop_info: i === 0 ? { seed_id: seed } : i === 1 ? { main_build_guid: id } : {},
+            })
+        state.home.nextBuildGuid += 3
+    })
+    const guid = f.state().home.nextBuildGuid - 3
+    const before = f.fingerprint()
+    for (const id of [guid, guid + 1])
+        assert.throws(() => f.call('BuildUnlocate', { guid: id }), { code: ErrorCode.HomeFieldHasCrop })
+    assert.throws(() => f.call('BuildUnlocate', { guid: guid + 2 }), { code: ErrorCode.HomeBuildCannotUnlocate })
+    assert.equal(f.fingerprint(), before)
+})
+
 test('6106 auto-collects completed production once, with 11932 and atomic rollback', (t) => {
     const f = open('store-finished', ':memory:')
     t.after(() => f.close())
