@@ -1,3 +1,4 @@
+import { isCrisisChallenge } from './crisis-kind.js'
 import { readDraftField } from './dirty-rows.js'
 import { recordCrisisTrigger } from './crisis-surprise.js'
 import { compileCurrentFinishCondition, evaluateCurrentFinishCondition } from './finish-condition-service.js'
@@ -281,7 +282,7 @@ export function observeActiveCounters(c, before) {
 // Call at an authoritative run completion, not on a client success flag or on
 // each wave. Future weekly/crisis entry implementations can use the same hook.
 export function recordActiveDungeonFinish(tables, state, dungeonId, now) {
-    if (tables.get('dungeon_crisiscrusade').some((r) => r.dungeonId === dungeonId))
+    if (tables.get('dungeon_crisiscrusade').some((r) => r.dungeonId === dungeonId && isCrisisChallenge(r)))
         recordActiveProgress(tables, state, 15007, 1, now)
     if (tables.get('dungeon_weekly').some((r) => r.dungeonId === dungeonId))
         recordActiveProgress(tables, state, 15004, 1, now)

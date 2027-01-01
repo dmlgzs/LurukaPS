@@ -1,3 +1,4 @@
+import { requireCrisisChallenge } from './crisis-kind.js'
 import { markAchievementSource } from './dirty-rows.js'
 import { chestsFor } from './stamina-chest-rules.js'
 import { dropRowsFor } from './world-objects.js'
@@ -42,6 +43,7 @@ export function crisisDefinition(tables, id) {
     const entry = tables.find('dungeon_crisiscrusade', id),
         dungeon = entry && tables.find('dungeon', entry.dungeonId)
     ensure(entry && dungeon, 'Crisis dungeon definition is missing', ErrorCode.DungeonConfNotExist)
+    requireCrisisChallenge(entry)
     const boxes = chestsFor(tables, 4, dungeon.id)
     ensure(boxes.length > 0, 'Crisis chest definition is missing', ErrorCode.NoStaminaBoxDropConf)
     ensure(boxes.length === 1, 'Crisis chest definition is ambiguous', ErrorCode.GameConfig)

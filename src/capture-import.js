@@ -55,6 +55,7 @@ import { handbookPlan, preparePetHandbook } from './pet-handbook.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { chatEmojiSnapshot } from './chat-emoji.js'
 import { chatBubbleSnapshot, chatBackgroundSnapshot } from './chat-cosmetics.js'
+import { isCrisisChallenge } from './crisis-kind.js'
 import { crisisDungeonSnapshot } from './crisis-dungeons.js'
 import { captureCrisisOpenings } from './crisis-surprise.js'
 import { materialClearCatalogue, materialClearFacts } from './material-clear-progress.js'
@@ -482,6 +483,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         camps.filter((row) => {
             const config = tables.find(table, row.stage_id)
             if (!config || config.id !== row.stage_id || config.dungeonId !== row.dungeon_id) return false
+            if (table === 'dungeon_crisiscrusade' && !isCrisisChallenge(config)) return false
             const star = row.star ?? 0,
                 end = row.end_time ?? '0'
             if (

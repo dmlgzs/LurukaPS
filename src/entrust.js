@@ -28,6 +28,7 @@ import { grantDungeonStars } from './dungeon-star-rewards.js'
 import { materialBlueprintStages } from './material-blueprint-stages.js'
 import { recordWeeklyVictory } from './weekly-dungeons.js'
 import { entrustChallengeGoals, disabledFormationHeroCount } from './entrust-challenge-goals.js'
+import { requireCrisisChallenge } from './crisis-kind.js'
 import { crisisBlueprintPlan } from './crisis-blueprint-stages.js'
 import { crisisOverStarRewardSnapshot, recordCrisisVictory } from './crisis-dungeons.js'
 import { campaignEpochMillis, campaignEndMillis, campaignElapsedMillis } from './solo-campaign-time.js'
@@ -56,6 +57,7 @@ export class EntrustCatalog {
             const crisis = this.tables.find('dungeon_crisiscrusade', id),
                 dungeon = crisis && this.tables.find('dungeon', crisis.dungeonId)
             ensure(crisis && dungeon, 'Crisis dungeon configuration unavailable', ErrorCode.DungeonConfNotExist)
+            requireCrisisChallenge(crisis)
             const key = `crisis:${id}`
             if (!this.scenes.has(key)) {
                 const boxes = chestsFor(this.tables, 4, dungeon.id)

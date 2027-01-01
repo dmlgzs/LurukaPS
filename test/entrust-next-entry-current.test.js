@@ -44,6 +44,27 @@ test('9974 checks the chest before spending, then permits a full-bag replay afte
     assert.equal(f.stamina(), stamina - f.tables.find('dungeon_material', 30803).stamina)
 })
 
+test('9510 stake training shares the crisis table but never enters a paid challenge', (t) => {
+    const f = materialServerFixture('solo-training-route')
+    t.after(() => f.close())
+    const row = { id: 80101, dungeonId: 7000, dungeontype: 2, difficulty: 7, difftype: 1 }
+    const get = f.tables.get.bind(f.tables),
+        find = f.tables.find.bind(f.tables)
+    const rows = [...get('dungeon_crisiscrusade'), row]
+    f.tables.get = (name, ...args) => (name === 'dungeon_crisiscrusade' ? rows : get(name, ...args))
+    f.tables.find = (name, id, ...args) =>
+        name === 'dungeon_crisiscrusade' && id === row.id
+            ? row
+            : name === 'dungeon' && id === 7000
+              ? { id: 7000, dungeonType: 1 }
+              : find(name, id, ...args)
+    const before = structuredClone(f.state())
+    assert.throws(() => f.call('MultiCampaignCreate', { dungeon_id: 7000, scene_type: 12 }), {
+        code: ErrorCode.FunctionClosed,
+    })
+    assert.deepEqual(f.state(), before)
+})
+
 test('9510 grid crisis entry checks equipment space before switching maps', (t) => {
     const { f, fill } = equipmentFixture(t, 'grid-crisis-full')
     f.call('ClientQueryGridObjs', { obj_indexs: [{}] })

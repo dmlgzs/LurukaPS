@@ -1,3 +1,4 @@
+import { isCrisisChallenge } from './crisis-kind.js'
 import { crisisClearCount, crisisDifficultyClearCount, crisisVictoryFacts } from './crisis-dungeons.js'
 import policy from '../configs/crisis-difficulty-progress-policy.json' with { type: 'json' }
 import perfect from '../configs/crisis-perfect-progress-policy.json' with { type: 'json' }
@@ -25,7 +26,10 @@ export function crisisClearRule(tables, tokens) {
         tokens.length === 4 &&
         tokens[0] === 12253 &&
         (tokens[1] === 0 ||
-            (positive(tokens[1]) && tables.get('dungeon_crisiscrusade').some((row) => row.difficulty === tokens[1]))) &&
+            (positive(tokens[1]) &&
+                tables
+                    .get('dungeon_crisiscrusade')
+                    .some((row) => row.difficulty === tokens[1] && isCrisisChallenge(row)))) &&
         tokens[2] === 1 &&
         positive(tokens[3]) &&
         tables.find('common_condition', 12253)?.name === 'DungeonEntrustMultipleStar'
@@ -66,7 +70,10 @@ export function crisisAchievementRule(tables, tokens) {
         return false
     const row = tables.find('common_condition', tokens[0]),
         difficulty = tokens[0] === 15057 ? tokens[1] : tokens[3]
-    if (!positive(difficulty) || !tables.get('dungeon_crisiscrusade').some((r) => r.difficulty === difficulty))
+    if (
+        !positive(difficulty) ||
+        !tables.get('dungeon_crisiscrusade').some((r) => r.difficulty === difficulty && isCrisisChallenge(r))
+    )
         return false
     if (tokens[0] === 15057)
         return tokens.length === 3 && positive(tokens[2]) && row?.name === 'DungeonCrisiscrusadeHP' && row.type === 0

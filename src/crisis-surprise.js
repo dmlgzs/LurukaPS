@@ -1,4 +1,5 @@
 import policy from '../configs/crisis-surprise-policy.json' with { type: 'json' }
+import { isCrisisChallenge } from './crisis-kind.js'
 import { soloDungeonHistory } from './solo-dungeon-history.js'
 import { chestsFor } from './stamina-chest-rules.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
@@ -63,7 +64,8 @@ export function surpriseCatalogue(tables) {
     const candidates = new Map(),
         byKind = new Map()
     for (const row of tables.get('dungeon_crisiscrusade')) {
-        if (row.difftype !== 2 || tables.find('dungeon', row.dungeonId)?.openType !== 5) continue
+        if (row.difftype !== 2 || !isCrisisChallenge(row) || tables.find('dungeon', row.dungeonId)?.openType !== 5)
+            continue
         candidates.set(row.dungeonId, row.id)
     }
     for (const row of tables.get('dungeon_crisiscrusade_surprise')) {
