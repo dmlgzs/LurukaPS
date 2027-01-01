@@ -371,17 +371,24 @@ export function captureState({ tables, game, capture, openId, now }) {
             const pools = {},
                 { pools: configured } = new GachaCatalog(tables)
             for (const { gacha_pool: pool, pity } of rows('CSProtoGachaData', 'gacha_pools')) {
+                if (!pool) continue
                 const row = configured.get(pool.pool_id)
                 if (!row) continue
                 pools[pool.pool_id] = {
                     gacha_pool: {
                         ...pool,
+                        // Proto2 recorders may omit counters that are still zero.
+                        pool_draw_count: pool.pool_draw_count ?? 0,
+                        draw_up_hero_count: pool.draw_up_hero_count ?? 0,
+                        received_up_count: pool.received_up_count ?? 0,
                         last_gacha_time: String(pool.last_gacha_time ?? 0),
                         // The wire counts draws, the save counts stages.
                         received_stage_count: tables
                             .get('gacha_step')
-                            .filter((step) => step.stepId === row.stepId && step.stepCount <= pool.received_stage_count)
-                            .length,
+                            .filter(
+                                (step) =>
+                                    step.stepId === row.stepId && step.stepCount <= (pool.received_stage_count ?? 0),
+                            ).length,
                         received_self_choose: !!pool.received_self_choose,
                         triggered_special_rules: pool.triggered_special_rules ?? [],
                         aimed_item_ids: pool.aimed_item_ids ?? [],

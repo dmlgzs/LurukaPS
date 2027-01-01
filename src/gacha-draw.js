@@ -323,10 +323,18 @@ export class GachaDrawEngine {
         for (const [id, source] of Object.entries(state.gacha.pools)) {
             const known = this.catalog.pools.get(Number(id)),
                 type = known?.gachaType ?? source?.gacha_type
-            if (Number(id) === config.gachaId || type !== config.gachaType) continue
-            if (known) this.catalog.snapshot(state, Number(id))
+            if (type !== config.gachaType) continue
+            // On first import this pool can itself hold the newest counter.
+            // Excluding it lets the first pass overwrite the source for every later pool.
+            const own = Number(id) === config.gachaId
+            if (known && !own) this.catalog.snapshot(state, Number(id))
             const time = saved64(source?.gacha_pool?.last_gacha_time ?? '0', 'Invalid inherited gacha timestamp')
             if (!time) continue
+            const record = saved64(source.last_record_id ?? '0', 'Invalid inherited gacha record identity')
+            if (own) {
+                sources.push({ id, time, record })
+                continue
+            }
             const groups = known
                 ? this.catalog.rules(known).map((r) => ({
                       pity_id: r.guaranteeId,
@@ -350,13 +358,7 @@ export class GachaDrawEngine {
                 'Retired gacha inheritance metadata unavailable',
                 ErrorCode.GameConfig,
             )
-            sources.push({
-                id,
-                source,
-                groups,
-                time,
-                record: saved64(source.last_record_id ?? '0', 'Invalid inherited gacha record identity'),
-            })
+            sources.push({ id, source, groups, time, record })
         }
         sources.sort((a, b) =>
             a.record !== b.record
@@ -371,6 +373,7 @@ export class GachaDrawEngine {
         )
         for (const rule of rules.filter((r) => r.isInheritable)) {
             for (const candidate of sources) {
+                if (Number(candidate.id) === config.gachaId) break
                 const matches = candidate.groups.filter(
                     (r) => r.inherit && r.group === rule.guaranteepoolId && r.type === rule.guaranteeType,
                 )

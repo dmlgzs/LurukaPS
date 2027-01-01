@@ -778,6 +778,50 @@ test('5104 capture merges decorations and restores only evidenced permanent titl
     assert.equal(f.state(made.data.playerId).player.basic_info.preffix_title, 171003)
 })
 
+test('9700 sparse capture keeps pity and independent claim counters after login', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const row = lines.findIndex((line) => JSON.parse(line).msg.msgId === 9700)
+    assert(row >= 0)
+    const packet = JSON.parse(lines[row])
+    packet.msg.protoData = {
+        gachaPools: [
+            {
+                gachaPool: { poolId: 1001, poolDrawCount: 31, lastGachaTime: 1790000005, receivedStageCount: 10 },
+                pities: [
+                    { pityId: 101, pityCount: 4 },
+                    { pityId: 103, pityCount: 1 },
+                ],
+            },
+            {
+                gachaPool: { poolId: 1002, poolDrawCount: 18, lastGachaTime: 1790000000 },
+                pities: [{ pityId: 101, pityCount: 18 }],
+            },
+            { gachaPool: { poolId: 9001, poolDrawCount: 250, receivedSelfChooseCount: 2 } },
+        ],
+    }
+    lines[row] = JSON.stringify(packet)
+    const preview = await f.preview('pity-import', lines)
+    assert.equal(preview.status, 200)
+    assert.deepEqual(preview.data.skipped, [])
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const client = await f.play('pity-import')
+    const pools = f.protocol.decode(
+        f.protocol.byId.get(9700).rsp,
+        client.trace.find((p) => p.id === 9700).payload,
+    ).gacha_pools
+    const get = (id) => pools.find((p) => p.gacha_pool.pool_id === id)
+    assert.equal(get(1001).gacha_pool.received_stage_count, 10)
+    assert.equal(get(1002).gacha_pool.received_stage_count, 0)
+    assert.equal(get(9001).gacha_pool.received_self_choose_count, 2)
+    for (const id of [1001, 1002])
+        assert.deepEqual(
+            get(id).pity.map((p) => p.pity_count),
+            [4, 1, 0],
+        )
+})
+
 test('7612 import keeps the last own visit list without importing live visitors', async (t) => {
     const f = await fixture(t)
     const lines = f.capture()
