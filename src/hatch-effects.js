@@ -98,6 +98,8 @@ function variantPool(tables, id, allowAbsent = false) {
             )
             return { id, weight }
         })
+    // A unit can own a variant model that its species never rolls.
+    if (allowAbsent && !listed.length && !rows.length) return []
     ensure(
         listed.length > 0 &&
             listed.every((id) => uint(id) && id > 0 && id <= count) &&
