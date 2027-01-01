@@ -34,10 +34,19 @@ function catalogue(tables) {
 // MapUnlockCond compares the requested flag to the same set as 9123.
 // Missing maps cannot satisfy even a negative check on this server.
 export function worldMapUnlocked(tables, state, id, expected = 1) {
+    return matchesMapUnlock(tables, state, id, expected, state.world?.unlockAllMaps)
+}
+
+// A GM map override controls visibility but does not prove exploration.
+export function earnedWorldMapUnlock(tables, state, id) {
+    return matchesMapUnlock(tables, state, id, 1, false)
+}
+
+function matchesMapUnlock(tables, state, id, expected, override) {
     if (!tables || (expected !== 0 && expected !== 1)) return false
     const rule = catalogue(tables).get(id)
     if (!rule) return false
-    if (state.world?.unlockAllMaps || rule === true) return expected === 1
+    if (override || rule === true) return expected === 1
     return (
         evaluateConditionExpression(
             rule,

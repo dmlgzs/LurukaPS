@@ -5,6 +5,41 @@ import { modelCommand } from './pet-model-fixture.js'
 import { worldMapUnlocked } from '../src/world-map-unlocks.js'
 import { worldSearchVisible } from '../src/world-search-visible.js'
 import { worldCondition } from '../src/handlers/world-objects.js'
+import { observeMapUnlockExploration } from '../src/exploration-progress.js'
+
+test('2554 grants exploration once on natural unlock even with a GM visibility override', (t) => {
+    const id = 280001101
+    const f = achievementFixture('map-unlock-exploration', ':memory:', {
+        prepareTables(tables) {
+            tables.cache.set('common_condition', [
+                ...tables.get('common_condition'),
+                { id: 2554, name: 'WorldMapUnlock' },
+            ])
+            tables.cache.set('explore', [
+                ...tables.get('explore'),
+                { id, regionid: 101, areaid: 101001, condition: '2554|101|1', exploreType: 1, exploreexp: 70 },
+            ])
+        },
+    })
+    t.after(() => f.store.close())
+    const goal = () => f.state().exploration.mission_info.find((row) => row.exploration_id === id)
+    f.store.transact(f.session.id, 0, (state) => {
+        state.world.unlockAllMaps = true
+    })
+    const level = (n) => f.call('GMCommand', modelCommand('level', [n]))
+    level(24)
+    assert.equal(goal(), undefined)
+    const frames = level(25)
+    const deltas = frames
+        .filter((p) => p.id === 9125)
+        .map((p) => f.protocol.decode(f.protocol.byId.get(9125).rsp, p.payload))
+    const delta = deltas.find((d) => d.mission_info.some((r) => r.exploration_id === id))
+    assert.equal(delta.map_info.find((r) => r.map_id === 101).exp, 70)
+    assert.equal(goal().num, 1)
+    level(26)
+    assert.equal(observeMapUnlockExploration(f.tables, f.state(), 1800000001), null)
+    assert.equal(f.state().exploration.map_info.find((r) => r.map_id === 101).exp, 70)
+})
 
 test('9123 publishes the current map set once on grid entry and again on level unlock', (t) => {
     const f = achievementFixture('grid-map-unlocks')

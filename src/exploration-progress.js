@@ -1,6 +1,7 @@
 import { markAchievementSource, readDraftField, recordRowEdit } from './dirty-rows.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
+import { earnedWorldMapUnlock } from './world-map-unlocks.js'
 
 const uint = (n) => Number.isSafeInteger(n) && n >= 0 && n <= 0xffffffff
 const valid = (value, message) => ensure(value, message, ErrorCode.GameConfig)
@@ -21,6 +22,7 @@ export function matchesExplorationRegion(tables, goal, scene) {
 function catalog(tables) {
     if (!catalogs.has(tables)) {
         const missions = new Map(),
+            mapUnlocks = [],
             curves = new Map()
         for (const row of tables.get('explore')) {
             valid(
@@ -33,6 +35,19 @@ function catalog(tables) {
                 'Invalid exploration mission definition',
             )
             missions.set(row.id, row)
+            if (String(row.condition).startsWith('2554|')) {
+                const [, scene, expected, ...extra] = row.condition.split('|').map(Number)
+                valid(
+                    uint(scene) &&
+                        scene > 0 &&
+                        expected === 1 &&
+                        !extra.length &&
+                        tables.find('common_condition', 2554)?.name === 'WorldMapUnlock' &&
+                        matchesExplorationRegion(tables, row, scene),
+                    'Invalid map unlock exploration condition',
+                )
+                mapUnlocks.push({ id: row.id, scene })
+            }
         }
         for (const row of tables.get('explore_map_reward')) {
             if (!curves.has(row.mapId)) curves.set(row.mapId, [])
@@ -45,7 +60,7 @@ function catalog(tables) {
                 'Invalid current exploration level curve',
             )
         }
-        catalogs.set(tables, { missions, curves })
+        catalogs.set(tables, { missions, curves, mapUnlocks })
     }
     return catalogs.get(tables)
 }
@@ -168,6 +183,20 @@ function applyExplorationProgress(tables, state, now, completed, cumulative, onU
 
 export function completeExplorationMissions(tables, state, now, completed) {
     return applyExplorationProgress(tables, state, now, completed, false)
+}
+
+export function observeMapUnlockExploration(tables, state, now) {
+    const { mapUnlocks } = catalog(tables)
+    if (!mapUnlocks.length) return null
+    const rows = readDraftField(state, 'exploration')?.mission_info ?? []
+    const index = missionIndex(rows)
+    const completed = []
+    for (const { id, scene } of mapUnlocks) {
+        const saved = rows[index.get(id)]
+        if (saved?.complete || saved?.num > 0) continue
+        if (earnedWorldMapUnlock(tables, state, scene)) completed.push({ id, num: 1 })
+    }
+    return completed.length ? completeExplorationMissions(tables, state, now, completed) : null
 }
 
 // Type7/filler101 UI multiplies the accumulated NUM by exploreexp. Its

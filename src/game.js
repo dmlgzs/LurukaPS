@@ -217,6 +217,7 @@ import { arenaTrainer } from './npc-kibo-trainer.js'
 import { ensureFlightUnlocked, explorationSnapshot } from './flight-unlock.js'
 import { reconcileDuelAreaLevels } from './kibo-duel-area-levels.js'
 import { observeWorldPointExploration } from './world-point-exploration.js'
+import { observeMapUnlockExploration } from './exploration-progress.js'
 import { observePetExploration } from './pet-exploration.js'
 import { observeCollectionExploration } from './world-collection-exploration.js'
 import { killExplorationSnapshot } from './kill-exploration.js'
@@ -2051,6 +2052,7 @@ export class Game {
                 ensureFlightUnlocked(this.tables, state, now)
                 yield
                 observeWorldPointExploration(this.tables, state, now)
+                observeMapUnlockExploration(this.tables, state, now)
                 observePetExploration(this.tables, state, now)
                 observeCollectionExploration(this.tables, state, now)
                 observeRegionalPlayableExploration(this.tables, state, now)
@@ -3813,17 +3815,18 @@ export class Game {
                           }),
                       ]
                     : []
-                if (
-                    (session.worldGridActive || e.name === 'CSProtoClientQueryGridObjs') &&
-                    (taskVisibilityChanged || levelChanged)
-                )
-                    syncWorldMapUnlocks(
-                        this.tables,
-                        state,
-                        context.readProjection(worldMapProjection),
-                        stageProjection,
-                        context.pushBefore,
-                    )
+                if (taskVisibilityChanged || levelChanged) {
+                    if (session.worldGridActive || e.name === 'CSProtoClientQueryGridObjs')
+                        syncWorldMapUnlocks(
+                            this.tables,
+                            state,
+                            context.readProjection(worldMapProjection),
+                            stageProjection,
+                            context.pushBefore,
+                        )
+                    const exploration = observeMapUnlockExploration(this.tables, state, now)
+                    if (exploration) context.push('CSProtoWorldExplorationSync', exploration)
+                }
                 if (!battleReport) validateRepeatFormation(this.tables, state, repeatRosterBefore)
                 if (['CSProtoWorldCheckpointOpen', 'CSProtoWorldCheckpointClose'].includes(e.name))
                     context.push('CSProtoWorldCheckpointSync', checkpointSnapshot(state))
