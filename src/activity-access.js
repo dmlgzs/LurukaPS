@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import { configTime, staticTimeRow } from './time-definitions.js'
 import { openingSetting } from './opening-settings.js'
 import { taskNodeCompleted } from './tasks.js'
+import { worldMapUnlocked } from './world-map-unlocks.js'
+import { battlePassAbyssValue } from './battle-pass-abyss.js'
 import { homeCondition } from './home-grid.js'
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
@@ -41,12 +43,24 @@ export function activityWindow(tables, row, now) {
         : { ...window, start_time: 0, end_time: 1 }
 }
 
-export function activityConditionUnlocked(condition, state) {
+// The 1.1 UI reads conditionS even where the legacy display expression differs.
+export const activityCondition = (row) => row.conditionS ?? row.condition
+
+export function activityConditionUnlocked(condition, state, tables) {
     return String(condition || '')
         .split('|')
         .filter(Boolean)
         .every((text) => {
-            const [kind, a, b] = text.split('#').map(Number)
+            const [kind, a, b, ...extra] = text.split('#').map(Number)
+            if (kind === 2554)
+                return !extra.length && b !== undefined && !text.endsWith('#') && worldMapUnlocked(tables, state, a, b)
+            // The activity prerequisite uses a permanent level, never a prior rotation.
+            if (kind === 13111)
+                return (
+                    b === undefined &&
+                    [1, 2].includes(tables?.find('abbys_level', a)?.mode) &&
+                    battlePassAbyssValue(tables, state, a) === 1
+                )
             if (kind === 2004) return state.player.basic_info.lv >= a
             if (kind === 2007)
                 return (readDraftField(state, 'taskRecords') ?? []).some((r) => r.task_id === a && r.count > 0)
@@ -70,7 +84,7 @@ export function activityUnlocked(row, state, tables, systemGate) {
         'Invalid saved activity quick unlock status',
         ErrorCode.GameConfig,
     )
-    return quick === 1 || activityConditionUnlocked(row.condition, state)
+    return quick === 1 || activityConditionUnlocked(activityCondition(row), state, tables)
 }
 
 // GameEventData.IsValid (current IL0601b946) checks unlock and time;

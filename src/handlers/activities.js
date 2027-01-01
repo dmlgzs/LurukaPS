@@ -40,8 +40,9 @@ export function registerActivities(on, tables, options = {}) {
             'Activity is outside its time window',
             ErrorCode.ActivityNotOpen,
         )
-        ensure(row.quickUnlock, 'Activity does not allow quick unlock', ErrorCode.ActivityQuickUnlockNotAllow)
-        for (const text of String(row.quickUnlock).split('|')) {
+        const quick = row.quickUnlockS ?? row.quickUnlock
+        ensure(quick, 'Activity does not allow quick unlock', ErrorCode.ActivityQuickUnlockNotAllow)
+        for (const text of String(quick).split('|')) {
             const rule = text.split('#').map(Number)
             ensure(
                 [2004, 2007, 12045].includes(rule[0]),
@@ -58,12 +59,12 @@ export function registerActivities(on, tables, options = {}) {
         const entry = catalog.entry(c.state, row.id)
         if (entry.quick_unlock_status !== 1) {
             ensure(
-                activityConditionUnlocked(row.quickUnlock, c.state),
+                activityConditionUnlocked(quick, c.state, activityTables),
                 'Activity quick unlock conditions are not met',
                 ErrorCode.ActivityQuickUnlockNotAllow,
             )
             ensure(
-                catalog.unlocked({ ...row, condition: row.quickUnlock }, c.state),
+                catalog.unlocked({ ...row, condition: quick, conditionS: quick }, c.state),
                 'Activity system is locked',
                 ErrorCode.ActivityNotOpen,
             )

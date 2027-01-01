@@ -28,6 +28,7 @@ import { mallCommonTimeDefinitions } from './mall-time-policy.js'
 import {
     activityWindow,
     activityTableWindow,
+    activityCondition,
     activityUnlocked,
     activitySystemUnlocked,
     activityGuideIssues,
@@ -107,7 +108,7 @@ export class ActivityCatalog {
             const issues = activityGuideIssues(tables, row)
             // Match the 12045 clauses used by activityConditionUnlocked.
             // Most batched task acknowledgements cannot change this directory.
-            for (const term of String(row.condition || '').split('|')) {
+            for (const term of String(activityCondition(row) || '').split('|')) {
                 const [kind, task, node] = term.split('#').map(Number)
                 if (kind !== 12045 || issues.length) continue
                 if (!this.activitySteps.has(task)) this.activitySteps.set(task, new Set())
