@@ -6,10 +6,41 @@ const { prefabs } = JSON.parse(fs.readFileSync(new URL('../configs/npc-arena-geo
 const F = Math.fround
 const floatError = (value) => Math.max(1, Math.abs(value)) * 8 * 2 ** -23
 
+const tableAreas = new WeakMap()
+// world_pos_path repeats the prefab's anchors to the millimetre: group10 is the
+// middle line and group3 the summon area, whose size is the map's duelArea.
+function tableGeometry(tables, map) {
+    let areas = tableAreas.get(tables)
+    if (!areas) tableAreas.set(tables, (areas = new Map()))
+    if (areas.has(map.id)) return areas.get(map.id)
+    const rows = tables.get('world_pos_path').filter((row) => row.sceneId === map.prefabID),
+        line = [0, 1].map((index) =>
+            String(rows.find((row) => row.group === 10 && row.index === index)?.posPoint)
+                .split('|')
+                .map(Number),
+        ),
+        [width, , depth] = String(map.duelArea).split('|').map(Number),
+        dx = line[0][0] - line[1][0],
+        dz = line[0][2] - line[1][2],
+        length = Math.hypot(dx, dz)
+    const area =
+        length > 0 && width > 0 && depth > 0 && rows.some((row) => row.group === 3 && row.type === 5)
+            ? {
+                  shape: 'rectangle',
+                  center: Object.fromEntries(['x', 'y', 'z'].map((key, i) => [key, F((line[0][i] + line[1][i]) / 2)])),
+                  forward: { x: F(dz / length), y: 0, z: F(-dx / length) },
+                  radius: width / 2,
+                  side_radius: depth / 2,
+              }
+            : null
+    areas.set(map.id, area)
+    return area
+}
+
 export function arenaGeometry(tables, duelId) {
     const duel = tables.find('kibo_duel', duelId),
         map = tables.find('kibo_duel_map', duel?.mapId)
-    const area = prefabs[map?.prefabID]
+    const area = map && (prefabs[map.prefabID] ?? tableGeometry(tables, map))
     ensure(area, 'Arena deployment geometry unavailable', ErrorCode.GameConfig)
     return area
 }
