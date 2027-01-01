@@ -16,7 +16,17 @@ test('global codes match every current Lua definition and the resource shortage 
             Number(value),
         ]),
     )
-    assert.deepEqual(ErrorCode, expected)
+    const proto = fs.readFileSync(new URL('../proto/lua/proto/errCode.proto', import.meta.url), 'utf8')
+    const current = Object.fromEntries(
+        [...proto.matchAll(/^\s*(\w+)\s*=\s*(\d+);\s*$/gm)].map(([, name, n]) => [
+            name.replace(/^Err[Cc]ode/, ''),
+            Number(n),
+        ]),
+    )
+    // Enforce both full IDL coverage and compatibility with every old Lua symbol.
+    assert.deepEqual(ErrorCode, current)
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map((name) => [name, ErrorCode[name]])), expected)
+    assert.equal(new Set(Object.values(ErrorCode)).size, Object.keys(ErrorCode).length)
     assert.ok(Object.isFrozen(ErrorCode))
     const messages = JSON.parse(fs.readFileSync(path.join(tables, 'errorCode.json'), 'utf8'))
     assert.equal(messages.find((row) => row.id === ErrorCode.ItemNotEnough).name, '物品不足')
