@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { currentPetExplorationMissions } from './pet-exploration.js'
+import { matchesExplorationRegion } from './exploration-progress.js'
 import policy from '../configs/pet-area-achievement-policy.json' with { type: 'json' }
 import { readDraftField } from './dirty-rows.js'
 
@@ -30,7 +31,7 @@ function model(tables) {
                 row.regionid > 0 &&
                 uint(row.areaid) &&
                 row.areaid > 0 &&
-                tables.find('world_area', row.areaid)?.sceneId === row.regionid,
+                matchesExplorationRegion(tables, row, tables.find('world_area', row.areaid)?.sceneId),
             'Pet-area exploration identity is invalid',
             ErrorCode.GameConfig,
         )
