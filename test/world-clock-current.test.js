@@ -16,6 +16,30 @@ const cfg = configuration(),
     tables = new Tables(cfg.tables),
     protocol = new Protocol(cfg.base)
 
+test('2010 scans each default clock table once without caching the player hour', () => {
+    const game = tables.get('game')
+    let visits = 0
+    let source = new Proxy(game, {
+        get(rows, key) {
+            if (typeof key === 'string' && /^\d+$/.test(key)) visits++
+            return rows[key]
+        },
+    })
+    const lookup = { get: () => source }
+    const state = { world: { world_time: 0 }, player: { basic_info: {} } }
+    const day = () => worldCondition('2010#6#18', state, lookup)
+    assert.equal(day(), true)
+    assert.equal(worldCondition('2010#18#6', state, lookup), false)
+    assert.equal(visits, game.length)
+    state.world.world_time = 2001
+    assert.equal(day(), false)
+    state.world.world_time = 0
+    source = [{ title: 'WORLD_DEFAULT_TIME', value: '1800' }]
+    assert.equal(day(), false)
+    source.push({ ...source[0] })
+    assert.throws(day, { code: ErrorCode.GameConfig })
+})
+
 test('current2001 clock selects20h dorm night, controls configured NPC hours, and survives cold-login projection atomically', () => {
     const store = new Store(':memory:', { flushIntervalMs: 60000 }),
         game = new Game(protocol, store, tables, { clock: () => 1800000000 }),

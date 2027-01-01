@@ -2,6 +2,27 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
+const defaults = new WeakMap()
+
+// A visibility pass can check hundreds of objects before the first clock
+// report. Share only the table lookup, never an account's current time.
+function defaultWorldTime(tables) {
+    const rows = tables?.get('game')
+    let cached = defaults.get(rows)
+    if (!cached || cached.length !== rows.length) {
+        const matches = rows?.filter((row) => row.title === 'WORLD_DEFAULT_TIME')
+        ensure(matches?.length === 1, 'Default world time configuration is unavailable', ErrorCode.GameConfig)
+        cached = { length: rows.length, row: matches[0] }
+        defaults.set(rows, cached)
+    }
+    const raw = Number(cached.row.value)
+    ensure(
+        Number.isInteger(raw) && raw >= -0x80000000 && raw <= 0x7fffffff,
+        'Default world time configuration is unavailable',
+        ErrorCode.GameConfig,
+    )
+    return raw
+}
 
 function savedTime(state) {
     const world = state.world?.world_time,
@@ -31,19 +52,7 @@ export function recordWorldTime(state, value) {
 
 export function worldTimeOfDay(tables, state) {
     const wire = savedTime(state)
-    let raw
-    if (wire) raw = wire - 1
-    else {
-        // Current InitDefaultWorldTimeAgent reads ConstType.WORLD_DEFAULT_TIME
-        // directly (1500 in these tables), not the different WORLD_TIME key.
-        const rows = tables?.get('game').filter((row) => row.title === 'WORLD_DEFAULT_TIME')
-        raw = rows?.length === 1 ? Number(rows[0].value) : NaN
-        ensure(
-            Number.isInteger(raw) && raw >= -0x80000000 && raw <= 0x7fffffff,
-            'Default world time configuration is unavailable',
-            ErrorCode.GameConfig,
-        )
-    }
+    const raw = wire ? wire - 1 : defaultWorldTime(tables)
     // Current TimeDefine.DAY_TIME_MAX=2400. RefreshHourAndDay normalizes a
     // float day, then floors raw/100; this is not seconds or integer hours.
     let time = Math.fround(raw)
