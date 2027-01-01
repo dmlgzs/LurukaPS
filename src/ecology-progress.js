@@ -41,7 +41,7 @@ export function repeatableClaims(row, event, progress, now) {
     return Number.isSafeInteger(count) && count > 0 && (row.repeatLimit === 0 || count < row.repeatLimit) ? count : 0
 }
 
-export function ecologyEvent(c, id) {
+export function ecologyEvent(c, id, generation) {
     const config = c.tables.find('world_eep', id)
     ensure(config, 'Ecology configuration is unavailable', ErrorCode.WorldInvalidEcologyConfig)
     ensure(
@@ -54,6 +54,13 @@ export function ecologyEvent(c, id) {
     ensure(
         event && ecology.visible?.includes(id),
         'Ecology event was not published in the current world',
+        ErrorCode.WorldInvalidEcology,
+    )
+    // 1.0 omits the tag. For a 1.1 process even an explicit zero refers
+    // to one specific incarnation, including on a step-zero cancellation.
+    ensure(
+        generation === undefined || generation === (event.generation ?? 0),
+        'Ecology event generation changed',
         ErrorCode.WorldInvalidEcology,
     )
     const template = c.tables.find('world_eep_template', event.template_id)
@@ -161,7 +168,7 @@ export function sweepExpiredEcology(c) {
 }
 export function advanceEcology(c, request) {
     if (discardDepartedEcologyStep(c, request)) return {}
-    const { template, event, progress } = ecologyEvent(c, request.id),
+    const { template, event, progress } = ecologyEvent(c, request.id, request.generation),
         step = request.step ?? 0
     ensure(
         Number.isSafeInteger(step) && step >= 0 && step <= 0xffffffff,

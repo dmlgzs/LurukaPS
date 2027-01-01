@@ -6,7 +6,7 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 const catalogs = new WeakMap()
 export function claimEcologyReward(c, request) {
-    const { template, event, progress } = ecologyEvent(c, request.id)
+    const { template, event, progress } = ecologyEvent(c, request.id, request.generation)
     if (progress.claimed || (progress.claim_count && !progress.ready && progress.started_at === undefined))
         return { rewards: [], src: rewardSource(c.tables, 'worldEcologyReward') }
     ensure(event.status === 0, 'Ecology event is already closed', ErrorCode.WorldEcologyAlreadyGet)

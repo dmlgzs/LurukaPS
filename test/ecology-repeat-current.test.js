@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, tables } from './ecology-progress-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
 import { registerEcology, stableEcology } from '../src/handlers/ecology.js'
 
 test('9193 caches only immutable map membership and checks current receipts on each poll', () => {
@@ -187,6 +188,42 @@ test('ecology login supplies the current group before 5001, quiet polls only ACK
     }
 })
 
+test('9191 and 9192 reject an earlier generation without cancelling or claiming the current event', () => {
+    const f = fixture(),
+        id = 996003
+    try {
+        f.reset()
+        f.edit((s) => {
+            delete s.ecology.events[id].generation
+        })
+        const step = (generation, step) => f.call('WorldEcologyStep', { id, generation, step })
+        const take = (generation) =>
+            f.call('WorldEcologyGetReward', { id, generation }).find((p) => p.id === 9192).data.rewards
+        step(0, 1)
+        finish(f, id)
+        assert.equal(take(0).length, 1)
+        const row = tables.find('world_eep', id)
+        f.setTime(f.now + row.cd)
+        f.reset()
+        const generation = f.state().ecology.events[id].generation
+        assert.equal(generation, 1)
+        step(generation, 1)
+        const running = f.state().ecology
+        assert.throws(() => step(0, 0), { code: ErrorCode.WorldInvalidEcology })
+        assert.throws(() => step(0, 2), { code: ErrorCode.WorldInvalidEcology })
+        assert.deepEqual(f.state().ecology, running)
+        finish(f, id)
+        const ready = f.state()
+        assert.throws(() => take(0), { code: ErrorCode.WorldInvalidEcology })
+        assert.deepEqual(f.state().player, ready.player)
+        assert.deepEqual(f.state().ecology, ready.ecology)
+        assert.equal(take(generation).length, 1)
+        assert.deepEqual(take(generation), [])
+        assert.equal(f.state().ecology.progress[id].claim_count, 2)
+    } finally {
+        f.close()
+    }
+})
 test('ecology legacy receipt counts once, cancelled attempts do not count, table limit survives refresh', () => {
     const f = fixture(),
         id = 996003,
