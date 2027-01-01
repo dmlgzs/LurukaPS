@@ -25,6 +25,25 @@ const cfg = configuration(),
     productId = 710000
 const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const native = (count = 2) => ({ uid: productId, product_id: productId, count, trace: false, selects: [] })
+test('6102 omits an already migrated wish only while its recipe is retired', () => {
+    const wish = { uid: 600017, product_id: 600017, count: 1, trace: true, selects: [] }
+    const state = { home: { wishlist: [wish] } }
+    bootstrapHomeWishlistIdentity(tables, state)
+    const before = structuredClone(state)
+    const next = new Tables(cfg.tables)
+    next.cache.set(
+        'products',
+        tables.get('products').filter((row) => row.id !== wish.product_id),
+    )
+    assert.equal(bootstrapHomeWishlistIdentity(next, state).changed, false)
+    assert.deepEqual(homeWishlistPresentation(next, state), { wishlist: [], del_wishlist: [600017] })
+    assert.deepEqual(state, before)
+    assert.deepEqual(homeWishlistPresentation(tables, state), { wishlist: [wish] })
+    const unknown = structuredClone(state)
+    Object.assign(unknown.home.wishlist[0], { uid: 999999999, product_id: 999999999 })
+    assert.throws(() => homeWishlistPresentation(next, unknown), { code: ErrorCode.GameConfig })
+})
+
 function baseline(name, setup, qualified = true) {
     const s = seedPlayer(tables, 1, name)
     if (!qualified) s.starterProfile = newStarterProfile('normal')

@@ -15,7 +15,7 @@ const uint = (v) => Number.isSafeInteger(v) && v >= 0 && v <= 0xffffffff
 const positive = (v) => uint(v) && v > 0
 const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 const valid = (v, message) => ensure(v, message, ErrorCode.GameConfig)
-const retired = new Set(policy.source.retiredProductIds)
+const retired = new Set([...policy.source.retiredProductIds, ...policy.retiredAfterBootstrap.productIds])
 valid(
     policy.version === 1 &&
         policy.origin === 'LOCAL' &&
@@ -74,6 +74,9 @@ function catalog(tables) {
         // empty placeholder. Retain existing saved rows but don't send them.
         if (!/^[1-9]\d*#[1-9]\d*(?:#|$)/.test(row.rewardId ?? '')) unavailable.add(row.id)
     }
+    // Preserve canonical wishes if a later table retires their product.
+    // Never remap the UID to a recipe with different costs or prerequisites.
+    for (const id of policy.retiredAfterBootstrap.productIds) if (!products.has(id)) unavailable.add(id)
     const { byProduct: quality, grouped } = cookingProductIndex(tables)
     valid(grouped !== false, 'Wishlist cooking output directory is malformed')
     const result = { products, unavailable, quality }
@@ -220,7 +223,11 @@ function activeRows(tables, state) {
     for (const row of rows) {
         inspectRow(row)
         valid(row.uid === row.product_id && !ids.has(row.uid), 'Current wishlist canonical identity is damaged')
-        valid(!rowIssue(tables, row), 'Current wishlist row no longer matches its configuration')
+        const issue = rowIssue(tables, row)
+        valid(
+            !issue || (issue === 'missing-current-product' && catalog(tables).unavailable.has(row.product_id)),
+            'Current wishlist row no longer matches its configuration',
+        )
         ids.add(row.uid)
     }
     const max = limit(tables)

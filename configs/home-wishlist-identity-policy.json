@@ -16,6 +16,10 @@
     "target": {
         "productIdsSha256": "244a3cb40cde7a2ed9140d0feed77a2d59635884d75ba0957cb56f69b2d55977"
     },
+    "retiredAfterBootstrap": {
+        "productIds": [600017],
+        "source": "products 1.0 to 1.1. Preserve existing canonical rows and omit them from presentation only when the active catalogue no longer includes that product."
+    },
     "bootstrap": "once-before-first-current-sync",
     "duplicates": "archive-all-rows-for-product",
     "missing": "archive-proven-old-product",
