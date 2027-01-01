@@ -154,7 +154,10 @@ function compileCrisisBlueprint(tables, scene, crisisRow) {
         indexed = []
     valid(Array.isArray(rows) && rows.length > 0, 'Crisis scene objects are unavailable')
     for (const row of rows) {
-        valid(positive(row.id) && row.cityId === scene.id && !rowById.has(row.id), 'Invalid crisis world object')
+        // A map export may carry a few rows of another map. WorldObjectCatalog
+        // never resolves them here either.
+        if (row.cityId !== scene.id) continue
+        valid(positive(row.id) && !rowById.has(row.id), 'Invalid crisis world object')
         const spawner = tables.find('world_spawner', row.spawnerId)
         valid(spawner && uint(spawner.objectType) && [0, 1].includes(row.initStatus), 'Invalid crisis object source')
         rowById.set(row.id, row)
@@ -184,7 +187,7 @@ function compileCrisisBlueprint(tables, scene, crisisRow) {
         chest = indexed.find((stage) => stage.row.id === box.worldmapid)
     supported(chestBlueprint?.path === contract.source.chest.declaredPath, 'Crisis chest execution requires support')
     valid(chest?.type === model.chestObjectType, 'Crisis chest stage is unavailable')
-    const active = new Set(rows.filter((row) => row.initStatus === 0).map((row) => row.id)),
+    const active = new Set([...rowById.values()].filter((row) => row.initStatus === 0).map((row) => row.id)),
         stages = [],
         visibility = [],
         completed = new Set(),
