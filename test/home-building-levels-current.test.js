@@ -4,6 +4,7 @@ import { petModelFixture } from './pet-model-fixture.js'
 import { grantRewards } from '../src/rewards.js'
 import { gridAnchor, validatePlacement } from '../src/home-grid.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { capturedBuildingLevels, savedShortcut } from '../src/home-building-bag.js'
 
 test('current building bag levels select the owned tier, preserve legacy instances and roll back failed placement', () => {
     const f = petModelFixture('home-building-levels-current'),
@@ -37,6 +38,30 @@ test('current building bag levels select the owned tier, preserve legacy instanc
             { level: 1, count: 2 },
             { level: 2, count: 1 },
         ])
+        const level1 = { buildid: id, level: 1, unused_num: 2, used_num: 0 }
+        const level2 = { buildid: id, level: 2, unused_num: 1, used_num: 0 }
+        assert.deepEqual(entryBag.build_bag_item, [level1, level2])
+        assert.deepEqual(capturedBuildingLevels({ ...entryBag, level_counts: [] }).level_counts, entryBag.level_counts)
+        const belt = (packets) =>
+            packets
+                .filter((p) => p.id === syncId)
+                .flatMap((p) => f.protocol.decode('cs.SCHomeSync', p.payload).shortcut_bars)
+                .find((b) => b.type === 1)
+        const typed = { type: 1, build_bag_item: [{ ...level1, unused_num: 999 }, {}, { ...level2, used_num: 99 }] }
+        const updated = f.call('HomeShortcutChange', { shortcut_bar: [typed] })
+        const selected = belt(updated)
+        assert.equal(selected.build_bag_item.length, 32)
+        assert.deepEqual(selected.item_id.slice(0, 3), [id, 0, id])
+        assert.deepEqual(selected.build_bag_item.slice(0, 3), [level1, {}, level2])
+        assert.deepEqual(f.state().home.inventory, initial.home.inventory)
+        assert.deepEqual(
+            f.state().home.shortcuts.find((b) => b.type === 1),
+            savedShortcut(typed),
+        )
+        assert.throws(
+            () => f.call('HomeShortcutChange', { shortcut_bar: [{ type: 1, build_bag_item: Array(65).fill({}) }] }),
+            { code: ErrorCode.ShortcutBarArgInvalid },
+        )
         assert.deepEqual(
             f.state().home.storedBuilds,
             initial.home.storedBuilds,
@@ -86,6 +111,8 @@ test('current building bag levels select the owned tier, preserve legacy instanc
         assert.equal(placed.guid, high, 'a level2 request must not deploy the first stored level1 instance')
         assert.equal(placed.build_level, 2)
         assert.deepEqual(bag(packets).level_counts, [{ level: 1, count: 2 }])
+        assert.deepEqual(bag(packets).build_bag_item, [level1, { ...level2, used_num: 1, unused_num: 0 }])
+        assert.equal(belt(packets).build_bag_item[2].unused_num, 0)
         assert(packets.findIndex((p) => p.id === syncId) < packets.findIndex((p) => p.id === replyId))
         assert.equal(f.state().home.inventory.find((row) => row.build_id === id).used_num, 1)
         const restored = bag(f.call('BuildUnlocate', { guid: high }))
@@ -97,7 +124,8 @@ test('current building bag levels select the owned tier, preserve legacy instanc
         assert.equal(legacyReply.build_level, 1, 'the direct6105 reply must agree with the current6102 projection')
         assert.equal(f.state().home.builds.find((row) => row.guid === low).build_level, undefined)
         assert.deepEqual(bag(f.call('BuildUnlocate', { guid: low })).level_counts, entryBag.level_counts)
-        f.call('EnterGame', { open_id: f.name }, {})
+        const again = f.call('EnterGame', { open_id: f.name }, {})
+        assert.deepEqual(belt(again).build_bag_item.slice(0, 3), [level1, {}, level2])
         assert.deepEqual(bag(f.call('EnterHome')).level_counts, entryBag.level_counts)
         assert.equal(f.state().home.inventory.find((row) => row.build_id === id).total_num, 3)
     } finally {

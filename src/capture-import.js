@@ -1,5 +1,6 @@
 import { seedPlayer } from './player.js'
 import { capturedHomeClock } from './home-time.js'
+import { capturedBuildingLevels, savedShortcut } from './home-building-bag.js'
 import { capturedAttendance } from './activity-version-sign.js'
 import { capturedTasks } from './capture-tasks.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
@@ -1033,12 +1034,12 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         if (builds.size || home.worldCollections)
             restoreHomeHubOrder(tables, home, homes.findLast((data) => data.home_hub)?.home_hub)
         if (head.builds?.length) {
-            home.inventory = head.builds.map(({ level_counts, ...row }) => ({ ...row, unlock: true }))
-            restoreStoredTotems(tables, draft, head.builds, skipped)
+            home.inventory = head.builds.map(({ level_counts, build_bag_item, ...row }) => ({ ...row, unlock: true }))
+            restoreStoredTotems(tables, draft, head.builds.map(capturedBuildingLevels), skipped)
         }
         const homeClock = capturedHomeClock(homes)
         if (homeClock) home.clock = homeClock
-        home.shortcuts = head.shortcut_bars ?? []
+        home.shortcuts = (head.shortcut_bars ?? []).map((bar) => savedShortcut(bar))
         home.craftCounts = Object.fromEntries((head.formula ?? []).map((row) => [row.product_id, row.craft_count]))
         // Only the unspent points are known. Those from levels that are missing
         // were spent; any beyond them were gained elsewhere.

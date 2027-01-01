@@ -16,6 +16,7 @@ import { ensure } from './handlers/common.js'
 import { dormPayload } from './home-dorm.js'
 import { defaultHomeBuildings } from './home-default-placement.js'
 import { homeBuildingPresentation } from './home-building-presentation.js'
+import { withBuildingItems } from './home-building-bag.js'
 import { cropStagePresentation } from './home-automation.js'
 import { requestHeaderWrite, requestStateWrite } from './request-writes.js'
 import { editStatePath } from './borrowed-state.js'
@@ -161,7 +162,7 @@ export function homePayload(tables, state, entryTime) {
             ...ranchPayloads(tables, state),
             ...worldCollectionPayloads(state),
         ]
-    return homeBuildingPresentation(tables, state, {
+    const payload = homeBuildingPresentation(tables, state, {
         technology,
         tree,
         home_lv: h.stage,
@@ -183,6 +184,7 @@ export function homePayload(tables, state, entryTime) {
         home_hub: homeHubPayload(tables, state, homeBuilds),
         home_level_new_base: { level: h.level, exp: h.exp, option_setting: h.cropOptions || 0 },
     })
+    return withBuildingItems(tables, payload)
 }
 
 function addShortcut(home, type, id) {

@@ -20,6 +20,7 @@ import { registerRanch } from './ranch.js'
 import { clearRanchPetSlots, ranchWorkerLimit } from '../ranch.js'
 import { registerHomeExchange } from './home-exchange.js'
 import { mergeHomeBuildingShortcutWriteback } from '../home-building-presentation.js'
+import { savedShortcut } from '../home-building-bag.js'
 import { registerHomePetShow } from '../home-pet-show.js'
 import { detachDisplayedPet } from '../home-pet-show-state.js'
 import { registerHomeTotem } from './home-totem.js'
@@ -149,14 +150,14 @@ export function registerHome(on, tables) {
         for (let bar of r.shortcut_bar) {
             ensure([1, 2].includes(bar.type) && !types.has(bar.type), 'Invalid shortcut type')
             types.add(bar.type)
-            ensure(bar.item_id.length <= 64, 'Too many shortcut slots')
+            const index = home.shortcuts.findIndex((x) => x.type === bar.type)
+            bar = savedShortcut(bar, home.shortcuts[index])
             for (const id of bar.item_id) {
                 ensure(Number.isInteger(id) && id >= -1, 'Invalid shortcut item')
                 if (id > 0)
                     ensure(tables.find(bar.type === 1 ? 'home_building' : 'common_item', id), 'Unknown shortcut item')
             }
             bar = mergeHomeBuildingShortcutWriteback(tables, c.state, bar)
-            const index = home.shortcuts.findIndex((x) => x.type === bar.type)
             if (bar.type === 1) {
                 const oldIds = new Set((home.shortcuts[index]?.item_id ?? []).filter((id) => id > 0))
                 const newIds = new Set(bar.item_id.filter((id) => id > 0))
