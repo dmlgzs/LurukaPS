@@ -810,8 +810,12 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     if (active && (settledSoloEntrust || nextRepeat || (directRetry && active.battle_complete)))
         restoreWipedDungeonHeroes(c, active)
     if (nextRepeat) claimRepeatFirstPass(c)
-    // ModuleDungeonMaterialDetail checks the equipment tab on solo entry.
-    if (config.material && !restart && !deferPublish && materialClearCatalogue(tables).rows.get(id)?.tag === 3)
+    if (
+        !restart &&
+        !deferPublish &&
+        (config.material || config.weekly || config.crisis) &&
+        checksEquipmentBag(c, config, false)
+    )
         requireEquipmentSpace(c)
     if (kind === 'weekly') prepareWeeklyQuota(tables, c.state, c.now)
     // The old combat runtime owns pet life and SP. Snapshot only the
@@ -885,6 +889,16 @@ export function startEntrust(c, id, restart = false, kind = 'entrust', { deferPu
     if (deferPublish) return { publishDungeon, publishScene, publishBattle }
     publishBattle()
     return {}
+}
+
+// ShouldCheckDungeonBagLimit uses the dungeon, not the chest or its multiplier.
+// With older tables the reward kinds match all shared 1.1 flags. Preserve
+// the original material-tab check for clients without grid synchronization.
+function checksEquipmentBag(c, config, settlement) {
+    const flag = config.dungeon.checkBagLimit
+    if (flag !== undefined) return flag === 1
+    if (settlement || c.worldGridActive) return /(?:^|\|)(?:15|33)#/.test(config.entrust.rewardShow)
+    return config.material && materialClearCatalogue(c.tables).rows.get(config.entrust.id)?.tag === 3
 }
 
 function requireEquipmentSpace(c) {
@@ -968,9 +982,8 @@ export function restartMaterialDungeon(c) {
         'Dungeon restart identity exhausted',
         ErrorCode.GameConfig,
     )
-    // The settlement page classifies by RewardShow, including crisis rewards.
     // Keep an in-battle restart or replay of the admitted attempt independent.
-    if (run.status !== 2 && /(?:^|\|)(?:15|33)#/.test(definition.rewardShow)) requireEquipmentSpace(c)
+    if (run.status !== 2 && checksEquipmentBag(c, route, true)) requireEquipmentSpace(c)
     const previous = run.instance_id ?? null
     restoreDungeonRestartHeroes(c)
     startEntrust(c, run.entrust_id, true, run.kind)

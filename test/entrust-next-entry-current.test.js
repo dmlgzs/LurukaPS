@@ -24,6 +24,26 @@ function equipmentFixture(t, name) {
     return { f, fill }
 }
 
+test('9510 grid crisis entry checks equipment space before switching maps', (t) => {
+    const { f, fill } = equipmentFixture(t, 'grid-crisis-full')
+    f.call('ClientQueryGridObjs', { obj_indexs: [{}] })
+    fill()
+    const before = structuredClone(f.state())
+    const start = () => f.call('MultiCampaignCreate', { dungeon_id: 3000, scene_type: 12 })
+    assert.throws(start, { code: ErrorCode.OrnamentBagFull })
+    assert.deepEqual(f.state(), before)
+    const dungeon = f.tables.find('dungeon', 3000)
+    const old = dungeon.checkBagLimit
+    try {
+        dungeon.checkBagLimit = 0
+        start()
+        assert.equal(f.run().kind, 'crisis')
+    } finally {
+        if (old === undefined) delete dungeon.checkBagLimit
+        else dungeon.checkBagLimit = old
+    }
+})
+
 test('9510 checks equipment capacity only for the equipment tab before changing the map', (t) => {
     const { f, fill } = equipmentFixture(t, 'solo-entry-full')
     fill()
