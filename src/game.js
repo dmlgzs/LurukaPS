@@ -1,4 +1,5 @@
 import { bonusAwardsDue, grantOwedBonusAwards } from './achievement-bonus-awards.js'
+import { grantLoginGifts, loginGiftsDue } from './activity-login-gift.js'
 import { registerHomeMonument } from './home-monument.js'
 import { homeHallDue, homeHallSnapshot, refreshHomeHall, registerHomeHall } from './home-hall.js'
 import { jiyiDue, jiyiSnapshot, refreshJiyi } from './jiyi-pavillion.js'
@@ -4279,7 +4280,8 @@ export class Game {
             massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now),
             jiyiReady = !!session?.entered && jiyiDue(this.tables, current, now),
             homeHallReady = !!session?.entered && homeHallDue(this.tables, current),
-            bonusAwardReady = !!session?.entered && bonusAwardsDue(this.tables, current)
+            bonusAwardReady = !!session?.entered && bonusAwardsDue(this.tables, current),
+            loginGiftReady = !!session?.entered && loginGiftsDue(this.tables, current, now)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 !sleeping &&
@@ -4324,6 +4326,7 @@ export class Game {
                 jiyiReady ||
                 homeHallReady ||
                 bonusAwardReady ||
+                loginGiftReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -4375,6 +4378,7 @@ export class Game {
             jiyiReady,
             homeHallReady,
             bonusAwardReady,
+            loginGiftReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4465,6 +4469,7 @@ export class Game {
             jiyiReady,
             homeHallReady,
             bonusAwardReady,
+            loginGiftReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4633,6 +4638,13 @@ export class Game {
                         arena_now_ms: arenaNowMs,
                         randomInt: this.rng,
                         combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (loginGiftReady)
+                    grantLoginGifts({
+                        state,
+                        tables: this.tables,
+                        now,
                         push: (name, value) => packets.push(this.packet(name, value)),
                     })
                 if (bonusAwardReady)
