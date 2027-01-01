@@ -457,7 +457,7 @@ export function registerPlayableLifecycle(on, tables) {
             ;(c.state.playableScoreClaims ??= {})[row.id] = finish.reward_info
             sync(c)
         }
-        return {
+        const result = {
             play_id: row.id,
             rewards: {
                 rewards: displayRewards(tables, rewards),
@@ -465,5 +465,9 @@ export function registerPlayableLifecycle(on, tables) {
             },
             drop_id: awarded,
         }
+        // 1.0 presents the response itself. The grid client consumes 9412
+        // and ORs the newly granted bits into its existing finish record.
+        if (fresh && c.worldGridActive) c.push('CSProtoPlayableRewardNotify', { ...result, reward_info: String(fresh) })
+        return result
     })
 }

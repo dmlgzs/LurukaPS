@@ -1751,11 +1751,14 @@ export class Game {
     finishDispatch(session, frame, packets) {
         publishRequestProjections(session, packets)
         const entry = this.protocol.byId.get(frame.id)
+        // Grid queries opt the current connection into the companion world pushes.
+        if (entry?.name === 'CSProtoClientQueryGridObjs') session.worldGridActive = true
         if (entry?.name !== 'CSProtoPing' && entry?.name !== 'CSProtoHeartbeat') session.combatEnergyWakeMs = 0
         if (session.entered && ['CSProtoEnterGame', 'CSProtoRenterGame'].includes(entry?.name)) {
             if (entry.name === 'CSProtoEnterGame') {
                 clearThrowTimers(session)
                 session.requestProjections?.delete(lockProjection)
+                delete session.worldGridActive
             }
             this.abyssTickOwners.set(session.id, session)
         }
@@ -2883,6 +2886,7 @@ export class Game {
                     stageProjection,
                     readProjection: (key) => projections?.get(key) ?? session.requestProjections?.get(key),
                     combatSnapshotsHandled: true,
+                    worldGridActive: session.worldGridActive,
                     battleResident: resident,
                     decodedBattleReport: battleReport && !state.sharedTeamRun ? r : undefined,
                     rebornDoors: this.rebornDoors,
