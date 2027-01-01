@@ -8,6 +8,8 @@ import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { achievementFixture } from './achievement-fixture.js'
+import { mergeCapturedBasic, restoreCapturedTitles } from '../src/capture-profile.js'
 import {
     playerTitleList,
     playerTitleSnapshot,
@@ -45,6 +47,59 @@ function optionalTitle(type) {
     return tables.get('player_title').find((row) => row.type === type && !defaults.has(row.id)).id
 }
 
+test('10300 accepts 1.1 fixed titles only from a table that defines them and retains equipped capture evidence', () => {
+    // Minimal in-memory shape of player_title 173001. Never seed the 1.0 catalogue.
+    const id = 173001
+    const f = achievementFixture('title-fixed', ':memory:', {
+        prepareTables(t) {
+            const titles = t.get('player_title')
+            if (!titles.some((r) => r.id === id))
+                t.cache.set('player_title', [...titles, { id, type: 3, title_group: 0 }])
+        },
+    })
+    try {
+        const list = () =>
+            f.protocol.decode('cs.TitleList', f.call('TitleGetList').find((p) => p.id === 10300).payload).infos
+        assert(!list().some((row) => row.id === id))
+        const choose = (type, id) => f.call('TitleChange', { type, id })
+        assert.throws(
+            () => choose(3, id),
+            (e) => e.code === ErrorCode.PlayerHadNotTheTitle,
+        )
+        choose(1, 171000)
+        choose(2, 172000)
+        f.store.transact(f.session.id, 0, (state) => {
+            const skipped = []
+            mergeCapturedBasic(state.player.basic_info, { advanced_title: id })
+            restoreCapturedTitles(f.tables, state, [], skipped)
+            assert.deepEqual(skipped, [])
+            assert.equal(grantPlayerTitle(f.tables, state, id), false)
+        })
+        assert.deepEqual(
+            list().filter((row) => row.id === id),
+            [{ id, type: 3 }],
+        )
+        const scene = f.call('EnterWorldMap', { map_id: f.state().world.map_id })
+        const data = f.protocol.decode('cs.WorldMapNotify', scene.find((p) => p.id === 9103).payload)
+        assert.equal(data.map_info.players[0].advanced_title, id)
+        assert.equal(f.state().player.basic_info.advanced_title, id)
+        const sync = (packets) => {
+            const change = packets.findIndex((p) => p.id === f.protocol.byName.get('CSProtoSyncPlayerData').id)
+            assert(change >= 0 && change < packets.findIndex((p) => p.id === 10301))
+            return f.protocol.decode('cs.PlayerData', packets[change].payload).basic_info
+        }
+        assert.equal(sync(choose(1, 171000)).advanced_title, 0)
+        const basic = sync(choose(3, id))
+        assert.equal(basic.advanced_title, id)
+        // 5008 sends only changed fields. The retained parts are visible on a full snapshot.
+        const saved = f.state().player.basic_info
+        assert.equal(saved.preffix_title, 171000)
+        assert.equal(saved.suffix_title, 172000)
+        assert.equal(sync(choose(2, 172000)).advanced_title, 0)
+    } finally {
+        f.store.close()
+    }
+})
 test('10300 1.0 returns TitleInfo rows while preserving legacy ownership and permanent missing-deadtime semantics', () => {
     const f = fixture()
     try {

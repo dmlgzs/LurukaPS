@@ -36,6 +36,7 @@ export function mergeCapturedBasic(basic, update) {
         'exp',
         'preffix_title',
         'suffix_title',
+        'advanced_title',
         'is_created',
         'language',
         'skip_guide',
@@ -105,6 +106,7 @@ export function restoreCapturedTitles(tables, state, infos, skipped) {
     for (const [field, type] of [
         ['preffix_title', 1],
         ['suffix_title', 2],
+        ['advanced_title', 3],
     ]) {
         const id = basic[field]
         if (!id) continue
@@ -122,6 +124,7 @@ export function restoreCapturedTitles(tables, state, infos, skipped) {
             // friendState:getPreTitle/getLaterTitle explicitly recognize zero.
             if (basic.preffix_title === id) basic.preffix_title = 0
             if (basic.suffix_title === id) basic.suffix_title = 0
+            if (basic.advanced_title === id) basic.advanced_title = 0
             continue
         }
         grantPlayerTitle(tables, state, id)

@@ -1,19 +1,22 @@
 import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 
-const fields = ['preffix_title', 'suffix_title']
+const parts = ['preffix_title', 'suffix_title']
+const fields = [...parts, 'advanced_title']
 const views = new WeakMap()
 const uint = (id) => Number.isInteger(id) && id > 0 && id <= 0xffffffff
 function catalogue(tables) {
     const rows = tables.get('player_title'),
         byId = new Map()
+    let fixed = false
     for (const row of rows) {
         ensure(
-            uint(row.id) && [1, 2].includes(row.type) && !byId.has(row.id),
+            uint(row.id) && [1, 2, 3].includes(row.type) && !byId.has(row.id),
             'Malformed player title configuration',
             ErrorCode.GameConfig,
         )
         byId.set(row.id, row)
+        if (row.type === 3) fixed = true
     }
     const value = tables.get('game').find((row) => row.title === 'PLAYERTITLE_DEFAULT')?.value
     ensure(
@@ -27,10 +30,10 @@ function catalogue(tables) {
         'Invalid default player title configuration',
         ErrorCode.GameConfig,
     )
-    return { byId, defaults }
+    return { byId, defaults, slots: fixed ? fields : parts }
 }
 export function playerTitleSnapshot(tables, state) {
-    const { byId, defaults } = catalogue(tables),
+    const { byId, defaults, slots } = catalogue(tables),
         saved = state.titles
     ensure(
         saved === undefined || (saved && typeof saved === 'object' && !Array.isArray(saved)),
@@ -38,7 +41,7 @@ export function playerTitleSnapshot(tables, state) {
         ErrorCode.GameConfig,
     )
     return Object.fromEntries(
-        fields.map((field, index) => {
+        slots.map((field, index) => {
             const list = saved?.[field] ?? []
             ensure(
                 Array.isArray(list) &&
@@ -61,7 +64,7 @@ export function playerTitleWireSnapshot(tables, state) {
     return {
         // 1.0 pagePlayerTitle consumes infos. Omit deadtime for permanent
         // ownership: its Lua consumer adds one to any present deadtime, even 0.
-        infos: fields.flatMap((field, index) => owned[field].map((id) => ({ id, type: index + 1 }))),
+        infos: fields.flatMap((field, index) => (owned[field] ?? []).map((id) => ({ id, type: index + 1 }))),
     }
 }
 export function playerTitleList(store, tables, id) {
@@ -83,15 +86,18 @@ export function playerTitleList(store, tables, id) {
     return playerTitleWireSnapshot(tables, cached)
 }
 export function changePlayerTitle(c, request) {
-    ensure([1, 2].includes(request.type), 'Invalid player title slot', ErrorCode.TitleTypeFail)
-    const { byId } = catalogue(c.tables),
-        row = byId.get(request.id)
+    const { byId, slots } = catalogue(c.tables)
+    ensure(uint(request.type) && request.type <= slots.length, 'Invalid player title slot', ErrorCode.TitleTypeFail)
+    const row = byId.get(request.id)
     ensure(row, 'Player title configuration not found', ErrorCode.TitleConfNotExist)
     ensure(row.type === request.type, 'Player title does not match its slot', ErrorCode.TitleTypeFail)
     const field = fields[request.type - 1],
         owned = playerTitleSnapshot(c.tables, c.state)
     ensure(owned[field].includes(row.id), 'Player title is not owned', ErrorCode.PlayerHadNotTheTitle)
-    c.state.player.basic_info[field] = row.id
+    const basic = c.state.player.basic_info
+    basic[field] = row.id
+    // LOCAL: keep both parts under a fixed title. Explicit zero clears it on the client.
+    if (request.type !== 3 && basic.advanced_title) basic.advanced_title = 0
     // Game.dispatch publishes changed basic_info before the empty success reply.
     return {}
 }

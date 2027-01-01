@@ -49,6 +49,9 @@ export function currentWorldPlayer(tables, state, playerId, now) {
         // Preserve the existing field; NPC control is a separate addressed authority.
         host: true,
         name: state.player.basic_info.name,
+        preffix_title: state.player.basic_info.preffix_title,
+        suffix_title: state.player.basic_info.suffix_title,
+        advanced_title: state.player.basic_info.advanced_title,
         face: structuredClone(state.player.basic_info.wardrobe),
         group: {
             heros: ids,

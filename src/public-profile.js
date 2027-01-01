@@ -10,6 +10,7 @@ export const profileKeys = [
     'language',
     'preffix_title',
     'suffix_title',
+    'advanced_title',
     'little_avatar',
     'apparel_info',
     'clothes_info',
