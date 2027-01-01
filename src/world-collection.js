@@ -1,6 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { homeCondition } from './home-grid.js'
+import { worldMapUnlocked } from './world-map-unlocks.js'
 import { allocateHomeGuid } from './home-identities.js'
 import { syncElementStorage } from './element-storage.js'
 import { WorldObjectCatalog } from './world-objects.js'
@@ -33,6 +34,7 @@ function condition(tables, text, state) {
             'Invalid collection unlock condition',
             ErrorCode.GameConfig,
         )
+        if (kind === 2554 && args.length === 2 && args[1] === 1) return worldMapUnlocked(tables, state, args[0])
         if (kind === 2007) {
             ensure(args.length === 1, 'Invalid completed-task collection condition', ErrorCode.GameConfig)
             return (state.taskRecords || []).some((row) => row.task_id === args[0] && row.count > 0)

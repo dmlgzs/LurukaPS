@@ -403,6 +403,7 @@ import { registerAIControl, clientAIReports } from './handlers/ai-control.js'
 import { retireCapturedEnemy } from './handlers/world-combat.js'
 import { publishSceneEcology, registerEcology } from './handlers/ecology.js'
 import { lockProjection, replyEcologyLocks } from './ecology-locks.js'
+import { worldMapProjection, syncWorldMapUnlocks } from './world-map-unlocks.js'
 import { registerMall } from './handlers/mall.js'
 import { registerNovicePack, prepareNovicePack, notifyNovicePack } from './novice-pack.js'
 import {
@@ -1759,6 +1760,7 @@ export class Game {
                 clearThrowTimers(session)
                 session.requestProjections?.delete(lockProjection)
                 delete session.worldGridActive
+                session.requestProjections?.delete(worldMapProjection)
             }
             this.abyssTickOwners.set(session.id, session)
         }
@@ -3817,6 +3819,18 @@ export class Game {
                           }),
                       ]
                     : []
+                if (
+                    !session.worldGridActive
+                        ? e.name === 'CSProtoClientQueryGridObjs'
+                        : taskVisibilityChanged || levelChanged
+                )
+                    syncWorldMapUnlocks(
+                        this.tables,
+                        state,
+                        context.readProjection(worldMapProjection),
+                        stageProjection,
+                        context.pushBefore,
+                    )
                 if (!battleReport) validateRepeatFormation(this.tables, state, repeatRosterBefore)
                 if (['CSProtoWorldCheckpointOpen', 'CSProtoWorldCheckpointClose'].includes(e.name))
                     context.push('CSProtoWorldCheckpointSync', checkpointSnapshot(state))
