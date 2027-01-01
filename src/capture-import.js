@@ -3,6 +3,7 @@ import { capturedHomeClock } from './home-time.js'
 import { capturedBuildingLevels, savedShortcut } from './home-building-bag.js'
 import { capturedAttendance } from './activity-version-sign.js'
 import { capturedTasks } from './capture-tasks.js'
+import { capturedPlayables } from './capture-playables.js'
 import { capturedBag, restoreCapturedEquipment } from './capture-inventory.js'
 import { capturedExchangeBoard } from './home-exchange-orders.js'
 import { capturedExchangeMarket } from './home-exchange.js'
@@ -615,25 +616,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         }),
         (draft) => astraxiomSnapshot(tables, draft),
     )
-    part('玩法完成记录', () => {
-        const map = first('CSProtoWorldMapInfoSync')?.map_id
-        if (!map) return
-        return {
-            playableFinishes: byKey(
-                rows('CSProtoPlayableSync', 'finish').map(({ play_id, score = 0, reward_info = 0 }) => ({
-                    play_id,
-                    score,
-                    reward_info,
-                    finished_at: at,
-                    map_id: map,
-                })),
-                'play_id',
-            ),
-            playableStageClaims: Object.fromEntries(
-                rows('CSProtoPlayableSync', 'step_flags').map(({ play_id, flag }) => [play_id, { map_id: map, flag }]),
-            ),
-        }
-    })
+    part('玩法完成记录', () => capturedPlayables(tables, capture.login, uid, at))
     part(
         '帕米通信',
         () => ({ pamiMail: letters(tables, messages('CSProtoPamiMailSync'), uid) }),
