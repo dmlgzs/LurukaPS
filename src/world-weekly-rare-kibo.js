@@ -202,12 +202,17 @@ function busy(state, rare) {
 }
 
 // Read-only timer probe. A busy encounter must not start a write transaction on every tick.
-export function weeklyRareDue(tables, state, now) {
+export function weeklyRareDue(tables, state, now, locks) {
     const map = state.world.map_id
     if (state.sharedTeamRun || tables.find('world_city', map)?.type !== 1) return false
     for (const rare of weeklyRareKiboRows(tables, map)) {
         const claim = claimOf(worldView(state)?.[map + ':' + rare.row.id])
-        if (claim && currentWeeklyRareCycle(tables, now, rare.rule.weekdays) > claim.cycle && !busy(state, rare))
+        if (
+            claim &&
+            currentWeeklyRareCycle(tables, now, rare.rule.weekdays) > claim.cycle &&
+            !busy(state, rare) &&
+            !locks?.ids.has(rare.row.id)
+        )
             return true
     }
     return false
@@ -227,7 +232,7 @@ export function prepareWeeklyRareKibo(c, { publish = true } = {}) {
         const cycle = currentWeeklyRareCycle(tables, now, rare.rule.weekdays)
         const claim = claimOf(previous)
         if (claim?.cycle > cycle) continue
-        if (claim?.cycle < cycle && busy(state, rare)) continue
+        if (claim?.cycle < cycle && (busy(state, rare) || c.refreshLocks?.ids.has(rare.row.id))) continue
         if (!unlocked(tables, state)) {
             if (previous?.active !== false || claim?.cycle !== cycle || claim?.retired) {
                 putWorld(state, key, hiddenRecord(rare.row, previous, now, cycle, false))

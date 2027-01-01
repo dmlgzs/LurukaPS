@@ -9,6 +9,7 @@ import { worldSearchVisible } from './world-search-visible.js'
 import { wildBirthBatch } from './wild-births.js'
 import { WorldObjectCatalog } from './world-objects.js'
 import { worldView, putWorld, worldSource } from './world-object-draft.js'
+import { holdRefresh } from './world-refresh-hold.js'
 import { combatState } from './combat-state.js'
 import { publishCombatEnemyActivations } from './handlers/world-combat.js'
 import {
@@ -514,7 +515,8 @@ export function refreshRandomHabitats(
                 current &&
                 !sceneReset &&
                 !rebuilding &&
-                locked(state, root, runtime, current.source, leaseIds, sceneIds)
+                (locked(state, root, runtime, current.source, leaseIds, sceneIds) ||
+                    holdRefresh(c.refreshLocks, row.id))
             )
                 continue
             const groups =

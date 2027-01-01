@@ -3025,7 +3025,7 @@
     "req": "cs.LockWorldObjReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "大世界物件请求锁obj",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9302,
@@ -3033,7 +3033,7 @@
     "req": "cs.UnLockWorldObjReq",
     "rsp": "cs.ProtoNullRsp",
     "desc": "大世界物件请求解锁obj",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9303,

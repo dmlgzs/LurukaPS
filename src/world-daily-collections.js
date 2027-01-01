@@ -1,6 +1,6 @@
 import { readDraftField } from './dirty-rows.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
-import { rotateWildEggs, rotateKnownEggRounds, eggRoundDue } from './dynamic-wild-eggs.js'
+import { rotateWildEggs, rotateKnownEggRounds, replaceEgg, eggRoundDue } from './dynamic-wild-eggs.js'
 import { dynamicWorldObjectSnapshot } from './world-object-aoi.js'
 import { worldBossDailySnapshot } from './world-boss-daily.js'
 import { ErrorCode } from './error-codes.js'
@@ -171,7 +171,7 @@ export function dailyQueryDue(tables, state, now, ids) {
     return false
 }
 
-export function initializeWorldDailyCollections(tables, state, now) {
+export function initializeWorldDailyCollections(tables, state, now, locks) {
     if (state.sharedTeamRun) return { resets: [], updates: [] }
     clock(state)
     if (hour(tables) === null) {
@@ -247,7 +247,7 @@ export function initializeWorldDailyCollections(tables, state, now) {
     if (records !== current) state.worldObjects = records
     const old = clock(state)
     if (old?.eggRounds) {
-        const calendar = rotateKnownEggRounds(tables, state, now, old, updates)
+        const calendar = rotateKnownEggRounds(tables, state, now, old, updates, locks)
         if (calendar !== old) state.worldDailyCollectionClock = calendar
         next = eggDeadline(calendar, now, next)
     }
@@ -264,10 +264,29 @@ export function initializeWorldDailyCollections(tables, state, now) {
     return { resets, updates }
 }
 
+const mapObjects = (c, cmd, objs, extra) => {
+    const { map_id, area_id } = c.state.world
+    return { cmd, map_id, map_info: { creator_id: c.id, map_id, exist: true, area_id, ...extra, objs } }
+}
+export function replaceHeldEgg(c, id, groupId) {
+    const updates = [],
+        old = clock(c.state),
+        current = replaceEgg(c.tables, c.state, old, c.state.world.map_id, id, groupId, updates, c.randomInt)
+    if (current !== old) c.state.worldDailyCollectionClock = current
+    if (updates.length)
+        c.pushWorldObjects(
+            mapObjects(
+                c,
+                47,
+                updates.map(({ obj }) => obj),
+            ),
+        )
+}
+
 export function prepareWorldDailyCollections(c) {
     if (c.state.sharedTeamRun) return null
     if (!worldDailyCollectionsDue(c.state, c.now)) return null
-    const changes = initializeWorldDailyCollections(c.tables, c.state, c.now),
+    const changes = initializeWorldDailyCollections(c.tables, c.state, c.now, c.refreshLocks),
         messages = []
     for (const [kind, cmd] of [
         ['resets', 38],
@@ -277,20 +296,8 @@ export function prepareWorldDailyCollections(c) {
             .filter((entry) => entry.map_id === c.state.world.map_id)
             .map(({ obj: { claims, ...obj } }) => obj)
         if (!objs.length) continue
-        const payload = {
-            cmd,
-            map_id: c.state.world.map_id,
-            map_info: {
-                creator_id: c.id,
-                map_id: c.state.world.map_id,
-                exist: true,
-                area_id: c.state.world.area_id,
-                ...(kind === 'resets' ? { default_objs: objs.map((obj) => obj.obj_id) } : {}),
-                objs,
-            },
-        }
         messages.push({
-            value: payload,
+            value: mapObjects(c, cmd, objs, kind === 'resets' ? { default_objs: objs.map((obj) => obj.obj_id) } : {}),
             fullScene: objs.some((obj) => obj.expand_data?.battle_group || obj.expand_data?.random_battle_group),
         })
     }

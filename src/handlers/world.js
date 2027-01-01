@@ -2,6 +2,7 @@ import { prepareMassKiboScene, publishMassKiboScene } from '../mass-kibo.js'
 import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { repairWorldVirtualStates } from '../world-virtual-state.js'
 import { refreshRandomHabitats } from '../world-random-habitats.js'
+import { resetRefreshLocks } from '../world-refresh-locks.js'
 import { retireDepartedEcology } from '../ecology-scene.js'
 import { publishSceneEcology, startSceneEcology } from './ecology.js'
 import { prepareStaticWildBirths } from '../wild-births.js'
@@ -333,6 +334,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
     // publishing scene data. Capture mutable state here;resolve the shared
     // roster/encounter only when the prepared publisher actually runs.
     const publish = () => {
+        resetRefreshLocks(c)
         retireDepartedEcology(c)
         c.rebornDoors?.project(c)
         let normalBorn = false

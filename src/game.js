@@ -409,6 +409,7 @@ import { registerAIControl, clientAIReports } from './handlers/ai-control.js'
 import { retireCapturedEnemy } from './handlers/world-combat.js'
 import { publishSceneEcology, registerEcology } from './handlers/ecology.js'
 import { lockProjection, replyEcologyLocks } from './ecology-locks.js'
+import { registerRefreshLocks, replyRefreshLock } from './world-refresh-locks.js'
 import { worldMapProjection, syncWorldMapUnlocks } from './world-map-unlocks.js'
 import { registerMall } from './handlers/mall.js'
 import { registerNovicePack, prepareNovicePack, notifyNovicePack } from './novice-pack.js'
@@ -1399,6 +1400,7 @@ export class Game {
         registerWorldCheckpoints(on, tables)
         registerAIControl(on)
         registerEcology(on, tables)
+        registerRefreshLocks(on)
         registerMall(on, tables)
         registerNovicePack(on)
         registerPamiMail(on)
@@ -2346,6 +2348,10 @@ export class Game {
         if (e.name === 'CSProtoRecycle') return [reply({})]
         const handler = administrativeEdits.get(frame) ?? this.handlers.get(e.id)
         if (!handler) throw new GameError(`Unsupported ${e.name}`, ErrorCode.InvalidProtoID)
+        if (e.name === 'CSProtoLockWorldObjReq' || e.name === 'CSProtoUnLockWorldObjReq') {
+            const packets = replyRefreshLock(this, session, e.name, handler, r, reply)
+            if (packets) return packets
+        }
         if (e.name === 'CSProtoWorldEcologyLockSync') return replyEcologyLocks(this, session, handler, r, now, reply)
         if (this.queryReadOptimization) {
             const packets = tryReadQuery(this, session, e, r, { now, reply, pushSeq: frame.pushSeq })
@@ -2893,6 +2899,7 @@ export class Game {
                     stageProjection,
                     readProjection: (key) => projections?.get(key) ?? session.requestProjections?.get(key),
                     combatSnapshotsHandled: true,
+                    refreshLocks: session.refreshLocks,
                     worldGridActive: session.worldGridActive,
                     battleResident: resident,
                     decodedBattleReport: battleReport && !state.sharedTeamRun ? r : undefined,
@@ -4267,7 +4274,8 @@ export class Game {
                         (currentTransition?.to_map_id === current.world.map_id ? currentTransition.started_at : 0)),
             bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now),
             normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now),
-            rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now),
+            rareReady =
+                !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now, session.refreshLocks),
             massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now),
             jiyiReady = !!session?.entered && jiyiDue(this.tables, current, now),
             homeHallReady = !!session?.entered && homeHallDue(this.tables, current),
@@ -4589,6 +4597,7 @@ export class Game {
                     refreshWorldDailyCollections({
                         id,
                         state,
+                        refreshLocks: session?.refreshLocks,
                         tables: this.tables,
                         now,
                         pushBefore: (name, value) => packets.push(this.packet(name, value)),
@@ -4618,6 +4627,7 @@ export class Game {
                     prepareWeeklyRareKibo({
                         id,
                         state,
+                        refreshLocks: session.refreshLocks,
                         tables: this.tables,
                         now,
                         arena_now_ms: arenaNowMs,
