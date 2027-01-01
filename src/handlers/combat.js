@@ -1,3 +1,4 @@
+import { publishMassKiboProgress } from '../mass-kibo.js'
 import { playableEnemyScope } from '../playable-enemy-attempts.js'
 import { stopArenaCastsOnWipe } from '../npc-kibo-interrupt.js'
 import { findActor } from '../roster-index.js'
@@ -1294,6 +1295,7 @@ export function registerCombat(on) {
         c.rebornDoors?.settle(c, ownedDeaths)
         settleWorldEnemyKills(c, ownedDeaths)
         if (worldFinishes) for (const { source, id } of worldFinishes.values()) publishWorldEnemyFinish(c, source, id)
+        publishMassKiboProgress(c)
         publishArenaSp(c)
         for (const id of deadGroups) finishEnemyGroupRelations(c, id)
         if (deadGroups.size) pruneInactiveCampaignRelations(c)

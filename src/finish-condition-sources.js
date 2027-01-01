@@ -1,4 +1,5 @@
 // Reuse verified source validators/getters; boolean syntax belongs to the engine.
+import { massKiboCatchRule, massKiboCatchValue } from './mass-kibo.js'
 import { readDraftField } from './dirty-rows.js'
 import { taskIdIndex } from './task-id-index.js'
 import { specialMissRule, specialMissValue } from './special-miss-progress.js'
@@ -178,6 +179,15 @@ function registry() {
                 context.now,
                 context.facts,
             ),
+    )
+    bind(
+        'mass-kibo-catch',
+        [13128],
+        (t, a, c) => massKiboCatchRule(t, a, c.activityId),
+        null,
+        tail,
+        ['event-reward'],
+        (c, l) => massKiboCatchValue(c.state, l.tokens),
     )
     bind('pet-handbook-count', [33001], handbookCountRule, handbookCountValue, tail, ['event-reward'])
     bind(

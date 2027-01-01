@@ -36,6 +36,7 @@ export function publishWorldEnemyFinish(c, source, id, before = false) {
     // Calendar spawns keep a per-cycle retirement instead of a seconds timer.
     const retiredGroup =
         !!timer ||
+        source.retired === true ||
         (source.rule.type === 5 && record?.active === false && record.claims?.weekly_rare_kibo?.retired === true)
     if (!retiredGroup && record?.active === false) return
     const random = source.spawner.objectType === 51
@@ -70,7 +71,10 @@ export function publishWorldEnemyFinish(c, source, id, before = false) {
         complete: retiredGroup,
         time: timer?.death_time ?? c.now,
         next_time: timer?.due ?? record?.next_time ?? 0,
-        expand_data: { [field]: { ...prior, monsters, world_indexes: indexes } },
+        expand_data: {
+            ...(record?.expand_data?.dynamic_obj ? { dynamic_obj: record.expand_data.dynamic_obj } : {}),
+            [field]: { ...prior, monsters, world_indexes: indexes },
+        },
     }
     const packet = { cmd: 4, creator_id: c.id, map_id: map, map_info: { creator_id: c.id, map_id: map, objs: [obj] } }
     if (c.pushWorldObjects) c.pushWorldObjects(packet, { before })

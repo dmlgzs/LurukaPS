@@ -1,3 +1,4 @@
+import { massKiboDue, massKiboSnapshot, refreshMassKibo } from './mass-kibo.js'
 import { restartUnprogressedPlayables } from './playable-enemy-attempts.js'
 import { repairWorldVirtualStates } from './world-virtual-state.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -4258,7 +4259,8 @@ export class Game {
                         (currentTransition?.to_map_id === current.world.map_id ? currentTransition.started_at : 0)),
             bossRespawnReady = !!session?.entered && bossWorldReady && worldBossRespawnDue(current, now),
             normalRespawnReady = !!session?.entered && bossWorldReady && worldEnemyRespawnDue(current, now),
-            rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now)
+            rareReady = !!session?.entered && bossWorldReady && weeklyRareDue(this.tables, current, now),
+            massKiboReady = !!session?.entered && bossWorldReady && massKiboDue(this.tables, current, now)
         const rebornDoorReady = !!session?.entered && bossWorldReady && this.rebornDoors.due(current, now)
         const homeDue =
                 !sleeping &&
@@ -4299,6 +4301,7 @@ export class Game {
                 bossRespawnReady ||
                 normalRespawnReady ||
                 rareReady ||
+                massKiboReady ||
                 worldCollectionReady ||
                 foodReady ||
                 petLifeReady ||
@@ -4346,6 +4349,7 @@ export class Game {
             bossRespawnReady,
             normalRespawnReady,
             rareReady,
+            massKiboReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4432,6 +4436,7 @@ export class Game {
             bossRespawnReady,
             normalRespawnReady,
             rareReady,
+            massKiboReady,
             worldCollectionReady,
             foodReady,
             petLifeReady,
@@ -4596,6 +4601,16 @@ export class Game {
                         tables: this.tables,
                         now,
                         arena_now_ms: arenaNowMs,
+                        randomInt: this.rng,
+                        combatSessionId: session.token,
+                        push: (name, value) => packets.push(this.packet(name, value)),
+                    })
+                if (massKiboReady)
+                    refreshMassKibo({
+                        id,
+                        state,
+                        tables: this.tables,
+                        now,
                         randomInt: this.rng,
                         combatSessionId: session.token,
                         push: (name, value) => packets.push(this.packet(name, value)),
@@ -5433,7 +5448,8 @@ export class Game {
         )
         yield
         // 1.1 hides inactive forms from the roster only after receiving this list.
-        const heroForms = mainHeroFormSnapshot(this.tables, state)
+        const heroForms = mainHeroFormSnapshot(this.tables, state),
+            massKibo = massKiboSnapshot(this.tables, state)
         packets.push(
             this.packet('CSProtoReadHandbookInfoSync', {
                 infos: Object.values(state.readingBooks ?? {}),
@@ -5452,6 +5468,7 @@ export class Game {
             this.packet('CSProtoAnnouncementNotify', announcementSnapshot(this.announcementBaseUrl, now)),
             ...friendLoginSnapshots(state).map((data) => this.packet('CSProtoFriendSync', data)),
             ...(heroForms ? [this.packet('SCProtoMainHeroFormSync', heroForms)] : []),
+            ...(massKibo ? [this.packet('SCProtoMassKiboSync', massKibo)] : []),
             this.packet('CSProtoChatEmojiSync', chatEmojiSnapshot(this.tables, state)),
             this.packet('SCProtoChatBubbleSync', chatBubbleSnapshot(this.tables, state)),
             this.packet('SCProtoChatBackgroundSync', chatBackgroundSnapshot(this.tables, state)),

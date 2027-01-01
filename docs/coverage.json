@@ -2907,7 +2907,7 @@
     "req": "cs.MassKiboUsedPosRes",
     "rsp": "cs.ProtoNullRsp",
     "desc": "客户端应答已使用点位集合",
-    "status": "request-schema-unregistered"
+    "status": "registered-local"
   },
   {
     "id": 9190,

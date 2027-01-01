@@ -1,3 +1,4 @@
+import { massKiboRow } from './mass-kibo-source.js'
 import { managedRandomHabitat } from './world-random-habitats.js'
 import { worldView } from './world-object-draft.js'
 import { readDraftField } from './query-draft.js'
@@ -178,6 +179,7 @@ export function enemyDefinition(tables, state, uuid, report = null, publication)
                 } catch (error) {
                     if (error.code !== 'ENOENT') throw error
                 }
+            row ??= massKiboRow(worldView(state)?.[state.world.map_id + ':' + object], state.world.map_id)
             if (row) {
                 worldRow = row
                 const record = worldView(state)?.[state.world.map_id + ':' + object]

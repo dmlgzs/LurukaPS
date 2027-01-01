@@ -1,3 +1,4 @@
+import { prepareMassKiboScene, publishMassKiboScene } from '../mass-kibo.js'
 import { campaignReceiptMillis } from '../solo-campaign-time.js'
 import { repairWorldVirtualStates } from '../world-virtual-state.js'
 import { refreshRandomHabitats } from '../world-random-habitats.js'
@@ -374,6 +375,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
         )
         const creator = shared?.creator_id ?? c.id
         if (prepareWeeklyRareKibo(c, { publish: false })) normalBorn = true
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) prepareMassKiboScene(c)
         if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) {
             prepareStaticWildBirths(c)
             if (!shared) ensureMapEggs(c)
@@ -410,6 +412,7 @@ export function worldSync(c, r = {}, cmd = WORLD_MAP_CMD_ENTER, includeMarks = t
                 players: shared?.players ?? [currentWorldPlayer(c.tables, s, c.id, c.now)],
             },
         })
+        if ([WORLD_MAP_CMD_ENTER, 49].includes(cmd)) publishMassKiboScene(c)
         if (shared) c.push('CSProtoObjBattleInfoSync', shared.battle)
         if (!s.sharedTeamRun && s.worldHabitatRuntime?.map_id === w.map_id)
             c.push('CSProtoDayWeatherSync', { weather: w.weather ?? 0 })

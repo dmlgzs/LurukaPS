@@ -1,3 +1,4 @@
+import { recordMassKiboRetirement } from './mass-kibo.js'
 import { TaskGraphs, asList, nodeConditions } from './tasks.js'
 import { recordActiveProgress } from './daily-active.js'
 import { guidedKillRule } from './guided-conditions.js'
@@ -108,6 +109,7 @@ export function recordGuidedKill(tables, state, entity, now, worldFinishes) {
     if (now !== undefined) {
         recordWorldEnemyRetirement(tables, state, entity, now, worldFinishes)
         recordWeeklyRareRetirement(tables, state, entity, now, worldFinishes)
+        recordMassKiboRetirement(tables, state, entity, now, worldFinishes)
     }
     return activityChanged
 }

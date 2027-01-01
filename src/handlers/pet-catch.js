@@ -1,3 +1,4 @@
+import { massKiboFinishSource, publishMassKiboProgress, recordMassKiboRetirement } from '../mass-kibo.js'
 import { catchBirthSource } from '../pet-catch-birth.js'
 import { pendingThrows, stageThrow, closeReservation, requireLiveThrow } from '../catch-card-reservations.js'
 import { markAchievementSource } from '../dirty-rows.js'
@@ -450,10 +451,12 @@ export function registerPetCatch(on, policy = catchPolicy) {
         const retiredEnemy = { ...enemy, uuid: id, hp: 0, alive_state: 1, captured: true }
         const groupRetired =
             recordWorldEnemyRetirement(c.tables, c.state, retiredEnemy, c.now) ||
-            recordWeeklyRareRetirement(c.tables, c.state, retiredEnemy, c.now)
+            recordWeeklyRareRetirement(c.tables, c.state, retiredEnemy, c.now) ||
+            recordMassKiboRetirement(c.tables, c.state, retiredEnemy, c.now)
         retireCapturedEnemy(c, id, enemy, groupRetired)
         c.rebornDoors?.settle(c)
         settleWorldEnemyCapture(c, id)
+        publishMassKiboProgress(c)
         observePermanentPetAcquisition(c.state, pet, PetAcquisitionSource.StarSoul)
         // The replay and failed paths above never create this marker.
         c.newCatch = { guid: pet.guid, petId, previousReports: c.state.petHandbook?.[petId]?.report_reward_times ?? 0 }
@@ -519,7 +522,8 @@ export function registerPetCatch(on, policy = catchPolicy) {
                 const objectId = Number(BigInt(id) & 0xffffffffn)
                 const source =
                     worldEnemyRespawnSource(c.tables, c.state, c.state.world.map_id, objectId) ??
-                    weeklyRareSource(c.tables, c.state.world.map_id, objectId)
+                    weeklyRareSource(c.tables, c.state.world.map_id, objectId) ??
+                    massKiboFinishSource(c.tables, c.state, objectId)
                 if (source) publishWorldEnemyFinish(c, source, id, true)
             }
         }

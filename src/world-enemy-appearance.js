@@ -1,3 +1,4 @@
+import { massKiboRow } from './mass-kibo-source.js'
 import { worldView } from './world-object-draft.js'
 import { captureAppearanceSnapshot } from './capture-appearance-snapshot.js'
 
@@ -71,14 +72,15 @@ export function configuredEnemyGroupAppearance(tables, groupId) {
 export function wildSlotAppearance(tables, state, actor, petId) {
     const map = state.world.map_id
     const record = worldView(state)?.[map + ':' + actor.object_id]
-    const expand = record?.expand_data
+    const expand = record?.expand_data,
+        spawned = massKiboRow(record, map)
     if (
         !expand ||
-        expand.dynamic_obj ||
+        (expand.dynamic_obj && !spawned) ||
         (!expand.battle_group?.special_type && !expand.random_battle_group?.special_type)
     )
         return
-    const row = tables.find('worldmap_' + map, actor.object_id)
+    const row = spawned ?? tables.find('worldmap_' + map, actor.object_id)
     if (row?.cityId !== map) return
     const type = tables.find('world_spawner', row.spawnerId)?.objectType
     const group = type === 50 ? expand.battle_group : type === 51 ? expand.random_battle_group : null

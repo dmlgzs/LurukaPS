@@ -1,3 +1,4 @@
+import { massKiboRow } from './mass-kibo-source.js'
 import policy from '../configs/world-enemy-rewards-policy.json' with { type: 'json' }
 import { ErrorCode } from './error-codes.js'
 import { displayRewards } from './reward-display.js'
@@ -52,10 +53,11 @@ function source(c, id) {
     )
         return null
     const record = worldView(state)?.[`${state.world.map_id}:${objectId}`]
-    if (record?.expand_data?.dynamic_obj) return null
+    const spawned = massKiboRow(record, state.world.map_id)
+    if (record?.expand_data?.dynamic_obj && !spawned) return null
     let catalog = catalogs.get(c.tables)
     if (!catalog) catalogs.set(c.tables, (catalog = new WorldObjectCatalog(c.tables)))
-    const row = catalog.find('worldmap_' + state.world.map_id, objectId),
+    const row = spawned ?? catalog.find('worldmap_' + state.world.map_id, objectId),
         spawner = row && c.tables.find('world_spawner', row.spawnerId)
     if (![50, 51].includes(spawner?.objectType)) return null
     const definition = enemyDefinition(c.tables, state, id),
