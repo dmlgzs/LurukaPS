@@ -172,6 +172,7 @@ function sow(tables, c, home, { build, fields, config, pet }) {
     Object.assign(build.crop_info, {
         seed_id: config.id,
         state: 1,
+        water_num: 0,
         state_start_time: c.now,
         state_finish_time: 0,
         grow_cost_time: 0,

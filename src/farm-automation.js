@@ -165,6 +165,7 @@ function closeFarm(state, farm) {
         Object.assign(build.crop_info, {
             seed_id: field.seed,
             state: field.stage,
+            water_num: field.stage === 1 ? 0 : build.crop_info.water_max,
             state_start_time: field.started,
             state_finish_time: field.stage === 2 ? field.started + field.grow : 0,
             grow_cost_time: field.stage === 2 ? field.grow : 0,

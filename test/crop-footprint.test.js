@@ -21,10 +21,10 @@ function fixture(file = ':memory:', initialize = true) {
         game = new Game(protocol, store, tables, { clock: () => 1800000000 }),
         session = {}
     let seq = 1
-    const call = (name, data = {}) => {
+    const call = (name, data = {}, current = session) => {
         const entry = protocol.byName.get('CSProto' + name)
         return game
-            .dispatch(session, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
+            .dispatch(current, { id: entry.id, seq: seq++, payload: protocol.encode(entry.req, data) })
             .map((p) => ({ id: p.id, data: protocol.decode(protocol.byId.get(p.id).rsp, p.payload) }))
     }
     call('EnterGame', { open_id: 'crop-footprint' })
@@ -58,6 +58,25 @@ function fixture(file = ':memory:', initialize = true) {
     return { store, protocol, call, session, state: () => store.load(session.id).state }
 }
 const tree = { seed_id: 310970, build_guid: 100, follower_build_guids: [101, 102, 103] }
+test('6115 and cold login expose a waterable seed until 6116 fills the plot', (t) => {
+    const f = fixture()
+    t.after(() => f.store.close())
+    const read = (packets) => packets.find((p) => p.id === 6102).data.home_builds.find((b) => b.guid === 100).crop_info
+    const planted = read(f.call('FieldPlant', { plant_info: [{ build_guid: 100, seed_id: 310001 }] }))
+    assert.equal(planted.state, 1)
+    assert(planted.water_num < planted.water_max)
+    f.store.transact(f.session.id, 0, (s) => {
+        const crop = s.home.builds.find((b) => b.guid === 100).crop_info
+        crop.water_num = crop.water_max
+    })
+    const current = {}
+    const restored = read(f.call('EnterGame', { open_id: 'crop-footprint' }, current))
+    assert(restored.water_num < restored.water_max)
+    const wet = read(f.call('FieldWater', { build_guid: 100 }, current))
+    assert.equal(wet.state, 2)
+    assert.equal(wet.water_num, wet.water_max)
+})
+
 test('DNA tree reserves a table-sized footprint for one seed and sends all field associations', () => {
     const f = fixture()
     try {
@@ -67,6 +86,7 @@ test('DNA tree reserves a table-sized footprint for one seed and sends all field
             root = s.home.builds.find((b) => b.guid === 100)
         assert.equal(bag(s, 310970), bag(before, 310970) - 1)
         assert.equal(root.crop_info.seed_id, 83)
+        assert(root.crop_info.water_num < root.crop_info.water_max)
         assert.equal(root.crop_info.main_build_guid, 100)
         assert.deepEqual(root.crop_info.follower_build_guids, [101, 102, 103])
         for (const guid of [101, 102, 103]) {

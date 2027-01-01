@@ -69,6 +69,9 @@ test('offline sowing immediately frees a full box slot for a higher-star seed in
         split = structuredClone(state)
     run(state, 1)
     run(split, 1, run(split, 0))
+    const planted = state.home.builds[1].crop_info
+    assert.equal(planted.state, 1)
+    assert(planted.water_num < planted.water_max)
     const box = state.home.builds[0].auto_info
     assert.equal(split.home.builds[0].auto_info.seeds.at(-1).itemid, 310002)
     assert.deepEqual(box, split.home.builds[0].auto_info)

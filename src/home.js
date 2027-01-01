@@ -86,6 +86,18 @@ function reconcileFarmHouses(tables, state, home) {
     for (const build of [...home.builds, ...(home.storedBuilds ?? [])]) {
         const crop = build.crop_info
         if (crop && restoreFieldDefaults(tables, build, crop)) changed = true
+        // GetIsNeedWater hides the watering action when a newly sown root
+        // still carries the full water value of its former empty plot.
+        if (
+            crop?.state === 1 &&
+            crop.seed_id &&
+            !crop.state_finish_time &&
+            crop.water_max > 0 &&
+            crop.water_num === crop.water_max
+        ) {
+            crop.water_num = 0
+            changed = true
+        }
         if (crop?.seed_id && crop.water_pet && crop.water_pet !== '0' && build.locate)
             (watering ??= new Map()).set(build.guid, crop.water_pet)
         if (build.auto_info) {
