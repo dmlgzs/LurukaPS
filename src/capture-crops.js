@@ -2,6 +2,8 @@ import { cropYield } from './crop-buffs.js'
 import { homeConstant } from './home-buffs.js'
 import { perennialDefinition } from './perennial-crops.js'
 import { GameError } from './handlers/common.js'
+import { cropFootprint } from './crop-footprint.js'
+import { restoreDnaTreeCycle } from './dna-fruit-trees.js'
 
 const uint = (value) => Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
 
@@ -181,7 +183,46 @@ function restoreTree(tables, state, build, seed, crop, base) {
     return true
 }
 
-export function restoreCapturedCrops(tables, state, builds, skipped) {
+function restoreLinkedTree(tables, state, builds, build, seed, source, base, at) {
+    if (source.main_build_guid !== build.guid || !uint(source.fruit_tree_exp ?? 0) || source.drop_result) return false
+    const fields = cropFootprint(state.home, build, seed, source.follower_build_guids, new Set())
+    const followers = fields.slice(1)
+    for (const cell of followers) {
+        const link = builds.get(cell.guid)?.crop_info
+        if (link?.main_build_guid !== build.guid || link.seed_id || link.follower_build_guids?.length) return false
+    }
+    const crop = {
+        ...build.crop_info,
+        ...base,
+        main_build_guid: build.guid,
+        follower_build_guids: followers.map((b) => b.guid),
+        state_finish_time: source.state_finish_time ?? 0,
+        grow_cost_time: source.grow_cost_time ?? 0,
+        pre_cost_time: source.pre_cost_time ?? 0,
+        fruit_tree_exp: source.fruit_tree_exp ?? 0,
+        fruit_grow_water_num: source.fruit_grow_water_num ?? 0,
+        fruit_grow_finish_water_time: source.fruit_grow_finish_water_time ?? 0,
+        fruit_grow_start_water_time: source.fruit_grow_start_water_time ?? 0,
+    }
+    if (crop.fruit_grow_water_num) crop.water_num = crop.water_max
+    const result = source.dna_fruit_drop_result
+    if (result) {
+        const rewards = result.reward?.rewards
+        if (result.build_guid !== build.guid || rewards?.length !== 1 || rewards[0].deadtime) return false
+        const { itemtype, itemid, itemnum } = rewards[0]
+        crop.dna_fruit_drop_result = {
+            build_guid: build.guid,
+            reward: { rewards: [{ itemtype, itemid, itemnum }] },
+            drop_ids: result.drop_ids,
+        }
+    }
+    if (!restoreDnaTreeCycle(tables, state, build, crop, at)) return false
+    build.crop_info = crop
+    for (const cell of followers) cell.crop_info.main_build_guid = build.guid
+    return true
+}
+
+export function restoreCapturedCrops(tables, state, builds, skipped, at) {
     for (const build of state.home.builds) {
         const field = build.crop_info
         if (!field) continue
@@ -189,9 +230,8 @@ export function restoreCapturedCrops(tables, state, builds, skipped) {
         if (!crop?.seed_id) continue
         const seed = tables.find('home_seeds', crop.seed_id)
         if (
-            ![1, 2].includes(seed?.harvestType) ||
-            seed.homeItemSize !== '2|2' ||
-            crop.follower_build_guids?.length ||
+            ![1, 2, 3].includes(seed?.harvestType) ||
+            (seed.harvestType !== 3 && (seed.homeItemSize !== '2|2' || crop.follower_build_guids?.length)) ||
             (crop.main_build_guid && crop.main_build_guid !== build.guid) ||
             tables.find('home_fieldtype', field.field_type)?.homeBuildingId !== build.build_id ||
             !seed.fieldType.split('|').map(Number).includes(field.field_type) ||
@@ -208,13 +248,18 @@ export function restoreCapturedCrops(tables, state, builds, skipped) {
             water_pet: '0',
             is_player_water: false,
         }
-        if (seed.harvestType === 2) {
+        if (seed.harvestType !== 1) {
             try {
-                if (restoreTree(tables, state, build, seed, crop, base)) continue
+                if (
+                    seed.harvestType === 3
+                        ? restoreLinkedTree(tables, state, builds, build, seed, crop, base, at)
+                        : restoreTree(tables, state, build, seed, crop, base)
+                )
+                    continue
             } catch (error) {
                 if (!(error instanceof GameError)) throw error
             }
-            skipped.push(`田地 ${build.guid}（果树轮次、浇水或产物无法核对，保留空田）`)
+            skipped.push(`田地 ${build.guid}（果树占地、轮次、浇水或产物无法核对，保留空田）`)
             continue
         }
         if (crop.state === 1 && !crop.state_finish_time && !crop.drop_result) {

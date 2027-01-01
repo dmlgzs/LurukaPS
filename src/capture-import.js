@@ -293,7 +293,7 @@ export function captureState({ tables, game, capture, openId, now }) {
         () => taskData,
         (draft) => taskSnapshot(tables, draft),
     )
-    buildHome(tables, state, capture, ids, part, skipped)
+    buildHome(tables, state, capture, ids, part, skipped, at)
     // 6228 may carry only history. Keep the last actual board at login
     // and ignore subsequent purchases, refreshes and settlement notices.
     const board = list('CSProtoSCHomeExchangeInfo').findLast((r) => r.order_board?.base)?.order_board.base
@@ -1027,7 +1027,7 @@ function restoreStoredTotems(tables, draft, rows, skipped) {
     }
 }
 
-function buildHome(tables, state, capture, ids, part, skipped) {
+function buildHome(tables, state, capture, ids, part, skipped, at) {
     const homes = capture.homes.map((data) => owned(data, ids)),
         head = homes.find((data) => data.home_level_new_base) ?? {}
     part('家园', () => {
@@ -1108,7 +1108,7 @@ function buildHome(tables, state, capture, ids, part, skipped) {
         }
         ensureHomeFarmHouses(tables, draft)
         restoreFarmStorage(tables, draft, builds, skipped)
-        restoreCapturedCrops(tables, draft, builds, skipped)
+        restoreCapturedCrops(tables, draft, builds, skipped, at)
         technologyPayload(tables, draft)
         dormPayload(tables, draft)
         // Building a home also writes the wallet and a few markers beside it.

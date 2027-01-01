@@ -509,6 +509,90 @@ export const dnaTreeStarAdapter = {
         schedule(state)
     },
 }
+function sealedTreeRecord(d, build, crop, entropy) {
+    const result = crop.dna_fruit_drop_result
+    const rewards = result?.reward?.rewards,
+        ids = result?.drop_ids,
+        fruit = rewards?.length === 1 && object(rewards[0]) ? d.byItem.get(rewards[0].itemid) : null,
+        ready =
+            crop.state === 2
+                ? crop.state_finish_time + crop.pre_cost_time
+                : crop.state === 3
+                  ? crop.state_finish_time
+                  : 0
+    ensure(
+        fruit &&
+            rewards[0].itemtype === 3 &&
+            rewards[0].itemnum === 1 &&
+            ids?.length === 1 &&
+            ids[0] === fruit.drop_id &&
+            positive(ready) &&
+            (!result.build_guid || result.build_guid === build.guid),
+        'Legacy DNA tree seal requires review',
+        ErrorCode.GameConfig,
+    )
+    return {
+        version: 1,
+        seed_id: crop.seed_id,
+        cycle: 1,
+        entropy,
+        ready,
+        water_at: 0,
+        generated: {
+            version: 1,
+            basis: 'legacy-verified-result',
+            rewards: structuredClone(rewards),
+            drop_ids: ids.slice(),
+        },
+    }
+}
+
+// A captured tree contributes only the current cycle. Login rebuilds the
+// schedule and initializes star records after the destination UID is known.
+export function restoreDnaTreeCycle(tables, state, build, crop, at) {
+    const d = dnaTreeDefinition(tables, tables.find('home_seeds', crop.seed_id))
+    const entropy = Number.parseInt(hash([state.player.basic_info.id, build.guid, crop]).slice(0, 8), 16)
+    const record = { version: 1, seed_id: crop.seed_id, cycle: 0, entropy, ready: 0, water_at: 0 }
+    if (crop.state === 1) {
+        if (crop.state_finish_time || crop.dna_fruit_drop_result || crop.grow_cost_time || crop.pre_cost_time)
+            return false
+    } else {
+        const growing = crop.state === 2
+        if (!growing && crop.state !== 3) return false
+        const ready = crop.state_finish_time + (growing ? crop.pre_cost_time : 0)
+        if (
+            !positive(ready) ||
+            ready <= crop.state_start_time ||
+            !uint(crop.pre_cost_time) ||
+            !uint(crop.grow_cost_time) ||
+            (growing &&
+                (!crop.grow_cost_time ||
+                    !crop.pre_cost_time ||
+                    crop.state_finish_time !== crop.state_start_time + crop.grow_cost_time))
+        )
+            return false
+        const [interval, maximum] = d.water
+        const last = crop.fruit_grow_finish_water_time
+        if (!uint(crop.fruit_grow_water_num) || crop.fruit_grow_water_num > maximum || !uint(last) || last > ready)
+            return false
+        if (crop.dna_fruit_drop_result) {
+            if (ready > at) return false
+            Object.assign(record, sealedTreeRecord(d, build, crop, entropy))
+        } else {
+            if (ready <= at || !last || last > at || !uint(last + interval + 1)) return false
+            Object.assign(record, {
+                cycle: 1,
+                ready,
+                water_cycle: interval,
+                water_max: maximum,
+                water_at: crop.fruit_grow_water_num ? last + interval + 1 : 0,
+            })
+        }
+    }
+    ledger(state, true).roots[build.guid] = record
+    return true
+}
+
 export function prepareDnaTrees(tables, state, now) {
     if (!state.home) return false
     let changed = false
@@ -561,40 +645,7 @@ export function prepareDnaTrees(tables, state, now) {
                 entropy = Number.parseInt(hash([root.owner_id, build.guid, raw]).slice(0, 8), 16),
                 result = crop.dna_fruit_drop_result
             if (result !== undefined) {
-                const rewards = result?.reward?.rewards,
-                    ids = result?.drop_ids,
-                    fruit = rewards?.length === 1 && object(rewards[0]) ? d.byItem.get(rewards[0].itemid) : null,
-                    ready =
-                        crop.state === 2
-                            ? crop.state_finish_time + crop.pre_cost_time
-                            : crop.state === 3
-                              ? crop.state_finish_time
-                              : 0
-                ensure(
-                    fruit &&
-                        rewards[0].itemtype === 3 &&
-                        rewards[0].itemnum === 1 &&
-                        ids?.length === 1 &&
-                        ids[0] === fruit.drop_id &&
-                        positive(ready) &&
-                        (!result.build_guid || result.build_guid === build.guid),
-                    'Legacy DNA tree seal requires review',
-                    ErrorCode.GameConfig,
-                )
-                root.roots[build.guid] = {
-                    version: 1,
-                    seed_id: seed.id,
-                    cycle: 1,
-                    entropy,
-                    ready,
-                    water_at: 0,
-                    generated: {
-                        version: 1,
-                        basis: 'legacy-verified-result',
-                        rewards: structuredClone(rewards),
-                        drop_ids: ids.slice(),
-                    },
-                }
+                root.roots[build.guid] = sealedTreeRecord(d, build, crop, entropy)
             } else {
                 state.home.dnaTreeLegacyArchive ??= {}
                 state.home.dnaTreeLegacyArchive[build.guid] = {

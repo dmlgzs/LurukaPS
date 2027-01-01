@@ -15,6 +15,85 @@ import {
     perennialHarvestPlan,
 } from '../src/perennial-crops.js'
 import { prepareFruitTreeStars } from '../src/fruit-tree-star-runtime.js'
+import { gridAnchor } from '../src/home-grid.js'
+import { copyPlayerState } from '../src/player-copy.js'
+import { dnaTreeDefinition, prepareDnaTrees, refreshDnaTrees, dnaTreeHarvestPlan } from '../src/dna-fruit-trees.js'
+
+test('6102 DNA trees restore all four fields together, keep sealed fruit and generate unripe fruit only once', (t) => {
+    const f = petModelFixture('dna-copy')
+    t.after(() => f.store.close())
+    const { game, tables, protocol } = f
+    const frames = f.call('EnterGame', { open_id: 'dna-original' }, {})
+    const at = game.clock()
+    const d = dnaTreeDefinition(tables, tables.find('home_seeds', 83))
+    const fruit = d.byItem.values().next().value
+    const tree = (guid, ready, sealed) => {
+        const started = ready - d.times.pre
+        const fields = [0, 1, 2, 3].map((i) => ({
+            guid: guid + i,
+            build_id: 20331,
+            build_type: 19,
+            status: 1,
+            locate: {
+                block_id: 102,
+                anchor: gridAnchor(-50 + (guid - 5100) * 2 + (i % 2) * 2, 10 + Math.floor(i / 2) * 2),
+            },
+            crop_info: { field_type: 3, main_build_guid: guid },
+        }))
+        Object.assign(fields[0].crop_info, {
+            seed_id: 83,
+            state: 3,
+            state_start_time: started,
+            state_finish_time: ready,
+            follower_build_guids: [guid + 1, guid + 2, guid + 3],
+            fruit_grow_start_water_time: started,
+            fruit_grow_finish_water_time: started,
+        })
+        if (sealed)
+            fields[0].crop_info.dna_fruit_drop_result = {
+                build_guid: guid,
+                reward: { rewards: [{ itemtype: 3, itemid: fruit.itemid, itemnum: 1 }] },
+                drop_ids: [fruit.drop_id],
+            }
+        return fields
+    }
+    const broken = tree(5112, at - 100, true)
+    broken[2].crop_info.main_build_guid = 5000
+    frames.push(
+        game.packet(6102, {
+            home_builds: [
+                ...tree(5100, at - 100, true),
+                ...tree(5104, at + 500, false),
+                ...tree(5108, at - 100, false),
+                ...broken,
+            ],
+        }),
+    )
+    const capture = readCapture(protocol, officialCapture(protocol, frames).join('\n'))
+    const imported = captureState({ tables, game, capture, openId: 'dna-copy', now: at })
+    const state = copyPlayerState(protocol, imported.state, imported.uid, 999)
+    state.world.map_id = 701
+    const get = (id) => state.home.builds.find((b) => b.guid === id)
+    prepareDnaTrees(tables, state, at)
+    assert.equal(state.home.dnaTrees.owner_id, 999)
+    assert.deepEqual(state.home.dnaTrees.counters, {})
+    for (const guid of [5100, 5104])
+        for (let i = 0; i < 4; i++) assert.equal(get(guid + i).crop_info.main_build_guid, guid)
+    for (const guid of [5108, 5112]) {
+        assert(imported.skipped.some((s) => s.includes(String(guid))))
+        for (let i = 0; i < 4; i++) assert(!get(guid + i).crop_info.main_build_guid)
+    }
+    const claim = () => harvestField(tables, { state, now: at, randomInt: (n) => n - 1 }, state.home, get(5100))
+    assert.equal(claim().reward.rewards[0].itemid, fruit.itemid)
+    assert.throws(claim, /not ready/)
+    assert(!cropRipe(tables, state, get(5104), at + 499))
+    refreshDnaTrees(tables, state, at + 500)
+    const plan = structuredClone(dnaTreeHarvestPlan(tables, state, get(5104), at + 500))
+    const counts = structuredClone(state.home.dnaTrees.counters)
+    prepareDnaTrees(tables, state, at + 501)
+    assert.deepEqual(dnaTreeHarvestPlan(tables, state, get(5104), at + 501), plan)
+    assert.deepEqual(state.home.dnaTrees.counters, counts)
+})
 
 test('6102 tree import keeps sealed fruit across login, rejects missing products and begins only the next cycle', (t) => {
     const f = petModelFixture('fruit-copy')
