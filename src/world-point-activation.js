@@ -3,6 +3,7 @@ import { ensure } from './handlers/common.js'
 import { taskNodeFinishedCurrentAttempt } from './task-node-status.js'
 import { taskPackageEligible } from './task-package-scope.js'
 import { grantWorldPoint } from './world-point-rewards.js'
+import { matchesWorldPointMarker } from './world-point-catalogue.js'
 
 // Current EWorldObjectType, mapSievingType and WorldInteract.InteractType.
 // These describe a source binding, never GM/map-open permission.
@@ -110,9 +111,8 @@ export function resolveWorldPointActivation(tables, state, object, spawner, inpu
     ensure(
         mark.markType === kind.marker &&
             uint(mark.id) &&
-            mark.id === object.filterMark &&
             uint(mark.posId) &&
-            mark.posId === object.expandId &&
+            matchesWorldPointMarker(tables, object, mark) &&
             typeof mark.icon === 'string' &&
             mark.icon.split('|')[0].trim(),
         'Natural point map marker binding malformed',

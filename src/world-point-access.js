@@ -1,3 +1,4 @@
+import { matchesWorldPointMarker } from './world-point-catalogue.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { preparedSystemAccess } from './system-access.js'
@@ -166,8 +167,7 @@ export function currentDefaultTransferPoint(tables, state, point) {
         ensure(
             transferKinds.get(spawner.objectType) === mark.markType &&
                 object.cityId === map &&
-                object.filterMark === mark.id &&
-                object.expandId === current.id,
+                matchesWorldPointMarker(tables, object, mark),
             'World point marker/entity/destination binding differs',
             ErrorCode.GameConfig,
         )

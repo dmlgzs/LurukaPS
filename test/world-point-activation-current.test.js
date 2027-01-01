@@ -4,6 +4,7 @@ import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { activateWorldPoint, resolveWorldPointActivation } from '../src/world-point-activation.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { currentWorldPointCatalogue } from '../src/world-point-catalogue.js'
 import { naturalPointFixture, pointSource, pointCheckpoint } from './world-point-activation-current-fixture.js'
 import { worldView, hasWorldDraft, worldDelta } from '../src/world-object-draft.js'
 
@@ -20,6 +21,23 @@ const modified = (name, id, change) => {
         find: (key, keyId) => (key === name ? rows : tables.get(key)).find((value) => value.id === Number(keyId)),
     }
 }
+
+test('fog markers resolve by unique forward binding only when the reverse marker is zero', () => {
+    const map = 101
+    const mark = tables.find('world_filter_mark', 1010002)
+    const name = 'worldmap_' + map
+    const t = modified(name, mark.worldmapId, (row) => {
+        row.filterMark = 0
+    })
+    const source = pointSource(t, mark.worldmapId, map)
+    const resolve = () =>
+        resolveWorldPointActivation(t, { world: { map_id: map } }, source.row, source.spawner, source.request.objs[0])
+    assert.equal(resolve().pointId, mark.posId)
+    assert(currentWorldPointCatalogue(t).pointIds.includes(mark.posId))
+    source.row.filterMark = mark.id + 1
+    assert.throws(resolve, { code: ErrorCode.GameConfig })
+    assert.throws(() => currentWorldPointCatalogue(t), { code: ErrorCode.GameConfig })
+})
 
 test('pure current main and secondary source bindings grant one real point record, not rewards or map permission', () => {
     for (const [objectId, pointId, actionId] of [

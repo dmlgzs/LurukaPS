@@ -32,6 +32,22 @@ function coordinates(value, length, label) {
     )
 }
 
+// GetAllTransferNode resolves the object and destination from the marker.
+// Fog anchors can omit the reverse ID, but must have one exact forward link.
+export function matchesWorldPointMarker(tables, object, mark) {
+    if (!mark || mark.worldId !== object.cityId || mark.worldmapId !== object.id || mark.posId !== object.expandId)
+        return false
+    if (object.filterMark !== 0) return object.filterMark === mark.id
+    if (mark.mapMaskLock !== 1) return false
+    let match
+    for (const row of tables.get('world_filter_mark')) {
+        if (row.worldId !== mark.worldId || row.worldmapId !== object.id) continue
+        if (match) return false
+        match = row
+    }
+    return match?.id === mark.id
+}
+
 export function currentWorldPointCatalogue(tables) {
     const marks = index(tables, 'world_filter_mark')
     const points = index(tables, 'world_borthpos')
@@ -86,10 +102,7 @@ export function currentWorldPointCatalogue(tables) {
             continue
         }
         ensure(
-            point.type === 2 &&
-                point.cityId === mark.worldId &&
-                object.expandId === point.id &&
-                object.filterMark === mark.id,
+            point.type === 2 && point.cityId === mark.worldId && matchesWorldPointMarker(tables, object, mark),
             'World point activation binding differs from map marker',
             ErrorCode.GameConfig,
         )
