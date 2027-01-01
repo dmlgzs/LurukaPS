@@ -14,6 +14,7 @@ import {
     trackingDeathBlocks,
 } from './pet-tracking-scope.js'
 import { combatEntityView } from './combat-enemy-lifecycle.js'
+import { enemyBasePetId } from './world-enemy-appearance.js'
 
 const models = new WeakMap()
 const sources = new WeakMap()
@@ -39,18 +40,23 @@ export function currentPetTrackingSources(tables) {
         return value
     }
     const pets = new Map(rows('pet').map((row) => [row.id, row.IsCatch])),
-        enemies = new Map(rows('enemy').map((row) => [row.id, row])),
+        species = new Map(
+            rows('enemy').map((enemy) => {
+                const pet = enemyBasePetId(tables, enemy)
+                // TDEnemy.GetBasePetId resolves category 30 through pet_customized.
+                // A dangling template cannot identify a catchable species.
+                if (enemy.petCategory === 30 && enemy.petId > 0 && !uint(pet))
+                    console.warn('[pet-tracking]', {
+                        enemyId: enemy.id,
+                        customizedId: enemy.petId,
+                        reason: 'missing-customized-species',
+                    })
+                return [enemy.id, uint(pet) ? pet : 0]
+            }),
+        ),
         packs = new Map(
             rows('enemy_pack').map((row) => {
-                const enemy = enemies.get(row.enemyId)
-                let pet = enemy?.petId ?? 0
-                // Current TDEnemy.GetBasePetId060238fd: category30 names a
-                // pet_customized record, while tracking requests name its base pet.
-                if (pet > 0 && enemy.petCategory === 30) {
-                    const customized = tables.find('pet_customized', pet)
-                    ensure(uint(customized?.petId), 'Missing customized tracking species', ErrorCode.GameConfig)
-                    pet = customized.petId
-                }
+                const pet = species.get(row.enemyId) ?? 0
                 return [row.id, { pet, uncatchable: row.uncatchableType, special: row.specialCreateType }]
             }),
         ),
@@ -329,15 +335,14 @@ export function trackPet(c, request) {
     return {}
 }
 export function recordTrackingDeath(tables, state, value, now) {
-    const source = currentPetTrackingSources(tables)
     if (
-        !source.maps.has(state.world.map_id) ||
+        value.captured ||
         Number(BigInt(value.uuid) >> 56n) !== 3 ||
-        !catchable(source, source.packs.get(value.pack_id)) ||
-        currentCaptureResult(state, value.uuid) ||
-        value.captured
+        tables.find('world_city', state.world.map_id)?.type !== 1
     )
         return false
+    const source = currentPetTrackingSources(tables)
+    if (!catchable(source, source.packs.get(value.pack_id)) || currentCaptureResult(state, value.uuid)) return false
     const map = state.world.map_id,
         previous = state.petTrackingDeaths?.[map]?.[value.uuid],
         identity = trackingSpawnIdentity(state, value.uuid, value.pack_id)

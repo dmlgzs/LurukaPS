@@ -2,11 +2,53 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { petModelFixture } from './pet-model-fixture.js'
 import { WorldObjectCatalog } from '../src/world-objects.js'
-import { PetTrackingCatalog, recordTrackingDeath } from '../src/pet-tracking.js'
+import { PetTrackingCatalog, recordTrackingDeath, currentPetTrackingSources } from '../src/pet-tracking.js'
 import { enemyDefinition } from '../src/enemy-state.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { qualifyCurrentCombatWorld } from './combat-normal-current-fixture.js'
 import { refreshRandomHabitats } from '../src/world-random-habitats.js'
+
+test('tracking isolates dangling customized enemies and skips dungeon deaths before indexing', () => {
+    const rows = {
+        world_city: [
+            { id: 100, type: 1 },
+            { id: 6200, type: 2 },
+        ],
+        pet: [
+            { id: 500912, IsCatch: 1 },
+            { id: 500297, IsCatch: 1 },
+        ],
+        enemy: [
+            { id: 310951, petCategory: 30, petId: 500912 },
+            { id: 310369, petCategory: 30, petId: 12 },
+        ],
+        enemy_pack: [
+            { id: 310951, enemyId: 310951 },
+            { id: 20002036, enemyId: 310951 },
+            { id: 310369, enemyId: 310369 },
+        ],
+        pet_customized: [{ id: 12, petId: 500297 }],
+    }
+    let reads = 0
+    const tables = {
+        get: (name) => {
+            reads++
+            return rows[name]
+        },
+        find: (name, id) => rows[name].find((row) => row.id === id),
+    }
+    const state = { world: { map_id: 6200 } }
+    const enemy = { uuid: String((3n << 56n) | 123n), pack_id: 310951, object_id: 123, slot: 0 }
+    assert.equal(recordTrackingDeath(tables, state, enemy, 1800000000), false)
+    assert.equal(reads, 0)
+    state.world.map_id = 100
+    assert.equal(recordTrackingDeath(tables, state, enemy, 1800000000), false)
+    const { packs } = currentPetTrackingSources(tables)
+    assert.equal(packs.get(310951).pet, 0)
+    assert.equal(packs.get(20002036).pet, 0)
+    assert.equal(packs.get(310369).pet, 500297)
+    assert.equal(state.petTrackingDeaths, undefined)
+})
 
 test('18052 projects remote day and night choices without rerolling or overriding current scene locks', (t) => {
     const f = petModelFixture('remote-habitat-time')
