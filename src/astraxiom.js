@@ -48,9 +48,12 @@ function catalogue(tables) {
         region.stages.push(row)
     }
     for (const region of regions.values()) {
+        // Pickup items are indexed by map. Only regions with their own
+        // explore_oculus rows have a submission track.
+        if (!region.stages.length) continue
         region.stages.sort((a, b) => a.lv - b.lv)
         valid(
-            region.stages.length > 0 && region.stages.every((stage, index) => stage.lv === index + 1),
+            region.stages.every((stage, index) => stage.lv === index + 1),
             'Astraxiom stages are not contiguous',
         )
         region.total = region.stages.reduce((sum, stage) => sum + stage.oculusnum, 0)
@@ -105,11 +108,13 @@ export function astraxiomStageLimit(tables, region) {
 export function astraxiomSnapshot(tables, state) {
     const rows = saved(tables, state)
     return {
-        areas: [...catalogue(tables).values()].map((region) => ({
-            area_id: region.id,
-            submitted_count: rows[region.id]?.submitted_count ?? 0,
-            claimed_stage: rows[region.id]?.claimed_stage ?? 0,
-        })),
+        areas: [...catalogue(tables).values()]
+            .filter((region) => region.stages.length)
+            .map((region) => ({
+                area_id: region.id,
+                submitted_count: rows[region.id]?.submitted_count ?? 0,
+                claimed_stage: rows[region.id]?.claimed_stage ?? 0,
+            })),
     }
 }
 
@@ -118,6 +123,7 @@ export function registerAstraxiom(on) {
         const region = catalogue(c.tables).get(request.area_id),
             count = request.count
         ensure(region && positive(count), 'Invalid Astraxiom region or quantity', ErrorCode.InvalidArgument)
+        ensure(region.stages.length, 'Region has no Astraxiom submission stages', ErrorCode.OculusInvalidStage)
         const entries = saved(c.tables, c.state),
             old = entries[region.id] ?? { submitted_count: 0, claimed_stage: 0 },
             remaining = region.total - old.submitted_count

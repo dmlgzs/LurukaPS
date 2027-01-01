@@ -10,6 +10,25 @@ import { Store } from '../src/store.js'
 import { Game } from '../src/game.js'
 import { addItems } from '../src/inventory.js'
 import { ErrorCode } from '../src/error-codes.js'
+import { astraxiomPickupReward, astraxiomStageLimit, astraxiomSnapshot, registerAstraxiom } from '../src/astraxiom.js'
+
+test('9148 separates pickup-only maps from 9149 submission tracks', () => {
+    const tables = new Tables(configuration().tables)
+    const regions = tables.get('explore_oculus_area')
+    const get = tables.get.bind(tables)
+    const extra = { id: 999, regionid: 99999, reward: regions[0].reward }
+    tables.get = (name) => (name === 'explore_oculus_area' ? [...regions, extra] : get(name))
+    assert.deepEqual(astraxiomPickupReward(tables, extra.regionid), astraxiomPickupReward(tables, regions[0].regionid))
+    assert.equal(astraxiomStageLimit(tables, extra.regionid), 0)
+    assert(!astraxiomSnapshot(tables, {}).areas.some((row) => row.area_id === extra.regionid))
+    let submit
+    registerAstraxiom((name, handler) => {
+        if (name === 'OculusSubmit') submit = handler
+    })
+    assert.throws(() => submit({ tables, state: {} }, { area_id: extra.regionid, count: 1 }), {
+        code: ErrorCode.OculusInvalidStage,
+    })
+})
 
 test('current9149 spends regional Astraxiom items, settles crossed stages once and restores9148 after a private database restart', () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lurukaps-astraxiom-')),
