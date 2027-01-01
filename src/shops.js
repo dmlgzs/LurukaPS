@@ -91,6 +91,7 @@ function conditionProgress(text, state) {
     }
     return { open: checks.every(Boolean), values }
 }
+const warnedMissingCalendar = new WeakSet()
 export class ShopCatalog {
     constructor(tables) {
         this.tables = tables
@@ -151,7 +152,9 @@ export class ShopCatalog {
                 }
                 let deadline = Infinity
                 for (const item of items) {
-                    const { start, end } = this.schedule(item)
+                    const schedule = this.schedule(item, true)
+                    if (!schedule) continue
+                    const { start, end } = schedule
                     if (end && now >= end) continue
                     if (now < start) {
                         next = Math.min(next, start)
@@ -189,7 +192,7 @@ export class ShopCatalog {
         this.slotLists.set(shop, list)
         return list
     }
-    schedule(row) {
+    schedule(row, listing = false) {
         const launch = row.launchType ?? 0
         ensure(Number.isInteger(launch) && launch >= 0, 'Invalid shop launch type', ErrorCode.GameConfig)
         ensure([0, 1].includes(launch), 'Shop launch type is not supported', ErrorCode.InvalidLogic)
@@ -200,7 +203,16 @@ export class ShopCatalog {
         // dates. Do not invent or extend an activity's open period.
         const startText = limit?.startTime || row.startTime
         const endText = limit?.endTime || row.endTime
-        ensure(!limitId || startText || endText, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
+        if (limitId && !startText && !endText) {
+            // SyncListShopItems consumes the supplied slots independently.
+            // Missing dates exclude this offer only. Purchases still require dates.
+            ensure(listing && row.goodsId && !limit, 'Shop schedule configuration unavailable', ErrorCode.GameConfig)
+            if (!warnedMissingCalendar.has(row)) {
+                warnedMissingCalendar.add(row)
+                console.warn('[shop-schedule]', { goodsId: row.goodsId, limitId, reason: 'missing-calendar' })
+            }
+            return null
+        }
         const start = configTime(startText),
             end = configTime(endText)
         ensure(!start || !end || start < end, 'Invalid shop schedule interval', ErrorCode.GameConfig)
@@ -216,14 +228,16 @@ export class ShopCatalog {
         const open = (!start || now >= start) && (!end || now < end)
         return { config: shop, start, end, open }
     }
-    item(shop, id, state, now) {
+    item(shop, id, state, now, listing = false) {
         ensure(this.members(shop).slots.has(id), 'Slot does not belong to this shop')
         const slot = this.slots.get(id)
         ensure(slot?.slotType === 1, 'Unsupported shop slot type', ErrorCode.InvalidProtoID)
         const goods = this.goods.get(slot.slotParam)
         ensure(goods, 'Missing shop goods', ErrorCode.ShopGoodsConfNotExist)
+        const schedule = this.schedule(goods, listing)
+        if (!schedule) return null
         const pricing = ordinaryGoodsPricing(goods)
-        const { start, end } = this.schedule(goods)
+        const { start, end } = schedule
         const window = refreshWindow(goods, now, this.hour),
             key = `${shop.shopId}:${id}`,
             record = state.shopPurchases?.[key]
@@ -256,9 +270,13 @@ export class ShopCatalog {
     }
     info(id, state, now) {
         const shop = this.shop(id, state, now)
-        const items = shop.open
-            ? this.members(shop.config).ids.map((slot) => this.item(shop.config, slot, state, now).wire)
-            : []
+        const items = []
+        if (shop.open) {
+            for (const slot of this.members(shop.config).ids) {
+                const item = this.item(shop.config, slot, state, now, true)
+                if (item) items.push(item.wire)
+            }
+        }
         // Permanent shops have a historical launch date in the table.
         // Enforce it above, but don't advertise it as a timed offer to the UI.
         const permanent = !shop.config.launchType && !shop.config.timelimit && !shop.end

@@ -1,6 +1,43 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { achievementFixture } from './achievement-fixture.js'
+import { ErrorCode } from '../src/error-codes.js'
+
+test('missing goods calendar isolates one slot in shop queries, refresh and purchase', (t) => {
+    const f = achievementFixture('missing-slot-calendar', ':memory:', {
+        now: 1800000000,
+        prepareTables(tables) {
+            tables.cache.set(
+                'shop',
+                tables.get('shop').map((row) => (row.shopId === 502 ? { ...row, goodsList: '502001|502002' } : row)),
+            )
+            tables.cache.set(
+                'goods',
+                tables
+                    .get('goods')
+                    .map((row) =>
+                        row.goodsId === 502002 ? { ...row, timelimit: 9502002, startTime: '', endTime: '' } : row,
+                    ),
+            )
+        },
+    })
+    t.after(() => f.store.close())
+    const sync = f.entryPackets.find((p) => p.id === 6076)
+    assert.ok(f.protocol.decode(f.protocol.byId.get(6076).rsp, sync.payload).data.some((row) => row.shop_id === 502))
+    const packet = f.call('ListShopArrayItems', { shop_ids: [502, 504] }).find((p) => p.id === 6073)
+    const { infos } = f.protocol.decode('SCListShopItemsArray', packet.payload)
+    assert.deepEqual(
+        infos[0].shop_items.map((item) => item.goods_id),
+        [502001],
+    )
+    assert.ok(infos[1].shop_items.length)
+    const before = structuredClone(f.state().shopPurchases)
+    assert.throws(
+        () => f.call('ShopBuyItems', { shop_id: 502, items: [{ slot_id: 502002, goods_id: 502002, times: 1 }] }),
+        { code: ErrorCode.GameConfig },
+    )
+    assert.deepEqual(f.state().shopPurchases, before)
+})
 
 test('6073 and 6072 preserve unlimited stock while keeping timed availability and real purchases', (t) => {
     // 20261215214826, lines 307/328: a level 38 account requests both shops together.
