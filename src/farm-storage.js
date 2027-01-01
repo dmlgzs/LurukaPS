@@ -1,14 +1,14 @@
 import { perennialDefinition } from './perennial-crops.js'
 import { dnaTreeDefinition } from './dna-fruit-trees.js'
 import { ErrorCode } from './error-codes.js'
-import { ensure } from './handlers/common.js'
+import { ensure, GameError } from './handlers/common.js'
 import { ensureHome, ensureHomeFarmHouses } from './home.js'
 import { farmWorkCandidates, findFarmWork } from './farm-work-context.js'
 import { homeConstant } from './home-buffs.js'
 import { playerIsInBattle } from './player-battle-state.js'
 import { spend } from './inventory.js'
 import { grantRewards } from './rewards.js'
-import { recordWorkerFarmClaim } from './farm-harvest-progress.js'
+import { isFarmHarvestStock, recordWorkerFarmClaim } from './farm-harvest-progress.js'
 import { farmSeedAllocator, findFarmSeedIndex } from './farm-seed-identities.js'
 
 const seedSlots = 12 // pageHomeCropBox.refreshBoxes: boxNum = 12.
@@ -151,6 +151,52 @@ export function claimFarmStorage(c, guid) {
     if (items.length) c.state.homeRevision = (c.state.homeRevision || 0) + 1
     return { reward: { rewards: granted }, home_exp: exp }
 }
+// 6102 holds the remaining inventory. Never restore old workers, got_crops
+// or the source account's drag IDs. Keep the order used for automatic sowing.
+export function restoreFarmStorage(tables, state, builds, skipped) {
+    let allocate
+    for (const house of state.home.builds) {
+        const target = house.auto_info
+        const saved = target && builds.get(house.guid)?.auto_info
+        if (!saved) continue
+        let invalid = 0
+        for (const kind of ['seeds', 'crops']) {
+            const list = target[kind]
+            for (const item of saved[kind] ?? []) {
+                const { itemid, itemtype, itemnum } = item
+                if (!itemnum) continue
+                try {
+                    amount(itemnum)
+                    if (item.deadtime || !Number.isSafeInteger(itemid) || itemid <= 0) {
+                        invalid++
+                        continue
+                    }
+                    if (kind === 'seeds') {
+                        if (itemtype !== 3 || list.length >= seedSlots || list.some((row) => row.itemid === itemid)) {
+                            invalid++
+                            continue
+                        }
+                        seedConfig(tables, itemid)
+                        allocate ??= farmSeedAllocator(state)
+                        list.push({ itemtype, itemid, itemnum, guid: allocate() })
+                    } else {
+                        const table = itemtype === 3 ? 'common_item' : itemtype === 10 ? 'currency' : null
+                        if (!table || !tables.find(table, itemid) || !isFarmHarvestStock(tables, item)) {
+                            invalid++
+                            continue
+                        }
+                        merge(list, [{ itemtype, itemid, itemnum }])
+                    }
+                } catch (error) {
+                    if (!(error instanceof GameError)) throw error
+                    invalid++
+                }
+            }
+        }
+        if (invalid) skipped.push(`农舍 ${house.guid}（${invalid} 条种子或收获物与当前配置不符）`)
+    }
+}
+
 export function registerFarmStorage(on, tables) {
     const deposit = (c, buildGuid, items) => {
         requireHomeManagement(c)

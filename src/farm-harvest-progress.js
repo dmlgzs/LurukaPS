@@ -238,6 +238,12 @@ export function recordManualFarmHarvest(tables, state, build, rewards) {
         type + ':' + seedId,
     )
 }
+export function isFarmHarvestStock(tables, item) {
+    const model = catalogue(tables)
+    const id = key(item)
+    return model.products.has(id) || model.ignored.has(id)
+}
+
 export function recordWorkerFarmClaim(tables, state, house, rewards) {
     const config = tables.find('home_building', house.build_id),
         group = config && tables.get('home_building_group').find((row) => row.groupId === config.groupId)
