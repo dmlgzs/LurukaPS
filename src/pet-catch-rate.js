@@ -32,6 +32,7 @@ function model(tables) {
         valid(row?.type === 'int' && integer(n), 'Malformed catch constant: ' + key)
         return n
     }
+    const missing = new Set()
     const areaRows = new Map(tables.get('world_area').map((r) => [r.id, r])),
         areas = new Map(),
         bonuses = new Map()
@@ -42,7 +43,13 @@ function model(tables) {
         for (const part of String(row.areaPlus).split('|').filter(Boolean)) {
             const pair = part.split('#').map(Number),
                 area = areaRows.get(pair[0])
-            valid(pair.length === 2 && pair.every(integer) && area, 'Malformed catch world area bonus')
+            valid(pair.length === 2 && pair.every(integer), 'Malformed catch world area bonus')
+            // GetWorldLevelCatchBonus 06012771 compares the area's scene and
+            // shape with the player, so one without a row never matches.
+            if (!area) {
+                missing.add(pair[0])
+                continue
+            }
             if (!areas.has(area.id)) {
                 const vertices = String(area.vertices)
                         .split('|')
@@ -66,6 +73,8 @@ function model(tables) {
         }
         bonuses.set(key, entries)
     }
+    if (missing.size)
+        console.warn('[pet-catch] ' + JSON.stringify({ reason: 'bonus-area-missing', areas: [...missing] }))
     const survey = new Map(),
         levelFallback = new Map()
     for (const row of tables.get('iconography_level')) {
