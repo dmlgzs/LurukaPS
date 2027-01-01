@@ -778,6 +778,45 @@ test('5104 capture merges decorations and restores only evidenced permanent titl
     assert.equal(f.state(made.data.playerId).player.basic_info.preffix_title, 171003)
 })
 
+test('9700 import reports missing and malformed pools without discarding other claims', async (t) => {
+    const f = await fixture(t)
+    const lines = f.capture()
+    const index = lines.findIndex((line) => JSON.parse(line).msg.msgId === 9700)
+    assert(index >= 0)
+    const packet = JSON.parse(lines[index])
+    packet.msg.protoData = {
+        gachaPools: [
+            { gachaPool: { poolId: 9001, poolDrawCount: 250, receivedSelfChooseCount: 2 } },
+            {
+                gachaPool: { poolId: 1001, poolDrawCount: 15, lastGachaTime: 1790000000 },
+                pities: [
+                    { pityId: 101, pityCount: 7 },
+                    { pityId: 101, pityCount: 3 },
+                ],
+            },
+            { gachaPool: { poolId: 4294967295, poolDrawCount: 77 }, pities: [{ pityId: 101, pityCount: 77 }] },
+        ],
+    }
+    lines[index] = JSON.stringify(packet)
+    const preview = await f.preview('pool-isolation', lines)
+    assert.equal(preview.status, 200)
+    assert.equal(preview.data.skipped.length, 2)
+    assert(preview.data.skipped.some((text) => text.includes('1001')))
+    assert(preview.data.skipped.some((text) => text.includes('4294967295')))
+    const made = await f.commit(preview.data.token)
+    assert.equal(made.status, 200)
+    const client = await f.play('pool-isolation')
+    const pools = f.protocol.decode(
+        f.protocol.byId.get(9700).rsp,
+        client.trace.find((p) => p.id === 9700).payload,
+    ).gacha_pools
+    const get = (id) => pools.find((p) => p.gacha_pool.pool_id === id)
+    assert.equal(get(9001).gacha_pool.received_self_choose_count, 2)
+    assert.equal(get(9001).gacha_pool.pool_draw_count, 250)
+    assert.equal(get(4294967295), undefined)
+    assert(get(1001).pity.every((row) => row.pity_count === 0))
+})
+
 test('9700 sparse capture keeps pity and independent claim counters after login', async (t) => {
     const f = await fixture(t)
     const lines = f.capture()

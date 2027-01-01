@@ -50,7 +50,6 @@ import { repeatSnapshot } from './repeat-event.js'
 import { capturedRepeatEvent, restoreCapturedRepeatTasks } from './capture-repeat-event.js'
 import { worldDifficultySnapshot } from './world-difficulty.js'
 import { firstShareSnapshot } from './activity-first-share.js'
-import { GachaCatalog } from './gacha.js'
 import { handbookPlan, preparePetHandbook } from './pet-handbook.js'
 import { astraxiomSnapshot } from './astraxiom.js'
 import { chatEmojiSnapshot } from './chat-emoji.js'
@@ -368,13 +367,23 @@ export function captureState({ tables, game, capture, openId, now }) {
     part(
         '抽卡保底',
         () => {
-            const pools = {},
-                { pools: configured } = new GachaCatalog(tables)
-            for (const { gacha_pool: pool, pity } of rows('CSProtoGachaData', 'gacha_pools')) {
-                if (!pool) continue
-                const row = configured.get(pool.pool_id)
-                if (!row) continue
-                pools[pool.pool_id] = {
+            const catalog = game.gacha.engine().catalog,
+                gacha = { pools: {}, history: [], nextRecordId: '1' },
+                latest = new Map()
+            // 9700 replaces each pool by ID. Validate its last snapshot before
+            // allowing it to supply shared pity to any of the other pools.
+            for (const data of rows('CSProtoGachaData', 'gacha_pools')) latest.set(data.gacha_pool?.pool_id, data)
+            for (const [id, { gacha_pool: pool, pity }] of latest) {
+                const row = catalog.pools.get(id)
+                if (!row) {
+                    skipped.push(
+                        Number.isSafeInteger(id) && id > 0
+                            ? `卡池 ${id}（当前表未收录，抽数、保底及领奖记录未导入）`
+                            : '卡池（缺少有效编号）',
+                    )
+                    continue
+                }
+                gacha.pools[id] = {
                     gacha_pool: {
                         ...pool,
                         // Proto2 recorders may omit counters that are still zero.
@@ -399,8 +408,15 @@ export function captureState({ tables, game, capture, openId, now }) {
                         is_completed: !!item.is_completed,
                     })),
                 }
+                try {
+                    catalog.snapshot({ gacha }, id)
+                } catch (error) {
+                    if (!(error instanceof GameError)) throw error
+                    delete gacha.pools[id]
+                    skipped.push(`卡池 ${id}（抽数、保底或领奖记录与当前配置不符）`)
+                }
             }
-            return { gacha: { pools, history: [], nextRecordId: '1' } }
+            return { gacha }
         },
         (draft) => game.gacha.snapshot(draft),
     )
