@@ -4,15 +4,48 @@ import { configuration } from '../src/config.js'
 import { Tables } from '../src/player.js'
 import { doubleDropSnapshot, spendDoubleDrop } from '../src/activity-double-drop.js'
 import { materialServerFixture } from './material-blueprint-current-fixture.js'
+import { achievementFixture } from './achievement-fixture.js'
+import { officialCapture } from './helpers/official-capture.js'
+import { readCapture } from '../src/capture-file.js'
+import { captureState } from '../src/capture-import.js'
 
-test('9974 limits independent bonus rolls to paid shares and remaining category uses', (t) => {
-    const tables = new Tables(configuration().tables)
-    const id = 40001
+const id = 40001
+function prepareTables(tables) {
     tables.cache.set('game_events', [
         ...tables.get('game_events').filter((row) => row.id !== id),
         { id, systemId: id, type: 40, show: 1, condition: '2004#10' },
     ])
     tables.cache.set('game_events_double_drop', [{ id, Type: '0|1', RefreshType: 1, upTimeEach: '3|3', param: 2 }])
+}
+test('10400 import merges double-drop counters by category on the captured day only', (t) => {
+    const now = 1800000000
+    const f = achievementFixture('double-drop-import', ':memory:', { prepareTables, now })
+    t.after(() => f.store.close())
+    const { protocol, game, tables } = f
+    const sync = (data) =>
+        game.packet(10400, {
+            activitys: [{ id, data: { double_drop: { data, reset_time: String(game.activities.nextDayAt(now)) } } }],
+        })
+    const trace = [
+        ...f.entryPackets,
+        sync([
+            { id: 0, times: 1 },
+            { id: 1, times: 2 },
+        ]),
+        sync([{ id: 1, times: 3 }]),
+    ]
+    const capture = readCapture(protocol, officialCapture(protocol, trace).join('\n'))
+    const { state } = captureState({ tables, game, capture, openId: 'double-drop-copy', now: now + 86400 })
+    const catalog = game.activities
+    const counts = (at) =>
+        doubleDropSnapshot(catalog, state.activities[id], catalog.doubleDrops.get(id), at).data.map((r) => r.times)
+    assert.deepEqual(counts(now), [1, 3])
+    assert.deepEqual(counts(catalog.nextDayAt(now)), [0, 0])
+})
+
+test('9974 limits independent bonus rolls to paid shares and remaining category uses', (t) => {
+    const tables = new Tables(configuration().tables)
+    prepareTables(tables)
     const f = materialServerFixture('double-drop-material', { tables })
     t.after(() => f.close())
     const catalog = f.game.activities

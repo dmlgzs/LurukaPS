@@ -31,6 +31,28 @@ function usage(entry, day) {
     return saved?.day === day ? saved.used : undefined
 }
 
+// GameEventData_DoubleDrop.PopulateEventData merges a non-empty list by
+// type, clears on empty data and ignores a missing Activity.data envelope.
+export function capturedDoubleDrop(catalog, row, previous, at, skipped) {
+    const rule = catalog.doubleDrops.get(row.id)
+    if (!rule) return
+    if (!row.data) return previous?.doubleDrop
+    const updates = row.data.double_drop?.data
+    if (!updates?.length) return
+    const day = catalog.day(at)
+    const used = { ...usage(previous, day) }
+    for (const update of updates) {
+        const id = update.id ?? 0,
+            times = update.times ?? 0
+        if (!rule.limits.has(id) || !Number.isSafeInteger(times) || times < 0) {
+            skipped.push(`双倍掉落活动 ${row.id}（类别或已用次数无效）`)
+            continue
+        }
+        used[id] = Math.min(times, rule.limits.get(id))
+    }
+    if (Object.keys(used).length) return { day, used }
+}
+
 // The receiver only clears the old dictionary for an empty list. Send
 // every configured category including zeros on rollover and partial updates.
 export function doubleDropSnapshot(catalog, entry, rule, now) {
