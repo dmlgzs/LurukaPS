@@ -1,5 +1,7 @@
 import test from 'node:test'
 import { ErrorCode } from '../src/error-codes.js'
+import { configuration } from '../src/config.js'
+import { Tables } from '../src/player.js'
 import assert from 'node:assert/strict'
 import { setupHatchWorker } from './hatching-workers-current-fixture.js'
 import { grantRewards } from '../src/rewards.js'
@@ -121,4 +123,26 @@ test('current six-claim hatch guarantee preserves queued outcomes, counts succes
         f.protocol.encode = originalEncode
         f.close()
     }
+})
+
+test('the guarantee count comes from its table row, and every obtainable egg has a usable rule', () => {
+    const eggId = 40003007,
+        tables = new Tables(configuration().tables),
+        own = hatchGuaranteeRule(tables, constrainedEggPools(tables, eggId))
+    const shorter = new Tables(configuration().tables)
+    shorter.cache.set(
+        'egg_guarantee',
+        tables.get('egg_guarantee').map((row) => (row.guaranteeId === own.id ? { ...row, guaranteeCount: 3 } : row)),
+    )
+    const rule = hatchGuaranteeRule(shorter, constrainedEggPools(shorter, eggId)),
+        target = rule.targets[0].id,
+        other = [...rule.allowed].find((id) => !rule.targets.some((row) => row.id === id))
+    assert.equal(rule.limit, 3)
+    const hatch = (misses) =>
+        planHatchGuarantee({ hatchGuarantees: { version: 1, rules: { [rule.id]: { misses } } } }, rule, other, () => 0)
+            .pet_id
+    assert.deepEqual([hatch(0), hatch(1), hatch(2)], [other, other, target])
+    for (const egg of tables.get('pet_egg'))
+        // 59999xxx are the client's own test eggs and 50002005 has no species pool.
+        if (egg.id < 59999000 && egg.id !== 50002005) hatchGuaranteeRule(tables, constrainedEggPools(tables, egg.id))
 })

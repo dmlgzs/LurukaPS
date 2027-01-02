@@ -9,7 +9,6 @@ ensure(
         policy.origin === 'LOCAL' &&
         policy.officiallyVerified === false &&
         policy.supportedType === 3 &&
-        policy.supportedCount === 6 &&
         policy.supportedGuarantee === 1 &&
         policy.counterScope === 'guarantee-rule' &&
         policy.countAt === 'successful-claim' &&
@@ -36,7 +35,8 @@ export function hatchGuaranteeRule(tables, data) {
     const row = matches[0]
     ensure(
         row.guaranteeType === policy.supportedType &&
-            row.guaranteeCount === policy.supportedCount &&
+            uint(row.guaranteeCount) &&
+            row.guaranteeCount > 0 &&
             row.guarantee === policy.supportedGuarantee &&
             row.isRepeatable === 1,
         'This hatch guarantee model is not implemented',
