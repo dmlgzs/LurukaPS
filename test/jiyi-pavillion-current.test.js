@@ -566,3 +566,43 @@ test('travelogue tasks follow the pavilion level', { skip }, (t) => {
     ])
     assert.deepEqual(counts(), [])
 })
+
+test('every story, tracked dish and finished event is kept', { skip }, (t) => {
+    const f = harness(t)
+    f.start()
+    f.tick()
+    const last = [...model.dishes.keys()].at(-1)
+    for (const dish_id of [last, 0]) {
+        f.ask('DishTrack', { dish_id })
+        assert.equal(f.ledger().track, dish_id)
+    }
+    for (const story_id of model.stories.keys()) for (let i = 0; i < 2; i++) f.ask('StoryRecord', { story_id })
+    assert.deepEqual(f.ledger().stories, [...model.stories.keys()])
+
+    f.edit((s) => s.jiyiPavillion.explore.events.push(1))
+    assert.equal(f.ask('ExploreEventFinish', { event_id: 1 }).event_id, 1)
+    assert.deepEqual([f.ledger().explore.events.includes(1), f.ledger().explore.done.at(-1)], [false, 1])
+    f.ask('ExploreEventFinish', { event_id: 1 }, ErrorCode.JiyiPavillionExploreEventInvalid)
+    f.ask('ExploreHarvestInfo')
+    assert(f.sync(f.packets))
+})
+
+test('one-key harvest pays every passed place and uses both periods', { skip }, (t) => {
+    const f = harness(t),
+        unlocked = [...model.levels].find(([, row]) => row.unlock_sweep === 1)[0]
+    f.start()
+    f.tick()
+    f.operate([])
+    f.ask('Upgrade', { entity_type: 1, entity_id: 1001 })
+    f.ask('SettleFinish')
+    f.ask('ExploreHarvest', {}, ErrorCode.JiyiPavillionExploreAfkNotUnlocked)
+    f.edit((s) => {
+        s.jiyiPavillion.level = unlocked
+        s.jiyiPavillion.explore.entries[101] = { ...s.jiyiPavillion.explore.entries[101], level: 1, passed: true }
+    })
+    const before = f.item(319001),
+        { got_rewards } = f.ask('ExploreHarvest')
+    assert(got_rewards.rewards.length)
+    assert(f.item(319001) >= before)
+    f.ask('ExploreHarvest', {}, ErrorCode.JiyiPavillionExploreNotYunYou)
+})
