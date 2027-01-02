@@ -1,6 +1,6 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
-import { requireBattlePass, publishBattlePassRewards } from './battle-pass.js'
+import { requireBattlePass, claimedLevels, publishBattlePassRewards } from './battle-pass.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 export function claimBattlePassSoul(c, r) {
@@ -49,8 +49,7 @@ export function claimBattlePassSoul(c, r) {
     const granted = grantRewards(c.tables, c.state, [option])
     ensure(granted.length === 1 && granted[0].guid, 'Battle pass soul instance missing', ErrorCode.GameConfig)
     ledger.soulChoice = { ...granted[0], level }
-    ledger.paid.push(level)
-    ledger.paid.sort((a, b) => a - b)
+    ledger.paid = claimedLevels(ledger.paid, [level])
     publishBattlePassRewards(c, ledger)
     return { rewards: granted, src: rewardSource(c.tables, 'battlePassSoul') }
 }

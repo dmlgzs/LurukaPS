@@ -176,6 +176,9 @@ export function isStoredBattlePassSoulGift(tables, row) {
     // useType28 item through6030. The tier mark no longer implies18011.
     return tables.find('common_item', rewards[0].itemid)?.useType === 28
 }
+// Replaced, not edited: a progress event in the same request copies the
+// ledger without its lists, which then still belong to the published player.
+export const claimedLevels = (saved, levels) => [...saved, ...levels].sort((a, b) => a - b)
 export function claimBattlePassLevel(c, r) {
     const { season, ledger } = requireBattlePass(c)
     ensure(
@@ -194,14 +197,13 @@ export function claimBattlePassLevel(c, r) {
             ErrorCode.InvalidArgument,
         )
     }
-    const received = paid ? ledger.paid : ledger.free
-    if (received.includes(r.level)) {
+    const key = paid ? 'paid' : 'free'
+    if (ledger[key].includes(r.level)) {
         publishBattlePassRewards(c, ledger)
         return { rewards: [] }
     }
     const rewards = grantRewards(c.tables, c.state, parseRewards(paid ? row.advancedReward : row.commonReward))
-    received.push(r.level)
-    received.sort((a, b) => a - b)
+    ledger[key] = claimedLevels(ledger[key], [r.level])
     publishBattlePassRewards(c, ledger)
     return { rewards, src: rewardSource(c.tables, paid ? 'battlePassPaidLevel' : 'battlePassFreeLevel') }
 }

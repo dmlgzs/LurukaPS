@@ -1,4 +1,9 @@
-import { requireBattlePass, publishBattlePassRewards, isStoredBattlePassSoulGift } from './battle-pass.js'
+import {
+    requireBattlePass,
+    claimedLevels,
+    publishBattlePassRewards,
+    isStoredBattlePassSoulGift,
+} from './battle-pass.js'
 import { grantRewards, parseRewards } from './rewards.js'
 import { rewardSource } from './reward-source.js'
 export function claimAllBattlePassLevels(c) {
@@ -20,9 +25,9 @@ export function claimAllBattlePassLevels(c) {
         c.state,
         selected.flatMap(({ row, paid }) => parseRewards(paid ? row.advancedReward : row.commonReward)),
     )
-    for (const { row, paid } of selected) (paid ? ledger.paid : ledger.free).push(row.level)
-    ledger.free.sort((a, b) => a - b)
-    ledger.paid.sort((a, b) => a - b)
+    const levels = (paid) => selected.filter((entry) => entry.paid === paid).map((entry) => entry.row.level)
+    ledger.free = claimedLevels(ledger.free, levels(false))
+    ledger.paid = claimedLevels(ledger.paid, levels(true))
     publishBattlePassRewards(c, ledger)
     if (!rewards.length) return { rewards }
     // LOCAL: reuse the single-claim source only for a homogeneous batch.

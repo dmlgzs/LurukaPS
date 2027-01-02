@@ -34,13 +34,7 @@ export function purchaseBattlePass(c, sdk, count, orderId) {
         ErrorCode.BattlePassNotFond,
     )
     const result = activateBattlePassEntitlement(c, mode, prepared)
-    ledger.premiumOrders ??= []
-    ledger.premiumOrders.push({
-        order_id: orderId,
-        purchase_sdk_id: sdk.id,
-        sdk_item_id: sdk.itemId,
-        time: c.now,
-        mode,
-    })
+    const order = { order_id: orderId, purchase_sdk_id: sdk.id, sdk_item_id: sdk.itemId, time: c.now, mode }
+    ledger.premiumOrders = [...(ledger.premiumOrders ?? []), order]
     return { season_key: result.season_key, sdk_item_id: sdk.itemId, data: result.data }
 }

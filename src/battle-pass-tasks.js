@@ -553,6 +553,10 @@ export function notifyBattlePassTasks(c) {
     if (signature === p.ledger.taskSignature) return
     pushTaskSnapshot(c, p, data, signature)
 }
+function closeTask(ledger, row) {
+    const tasks = period(ledger.tasks, row.type)
+    tasks.claimed = [...tasks.claimed, row.id]
+}
 function grantTaskExp(c, prepared, row) {
     const { ledger, season } = prepared,
         model = battlePassModel(c.tables),
@@ -569,7 +573,7 @@ function grantTaskExp(c, prepared, row) {
     if (!available) {
         // Client explicitly confirms claiming without XP at the weekly cap.
         // Close the receipt; keeping FINISH would leave an endless clickable task.
-        period(ledger.tasks, row.type).claimed.push(row.id)
+        closeTask(ledger, row)
         ledger.taskRevision = (ledger.taskRevision ?? 0) + 1
         return []
     }
@@ -591,7 +595,7 @@ function grantTaskExp(c, prepared, row) {
             return amount
         },
     })
-    period(ledger.tasks, row.type).claimed.push(row.id)
+    closeTask(ledger, row)
     ledger.taskRevision = (ledger.taskRevision ?? 0) + 1
     return rewards
 }
