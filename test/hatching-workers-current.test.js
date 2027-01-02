@@ -448,7 +448,11 @@ test('current Lua strict fatigue boundary accepts full efficiency at10 and11 whi
             assert.equal(Number(f.tables.get('game').find((row) => row.title === 'PET_HOME_TIRED_SATIETY').value), 10)
             f.station()
             f.store.transact(f.session.id, 0, (state) => {
-                state.pets.find((p) => p.guid === f.worker).satiety_val = satiety
+                // Talents are drawn for every new pet and also change the duration.
+                Object.assign(
+                    state.pets.find((p) => p.guid === f.worker),
+                    { satiety_val: satiety, talent_id: [] },
+                )
             })
             const expected = nativeHatchDuration(f)
             f.start()
