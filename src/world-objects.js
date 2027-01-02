@@ -83,7 +83,9 @@ export class WorldObjectCatalog {
     }
     object(map, id) {
         ensure(Number.isInteger(map) && map > 0 && Number.isInteger(id) && id > 0, 'Invalid world object')
-        const row = this.find('worldmap_' + map, id)
+        // A display-only scene such as 6304012 ships without an object table.
+        const name = this.staticMapName(map),
+            row = name && this.find(name, id)
         ensure(row && row.cityId === map, 'Object is not in current map')
         const spawner = this.find('world_spawner', row.spawnerId)
         ensure(spawner, 'World spawner missing', ErrorCode.SpawnerConfIsNull)
