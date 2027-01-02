@@ -121,8 +121,8 @@ function elementProgram(tables, config, geneId) {
     return program
 }
 
-// skillType remains the current table's effect1/number2 discriminator. A number
-// with a proven executable native program is not reclassified as type1.
+// Like the client, only skillType 2 is a number. Any other type is an effect.
+// A number with a proven executable native program stays a number.
 export function isElementBackedGene(tables, geneId) {
     const config = data(tables)
     return config.dna.has(geneId) && config.skills.get(geneId)?.skillType === 2 && !config.numeric.has(geneId)
@@ -143,8 +143,7 @@ export function petGeneProjection(tables, geneId, level = 1) {
         ErrorCode.FunctionClosed,
     )
     const descriptor = { skill_id: geneId, skill_lv: 1, skill_slot: 0, type: 0 }
-    if (skill.skillType === 1) return { mode: 'effect', skillType: 1, descriptor }
-    ensure(skill.skillType === 2, 'Gene projection skill kind is unsupported', ErrorCode.FunctionClosed)
+    if (skill.skillType !== 2) return { mode: 'effect', skillType: skill.skillType, descriptor }
     return {
         mode: 'element',
         skillType: 2,

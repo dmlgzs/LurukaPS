@@ -114,7 +114,6 @@ function definition(data, id, level = 1, { candidate = true } = {}) {
         levelRow = data.levels.get(id + ':' + level)
     ensure(gene && skill, 'Mutation DNA definition unavailable', ErrorCode.GeneConfIsNull)
     ensure(levelRow, 'Legacy DNA level is outside the proven current definition', ErrorCode.FunctionClosed)
-    ensure([1, 2].includes(skill.skillType), 'Unsupported mutation DNA skill kind', ErrorCode.FunctionClosed)
     if (skill.skillType === 2) {
         if (candidate) {
             const projection = data.projectionForGene(id, level)

@@ -64,7 +64,7 @@ test('all current birth effect DNA and all 44 strictly increasing innate targets
     const birth = new Set()
     for (const config of tables.get('pet')) {
         const list = initialPetGenes(tables, config)
-        const effect = list.filter((gene) => skills.get(gene.gene_id)?.skillType === 1)
+        const effect = list.filter((gene) => skills.get(gene.gene_id)?.skillType !== 2)
         for (const gene of effect) {
             assert.ok(levelOne.has(gene.gene_id))
             assert.equal(logic.get(gene.gene_id)?.skillLogicType, 6, `${config.id}:${gene.gene_id}`)

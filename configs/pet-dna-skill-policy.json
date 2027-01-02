@@ -1,7 +1,6 @@
 {
     "version": 1,
     "mode": "validated-effect-dna-initialization",
-    "skillType": 1,
     "skillLogicType": 6,
     "supportedMaximum": 8,
     "supportedGeneLevel": 1,

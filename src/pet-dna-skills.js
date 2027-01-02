@@ -12,7 +12,6 @@ const warnings = new WeakMap()
 ensure(
     policy.version === 1 &&
         policy.mode === 'validated-effect-dna-initialization' &&
-        policy.skillType === 1 &&
         policy.skillLogicType === 6 &&
         policy.supportedMaximum === 8 &&
         policy.supportedGeneLevel === 1 &&
@@ -93,7 +92,6 @@ export function effectGeneSkills(tables, pet) {
         }
         if (skill.skillType === 2) continue
         if (
-            skill.skillType !== policy.skillType ||
             !config.levelOne.has(gene.gene_id) ||
             config.logic.get(gene.gene_id)?.skillLogicType !== policy.skillLogicType
         ) {
