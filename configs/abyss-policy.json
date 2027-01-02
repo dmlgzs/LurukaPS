@@ -7,7 +7,7 @@
     "rotationFormation": "previous-highest-win",
     "rotationTODO": "LOCAL 换期按历次单期三星关数最高值套 abbys_direct_pass，仅预填紧邻上期最高实际获胜关的队伍。待核实官服跨期样本、自动通关提示顺序和阵容来源。",
     "randomSceneLayouts": "canonical_compatible",
-    "numberedScenes": "closed",
+    "numberedScenes": "enabled",
     "numberedScenesTODO": "LOCAL 1.1 赛季有 8 个房间存在多个布局不同的场景。enabled 时按副本与场景编号的固定差值选择，差值对应场景的怪物不符时取唯一同怪物的新场景；closed 时拒绝进入。待核对官服场景。",
     "victoryContract": "current_scene_groups",
     "notes": "Local policies, not official server foreign keys: preserve compatible existing scene choices; choose the smallest compatible random-layout scene when combat semantics match. Set equivalentScenes or randomSceneLayouts to closed to reject those inferred choices. victoryContract=current_scene_groups requires every configured scene battle group and the complete dungeon roster to be defeated when generic and scene counters differ; closed rejects such a difference. No reward or unlock override."
