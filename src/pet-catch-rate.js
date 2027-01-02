@@ -2,6 +2,7 @@ import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { selectedWorldDifficulty } from './world-difficulty-catalogue.js'
 import { activeHeroFoodElements } from './hero-food.js'
+import { explorationBonus } from './exploration-bonus.js'
 
 const models = new WeakMap(),
     pities = new WeakMap(),
@@ -256,7 +257,7 @@ export function currentPetCatchInputs(c, target, card, used) {
         power: BigInt(powerText),
         survey,
         food,
-        worldBonus,
+        worldBonus: worldBonus + (explorationBonus(tables, state)?.catch ?? 0),
         difficulty,
         monsterType: tables.find('enemy', target.enemy.config_id)?.enemyType,
         used,

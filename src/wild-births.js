@@ -4,6 +4,7 @@ import { nextWorldDailyBoundary } from './world-daily-collections.js'
 import { configuredEnemyGroupAppearance } from './world-enemy-appearance.js'
 import { worldSearchVisible } from './world-search-visible.js'
 import { readDraftField } from './dirty-rows.js'
+import { explorationBonus } from './exploration-bonus.js'
 import { worldView, putWorld } from './world-object-draft.js'
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
@@ -47,6 +48,18 @@ function choose(pool, roll) {
         draw -= weight
     }
     return 0
+}
+// A species without an appearance does not gain it from exploration.
+function raised(pool, odds) {
+    if (!pool || !odds) return pool
+    const items = new Map()
+    let total = 0
+    for (const [id, weight] of pool.items) {
+        const next = weight && weight + (odds.get(id) ?? 0)
+        items.set(id, next)
+        total += next
+    }
+    return { items, total }
 }
 function model(tables) {
     if (models.has(tables)) return models.get(tables)
@@ -121,7 +134,8 @@ export function wildBirthBatch(c) {
                 (old.maps[map] !== undefined && !object(old.maps[map]))))
     )
         return
-    const roll = c.randomInt ?? randomInt
+    const roll = c.randomInt ?? randomInt,
+        odds = explorationBonus(tables, state)?.odds
     let days = old?.maps[map] ?? {},
         ledger
     function edit() {
@@ -170,7 +184,7 @@ export function wildBirthBatch(c) {
             edit()
             days[row.id] = day
         }
-        const special = choose(previous === day ? spec.once : spec.daily, roll)
+        const special = choose(raised(previous === day ? spec.once : spec.daily, odds), roll)
         if (!special || !index[spec.kind].has(special)) return
         const count = (ledger ?? old)[spec.kind][special] ?? 0
         if (!uint(count) || count >= index[spec.kind].get(special)) return
