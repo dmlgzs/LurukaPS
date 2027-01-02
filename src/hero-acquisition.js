@@ -29,3 +29,31 @@ export function recordHeroAcquisition(state, id, owned) {
     if (!owned) markPamiHeroChange(state)
     return next
 }
+
+// The grade item that stands in for a hero the player already owns, and how
+// many grade steps it can pay for.
+export function duplicateHeroItem(tables, config) {
+    const rows = String(config.gradeUpItem || '')
+        .split('|')
+        .filter(Boolean)
+        .map((token) => {
+            const [itemid, itemnum, ...rest] = token.split('#').map(Number)
+            ensure(
+                !rest.length && [itemid, itemnum].every((n) => Number.isSafeInteger(n) && n > 0),
+                'Invalid duplicate hero grade item',
+                ErrorCode.GameConfig,
+            )
+            return { itemtype: 3, itemid, itemnum }
+        })
+    ensure(
+        rows.length && tables.find('common_item', rows[0].itemid),
+        'Duplicate hero item unavailable',
+        ErrorCode.GameConfig,
+    )
+    ensure(
+        rows.every((row) => row.itemid === rows[0].itemid && row.itemnum === rows[0].itemnum),
+        'Nonuniform duplicate hero conversion is not implemented',
+        ErrorCode.FunctionClosed,
+    )
+    return { item: rows[0], steps: rows.length }
+}

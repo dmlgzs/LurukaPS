@@ -23,7 +23,8 @@ import { heroData } from './player.js'
 import { mainHeroConfigId } from './main-hero.js'
 import { changeTaskItem } from './task-items.js'
 import { grantPlayerCardItem } from './player-card-items.js'
-import { recordHeroAcquisition } from './hero-acquisition.js'
+import { duplicateHeroItem, recordHeroAcquisition } from './hero-acquisition.js'
+import duplicateHeroes from '../configs/custom-hero-gift-policy.json' with { type: 'json' }
 import { grantPetSkin } from './pet-skins.js'
 import { grantPlayerTitle } from './player-titles.js'
 import { grantAppearanceReward } from './appearance-rewards.js'
@@ -103,6 +104,11 @@ export function grantRewards(tables, state, rewards, depth = 0, context = {}) {
             }
             if (state.home) ensureHomeDormitories(tables, state)
             recordHeroAcquisition(state, itemid, previouslyOwned)
+            if (previouslyOwned && duplicateHeroes.otherRewards === 'grade-item') {
+                const { item } = duplicateHeroItem(tables, tables.find('hero', itemid))
+                granted.push(...grantRewards(tables, state, [item], depth, context))
+                continue
+            }
             granted.push(withProfileDisplayItem({ ...reward, guid: hero.guid }))
             continue
         }

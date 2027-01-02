@@ -1,7 +1,7 @@
 import { ErrorCode } from './error-codes.js'
 import { ensure } from './handlers/common.js'
 import { grantRewards, parseRewards } from './rewards.js'
-import { nextHeroAcquisitionCount, recordHeroAcquisition } from './hero-acquisition.js'
+import { duplicateHeroItem, nextHeroAcquisitionCount, recordHeroAcquisition } from './hero-acquisition.js'
 import { firstSoulessenceAcquisition } from './soulessence-acquisition.js'
 import { readBag } from './dirty-rows.js'
 
@@ -36,45 +36,24 @@ export const gachaWireItem = ({ itemtype, itemid, itemnum }) => ({
     item_num: itemnum,
 })
 function duplicateItem(tables, config, count, choice, hero, extra) {
-    const rows = String(config.gradeUpItem || '')
-        .split('|')
-        .filter(Boolean)
-        .map((token) => {
-            const [itemid, itemnum, ...rest] = token.split('#').map(Number)
-            ensure(
-                !rest.length && [itemid, itemnum].every((n) => Number.isSafeInteger(n) && n > 0),
-                'Invalid duplicate hero grade item',
-                ErrorCode.GameConfig,
-            )
-            return { itemtype: 3, itemid, itemnum }
-        })
-    ensure(
-        rows.length && tables.find('common_item', rows[0].itemid),
-        'Duplicate hero item unavailable',
-        ErrorCode.GameConfig,
-    )
-    ensure(
-        rows.every((row) => row.itemid === rows[0].itemid && row.itemnum === rows[0].itemnum),
-        'Nonuniform duplicate hero conversion is not implemented',
-        ErrorCode.FunctionClosed,
-    )
+    const { item, steps } = duplicateHeroItem(tables, config)
     // Standalone hero gifts explicitly keep the grade item even at cap.
-    if (!choice) return extra && count > rows.length + 1 ? undefined : rows[0]
+    if (!choice) return extra && count > steps + 1 ? undefined : item
     // PageGachaChoose counts grade steps the player can already afford.
     // Reserve one more step per duplicate, without spending held materials.
     let remaining = choice.remaining.get(config.id)
     if (remaining === undefined) {
         const grade = hero.hero_grade ?? 0
         ensure(
-            rows.length === choice.maximum && Number.isInteger(grade) && grade >= 0 && grade <= choice.maximum,
+            steps === choice.maximum && Number.isInteger(grade) && grade >= 0 && grade <= choice.maximum,
             'Invalid self-choice grade progression',
             ErrorCode.GameConfig,
         )
-        const stock = choice.stock.get(rows[0].itemid) ?? 0
-        remaining = Math.max(0, choice.maximum - grade - Math.floor(stock / rows[0].itemnum))
+        const stock = choice.stock.get(item.itemid) ?? 0
+        remaining = Math.max(0, choice.maximum - grade - Math.floor(stock / item.itemnum))
     }
     choice.remaining.set(config.id, Math.max(0, remaining - 1))
-    if (remaining > 0) return rows[0]
+    if (remaining > 0) return item
     const overflow = extraRewards(tables, 1, config.rarity, choice.maximum + 2)
     ensure(overflow.length === 1, 'Invalid self-choice overflow conversion', ErrorCode.GameConfig)
     return overflow[0]
