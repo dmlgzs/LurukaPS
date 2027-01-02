@@ -7,6 +7,7 @@ import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { currentPlayableObjectOffset } from '../src/current-playable-object-offset.js'
+import offsets from '../configs/playable-object-offsets.json' with { type: 'json' }
 
 test('current playable born offsets stay distinct from AOI data and reject unavailable or mismatched sources', () => {
     const tables = new Tables(configuration().tables),
@@ -46,4 +47,23 @@ test('current playable born offsets stay distinct from AOI data and reject unava
         assert(path.basename(directory).startsWith('lurukaps-playable-offset-'))
         fs.rmSync(directory, { recursive: true, force: true })
     }
+})
+
+test('every playable of the loaded tables has object positions or is a known missing asset', () => {
+    const tables = new Tables(configuration().tables),
+        unavailable = []
+    for (const { id } of tables.get('playable'))
+        try {
+            currentPlayableObjectOffset(tables, id, 0xffffffff)
+            assert.fail('An unknown object must be rejected')
+        } catch (error) {
+            // An exported playable knows that it has no such object.
+            if (error.code !== ErrorCode.PlayableSubPosition) unavailable.push(id)
+        }
+    const missing = new Set(offsets.missing_play_ids)
+    assert.deepEqual(
+        unavailable.filter((id) => !missing.has(id)),
+        [],
+    )
+    assert(offsets.plays.every((play) => !missing.has(play.id)))
 })

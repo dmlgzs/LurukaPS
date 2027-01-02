@@ -851,6 +851,103 @@
             "graphSha256": "1e2694c1cf9b888f848a922e4222cc9c351f91f6ac774b8a4fa1c93736838895",
             "trialIds": [],
             "trialRefs": []
+        },
+        {
+            "id": 1010131,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010131.asset",
+            "status": "parsed",
+            "assetSha256": "63ec528b701425efba60cabaa7fc7438de57bd86e2eaa795e14b0f334fa6f314",
+            "graphSha256": "72a24c251991264b52d923aa80cecbec3efaa979db2b2f36726afe9bfd59d2f1",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1010132,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010132.asset",
+            "status": "parsed",
+            "assetSha256": "23e56071acd7be388ab2a5c0a4ee27ffc242874e489251a5756e2474e12fc771",
+            "graphSha256": "bc393919c764cfc46be51dcd0e260a0bbf1866f321f2169ce64450d80e234523",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1010121,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010121.asset",
+            "status": "parsed",
+            "assetSha256": "6cf896c518efd5201e5afcd553256d8c40e4a2899ac5d03145d897e4e7a8aad2",
+            "graphSha256": "9c81c56cd7f5f432e420b9288215c343774bacb2d4de7b8d9a7e2ba17e2b246b",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1010122,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1010122.asset",
+            "status": "parsed",
+            "assetSha256": "e2710fa5616e9e3d85900bfbc23c830e7e8379e30a43535ad3148db1cdb58223",
+            "graphSha256": "77315834529c3ad53e073bcbfc17f29fa0f7c537e04e7ed1271844a5c16cede2",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1990111,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990111.asset",
+            "status": "parsed",
+            "assetSha256": "178f7604e7833cce4303c269d92b0b2df94c219ef10357ea63b207cc4368f980",
+            "graphSha256": "c95588d9d51eed9397120e49eed4816ac094e23ff7dc3962b7c91d8bd830a299",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1990112,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990112.asset",
+            "status": "parsed",
+            "assetSha256": "2bb4bfe356476273b7a50ddcf8d43ec5f6227351bfbd1c43e3ab4d34383f61f0",
+            "graphSha256": "d30d79b9c9b209cde402d36a9ec0b8ea2d3ebb29adc7a1cc752b7f2037f0a204",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1990121,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990121.asset",
+            "status": "parsed",
+            "assetSha256": "dedcc28463303ceeb1693b05ca21f03d45e5dfe57e4ea26ebb9748b089f94c0b",
+            "graphSha256": "1c909d8d02de822db2309ee8d3b8b0c8200bc6706371ee96f5238cb11f4624d9",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 1990122,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_teach_1990122.asset",
+            "status": "parsed",
+            "assetSha256": "71a34df898cdb5de2603be0930cd671c46deda18e5cfa65f0b2b136d260ccad6",
+            "graphSha256": "d30d79b9c9b209cde402d36a9ec0b8ea2d3ebb29adc7a1cc752b7f2037f0a204",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 40010801,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_boss_400108.asset",
+            "status": "parsed",
+            "assetSha256": "a3cb91a060769a1d958b81bd200f3ab039ca8cbd14532b3a584254d0e07c3c2c",
+            "graphSha256": "62d59803864990b6dc5ec52fcda3b9bed8354e9316de7b67860d9b144f8f34cb",
+            "trialIds": [],
+            "trialRefs": []
+        },
+        {
+            "id": 40011301,
+            "path": "Config/Battle/NCFsm/ast_fsm_battle_boss_400113.asset",
+            "status": "parsed",
+            "assetSha256": "4663ffb899bf4952e60559f8d738fb1a620c6221c290d047a1960b851de05509",
+            "graphSha256": "a6c6d83bd31a29a951a0f48235705c15a9b6cb2fb6db528e4edbb00fd70a9b5e",
+            "trialIds": [],
+            "trialRefs": []
+        }
+    ],
+    "additions": [
+        {
+            "packageVersion": "3689332",
+            "globalAssetSha256": "13282e280e20cb3025f66991a718446844e7b67692ddcd9278312f4aab14a501",
+            "fsmIds": [1010131, 1010132, 1010121, 1010122, 1990111, 1990112, 1990121, 1990122, 40010801, 40011301]
         }
     ]
 }
