@@ -97,7 +97,7 @@ test('the star-link amount joins the other card bonuses', { skip: !listed }, () 
             assert.equal(after.worldBonus - before.worldBonus, Number(reward.parameter))
             assert(calculatePetCatchRate(tables, card, after) >= calculatePetCatchRate(tables, card, before))
         })
-        assert.equal(inputs(reward.exploreLevel).worldBonus, inputs(1).worldBonus)
+        withBonus('closed', () => assert.equal(inputs(reward.exploreLevel).worldBonus, inputs(1).worldBonus))
     } finally {
         f.store.close()
     }

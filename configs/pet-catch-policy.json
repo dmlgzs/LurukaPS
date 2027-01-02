@@ -24,7 +24,7 @@
         "door": true,
         "todo": "LOCAL 按当前怪物类型和实际等级查 world_difficulty_drop。野外使用 worldStarlinkDna，门内使用 holeStarlinkDna。保留定制模板和已封存预览。后台选取公式待官服样本核实。"
     },
-    "explorationBonus": "closed",
+    "explorationBonus": "table-parameter",
     "explorationBonusTODO": "LOCAL 1.1 的 explore_map_reward.parameter 给出各地图探索等级对闪光、星彩和星结成功率的加成。table-parameter 时，闪光和星彩按百万分率加到对应外观的刷新权重，原本没有该外观的物种不增加；星结成功率加到卡系数，与料理和区域加成同单位。closed 时不加成。1.0 表没有该列，不受影响。单位由同构表格推断，待官服高探索等级样本核对。",
     "currentModel": {
         "approved": true,
