@@ -3502,7 +3502,8 @@ export class Game {
                 const boxMove = context.petBoxMove
                 const fed = context.fedMount && petByGuid(state, context.fedMount.guid)
                 const attributesFirst = updatedPet && (growth.replaceGene || e.name === 'CSProtoLvUpPet')
-                if (!battleReport) {
+                // Entry migrates the saved unlocks first and grants by itself.
+                if (!battleReport && session.entered) {
                     const missing = missingMainHeroForms(this.tables, state)
                     if (missing.length) grantRewards(this.tables, state, missing, 0, { now })
                 }
