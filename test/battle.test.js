@@ -68,7 +68,8 @@ test('battle HP combines fixed-point base, table percentage and flat HP addition
             },
         ],
     }
-    assert.equal(heroBattleLimits(info).hp, 236)
+    // The client truncates the base to 196 before applying the additions.
+    assert.equal(heroBattleLimits(info).hp, 235)
 })
 test('equipping and removing essence replaces module and never heals existing damage', () => {
     const s = seedPlayer(t, 9, 'battle')
