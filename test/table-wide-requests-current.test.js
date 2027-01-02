@@ -5,6 +5,7 @@ import { fundCurrentCombatActors, qualifyCurrentCombatWorld } from './combat-nor
 import { sceneData, showcaseFixture } from './scene-showcase-fixture.js'
 import { Tables } from '../src/player.js'
 import { configuration } from '../src/config.js'
+import { npcArenaFixture } from './npc-arena-501-fixture.js'
 import { gridAnchor } from '../src/home-grid.js'
 import { TaskGraphs, makeNode, nodeConditions } from '../src/tasks.js'
 import { deliveryRequirements } from '../src/task-delivery.js'
@@ -268,4 +269,39 @@ test('a scene showcase is saved', (t) => {
     })
     f.call(f.a, 'ChangeSceneShowcase', { data: sceneData(f, 1) })
     assert.equal(f.state(f.a).player.basic_info.scene_showcase[0].id, 1)
+})
+
+test('the difficulty of every map switches together', (t) => {
+    const f = fixture(t, 'difficulty')
+    for (const u32 of [2, 1]) {
+        f.call('WorldDifficultySwitchAll', { u32 })
+        assert(Object.values(f.state().worldDifficulties).some((row) => row.difficulty === u32))
+    }
+})
+
+test('queries without an effect of their own are answered', (t) => {
+    const f = fixture(t, 'queries')
+    for (const [request, body] of [
+        ['QueryHomeVisitorCount', { creator_id: f.session.id }],
+        ['QueryHomeVisitRecord', { query_own: true }],
+        ['QueryHomeVisitorList', { query_own: true }],
+        ['GetMaxArealine', { area_id: 101001 }],
+        ['TaskRandomArea', { u32: 1 }],
+        ['CSCancelAllObj', {}],
+        ['SkillEffectDone', { uuid: f.state().player.heros_info.heros[0].guid, skill_id: 1 }],
+    ])
+        assert.doesNotThrow(() => f.call(request, body), request)
+})
+
+test('an arena accepts the closed loading page and the entry skill report', (t) => {
+    const f = npcArenaFixture('table-wide-arena', 1003)
+    t.after(() => f.close())
+    f.prepare()
+    f.call('MultiCampaignCreate', { dungeon_id: f.duel.dungeonId })
+    f.call('MultiCampaignPlayerLoaded')
+    f.call('MultiCampaignPlayerLoadFinish')
+    f.call('MultiCampaignPlayerLoadingPageComplete')
+    const actor = Object.values(f.state().combat.npcDuel.actors)[0]
+    f.call('KiboCastUltraSkill', { guid: actor.uuid, cast_ultra_skill: true })
+    assert.equal(f.state().combat.npcDuel.ultra_choices[actor.source_guid], true)
 })
