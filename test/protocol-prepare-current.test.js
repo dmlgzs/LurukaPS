@@ -17,6 +17,7 @@ test('startup codec preparation preserves current wire data and validation witho
             ['cs.CSPing', { ping: 1, client_ts: '1800000000000' }],
         ],
         expected = cases.map(([name, value]) => lazy.encode(name, value)),
+        decoded = cases.map(([name], i) => lazy.decode(name, expected[i])),
         names = cases.map(([name]) => name),
         count = ready.prepare(names),
         setup = protobuf.Type.prototype.setup
@@ -29,7 +30,7 @@ test('startup codec preparation preserves current wire data and validation witho
         assert.equal(ready.prepare(names), count, 'preparation is idempotent')
         for (const [i, [name, value]] of cases.entries()) {
             assert.deepEqual(ready.encode(name, value), expected[i])
-            assert.deepEqual(ready.decode(name, expected[i]), lazy.decode(name, expected[i]))
+            assert.deepEqual(ready.decode(name, expected[i]), decoded[i])
         }
         assert.throws(() => ready.encode('cs.CSTryCreateWorldObj', { unknown: 1 }), /Unknown field/)
         assert.throws(() => ready.encode('cs.SCTryCreateWorldObj', { objs: [{ unknown: 1 }] }), /Unknown field/)

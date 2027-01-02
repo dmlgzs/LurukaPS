@@ -224,7 +224,7 @@ test('normal unearned category remains locked, genuine system notification prece
         })
         assert.equal(f.state().mall?.popupQueue?.length ?? 0, 0)
         assert.equal(f.state().mall?.pendingPopup, undefined)
-        const earned = f.call('GetRechargePopupData')
+        const earned = f.call('SetLanguage', { u32: 2 })
         const notice = earned.findIndex((p) => p.id === 10600 && decoded(p).unlock_id.includes(61)),
             mail = earned.findIndex((p) => p.id === 9970 && contents([p]).some((l) => l.mail_id === 12881))
         assert(notice >= 0 && mail > notice)

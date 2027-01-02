@@ -92,7 +92,7 @@ export function rankFixture(name, file = ':memory:', resume = false) {
             battle_info: targets.map((x, i) => ({
                 hurt_info: { from_id: '1', tar_id: String(i + 2), hp_change: -x.hp },
             })),
-            base_time: String(actor.game.clock() * 1000 + run.current_wave),
+            base_time: String(actor.game.arenaTime(actor.game.clock()) + run.current_wave),
         })
     }
     const finish = (actor = f, waves = 1) => {

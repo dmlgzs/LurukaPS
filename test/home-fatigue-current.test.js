@@ -11,7 +11,7 @@ import { Game } from '../src/game.js'
 import { createPets } from '../src/pets.js'
 import { grantRewards, parseRewards } from '../src/rewards.js'
 import { gridAnchor, validatePlacement } from '../src/home-grid.js'
-import { collectionPlan } from '../src/home-collection.js'
+import { collectionPlan, collectionStation } from '../src/home-collection.js'
 import { ranchPetDrops, ranchSeconds } from '../src/ranch.js'
 import { productionSeconds } from '../src/production-time.js'
 import { productionTables } from '../src/production-tables.js'
@@ -38,6 +38,16 @@ function pure(kind, balance) {
         locate: {},
     }
     s.home.builds = [b]
+    // What a real assignment stores on the worker.
+    if (kind !== 'ranch') {
+        const station =
+            kind === 'collection' ? collectionStation(tables, b) : tables.find('home_building_production', b.build_id)
+        Object.assign(p, {
+            work_build: b.guid,
+            work_status: 1,
+            capacity_id: station.petCapacity ?? station.petHomeAttribute,
+        })
+    }
     return { s, p, b }
 }
 for (const kind of ['collection', 'ranch', 'production'])

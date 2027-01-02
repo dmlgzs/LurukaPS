@@ -148,7 +148,7 @@ test('normal1504 remains locked until earned; actual notifier removes its bitmap
         f.edit((s) => {
             s.taskRecords = [...(s.taskRecords ?? []), { task_id: 106010, count: 1, time: 1 }]
         })
-        const ps = f.call('GetRechargePopupData'),
+        const ps = f.call('SetLanguage', { u32: 2 }),
             notices = ps.filter((p) => p.id === 10600).flatMap((p) => decode(p).unlock_id ?? [])
         assert(notices.includes(1504))
         assert.equal(preparedSystemAccess(tables, f.state(), 1504), true)
@@ -159,7 +159,7 @@ test('normal1504 remains locked until earned; actual notifier removes its bitmap
         assert.equal(preparedSystemAccess(tables, f.state(), 1504), true)
         f.call('AddHomeMaterialWishList', request)
         assert.equal(f.state().home.wishlist[0].product_id, 710000)
-        assert(!f.call('GetRechargePopupData').some((p) => p.id === 10600))
+        assert(!f.call('SetLanguage', { u32: 2 }).some((p) => p.id === 10600))
     } finally {
         f.store.close()
     }

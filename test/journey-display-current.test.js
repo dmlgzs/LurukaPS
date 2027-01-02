@@ -21,7 +21,7 @@ test('11880 follows regular stage condition before and after 10600 without grant
         f.store.transact(f.session.id, 0, (s) => {
             s.tasks = [{ task_id: 106010, finish_nodes: [168], nodes: [] }]
         })
-        const update = () => f.call('GetRechargePopupData')
+        const update = () => f.call('SetLanguage', { u32: 2 })
         const before = f.store.load(f.session.id)
         const encode = f.protocol.encode
         try {
