@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ErrorCode } from '../src/error-codes.js'
 import { configuration } from '../src/config.js'
+import { mergeActivityReplay } from '../src/capture-import.js'
 import { Tables } from '../src/player.js'
 import { Protocol } from '../src/protocol.js'
 import { Store } from '../src/store.js'
@@ -352,6 +353,33 @@ test('lamp oil arrives by weekday and stops at the holding limit', { skip }, (t)
     f.advance(10 * 86400)
     f.tick()
     assert.equal(f.money(1102), 25)
+})
+
+test('10400 pavilion replay receipts survive ordinary sync and block duplicate 10405', { skip }, (t) => {
+    const f = harness(t)
+    f.start()
+    const catalog = new ActivityCatalog(tables, {})
+    const replay = {
+        activity_type: 160,
+        rewards: [{ reward_id: 12001101 }, { reward_id: 12001102 }, { reward_id: 99999999 }],
+    }
+    const packet = { replay_datas: [replay, { activity_type: 161, rewards: [{ reward_id: 12001103 }] }] }
+    const result = { [activity_id]: { claims: [12001101] } }
+    mergeActivityReplay(catalog, result, [packet, packet, { activitys: [{ id: activity_id }] }])
+    assert.deepEqual(result[activity_id].claims, [12001101, 12001102])
+    f.edit((state) => {
+        state.activities[activity_id].claims = result[activity_id].claims
+    })
+    const card = f
+        .read(f.login(), 10400)
+        .flatMap((x) => x.activitys)
+        .find((x) => x.id === activity_id)
+    const reward = card.rewards.find((x) => x.id === 12001102)
+    assert.deepEqual([reward.state, reward.val], [2, catalog.rewardById.get(reward.id).para])
+    const before = f.money(1)
+    const [reply] = f.read(f.call('ActivityReward', { activity_id, reward_id_list: [reward.id] }), 10405)
+    assert.equal(reply.rewards.length, 0)
+    assert.equal(f.money(1), before)
 })
 
 test('the activity rewards count pavilion progress', { skip }, (t) => {

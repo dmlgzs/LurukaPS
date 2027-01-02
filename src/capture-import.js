@@ -1225,6 +1225,23 @@ function handbook(tables, state, infos) {
     return { petHandbook, petHandbookCasts, petHandbookBonuses }
 }
 
+// 10400 replay receipts are independent of ordinary activity snapshots.
+// Resolve the exact reward group before matching the type, never another season.
+export function mergeActivityReplay(catalog, result, syncs) {
+    for (const sync of syncs) {
+        for (const replay of sync.replay_datas ?? []) {
+            for (const { reward_id } of replay.rewards ?? []) {
+                const reward = catalog.rewardById.get(reward_id)
+                if (!reward) continue
+                const entry = result[reward.groupId]
+                if (!entry || entry.removedByCapture || entry.claims.includes(reward_id)) continue
+                if (catalog.rows.some((row) => row.id === reward.groupId && row.type === replay.activity_type))
+                    entry.claims.push(reward_id)
+            }
+        }
+    }
+}
+
 function activities(game, syncs, daySyncs, trialSyncs, rosters, levels, at, uid, skipped) {
     const catalog = game.activities,
         result = {}
@@ -1278,6 +1295,7 @@ function activities(game, syncs, daySyncs, trialSyncs, rosters, levels, at, uid,
             entry.removedByCapture = true
         }
     }
+    mergeActivityReplay(catalog, result, syncs)
     importPermanentProgress(catalog, result, rosters, levels, uid, skipped)
     importCultTrialHistory(catalog, result, trialSyncs, skipped, uid, at)
     const seven = catalog.rows.find((row) => row.type === 70)

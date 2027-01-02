@@ -506,7 +506,9 @@ export class ActivityCatalog {
                 status === 1 &&
                 tokens?.[0] === 61014 &&
                 teachingRewardSource(this.external, state, tokens[1], tokens[2], row.id) === 'course'
-            return { id: x.id, val, state: status, flag: Number(direct) }
+            // A recorded claim can survive a reset of the activity's live counters.
+            const displayed = status === 2 && x.recordProgress === 1 ? Math.max(val, x.para) : val
+            return { id: x.id, val: displayed, state: status, flag: Number(direct) }
         })
         const share = appShareRewardId(row)
         return {
