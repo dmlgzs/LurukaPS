@@ -13,9 +13,13 @@ import { playerTitleSnapshot } from '../src/player-titles.js'
 const list = (f, session = f.a) => {
     const response = f.reply(f.call(session, 'TitleGetList'), 10300)
     assert.ok(Array.isArray(response.infos))
+    const ids = (type) => response.infos.filter((row) => row.type === type).map((row) => row.id),
+        advanced = ids(3)
     return {
-        preffix_title: response.infos.filter((row) => row.type === 1).map((row) => row.id),
-        suffix_title: response.infos.filter((row) => row.type === 2).map((row) => row.id),
+        preffix_title: ids(1),
+        suffix_title: ids(2),
+        // 1.1 adds a third kind. It is listed once one is owned.
+        ...(advanced.length ? { advanced_title: advanced } : {}),
     }
 }
 const select = (f, type, id, session = f.a) => f.call(session, 'TitleChange', { type, id })
@@ -72,7 +76,7 @@ test('resource type 17 grants real ownership through the shared reward path with
         })
         const all = list(f)
         assert.equal(
-            all.preffix_title.length + all.suffix_title.length,
+            Object.values(all).flat().length,
             f.tables.get('player_title').length,
             'all configured titles use the same grant path',
         )
@@ -226,7 +230,9 @@ test('repeated title list queries stay pure and use no full-profile load or SQLi
         assert.equal(f.store.db.prepare('SELECT total_changes() AS n').get().n, before)
         assert.equal(f.store.readCacheToken(f.a.id), token)
         const empty = {}
-        assert.deepEqual(playerTitleSnapshot(f.tables, empty), { preffix_title: [171000], suffix_title: [172000] })
+        const { advanced_title = [], ...defaults } = playerTitleSnapshot(f.tables, empty)
+        assert.deepEqual(defaults, { preffix_title: [171000], suffix_title: [172000] })
+        assert.deepEqual(advanced_title, [])
         assert.deepEqual(empty, {})
     } finally {
         f.store.close()

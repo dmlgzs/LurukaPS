@@ -26,7 +26,13 @@ function prepareTables(tables) {
                     .map((row) => ({ ...row, id: Number(id) * 100 + row.id, heroId: Number(id) })),
             ),
         )
-    extend('system_unlock', (rows) => [{ ...rows.find((row) => row.id === 34), id: 45, unlockCondi: '2004#30' }])
+    // The real unlock needs main-story progress; a level stands in for it here.
+    const systems = tables.get('system_unlock'),
+        form = systems.find((row) => row.id === 45) ?? systems.find((row) => row.id === 34)
+    tables.cache.set('system_unlock', [
+        ...systems.filter((row) => row.id !== 45),
+        { ...form, id: 45, unlockCondi: '2004#30' },
+    ])
     tableExportManifest(tables).names.add('hero_transformation')
     tables.cache.set('hero_transformation', [
         { id: 101, HeroID: '199001|199002' },
