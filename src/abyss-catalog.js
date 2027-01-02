@@ -3,8 +3,8 @@ import { ensure } from './handlers/common.js'
 import { ErrorCode } from './error-codes.js'
 import { activeAbyssRotation } from './abyss-rotation.js'
 import { observeArtifactSource } from './source-diagnostics.js'
+import policy from '../configs/abyss-policy.json' with { type: 'json' }
 const routeData = JSON.parse(fs.readFileSync(new URL('../configs/abyss-routes.json', import.meta.url)))
-const policy = JSON.parse(fs.readFileSync(new URL('../configs/abyss-policy.json', import.meta.url)))
 observeArtifactSource('abyss-routes', routeData)
 export const abyssVictoryPolicy = policy.victoryContract
 const cache = new WeakMap()
@@ -48,6 +48,11 @@ export function abyssRoute(tables, dungeonId) {
     ensure(
         route.policy !== 'canonical_compatible_random_layout' || policy.randomSceneLayouts === 'canonical_compatible',
         'Compatible abyss random-layout policy is disabled',
+        ErrorCode.FunctionClosed,
+    )
+    ensure(
+        route.policy !== 'numbered_scene' || policy.numberedScenes === 'enabled',
+        'Abyss room has several unlike scenes',
         ErrorCode.FunctionClosed,
     )
     const city = tables.find('world_city', route.map_id),
