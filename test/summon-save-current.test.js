@@ -181,3 +181,34 @@ test('a replaced connection publishes no summon', async (t) => {
     assert.equal(Object.keys(f.state().combat.summons ?? {}).length, summons)
     assert.equal(f.store.pending.size, 0)
 })
+
+test('a scene pause and the weather reply at once and survive a restart through the timed save', async (t) => {
+    const f = await connect(t),
+        pause = (operate, game_time) => f.observe('GamePause', { operate, game_time: String(NOW * 1000 + game_time) })
+    // The first pause of a scene also opens its clock.
+    await pause(true, 1)
+    await pause(false, 2)
+    await f.store.flushDeferred()
+    instant(await pause(true, 3))
+    instant(await f.observe('DayWeatherSync', { weather: 2 }))
+    const expected = f.state().world
+    assert.deepEqual([expected.pause.operate, expected.weather], [true, 2])
+    const before = f.row()
+    await f.store.flushDeferred()
+    assert.equal(f.row(), before + 1)
+    const saved = new Store(f.store.db.name, { layoutVersion: 5, readonly: true })
+    try {
+        assert.deepEqual(saved.load(f.session.id).state.world, expected)
+    } finally {
+        saved.close()
+    }
+})
+
+test('a pause or weather report still waits for the disk in a duel', async (t) => {
+    const f = await connect(t)
+    f.edit((s) => (s.combat.npcDuel = { map_id: 0 }))
+    const time = (n) => String(NOW * 1000 + n)
+    await f.observe('GamePause', { operate: true, game_time: time(1) })
+    durable(await f.observe('GamePause', { operate: false, game_time: time(2) }))
+    durable(await f.observe('DayWeatherSync', { weather: 2 }))
+})

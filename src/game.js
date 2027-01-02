@@ -712,6 +712,22 @@ const summonRuntimeKeys = new Set([
 const summonFields = (name, branch) =>
     branch === 'combat' ? summonRuntimeKeys.has(name) : !branch && name === 'nextSummonSequence'
 const controlFields = (name, branch) => branch === 'world' && name === 'control_ready'
+// A pause only moves the clocks of the running scene. Dungeon runs keep their
+// own clock in the run, and such a pause is still stored at once.
+const pauseFields = (name, branch) =>
+    branch === 'combat'
+        ? name === 'heroCooldowns' || summonRuntimeKeys.has(name)
+        : branch === 'world'
+          ? name === 'pause'
+          : ['worldCampaignClock', 'heroFoodPause'].includes(branch ?? name)
+const weatherFields = (name, branch) => branch === 'world' && name === 'weather'
+const timedFields = new Map([
+    ['CSProtoCreateSummon', summonFields],
+    ['CSProtoRemoveSummon', summonFields],
+    ['CSProtoSwitchGroupControlEnd', controlFields],
+    ['CSProtoGamePause', pauseFields],
+    ['CSProtoDayWeatherSync', weatherFields],
+])
 function persistCombatNotice(draft, base, summon = false) {
     const before = base.achievements?.entries,
         after = draft.achievements?.entries
@@ -3974,14 +3990,14 @@ export class Game {
                             this.store.layoutVersion === 5 &&
                             e.name !== 'CSProtoBattleInfoReduce' &&
                             !wholeRequests.has(e.name),
-                        // A summon or a finished control switch belongs to the fight,
-                        // which is saved on a timer. Shared runs and duels are not.
-                        timedSave: soloNotice
+                        // These belong to the running scene, which is saved on a
+                        // timer. Shared runs and duels are not.
+                        timedSave: timedFields.has(e.name)
                             ? (state) =>
                                   !state.sharedTeamRun &&
                                   !state.combat?.npcDuel &&
                                   !this.teamV2.runs.routingVersion.get(session.id)?.run_id &&
-                                  (summonNotice ? summonFields : controlFields)
+                                  timedFields.get(e.name)
                             : undefined,
                         observation,
                         achievementSources:
