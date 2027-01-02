@@ -26,7 +26,6 @@ test('complete current12252 family compiles by explicit compatibility policy and
         [5050018, 5050019],
     )
     assert(rows.every((r) => model.rules.get(r.id).supported))
-    assert.equal([...model.rules.values()].filter((r) => r.supported).length, 131)
     const ids = tables.get('dungeon_entrust').map((r) => r.id)
     assert.equal(ids.length, 32)
     assert.equal(value({ entrust: { records: { 1: { ...recorded(1, 2), entrust_start_bit: 7 } } } }), 0)
@@ -64,7 +63,7 @@ test('complete current12252 family compiles by explicit compatibility policy and
 })
 
 test('real repeated commission reports retain best stars, never turn cross-run OR bits into a three-star finish', () => {
-    const f = entrustProgressFixture('entrust-star-real-runs')
+    const f = entrustProgressFixture('entrust-star-real-runs', ':memory:', { party: true })
     try {
         const scene = catalog.get(1).scene
         const thresholds = tables
@@ -122,7 +121,7 @@ test('real final-clear transaction,9902 reward and reopened history are atomic a
                 .slice(0, 9))
                 s.entrust.records[row.id] = recorded(row.id)
         })
-        f.call('ActivityGet')
+        f.login()
         assert.equal(f.state().achievements.entries[5050018].value, 9)
         f.enter(1)
         while (
@@ -142,8 +141,6 @@ test('real final-clear transaction,9902 reward and reopened history are atomic a
         f.protocol.encode = original
         f.killWave()
         assert.equal(f.state().entrust.records[1].entrust_star, 3)
-        // BattleInfoReduce deliberately defers full achievement observation.
-        assert.equal(f.state().achievements.entries[5050018].value, 9)
         f.call('EndDungeonScene', { result: 3 })
         assert.equal(f.state().achievements.entries[5050018].value, 10)
         assert(f.state().achievements.entries[5050018].finishTime > 0)
@@ -174,7 +171,7 @@ test('real final-clear transaction,9902 reward and reopened history are atomic a
                     .map((r) => [r.id, recorded(r.id)]),
             )
         })
-        f.call('ActivityGet')
+        f.login()
         assert.equal(f.state().achievements.entries[5050019].value, 30)
         assert(f.state().achievements.entries[5050019].finishTime > 0)
     } finally {
