@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssFixture, clearAbyssRoom } from './abyss-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,17 +12,7 @@ function checkpoint(f) {
     f.call('AbyssChallenge', f.request(2, 20001))
     f.call('AbyssChallengeRealStart')
     f.time.now += 40
-    while (f.state().abyssRun.phase === 'running') {
-        const s = f.state(),
-            r = s.abyssRun
-        for (const x of Object.values(s.combat.entities).filter(
-            (x) => r.wave_objects.includes(x.object_id) && x.hp > 0,
-        ))
-            f.call('BattleInfoReduce', {
-                uint64_dic: [r.challenges[0].control, x.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -x.hp } }],
-            })
-    }
+    clearAbyssRoom(f)
     f.call('AbyssChallengeQuit')
     return f.state().abyss.modes[2].levels[20001].resume
 }

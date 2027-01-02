@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { abyssFixture, abyssIntroFixture } from './abyss-fixture.js'
+import { abyssFixture, abyssIntroFixture, clearAbyssRoom } from './abyss-fixture.js'
 import { abyssBattlePlan } from '../src/abyss-battle-config.js'
 import { abyssTimeoutDue, expireAbyssTimeout } from '../src/abyss-battle.js'
 import { ErrorCode } from '../src/error-codes.js'
@@ -24,20 +24,6 @@ function start(f) {
     f.call('AbyssChallenge', f.request())
     f.call('AbyssChallengeRealStart')
     tick(f)
-}
-function clearRoom(f) {
-    while (f.state().abyssRun.phase === 'running') {
-        const state = f.state(),
-            run = state.abyssRun
-        for (const target of Object.values(state.combat.entities).filter(
-            (x) => run.wave_objects.includes(x.object_id) && x.hp > 0,
-        ))
-            f.call('BattleInfoReduce', {
-                uint64_dic: [run.challenges[run.part_index].control, target.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -target.hp } }],
-            })
-    }
-    assert.equal(f.state().abyssRun.phase, 'won')
 }
 
 function objectives(f, packets) {
@@ -307,7 +293,7 @@ test('later half idle timeout consumes the table total minus already won time an
         f.call('AbyssChallenge', f.request(2, 20001))
         f.call('AbyssChallengeRealStart')
         f.time.now += 80
-        clearRoom(f)
+        clearAbyssRoom(f)
         f.call('AbyssChallengeNext')
         f.call('AbyssChallengeRealStart')
         const run = f.state().abyssRun,

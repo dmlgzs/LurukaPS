@@ -3,25 +3,17 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssFixture, clearAbyssRoom } from './abyss-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import { parseRewards } from '../src/rewards.js'
 import { abyssTables } from '../src/abyss-catalog.js'
 
 function win(f) {
     f.call('AbyssChallenge', f.request())
+    f.call('MultiCampaignPlayerLoaded')
+    f.call('StartDungeonClientOk')
     f.call('AbyssChallengeRealStart')
-    while (f.state().abyssRun.phase === 'running') {
-        const s = f.state(),
-            r = s.abyssRun
-        for (const x of Object.values(s.combat.entities).filter(
-            (x) => r.wave_objects.includes(x.object_id) && x.hp > 0,
-        ))
-            f.call('BattleInfoReduce', {
-                uint64_dic: [r.challenges[0].control, x.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -x.hp } }],
-            })
-    }
+    clearAbyssRoom(f)
 }
 function amount(s, id) {
     if (id === 2) return s.player.basic_info.gold

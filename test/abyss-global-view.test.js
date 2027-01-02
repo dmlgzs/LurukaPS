@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssFixture, clearAbyssRoom } from './abyss-fixture.js'
 import { abyssTables } from '../src/abyss-catalog.js'
 import { abyssGlobalView } from '../src/abyss-global-view.js'
 import { configuration } from '../src/config.js'
@@ -203,21 +203,7 @@ test('11454 survives SQLite close/reopen using the same actual current rotation 
 
 test('11454 does not count a won half-room until the actual final half clears through combat reports', () => {
     const f = abyssFixture('abyss-view-real-battle')
-    const clearRoom = () => {
-        while (f.state().abyssRun.phase === 'running') {
-            const s = f.state(),
-                run = s.abyssRun,
-                targets = Object.values(s.combat.entities).filter(
-                    (e) => run.wave_objects.includes(e.object_id) && e.hp > 0,
-                )
-            assert.ok(targets.length)
-            for (const target of targets)
-                f.call('BattleInfoReduce', {
-                    uint64_dic: [run.challenges[run.part_index].control, target.uuid],
-                    battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -target.hp } }],
-                })
-        }
-    }
+    const clearRoom = () => clearAbyssRoom(f)
     try {
         f.time.now = start
         f.store.transact(f.session.id, 0, (s) => {

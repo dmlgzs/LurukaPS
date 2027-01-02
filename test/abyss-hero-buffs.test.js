@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssFixture, clearAbyssRoom } from './abyss-fixture.js'
 import { abyssBuffPlan } from '../src/abyss-buffs.js'
 
 function maps(f, packets) {
@@ -37,20 +37,6 @@ function rotation(f) {
     request.challenge_list[0].buff_id = 2030001
     request.challenge_list[1].buff_id = 2030002
     return request
-}
-function clearRoom(f) {
-    while (f.state().abyssRun.phase === 'running') {
-        const s = f.state(),
-            run = s.abyssRun
-        for (const enemy of Object.values(s.combat.entities).filter(
-            (x) => run.wave_objects.includes(x.object_id) && x.hp > 0,
-        ))
-            f.call('BattleInfoReduce', {
-                uint64_dic: [run.challenges[run.part_index].control, enemy.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
-            })
-    }
-    assert.equal(f.state().abyssRun.phase, 'won')
 }
 
 test('hero elements prime before independent records and formation, remain in actual scene entry, and preserve real actor attributes', () => {
@@ -92,7 +78,7 @@ test('different half team buffs replace only the previous configured IDs before 
         applyMapElements(cache, maps(f, f.call('AbyssChallenge', request)))
         assert(cache.has(17001204))
         f.call('AbyssChallengeRealStart')
-        clearRoom(f)
+        clearAbyssRoom(f)
         const next = f.call('AbyssChallengeNext'),
             mapPackets = maps(f, next)
         assert(next.findIndex((x) => x.id === 9103) < next.findIndex((x) => x.id === 11460))
@@ -155,7 +141,7 @@ test('map element encoding failures roll back entry, next-half and exit cache ow
         fail('AbyssChallenge', request)
         f.call('AbyssChallenge', request)
         f.call('AbyssChallengeRealStart')
-        clearRoom(f)
+        clearAbyssRoom(f)
         fail('AbyssChallengeNext')
         f.call('AbyssChallengeNext')
         fail('AbyssChallengeQuit')

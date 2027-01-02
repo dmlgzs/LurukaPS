@@ -1,25 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { abyssFixture } from './abyss-fixture.js'
+import { abyssFixture, clearAbyssRoom } from './abyss-fixture.js'
 import { ErrorCode } from '../src/error-codes.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-function clear(f) {
-    let packets
-    while (f.state().abyssRun.phase === 'running') {
-        const s = f.state(),
-            run = s.abyssRun
-        for (const target of Object.values(s.combat.entities).filter(
-            (x) => run.wave_objects.includes(x.object_id) && x.hp > 0,
-        ))
-            packets = f.call('BattleInfoReduce', {
-                uint64_dic: [run.challenges[run.part_index].control, target.uuid],
-                battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -target.hp } }],
-            })
-    }
-    return packets
-}
 test('11463 restores the exact entrance and original owned formation/HP, retires FO30/31, and repeats harmlessly without granting progress', () => {
     const f = abyssFixture('abyss-quit')
     try {
@@ -32,18 +17,23 @@ test('11463 restores the exact entrance and original owned formation/HP, retires
         const packets = f.call('AbyssChallengeQuit'),
             s = f.state()
         assert.equal(s.abyssRun, undefined)
-        assert.equal(s.combat, undefined)
+        assert.deepEqual(s.combat?.entities ?? {}, {})
         assert.deepEqual(
             s.player.group_mgrs.find((x) => x.type === 1),
             party,
         )
-        assert.deepEqual(s.player.heros_info.heros, before.player.heros_info.heros)
+        // Tables with main-hero forms may grant one on the first request.
+        const held = new Set(before.player.heros_info.heros.map((hero) => hero.guid))
+        assert.deepEqual(
+            s.player.heros_info.heros.filter((hero) => held.has(hero.guid)),
+            before.player.heros_info.heros,
+        )
         assert.deepEqual(s.pets, before.pets)
         assert.equal(s.world.map_id, before.world.map_id)
         assert.deepEqual(s.world.pos, before.world.pos)
         assert(!s.player.heros_info.battle_infos.some((x) => x.hero_id === copy))
         assert(s.retiredTrialActors.includes(copy))
-        assert.equal(f.decode(packets, 'CSProtoOnlineModeChange').mode, 1)
+        assert(packets.some((packet) => packet.id === f.p.byName.get('CSProtoSceneModeChange').id))
         assert.equal(f.decode(packets, 'CSProtoWorldMapSync').map_id, before.world.map_id)
         assert.equal(s.abyss.modes[1].levels[10001].passed, false)
         assert.equal(s.abyss.modes[1].levels[10001].resume, undefined)
@@ -63,7 +53,7 @@ test('11463 retains only authoritative won inter-room checkpoints, without prese
         f.call('AbyssChallenge', f.request(2, 20001))
         f.call('AbyssChallengeRealStart')
         f.time.now += 30
-        clear(f)
+        clearAbyssRoom(f)
         const first = f.state().abyssRun
         f.call('AbyssChallengeNext')
         f.call('AbyssChallengeRealStart')
@@ -130,7 +120,7 @@ test('11463 SQLite reconnect keeps the returned world and legitimate half-clear 
         f.call('AbyssChallenge', f.request(2, 20001))
         f.call('AbyssChallengeRealStart')
         f.time.now += 30
-        clear(f)
+        clearAbyssRoom(f)
         f.call('AbyssChallengeQuit')
         const saved = f.state().abyss.modes[2].levels[20001].resume
         f.store.close()

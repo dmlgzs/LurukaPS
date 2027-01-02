@@ -86,3 +86,26 @@ export function abyssFixture(name = 'abyss-challenge', file = ':memory:', resume
     }
     return { tables, p, store, session, game, call, decode, state, request, login, time }
 }
+
+// Defeats every wave of the running room. Each report carries its own later
+// time, as the client sends it; a wave ignores reports older than itself.
+export function clearAbyssRoom(f) {
+    let packets,
+        reportMs = f.time.now * 1000
+    for (let wave = 0; wave < 8 && f.state().abyssRun.phase !== 'won'; wave++) {
+        const { combat, abyssRun: run } = f.state()
+        if (run.phase === 'intro') {
+            packets = f.call('AbyssBossIntroDone', { stage_id: run.intro.stage_id })
+            continue
+        }
+        for (const enemy of Object.values(combat.entities))
+            if (run.wave_objects.includes(enemy.object_id) && enemy.hp > 0)
+                packets = f.call('BattleInfoReduce', {
+                    base_time: String((reportMs += 10)),
+                    uint64_dic: [run.challenges[run.part_index].control, enemy.uuid],
+                    battle_info: [{ hurt_info: { from_id: '1', tar_id: '2', hp_change: -enemy.hp } }],
+                })
+    }
+    if (f.state().abyssRun.phase !== 'won') throw Error('The abyss room was not cleared')
+    return packets
+}
